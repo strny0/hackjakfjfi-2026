@@ -1,6 +1,7 @@
 # Stream E status (level 5: coverage of the oracle's parse routines)
 
-Branch `t2-oracle`. Updated 2026-12-04.
+Branch `t2-oracle` (merged, 67de636); follow-up on `t2-oracle-fix`. Updated 2026-12-04.
+Now also owns `validation/oracle.py` and `tests/test_oracle.py` (stream A has ended).
 
 ## Done
 - **Golden labels fix** (`cli golden`): each accept check is now labelled with its expected outcome (commit
@@ -38,6 +39,25 @@ Branch `t2-oracle`. Updated 2026-12-04.
   - Whole suite: 43 passed in 23 s.
   - With `EMU2=/nonexistent EMU2_COV_BIN=/nonexistent`: 27 passed, 16 skipped.
   - With `HAWK_ASSIGN=/nonexistent` as well: coverage tests 20 passed, 5 skipped.
+- **Oracle fix (`t2-oracle-fix`)**: every `OracleResult` now has `outcome` (`accept` / `reject` / `hang` /
+  `abnormal`) and `fault` (why a run is hang or abnormal). `accepted` is `outcome == "accept"`.
+  - `abnormal`: emu2 `HALT instruction!` on stdout (it exits 0), an `emu2: ...` fault on stderr (e.g.
+    unimplemented opcode, exit 1), a signal, or a non-zero exit with no reject marker. Before, a HALT run
+    counted as accepted.
+  - `hang`: the run is killed after `timeout` s, or once stdout passes `MAX_OUTPUT` (64 MiB). emu2 now runs
+    in its own session with stdout/stderr going to files in the tmpfs work dir, and the whole process group
+    gets SIGKILL. Before, a timeout killed only the direct child and buffered all output in memory.
+  - `coverage.py` excludes runs by `outcome` instead of its own HALT check.
+  - New tests in `tests/test_oracle.py` (16), all on inputs built in the test (a 25 B BOD plus one record):
+    classifier table (9 cases, no emu2 needed); len-0 `ea` record hangs both tools → `hang` in 2–6 s, no
+    emu2 process left (`pgrep`); output cap stops HWK2DAT's endless `[TEXT ]` before the timeout; a 600 B
+    `ea` record makes SPECT2 HALT (zero fill) or hit an unimplemented opcode (space fill) → `abnormal`; the
+    same record with 300 B is accepted.
+  - Whole suite: 59 passed in 24 s; with `EMU2=/nonexistent EMU2_COV_BIN=/nonexistent`: 37 passed,
+    22 skipped.
+  - Coverage rerun after the change: baseline and grow give the same numbers as above. Grow now lists 10
+    abnormal runs: flips 8, 12, 19 (SPECT2 HALT; HWK2DAT stray execution or unimplemented opcode 64), 28 and
+    58 (one tool hangs, the other stops on an emu2 fault).
 
 ## How the numbers were checked
 - Instruction counts: recursive descent from each entry, in private tooling. Every executed address in the
@@ -61,9 +81,9 @@ Branch `t2-oracle`. Updated 2026-12-04.
   - The two tools disagree on 5447–5449 B spectra.
 
 ## Requests (files I do not own)
-- **`validation/oracle.py` (stream A)**: add emu2's `HALT instruction!` to `REJECT_MARKERS`, or treat it as an
-  error. Today such a run counts as `accepted=True` with no error code (flip seeds 8, 12, 19 on E1906211,
-  SPECT2).
+- None. (The earlier HALT request to stream A is done in `t2-oracle-fix`.)
+- Note for `validation/cli.py` users: HALT/fault runs now have `accepted=False` and `errors=()`; read
+  `outcome` / `fault` to tell them from rejects.
 
 ## Disk
 - `du -sh`: `out/` 1.9 MB, `.cache/` 7.6 MB. /tmp tmpfs 3 % used.

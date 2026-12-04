@@ -58,7 +58,9 @@ def _fake(tool, executed=(), taken=(), not_taken=(), psp=0x87, stdout="", timed_
     for k, addrs in enumerate((executed, taken, not_taken)):
         maps[k, [base + a for a in addrs]] = True
     cov = oracle.Coverage(*(np.packbits(m) for m in maps), psp_seg=psp)
-    return oracle.OracleResult(tool, (), None, stdout, "", 0, timed_out, 0.0, True, (), cov)
+    oc, fault = oracle.outcome(stdout, "", None if timed_out else 0, timed_out, ())
+    return oracle.OracleResult(tool, (), None, stdout, "", None if timed_out else 0, timed_out, 0.0,
+                               oc == "accept", (), cov, b"", oc, fault)
 
 
 def test_measurement_merges_and_records_first_hits():
@@ -84,7 +86,8 @@ def test_abnormal_runs_are_not_merged():
     m.add(C.Case("hang", "hwk2dat", None), _fake("hwk2dat", [r.entry], timed_out=True))
     m.add(C.Case("ok", "hwk2dat", None), _fake("hwk2dat", range(r.entry, r.entry + r.instructions)))
     m.add(C.Case("stray", "hwk2dat", None), _fake("hwk2dat", [r.entry + r.instructions]))
-    assert [x.get("abnormal", "")[:8] for x in m.runs] == ["halted i", "timed ou", "", "executed"]
+    assert [x.get("abnormal", "")[:14] for x in m.runs] == ["abnormal: emu2", "hang: timeout", "",
+                                                          "executed more "]
     assert m.maps["hwk2dat"][0].sum() == r.instructions
 
 
