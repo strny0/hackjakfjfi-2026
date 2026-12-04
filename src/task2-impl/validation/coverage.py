@@ -226,9 +226,6 @@ def check_exes() -> None:
             raise RuntimeError(f"{m['exe']} sha256 {h} does not match coverage_map ({m['sha256']})")
 
 
-HALT = "HALT instruction!"   # emu2's message when the guest executes HLT: the oracle ran into stray code
-
-
 @dataclass
 class Measurement:
     """Merged maps per tool. A run is merged only if it ended normally (see ``abnormal``); abnormal runs
@@ -238,12 +235,10 @@ class Measurement:
     runs: list[dict] = field(default_factory=list)
 
     def abnormal(self, tool: str, r: oracle.OracleResult, m: np.ndarray | None) -> str | None:
-        if r.timed_out:
-            return "timed out"
+        if r.outcome in ("hang", "abnormal"):     # timeout, HALT in stray code, emu2 fault (oracle.outcome)
+            return f"{r.outcome}: {r.fault}"
         if m is None:
             return "no coverage dump"
-        if HALT in r.stdout:
-            return "halted in stray code"
         merged = self.maps[tool][0] | m[0]
         over = [x.name for x in MAP[tool]["routines"] if merged[x.entry:x.end].sum() > x.instructions]
         return f"executed more addresses than instructions in {', '.join(over)}" if over else None

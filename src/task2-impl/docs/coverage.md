@@ -35,9 +35,10 @@ handle it differently (see "Open branches" below).
    side, the report keeps the id of the first input that reached it.
 4. **Abnormal runs** are reported but **not merged**, so wild jumps after memory corruption cannot inflate
    coverage. A run is abnormal if:
-   - it timed out (20 s);
+   - its oracle `outcome` is `hang` (timeout, 20 s) or `abnormal` (emu2 printed `HALT instruction!`, i.e.
+     the guest ran into stray code, or emu2 reported a fault such as an unimplemented opcode); see
+     `validation/oracle.py`;
    - it has no coverage dump;
-   - emu2 printed `HALT instruction!` (the guest ran into stray code);
    - merging it would leave a routine with more executed addresses than instructions.
      - This check catches execution that starts in the middle of an instruction.
      - It relies on the earlier, normal runs having already covered that routine fully. Run order puts the
@@ -187,14 +188,19 @@ coverage.
   - an `ea` record with len 48906 (both tools).
   Lengths 1–300 on the same record give `Bad Record Type found`. The cause of the large-len hangs is not
   established.
-  - Random flips 28 and 58 hang for this reason: they set the len high byte of an `ea` record.
+  - Random flips 28 and 58 set the len high byte of an `ea` record: 28 hangs SPECT2, 58 hangs HWK2DAT.
+    The other tool stops on an emu2 fault (unimplemented opcode) instead.
   - `tests/test_oracle.py` found no hang in 25 truncated or random inputs. These hangs need a specific len.
 - **Stray execution:**
   - Flips 8, 12 and 19 make SPECT2 execute non-code bytes inside `month_index` and end with emu2's
     `HALT instruction!`.
   - Flip 8 makes HWK2DAT execute mid-instruction bytes of `bod_0a`, then report `not version 2.0`.
-  - SPECT2 runs that end in `HALT instruction!` currently count as **accepted** in `OracleResult` (no error
-    code). A request to add this marker is in `docs/status/E.md`.
+  - Flips 12 and 19 make HWK2DAT stop with emu2's `unimplemented opcode 64` (exit 1).
+  - A generated `ea` (or `6b`) text record of 600 B or more after a valid BOD makes SPECT2 run into stray
+    code too: with zero padding it ends in `HALT instruction!`, with space padding emu2 stops on an
+    unimplemented opcode `FF` (exit 1). 300 B is read normally.
+  - `OracleResult` reports all of these as `outcome="abnormal"` with the reason in `fault`, never as
+    accepted (branch `t2-oracle-fix`).
 - **The two tools treat a too-long `1a` record differently** (above), so it is a disagreement point for D.
 
 ## Limits

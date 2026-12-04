@@ -10,6 +10,17 @@ Paths:
 - emu2 with coverage: ``$EMU2_COV_BIN``, else ``.cache/emu2/emu2-cov``.
 - vendor EXEs and corpus: ``$HAWK_ASSIGN``, else ``<repo>/assignments/2``.
 
+Every run has one ``outcome`` (``OUTCOMES``):
+- ``accept``: the tool ran to completion with no reject marker;
+- ``reject``: the tool gave up on the file by itself (a ``REJECT_MARKERS`` message or a Turbo Pascal runtime
+  error; codes in ``errors``);
+- ``hang``: still running after ``timeout`` seconds, or past ``MAX_OUTPUT`` bytes of output; the whole process
+  group is killed;
+- ``abnormal``: the emulated program did not end normally: emu2 executed a HLT (``HALT instruction!``, the
+  guest ran into stray code), emu2 reported a fault on stderr (``emu2: ...``, e.g. an unimplemented opcode),
+  emu2 died on a signal or exited non-zero. ``fault`` says which.
+``accepted`` is ``outcome == "accept"``. A hang or abnormal run is neither accept nor reject.
+
 The input file name matters only cosmetically: both tools echo it (HWK2DAT as given, SPECT2 in lower
 case), and the output is otherwise byte-identical. Use the same ``name`` when comparing outputs.
 
@@ -27,6 +38,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 import time
@@ -55,6 +67,12 @@ REJECT_MARKERS = {
     "Error: incorrect date format": "bad_date",                 # SPECT2
     "Error bad parameter": "bad_parameter",                     # SPECT2
 }
+# emu2 9d8698d fault exits: cpu.c i_halt() prints this on stdout and exits 0; dbg.c print_error() prints
+# "<prog>: <message>" on stderr and exits 1.
+EMU_HALT = "HALT instruction!"
+EMU_ERROR = re.compile(r"^.*?emu2[^:\n]*: (.+)$", re.M)
+OUTCOMES = ("accept", "reject", "hang", "abnormal")
+MAX_OUTPUT = 64 << 20   # bytes of stdout before a run counts as a hang (largest corpus output: ~0.1 MB)
 RUNTIME_ERROR = re.compile(r"Runtime error (\d+) at ([0-9A-F]{4}:[0-9A-F]{4})")  # Turbo Pascal RTL
 
 # Coverage dump written by emu2-cov to $EMU2_COV (see tools/emu2-cov.patch):
@@ -147,10 +165,12 @@ class OracleResult:
     returncode: int | None
     timed_out: bool
     duration: float      # seconds, wall clock
-    accepted: bool       # ran to completion with no reject marker, runtime error or timeout
+    accepted: bool       # outcome == "accept"
     errors: tuple[str, ...] = ()  # reject codes found, e.g. ("not_v2",), ("runtime_error_100",)
     coverage: Coverage | None = field(default=None, repr=False)
     stdout_raw: bytes = field(default=b"", repr=False)
+    outcome: str = "accept"       # one of OUTCOMES
+    fault: str | None = None      # why a run is "hang" or "abnormal"
 
 
 @dataclass(frozen=True)
@@ -186,6 +206,55 @@ def _decode(raw: bytes) -> str:
     return raw.decode("cp437").replace("\r\n", "\n")
 
 
+def outcome(stdout: str, stderr: str, returncode: int | None, timed_out: bool, errors: Sequence[str],
+            fault: str | None = None) -> tuple[str, str | None]:
+    """(outcome, fault) of a finished run; see the module docstring."""
+    if timed_out:
+        return "hang", fault or "timeout"
+    if EMU_HALT in stdout:
+        return "abnormal", "emu2 HALT instruction (stray code)"
+    if (m := EMU_ERROR.search(stderr)):
+        return "abnormal", f"emu2 fault: {m.group(1).strip()}"
+    if returncode is None or returncode < 0:
+        return "abnormal", f"emu2 killed by signal {-returncode if returncode else '?'}"
+    if returncode != 0 and not errors:
+        return "abnormal", f"emu2 exit status {returncode}"
+    return ("reject" if errors else "accept"), None
+
+
+def _run_bounded(cmd: list[str], cwd: Path, env: dict, timeout: float, out_path: Path, err_path: Path
+                 ) -> tuple[int | None, bool, str | None]:
+    """Run cmd with stdout/stderr to files in the (tmpfs) work dir; kill its process group on timeout or
+    when stdout passes MAX_OUTPUT. Returns (returncode, hung, why)."""
+    with open(out_path, "wb") as out, open(err_path, "wb") as err:
+        p = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+                             start_new_session=True)
+        deadline = time.monotonic() + timeout
+        wait, why = 0.002, None
+        try:
+            while True:
+                try:
+                    rc = p.wait(timeout=wait)
+                except subprocess.TimeoutExpired:
+                    rc = None
+                if out_path.stat().st_size > MAX_OUTPUT:
+                    why = f"output over {MAX_OUTPUT} bytes"
+                elif rc is not None:
+                    return rc, False, None
+                elif time.monotonic() >= deadline:
+                    why = f"timeout after {timeout:g} s"
+                if why:
+                    return None, True, why
+                wait = min(wait * 2, 0.05)
+        finally:   # also on KeyboardInterrupt etc.: emu2 is in its own session and would outlive us
+            if p.poll() is None or why:
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                p.wait()
+
+
 def run(tool: str, input_path: Path | str | bytes | None, args: Sequence[str] = (), *,
         coverage: bool = False, timeout: float = 20, name: str | None = None) -> OracleResult:
     """Run one vendor tool on one input under emu2.
@@ -218,23 +287,21 @@ def run(tool: str, input_path: Path | str | bytes | None, args: Sequence[str] = 
             env["EMU2_COV"] = str(cov_file)
         cmd = [str(emu), exe, *args, *([dname] if dname else [])]
         t0 = time.perf_counter()
-        timed_out = False
-        try:
-            p = subprocess.run(cmd, cwd=work, env=env, stdin=subprocess.DEVNULL,
-                               capture_output=True, timeout=timeout)
-            out, err, rc = p.stdout, p.stderr, p.returncode
-        except subprocess.TimeoutExpired as e:
-            out, err, rc, timed_out = e.stdout or b"", e.stderr or b"", None, True
+        rc, timed_out, why = _run_bounded(cmd, work, env, timeout, work / "stdout.bin", work / "stderr.bin")
         duration = time.perf_counter() - t0
+        with open(work / "stdout.bin", "rb") as f:
+            out = f.read(min(MAX_OUTPUT, os.fstat(f.fileno()).st_size))
+        with open(work / "stderr.bin", "rb") as f:
+            err = f.read(1 << 20)
         cov = None
         if coverage and cov_file.is_file():
             cov = Coverage.from_bytes(cov_file.read_bytes())
 
-    stdout = _decode(out)
+    stdout, stderr = _decode(out), _decode(err)
     errors = classify(stdout)
-    accepted = not timed_out and rc == 0 and not errors
-    return OracleResult(tool.lower(), tuple(args), dname, stdout, _decode(err), rc, timed_out,
-                        duration, accepted, errors, cov, out)
+    oc, fault = outcome(stdout, stderr, rc, timed_out, errors, why)
+    return OracleResult(tool.lower(), tuple(args), dname, stdout, stderr, rc, timed_out,
+                        duration, oc == "accept", errors, cov, out, oc, fault)
 
 
 def _as_job(j: Job | tuple) -> Job:
