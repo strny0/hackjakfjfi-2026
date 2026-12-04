@@ -21,6 +21,10 @@ SPECTRUM_WIDTH_MAP_WORDS = 160
 SPECTRUM_WIDTH_MAP_BYTES = SPECTRUM_WIDTH_MAP_WORDS * 2
 SPECTRUM_HEADER_BYTES = SPECTRUM_WIDTH_MAP_BYTES + 2  # 320 + 2 = 322
 SPECTRUM_HIGH_GAIN_CHANNELS = 256
+# Bin widths in keV/um (hawk2.ksy channel.bin_width_kev_um). Low gain 1.5 is 'consistent'
+# (instrument Q-table text), not oracle-confirmed; SPECT2's t-table labels are the channel index.
+HIGH_GAIN_BIN_WIDTH_KEV_UM = 0.1
+LOW_GAIN_BIN_WIDTH_KEV_UM = 1.5
 SPECTRUM_LOW_GAIN_CHANNELS = 1024
 SPECTRUM_TOTAL_CHANNELS = SPECTRUM_HIGH_GAIN_CHANNELS + SPECTRUM_LOW_GAIN_CHANNELS  # 1280
 
@@ -130,7 +134,7 @@ class Spectrum:
 
     @property
     def low_gain(self) -> tuple[int, ...]:
-        """Channels 256..1279 (1.0 keV/um per channel from 0)."""
+        """Channels 256..1279 (1.5 keV/um per channel from 0)."""
         return self.channels[SPECTRUM_HIGH_GAIN_CHANNELS:]
 
     def channel_code(self, index: int) -> int:
@@ -150,14 +154,16 @@ class Spectrum:
         if not 0 <= index < SPECTRUM_TOTAL_CHANNELS:
             raise IndexError(f"channel index out of range: {index}")
         if index < SPECTRUM_HIGH_GAIN_CHANNELS:
-            return index * 0.1
-        return float(index - SPECTRUM_HIGH_GAIN_CHANNELS)
+            return index * HIGH_GAIN_BIN_WIDTH_KEV_UM
+        return (index - SPECTRUM_HIGH_GAIN_CHANNELS) * LOW_GAIN_BIN_WIDTH_KEV_UM
 
     @staticmethod
     def channel_bin_width_kev_um(index: int) -> float:
         if not 0 <= index < SPECTRUM_TOTAL_CHANNELS:
             raise IndexError(f"channel index out of range: {index}")
-        return 0.1 if index < SPECTRUM_HIGH_GAIN_CHANNELS else 1.0
+        if index < SPECTRUM_HIGH_GAIN_CHANNELS:
+            return HIGH_GAIN_BIN_WIDTH_KEV_UM
+        return LOW_GAIN_BIN_WIDTH_KEV_UM
 
 
 LongPayload = Union[Bod, Pstr, MinuteHeader, Spectrum]

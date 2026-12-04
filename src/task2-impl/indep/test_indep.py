@@ -296,9 +296,10 @@ def test_synthetic_all_short_item_tags_and_channel_helpers() -> None:
     assert Spectrum.channel_y_low_kev_um(0) == 0.0
     assert Spectrum.channel_y_low_kev_um(100) == pytest.approx(10.0)
     assert Spectrum.channel_y_low_kev_um(256) == 0.0
-    assert Spectrum.channel_y_low_kev_um(385) == 129.0
+    assert Spectrum.channel_y_low_kev_um(385) == 193.5
+    assert Spectrum.channel_y_low_kev_um(1279) == 1534.5
     assert Spectrum.channel_bin_width_kev_um(0) == 0.1
-    assert Spectrum.channel_bin_width_kev_um(256) == 1.0
+    assert Spectrum.channel_bin_width_kev_um(256) == 1.5
 
 
 def test_synthetic_spectrum_all_width_codes() -> None:
