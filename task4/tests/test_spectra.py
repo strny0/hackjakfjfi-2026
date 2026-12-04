@@ -20,17 +20,39 @@ def _gauss(e0, area, rel=0.07):
     return area * 3.0 * np.exp(-0.5 * ((E - e0) / s) ** 2) / (s * np.sqrt(2 * np.pi))
 
 
+# Natural series lines (keV, counts per point) for the realistic background model.
+_K40 = [(1460.8, 400)]
+_U238 = [(295.2, 130), (351.9, 250), (609.3, 300), (1120.3, 90), (1238.1, 40), (1764.5, 60)]
+_TH232 = [(238.6, 400), (583.2, 150), (911.2, 120), (969.0, 70), (2614.5, 60)]
+
+
+def _natural(k=1.0, u=1.0, th=1.0):
+    """Falling continuum + K-40, U-238 and Th-232 series lines, scaled per series."""
+    cont = (150 * np.exp(-E / 350) + 15 * np.exp(-E / 1500)) * (k + u + th) / 3
+    for lines, a in ((_K40, k), (_U238, u), (_TH232, th)):
+        for e, area in lines:
+            cont = cont + _gauss(e, a * area)
+    return cont
+
+
 def _background():
-    """Smooth falling continuum + natural K-40 and Tl-208 lines (expected counts)."""
-    return 150 * np.exp(-E / 350) + 15 * np.exp(-E / 1500) + _gauss(1460.8, 400) + _gauss(2614.5, 60)
+    """Uniform natural background (expected counts per channel)."""
+    return _natural()
 
 
-def _survey(extra: dict, n=14, seed=1):
-    """Poisson survey; `extra` maps (iy, ix) -> (expected spectrum, H10 factor)."""
+def _survey(extra: dict, n=14, seed=1, natural=None):
+    """Poisson survey; `extra` maps (iy, ix) -> (expected spectrum, H10 factor).
+
+    `natural` optionally gives an (n, n, 3) array of K/U/Th scale factors per point
+    (H10 then follows the natural content).
+    """
     rng = np.random.default_rng(seed)
-    bg = _background()
     h10 = 1e-7 * (1 + 0.05 * rng.standard_normal((n, n)))
-    lam = np.broadcast_to(bg, (n, n, 1024)).copy()
+    if natural is None:
+        lam = np.broadcast_to(_background(), (n, n, 1024)).copy()
+    else:
+        lam = np.stack([[_natural(*natural[iy, ix]) for ix in range(n)] for iy in range(n)])
+        h10 *= natural.mean(-1)
     for (iy, ix), (spec, hf) in extra.items():
         lam[iy, ix] += spec
         h10[iy, ix] *= hf
@@ -39,10 +61,34 @@ def _survey(extra: dict, n=14, seed=1):
                   e_lo=3.0 * np.arange(1024))
 
 
+def _source(lines):
+    """Man-made source: photopeaks, Compton continua up to each edge, backscatter bumps."""
+    spec = np.zeros_like(E)
+    for e, area in lines:
+        back = e / (1 + 2 * e / 511)
+        compton = np.where(E < e - back, area / 300 * 662 / max(e, 1), 0.0)
+        spec += _gauss(e, area) + np.convolve(compton, np.ones(9) / 9, mode="same")
+        spec += 0.1 * area * np.exp(-0.5 * ((E - back) / (2 * fwhm_kev(back, 0.07))) ** 2) \
+            * 3 / (2 * fwhm_kev(back, 0.07) * np.sqrt(2 * np.pi))
+    return spec
+
+
 def _cs137(area=40000):
     """Cs-137 photopeak plus a Compton continuum ending at the 477 keV edge."""
-    compton = np.where(E < 477, area / 300, 0.0)
-    return _gauss(661.7, area) + np.convolve(compton, np.ones(9) / 9, mode="same")
+    return _source([(661.7, area)])
+
+
+def _natural_field(n, seed, patch=2.0):
+    """Smoothly varying K/U/Th factors (0.7-1.3) plus a natural-rich patch (H10 hot)."""
+    rng = np.random.default_rng(100 + seed)
+    yy, xx = np.mgrid[:n, :n] / n
+    f = np.empty((n, n, 3))
+    for i in range(3):
+        a, b = rng.uniform(0, 2 * np.pi, 2)
+        f[..., i] = 1 + 0.3 * np.sin(2 * np.pi * xx + a) * np.cos(2 * np.pi * yy + b)
+    cy, cx = rng.integers(3, n - 3, 2)
+    f[cy - 2:cy + 2, cx - 2:cx + 2] *= patch
+    return f
 
 
 def test_fwhm_662():
@@ -113,6 +159,80 @@ def test_weak_local_source_found(tmp_path):
     assert res["Co-60"]["present"] is True
     assert res["Co-60"]["hot_set"] != "global"
     assert res["Cs-137"]["present"] is True
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_background_only_all_absent(tmp_path, seed):
+    """Natural background only, varying K/U/Th content and a natural-rich hot patch:
+    every candidate absent in every hot set (no false 'present' from any-passes)."""
+    cfg = _cfg(tmp_path)
+    res = run_l2(_survey({}, n=20, seed=seed, natural=_natural_field(20, seed)), cfg)
+    for name, r in res.items():
+        assert r["present"] is False, (name, r["by_hot_set"])
+        assert set(r["by_hot_set"]) == {"global", "local"}
+        for b in r["by_hot_set"].values():  # the calibrated peak test alone rejects it
+            assert b["checks"]["fit"] is False, (name, b)
+            assert b["control_max_z"] < b["threshold"] + 1e-9
+
+
+def test_strong_cs_continuum_does_not_fake_lines(tmp_path):
+    """High-statistics Cs-137 field with a broad scattered hump centred on 122 keV:
+    Co-57 and Ir-192 must be rejected by a peak-shape test (calibrated fit or width),
+    not only by the side-band or centroid checks."""
+    cfg = _cfg(tmp_path)
+    cs = _cs137(2_000_000) + 40000 * np.exp(-0.5 * ((E - 120) / 45) ** 2)
+    extra = {(iy, ix): (cs / (1 + (iy - 7) ** 2 + (ix - 7) ** 2), 30.0)
+             for iy in range(4, 11) for ix in range(4, 11)}
+    res = run_l2(_survey(extra), cfg)
+    assert res["Cs-137"]["present"] is True
+    for name in ("Co-57", "Ir-192", "Co-60"):
+        assert res[name]["present"] is False
+        for b in res[name]["by_hot_set"].values():
+            assert not (b["checks"]["fit"] and b["checks"]["width"]), (name, b)
+
+
+def _co57(area):
+    return _source([(122.1, area), (136.5, area * 10.7 / 85.6)])
+
+
+def _ir192(area):
+    return _source([(316.5, area), (468.1, area * 47.8 / 82.9),
+                    (308.5, area * 30.0 / 82.9), (296.0, area * 28.7 / 82.9)])
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_weak_co57_found(tmp_path, seed):
+    """Weak Co-57 spot next to a strong Cs-137 source on varying natural background."""
+    cfg = _cfg(tmp_path)
+    extra = {(iy, ix): (_co57(400), 1.5) for iy in (3, 4, 5) for ix in (3, 4, 5)}
+    extra.update({(14, 14): (_cs137(), 50.0), (14, 15): (_cs137(), 50.0)})
+    res = run_l2(_survey(extra, n=20, seed=seed, natural=_natural_field(20, seed, 1.0)), cfg)
+    assert res["Co-57"]["present"] is True, res["Co-57"]["by_hot_set"]
+    assert res["Cs-137"]["present"] is True
+    assert res["Ir-192"]["present"] is False and res["Co-60"]["present"] is False
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_weak_ir192_found(tmp_path, seed):
+    """Weak Ir-192 spot (lines among Pb-214 295/352) next to a strong Cs-137 source;
+    its 140 keV backscatter must not be called Co-57."""
+    cfg = _cfg(tmp_path)
+    extra = {(iy, ix): (_ir192(500), 1.5) for iy in (3, 4, 5) for ix in (3, 4, 5)}
+    extra.update({(14, 14): (_cs137(), 50.0), (14, 15): (_cs137(), 50.0)})
+    res = run_l2(_survey(extra, n=20, seed=seed, natural=_natural_field(20, seed, 1.0)), cfg)
+    assert res["Ir-192"]["present"] is True, res["Ir-192"]["by_hot_set"]
+    assert res["Cs-137"]["present"] is True
+    assert res["Co-57"]["present"] is False and res["Co-60"]["present"] is False
+
+
+def test_constant_h10_falls_back(tmp_path):
+    """No H10 spread: no exception, outputs written, nothing present."""
+    cfg = _cfg(tmp_path)
+    survey = _survey({})
+    survey.h10[:] = 1e-7
+    res = run_l2(survey, cfg)
+    assert not any(r["present"] for r in res.values())
+    assert (cfg.out_dir / "nuclides.md").exists() and (cfg.out_dir / "summary_spectrum.png").exists()
 
 
 def test_force_overrides(tmp_path):

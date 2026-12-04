@@ -30,6 +30,7 @@ class Config:
     significance_sigma: float = 5.0
     hot_percentile: float = 90.0   # L2 global hot set: H10 >= this percentile
     cold_percentile: float = 50.0  # L2 cold (background) set: H10 <= this percentile
+    local_smoothing_m: float = 1.0  # L2 per-nuclide hot set: Gaussian sigma of the map, metres
     nuclides: dict[str, list[float]] = field(default_factory=_default_nuclides)
     force: dict[str, bool] = field(default_factory=dict)
     hotspot_threshold_uSv_h: float = 1.0
