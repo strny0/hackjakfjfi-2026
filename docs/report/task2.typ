@@ -17,7 +17,9 @@
 
 Problems that the data hides, found while parsing:
 - *The E/W flag is stuck on W.* Read literally, the track starts in the Atlantic; corrected, it starts at 6.2° E near Düsseldorf.
-- *Outside the storm the dose rate does not follow altitude.* It is about 0.1 µGy/h at 11 km and on the ground alike; at cruise we would expect a few µGy/h. The data may be synthetic or rescaled.
+- *The flight log looks synthetic.* Outside the storm the dose rate is about 0.1 µGy/h at 11 km and on the ground alike. The PARMA model (the code behind EXPACS) gives 2.5 µGy/h and 6.8 µSv/h at cruise, 15× and 37× more, and the count rate does not follow altitude either, so no unit misreading explains it. The storm also starts 8 min before any neutron monitor sees GLE 69 and ends by 07:55, while the Nain monitor about 170 km away still reads +98 %. The track speed reaches about 2400 km/h.
+- *`task1` is not the vendor tool's output for `E0001011.200`.* We ran HWK2DAT and SPECT2 under the emu2 DOS emulator. The binary is 390 ground records dated 01JAN00 with no GPS fix, and its firmware line reads `Hawk2 2.11 15Aug05`, seven months after the flight; `task1` reads `2.10 15Aug04`. A decoder must be checked against the vendor tools' output, not against `task1`.
+- *"Local Time" is UTC*, within ±2 min, by cross-correlation with neutron monitors.
 - *Mean quality factor $overline(Q) approx 21$ at the peak* (1.1 before it). That is too high for solar protons and may be an injected fault.
 - *Units switch mid-file* (nSv → µSv), and 46 rows have no GPS fix.
 
@@ -28,17 +30,16 @@ Problems that the data hides, found while parsing:
 *Competition.* Medium. 4 of the 15 teams in the survey declared this task, more than we expected. With AI, reverse engineering and a DOS emulator are within reach of any team, so we do not count on the barrier thinning the field.
 
 *Edge.* Any team's AI can write a decoder that runs. The edge is proof that it is right:
-- First open HAWK decoder, validated against the vendor tools' numbers within tolerance, with the comparison shown.
+- First open HAWK decoder, validated against the vendor tools' numbers within tolerance, with the comparison shown. We already run both DOS tools headless and have their per-record values and per-minute spectra as a reference (`docs/research/2/validation.md`); exact checks include counts per minute = Σ high-gain = Σ low-gain.
 - Custom lineal-energy bins and $y d(y)$ spectra per flight phase, which the mentor named as the missing capability.
 - A data-quality report that catches the stuck E/W flag, the altitude mismatch and the $overline(Q)$ anomaly before anyone presents them as physics.
 
 *Questions for the mentor.*
-+ Is the data synthetic or rescaled? Dose does not follow altitude.
-+ Is "Local Time" UTC?
++ Is the flight log synthetic? Dose is 15–37× below the PARMA model at cruise, and the storm ends while neutron monitors still read +98 %.
 + Is $overline(Q) approx 21$ during the storm real or an injected fault?
 + Is any documentation of the binary record layout available? We have decoded the framing of the first 177 records.
-+ If the DOS tools cannot be run, can subtask 4 be scored from our own decoder instead?
-+ Should the bonus file `D2103241.243` share the decoder, or is it a different format?
++ The low-gain MCA bin width: SPECT2's two output formats say 1.0 and 1.5 keV/µm. Which is right?
++ The bonus file `D2103241.243` is an older v1 format that both vendor tools refuse. Is there any documentation for it?
 
 == Key sources
 - Matthiä et al. 2009, aircrew dose during GLE 69: #doi("10.1029/2009JA014125", "10.1029/2009JA014125")

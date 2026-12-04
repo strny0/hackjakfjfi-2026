@@ -47,7 +47,7 @@ The field is close to even, so counts alone move our odds only between about 12 
 == Current leaning (not a decision)
 *Keep Task 4 and Task 2 open; decide Saturday morning.*
 - Task 4 has the strongest edge AI cannot copy. The mentor's open question is whether AR works for a non-expert; answering it needs people on site and a measured error in metres, and a properly tested negative result is accepted. It will be the most crowded task, and the field test must happen in Saturday daylight.
-- Task 2's edge is proof: a decoder whose numbers match the vendor tools within tolerance, plus custom lineal-energy bins that the mentor says nobody has. Any team's AI can write a decoder; few will show that it is right. We already have the log parsed and the framing of the binary records.
+- Task 2's edge is proof: a decoder whose numbers match the vendor tools within tolerance, plus custom lineal-energy bins that the mentor says nobody has. Any team's AI can write a decoder; few will show that it is right. We already run both vendor DOS tools headless (emu2) and have their output as a reference, plus the log parsed and the framing of the binary records.
 - Task 1 lacks a reference to prove the layer order against, and Task 3 is the easiest to automate fully, so solutions will look alike.
 
 One finding per task that window-level analysis misses. Assume AI-assisted teams find them too; they are table stakes, not an edge:
@@ -55,9 +55,9 @@ One finding per task that window-level analysis misses. Assume AI-assisted teams
   columns: (auto, 1fr),
   stroke: (x, y) => (bottom: 0.3pt + rule-c), inset: (x: 5pt, y: 5pt),
   [1], [Ar K from air sits on Ag L (2.96 vs 2.98 keV): an Ag map built from a window is partly an air map. The painting also carries Ag and Au, likely metal leaf.],
-  [2], [The E/W flag is stuck on W, so the flight really starts near Düsseldorf. Dose does not follow altitude, so the data may be synthetic.],
+  [2], [The E/W flag is stuck on W, so the flight really starts near Düsseldorf. Dose is 15–37× below the PARMA model at cruise and the storm ends while neutron monitors still read +98 %, so the flight log looks synthetic; `task1` is an edited file, not the vendor tool's output.],
   [3], [Every sCT is missing 38–62 axial slices. Without a coverage mask, MAE ranks cropping, not image quality.],
-  [4], [The 100 µSv/h isoline does not exist, and Ir-192 and Co-57 windows light up only from Cs-137 scatter.],
+  [4], [The 100 µSv/h isoline does not exist, and Ir-192 and Co-57 windows light up only from Cs-137 scatter. All counts are multiples of 6, so $sqrt(N)$ understates the noise 2.4×.],
 )
 
 == Ask the organisers before committing
