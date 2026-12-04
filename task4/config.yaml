@@ -1,0 +1,7 @@
+name: hackathon
+input: ../assignments/4/Dataset.zip
+out_dir: results
+sites:
+  original: {}
+  ntk: {lat: 50.10395, lon: 14.39030, rotation_deg: 0}
+default_site: original
