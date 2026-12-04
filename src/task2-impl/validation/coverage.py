@@ -10,8 +10,9 @@ regenerated on demand (WORKPLAN "Disk budget"). Ops (all JSON-serialisable lists
 - ``["trunc", n]``                keep the first n bytes
 - ``["set", off, "hex"]``         overwrite bytes at off
 - ``["splice", off, n, "hex"]``   replace n bytes at off by the given bytes
-- ``["spectrum", off, code, v]``  replace the long record at off by a 1a record whose 1280 channels all have
-                                  width code ``code`` and value ``v`` (len and checksum recomputed)
+- ``["spectrum", off, code, v, n]``  replace the long record at off by a 1a record whose first n channels
+                                  (default all 1280) have width code ``code`` and value ``v``, the rest
+                                  code 0 (len and checksum recomputed)
 - ``["flip", rng_seed, count]``   xor ``count`` random bytes (Python ``random.Random(rng_seed)``) with 1..255
 
 Usage::
@@ -58,11 +59,14 @@ def _checksum(rec: bytes | bytearray) -> int:
     return (sum(rec) - sum(rec[5:7])) & 0xFFFF
 
 
-def build_spectrum(header: bytes, code: int, value: int) -> bytes:
-    """A 1a record with every channel at width ``code`` (0..3) holding ``value``; header = first 3 bytes."""
-    width = (sum(code << (14 - 2 * k) for k in range(8))).to_bytes(2, "little") * 160
+def build_spectrum(header: bytes, code: int, value: int, n: int = 1280) -> bytes:
+    """A 1a record whose first ``n`` channels have width ``code`` (0..3) holding ``value`` and the rest
+    code 0; header = the first 3 bytes (tag, run_id, seq)."""
+    codes = [code] * n + [0] * (1280 - n)
+    width = b"".join(sum(c << (14 - 2 * k) for k, c in enumerate(codes[8 * j:8 * j + 8])).to_bytes(2, "little")
+                     for j in range(160))
     size = (0, 1, 2, 4)[code]
-    values = (value & ((1 << (8 * size)) - 1)).to_bytes(size, "little") * 1280 if size else b""
+    values = (value & ((1 << (8 * size)) - 1)).to_bytes(size, "little") * n if size else b""
     payload = width + len(values).to_bytes(2, "little") + values
     rec = bytearray(header[:3] + (7 + len(payload)).to_bytes(2, "little") + b"\0\0" + payload)
     rec[5:7] = _checksum(rec).to_bytes(2, "little")
@@ -83,7 +87,7 @@ def materialise(r: Recipe) -> bytes:
         elif k == "spectrum":
             off = op[1]
             n = int.from_bytes(data[off + 3:off + 5], "little")
-            data[off:off + n] = build_spectrum(bytes(data[off:off + 3]), op[2], op[3])
+            data[off:off + n] = build_spectrum(bytes(data[off:off + 3]), *op[2:])
         elif k == "flip":
             rng = random.Random(op[1])
             for _ in range(op[2]):
@@ -187,9 +191,11 @@ def grow_cases(seed: str = "E1906211.222", flips: int = 64) -> list[Case]:
     for t in (0xEA, 0x6A, 0x6B):
         o = first[t][0]
         both(f"empty pstr in {t:02x} at {o}", Recipe(seed, (("set", o + 7, "00"),)))
-    # spectra: every channel at width code c (code 3 in high gain; len 5449 > the 5446-byte buffer)
+    # spectra: every channel at width code c (code 3: len 5449 > the 5446-byte buffer), and code 3 in
+    # the first 8 channels only (high gain, record fits)
     for c, v in ((0, 0), (1, 7), (2, 300), (3, 70000)):
         both(f"1a at {sp1a} all channels code {c}", Recipe(seed, (("spectrum", sp1a, c, v),)))
+    both(f"1a at {sp1a} channels 0-7 code 3", Recipe(seed, (("spectrum", sp1a, 3, 70000, 8),)))
     # month names in the minute header date (offset of the date pstr: 7 + 1 + 10 + 2 + 1 + 8 + 1 + 2)
     first5 = m5a[0]
     for mon in ("FEB", "MAR", "APR", "MAY", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC", "XYZ"):

@@ -156,3 +156,8 @@ def test_measure_small_set():
     assert not rep["abnormal"]
     loop = {b["addr"]: b for b in h["record_loop"]["branch_list"]}
     assert loop["0x0a8e"]["first_not_taken"] == "cut"   # EOF right after a tag: only the truncated input
+
+
+def test_build_spectrum_partial():
+    rec = C.build_spectrum(b"\x1a\x81\x05", 3, 70000, 8)
+    assert len(rec) == 329 + 32 and _decode_spectrum(rec) == [70000] * 8 + [0] * 1272

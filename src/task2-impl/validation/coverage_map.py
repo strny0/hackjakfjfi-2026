@@ -55,12 +55,11 @@ def _loop(eof0, eof_tag, short, eof_hdr, dispatch, eod, stop):
     return b
 
 
-_CLAMP = ("record len > 5446: only 5446 bytes are read (the rest is then read as the next record)",
-          "gap", "hawk2.ksy spectrum has no maximum record length; widest possible 1a record is 5449 B")
+_CLAMP_REF = "hawk2.ksy spectrum has no maximum record length; widest possible 1a record is 5449 B"
 
 
-def _spectrum(clamp, hi, hi_end, lo, lo_end):
-    b = {clamp: ("record len <= 5446 (fits the read buffer)",) + _CLAMP[1:]}
+def _spectrum(clamp, hi, hi_end, lo, lo_end, over):
+    b = {clamp: (f"record len <= 5446 (fits the read buffer); else {over}", "gap", _CLAMP_REF)}
     for (a1, a2, a3), gain, end, n in ((hi, "high", hi_end, 255), (lo, "low", lo_end, 1023)):
         b[a1] = (f"{gain}-gain channel width code != 0", "spec", "hawk2.ksy channel.code / value")
         b[a2] = (f"{gain}-gain channel width code != 1", "spec", "hawk2.ksy channel.code / value")
@@ -101,7 +100,8 @@ MAP: dict[str, dict] = {
             0x07a8: ("tag != 0x9a: label [DOSEQ2]", "spec", "hawk2.ksy short_item doc (labels; nothing printed)"),
         }),
         R("spectrum_1a", "handler", 0x07d8, 0x0a2a, 194, _spectrum(
-            0x07e4, (0x087b, 0x0894, 0x08b6), 0x0912, (0x0988, 0x09a1, 0x09c3), 0x0a1f)),
+            0x07e4, (0x087b, 0x0894, 0x08b6), 0x0912, (0x0988, 0x09a1, 0x09c3), 0x0a1f,
+            "5446 bytes are decoded and the rest is framed as the next record")),
         R("read_block", "io", 0x0f10, 0x0f32, 17, {}),
         R("open_file", "io", 0x0d3c, 0x0e54, 115, {
             0x0d62: ("exactly one argument", "tool", "command line ('Need to include data file name')"),
@@ -144,7 +144,8 @@ MAP: dict[str, dict] = {
         R("skip_text", "handler", 0x0f42, 0x0f64, 15, {}),
         R("skip_short", "handler", 0x0f64, 0x0f84, 16, {}),
         R("spectrum_1a", "handler", 0x0f84, 0x1292, 257, {**_spectrum(
-            0x0f90, (0x104c, 0x1065, 0x1087), 0x10e3, (0x1159, 0x1172, 0x1194), 0x11f0),
+            0x0f90, (0x104c, 0x1065, 0x1087), 0x10e3, (0x1159, 0x1172, 0x1194), 0x11f0,
+            "the minute is not accumulated and framing continues after the whole record"),
             0x11fa: ("the preceding minute header was in the window: accumulate", "tool", "SPECT2 time window"),
             0x1248: ("low-gain accumulate index != 1023", "tool", "accumulation loop over the decoded spectrum"),
             0x128a: ("high-gain accumulate index != 255", "tool", "accumulation loop over the decoded spectrum")}),
