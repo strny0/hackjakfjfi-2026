@@ -130,3 +130,26 @@ Citation numbers [n] refer to `papers/README.md`. "(obs)" means we checked it di
 - Pileup is negligible at flight rates [12].
 
 **Judges will check:** agreement with vendor D and H within a few percent, unit tests against Task 4 numbers, and clear documentation of the decoding.
+
+## Format search (2026-12-04): is the HAWK binary layout documented anywhere?
+
+No public specification was found. Searched:
+- Kaitai Struct: `kaitai-io/kaitai_struct_formats` and `kaitai-io/kaitai_struct`, issues and PRs for TEPC, HAWK, dosimeter, Far West, radiation, MCA. No hits.
+- ImHex-Patterns, SandiaLabs SpecUtils (cloned and grepped), lbl-anp/becquerel, the libmagic database, PRONOM and the Archive Team wiki. No hits.
+- GitHub code search for `HawkData`, `HWK2DAT`, `hawk2.tab`, `REM500` and "Far West Technology". No hits. The search was cut off by the API rate limit.
+
+What turned up:
+- **[ODZ-UJF-AV-CR/HAWK_TEPC](https://github.com/ODZ-UJF-AV-CR/HAWK_TEPC)** is the dosimetry department of the Nuclear Physics Institute, Czech Academy of Sciences, probably the mentor's lab. It has Cs-137, Cm-244 and Cf-252 calibration scripts from 2023, no license, and no issues. They parse the **text** output of `SPECT2.EXE` (`*.SP2`), not the binary.
+  - The parser gives the spectrum layout:
+    - a high-gain MCA of 256 channels at 0.1 keV/µm per channel;
+    - a low-gain MCA of 1024 channels at 1.5 keV/µm per channel;
+    - the two are joined as high channels 0–255 plus low channels from 18 onward.
+  - That join near 25.5–27 keV/µm is the "two-MCA joint". It suggests what to look for in the binary spectrum records: a 256-element array followed by a 1024-element array.
+  - Kákona's thesis (`ujf.cas.cz/.../kakona_thesis.pdf`) gives the datasheet as 256 / 1024 channels over 0–25.6 and 0–1024 keV/µm, which means 1.0 keV/µm per low-gain channel. That disagrees with the script's 1.5, so ask the mentor.
+- **The vendor tools are in `assignments/2/`.** `HWK2DAT.EXE` (33 kB) and `SPECT2.EXE` (18 kB) are MZ DOS executables.
+  - The "Runtime error" string with its digit table looks like a Turbo Pascal runtime (unverified).
+  - The strings include the record tags `[BOD  ]`, `[TEXT ]` and `[ EOD ]`, the message "Version 2.0 Data File Ok", and "This file is not version 2.0 data format".
+  - The vendor is Far West Technology. The Q table credits Tom Conroy and the REM500 table.
+  - The converter contains the parser itself, so decompiling it (Ghidra handles 16-bit real-mode x86) is the most direct route to the layout. Running it in DOSBox gives ground truth.
+  - (obs) Ask the mentor whether using the vendor EXE as a format reference is allowed for subtask 5 ("without the manufacturer's tools").
+- **Binary headers.** `E0001011.200` and `E1906211.222` start with `0a 68|81 00 19 00 …` followed by the time and date as length-prefixed strings. `D2103241.243` starts directly with `ea 66` and has no time/date preamble.
