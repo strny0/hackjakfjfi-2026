@@ -1,6 +1,6 @@
 # Task 2 status summary (sub-lead, iowin/t14)
 
-Updated: 2026-12-04 21:32 CEST, after merging A and B; B1 and E running; G waiting for Gemini quota.
+Updated: 2026-12-04 21:42 CEST, after merging B1; E and G running; B1 worker fixing the v2 bin width; C awaits the lead's go.
 
 ## Setup
 - WSL-native clone: `~/src/hackjakfjfi-2026` on iowin (WSL2 Fedora 43), branch `jakub-develop`, pushes to origin over HTTPS via gh.
@@ -14,10 +14,9 @@ Updated: 2026-12-04 21:32 CEST, after merging A and B; B1 and E running; G waiti
 | A: oracle harness + coverage | `t2-oracle` | (ended) | **merged** 21:20 (1a44c14) | |
 | E: level-5 coverage | `t2-oracle` | iowin `t1c` (t2-cov) | running since 21:22 | Fresh session; brief `~/src/t2-briefs/E.md`. |
 | B: v2 layout into Kaitai | `t2-spec` | (ended) | **merged** 21:27 (9a36db5) | Framing corrected: 7-byte long-record header with checksum; there is no break at byte 29054. |
-| B1: v1 layout (bonus) | `t2-spec-v1` | iowin `t1d` (t2-spec-v1) | running since 21:27 | Worktree `~/src/hackjakfjfi-2026-t2-spec-v1`. No direct oracle for v1. |
+| B1: v1 layout (bonus) | `t2-spec-v1` | iowin `t1d` | **merged** 21:40 (9dce970) | Follow-up on `t2-spec-fix` (same worker): low-gain bin width in `hawk2.ksy`, `get_ksc.sh` compiles hawk1, gitignore `build/`. |
 | C: reader/writer L1-3 | `t2-reader` | - | **A and B merged: waiting for the lead's go** | Lead: say GO C on t14's screen or edit this line. |
-| G: independent reader (L6) | `t2-indep` | iowin, agy Gemini 4 Neon | starts after the quota resets (~21:37) | Windows clone `C:\Users\jakub.strnad\source\personal\hackjakfjfi-2026-t2-indep`, sparse checkout hiding `hawk/`, `validation/`, `tests/`, status files and research notes. agy prompts for every command even in auto mode; the user approved `--dangerously-skip-permissions`. Gemini 5-h quota was 98 % used at 21:29. Status file `indep/STATUS.md`. |
-| D, F | - | - | waiting for C | |
+| G: independent reader (L6) | `t2-indep` | iowin `t1h`, agy Gemini 4 Neon | running since 21:34 | Windows clone `C:\Users\jakub.strnad\source\personal\hackjakfjfi-2026-t2-indep` (sparse checkout hides `hawk/`, `validation/`, `tests/`, status files, research notes). Runs with `--dangerously-skip-permissions` (user-approved). Status file `indep/STATUS.md`. |\n| D, F | - | - | waiting for C | |
 
 ## Merged into jakub-develop
 - **A** (`t2-oracle` @ 1a44c14), 21:20. Sub-lead check on a fresh /tmp worktree of origin/t2-oracle: `tools/build_emu2.sh` cloned and built emu2 + emu2-cov from GitHub; `pytest` 17 passed (15.0 s); with `EMU2=/nonexistent` 15 skipped, 2 passed; `cli golden` OK for all 3 files (E0001011: 390 records, HWK2DAT 105630 B, sha256 a0098950...; E1906211: 8 records; D2103241: rejected by HWK2DAT "This file is not version 2.0 data format" and by SPECT2, checked by hand); `.cache` 7.5 MB, `out` 1 MB. Re-ran pytest on the merge commit: 17 passed. Diff touches only stream-A-owned files.
@@ -29,6 +28,10 @@ Updated: 2026-12-04 21:32 CEST, after merging A and B; B1 and E running; G waiti
   - Worker-reported, not re-checked by the sub-lead: all 398 per-minute spectra equal SPECT2 output; 6 342 long-record checksums valid; low-gain width 1.0 keV/um (from the SPECT2 label code); D, gamma D, H, Q and the dead-time factor are stored as instrument text, so the 11 % D miss is the instrument's own calculation; the 4-s dose samples sum to D within 0.2 % (E1906211) and 1 % (E0001011 overall; per-minute scatter 0.37-1.59x unexplained).
   - B's checks ran from a scratch script that is not in the repo; level-1 tests of the spec are left to C.
   - Nit: `get_ksc.sh compile` writes to `build/ksy` by default, and `build/` is not gitignored.
+
+- **B1** (`t2-spec-v1` @ 9dce970), 21:40. Sub-lead check on a fresh /tmp worktree: ksc 0.11 (`--read-write`) compiled `hawk1.ksy`; D2103241.243 parsed with 326 867 of 326 867 B consumed, 10 689 records (389 spectrum records, tag `ba`), and `_write` gave a byte-identical file. Diff touches only B1's three files; no disassembly in RE_NOTES_v1. pytest on the merge commit: 17 passed.
+  - Worker-reported: no v1 oracle exists (both tools reject v1), so the top status in `hawk1.ksy` is *consistent*: 30 fields consistent, 1 unresolved. On a copy patched into v2 form, SPECT2 per-minute output equals the hawk1 decode in 389/389 minutes and HWK2DAT rows match in 389/389 full rows.
+  - **Finding against B's v2 spec:** both v2 files carry instrument text saying 1.5 keV/um steps, and their Q tables match ICRP-60 only for 1.5 (within 0.005); `hawk2.ksy` uses 1.0 from SPECT2's labels. The B1 worker is resolving this on `t2-spec-fix` before C starts.
 
 ## Coordination
 - The Windows checkout `C:\Users\jakub.strnad\source\personal\hackjakfjfi-2026` belongs to the iowin-stepan session (t16, branch `stepan-gsplat`). The sub-lead works only in the WSL clone and in the separate G clone; t16 was told so at 21:24.
