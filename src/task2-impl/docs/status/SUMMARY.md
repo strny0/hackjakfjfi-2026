@@ -1,6 +1,6 @@
 # Task 2 status summary (sub-lead, iowin/t14)
 
-Updated: 2026-12-04 22:03 CEST, after merging t2-spec-fix2. E worker on the oracle fix. C awaits the lead's go.
+Updated: 2026-12-04 22:12 CEST: lead said GO C; C started. E worker on the oracle fix.
 
 ## Setup
 - WSL-native clone: `~/src/hackjakfjfi-2026` on iowin (WSL2 Fedora 43), branch `jakub-develop`, pushes to origin over HTTPS via gh.
@@ -14,8 +14,8 @@ Updated: 2026-12-04 22:03 CEST, after merging t2-spec-fix2. E worker on the orac
 | A: oracle harness + coverage | `t2-oracle` | (ended) | **merged** 21:20 (1a44c14) | |
 | E: level-5 coverage | `t2-oracle` | iowin `t1c` | **merged** 21:58 (8eab23a); now on `t2-oracle-fix` | Follow-up: oracle counts emu2 'HALT instruction!' as accept; hangs must be bounded and reported. |
 | B: v2 layout into Kaitai | `t2-spec` | (ended) | **merged** 21:27 (9a36db5) | Framing corrected: 7-byte long-record header with checksum; there is no break at byte 29054. |
-| B1: v1 layout (bonus) | `t2-spec-v1` | iowin `t1d` | **merged** 21:40 (9dce970); spec fix **merged** 21:56 (f1201b4); spec fix 2 **merged** 22:03 (99150a4) | 5446 B spectrum-record limit documented (from E); G's `indep/` reader moved to 1.5 keV/um. Worker idle. |
-| C: reader/writer L1-3 | `t2-reader` | - | **all prerequisites merged: waiting for the lead's go** | Lead: say GO C on t14's screen or edit this line. The spec it builds on is now `bda43b9` or later. |
+| B1: v1 layout (bonus) | `t2-spec-v1` | iowin `t1d` | **merged** 21:40 (9dce970); spec fix **merged** 21:56 (f1201b4); spec fix 2 **merged** 22:03 (99150a4) | 5446 B spectrum-record limit documented (from E); G's `indep/` reader moved to 1.5 keV/um. Worker ended 22:12; spec worktrees removed. |
+| C: reader/writer L1-3 | `t2-reader` | iowin `t1j` (t2-reader) | running since 22:10 (lead GO at ~22:08) | From `jakub-develop` ed4610f. Brief `~/src/t2-briefs/C.md` (WORKPLAN has no C section, so the brief defines it): reader from ksc over both specs, writer for every record type and edge value, rendering for level 2, tests for levels 1-3 and a level-6 comparison with G's JSONL. Delivers in 4 stages; D and F start from the stage-3 merge. |
 | G: independent reader (L6) | `t2-indep` | (ended) | **merged** 21:50 (c860002) | Level-6 comparison against C's reader is pending until C exists; G's canonical JSONL format is in `indep/README.md`. |
 | D, F | - | - | waiting for C | |
 
