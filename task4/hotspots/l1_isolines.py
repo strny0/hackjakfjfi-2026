@@ -45,6 +45,13 @@ def contour_polygons(arr: np.ndarray, grid: Grid, level: float) -> MultiPolygon:
     return MultiPolygon(polys)
 
 
+def polygon_feature(mp: MultiPolygon, properties: dict) -> dict:
+    """GeoJSON Feature of an EPSG:3045 MultiPolygon in WGS84 lon/lat (RFC 7946 winding)."""
+    wgs = shapely.transform(mp, lambda xy: np.column_stack(to_wgs84(xy[:, 0], xy[:, 1])))
+    wgs = MultiPolygon([orient(p) for p in wgs.geoms])
+    return {"type": "Feature", "properties": properties, "geometry": mapping(wgs)}
+
+
 def smooth_nan(arr: np.ndarray, sigma: float) -> np.ndarray:
     """Gaussian smoothing that ignores NaN (normalised convolution); NaN stays NaN."""
     ok = np.isfinite(arr)
@@ -112,13 +119,8 @@ def run_l1(survey: Survey, cfg: Config) -> dict:
         (reached if has_r else not_reached).append(lvl)
         rows.append((lvl, has_r, has_s, pr.area, ps.area))
         if has_r:
-            wgs = shapely.transform(pr, lambda xy: np.column_stack(to_wgs84(xy[:, 0], xy[:, 1])))
-            wgs = MultiPolygon([orient(p) for p in wgs.geoms])  # RFC 7946 winding
-            features.append({
-                "type": "Feature",
-                "properties": {"level_uSv_h": lvl, "area_m2": round(pr.area, 2),
-                               "smoothed": False},
-                "geometry": mapping(wgs)})
+            features.append(polygon_feature(pr, {"level_uSv_h": lvl, "area_m2": round(pr.area, 2),
+                                                  "smoothed": False}))
     (out / "isolines_total.geojson").write_text(
         json.dumps({"type": "FeatureCollection", "features": features}))
 

@@ -39,6 +39,7 @@ class Config:
     default_site: str = "original"
     eye_height_m: float = 1.6
     synth: dict = field(default_factory=dict)
+    l3_smoothing_sigma_cells: float = 1.0  # L3 per-nuclide maps: Gaussian sigma, cells
     # Directory of the config file (set by load_config; used for data/ cache).
     base_dir: Path = Path(".")
 
