@@ -117,7 +117,7 @@ Example line:
 - `width_map`: array of 160 integers (`u2` LE, `spectrum.width_map`)
 - `len_values`: integer (`u2` LE, `spectrum.len_values` = `len - 7 - 322`)
 - `high_gain`: array of 256 integers — decoded `channel.instances.counts` for channel indices `0..255` (`is_high_gain == true`, `y_low_kev_um = index * 0.1`, `bin_width_kev_um = 0.1` keV/µm)
-- `low_gain`: array of 1024 integers — decoded `channel.instances.counts` for channel indices `256..1279` (`is_high_gain == false`, `y_low_kev_um = (index - 256) * 1.0`, `bin_width_kev_um = 1.0` keV/µm)
+- `low_gain`: array of 1024 integers — decoded `channel.instances.counts` for channel indices `256..1279` (`is_high_gain == false`, `y_low_kev_um = (index - 256) * 1.5`, `bin_width_kev_um = 1.5` keV/µm)
 
 ### Notes on Per-Minute Values and Spec `instances`
 

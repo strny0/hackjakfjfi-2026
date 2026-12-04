@@ -95,6 +95,8 @@ Total disk usage under `indep/out/`: 3,311,166 bytes (~3.16 MiB).
 
 ## Spec Ambiguities and Contradictions Observed (Not Modified by Stream G)
 
+> **Follow-up (2026-12-04).** Items 1–6 and 9 were addressed in `hawk2.ksy` / `RE_NOTES.md` by t2-spec-fix (bda43b9); items 7 and 8 are not spec errors. The line numbers below refer to the spec before that fix. The same fix changed the low-gain bin width from 1.0 to 1.5 keV/µm (`RE_NOTES.md` §3). `hawk2_indep.py` (`LOW_GAIN_BIN_WIDTH_KEV_UM`), its tests and README follow it since t2-spec-fix2.
+
 1. **`minute_header.unknown` values contradict `hawk2.ksy` and `RE_NOTES.md` on `E0001011.200`**:
    - `spec/hawk2.ksy` (line 163) and `spec/RE_NOTES.md` (line 146) state: `0x10fd in almost every minute; 0x0cc6 in the first, 0xf007 seen once.`
    - Actual values observed across the 391 `5a` records in `E0001011.200`: **10 distinct values** (`0x10fd` ×362, `0xf083` ×8, `0xf007` ×7, `0xf003` ×7, `0xf087` ×2, `0x0cc6` ×1 at minute 0, `0x000d` ×1 at minute 82, `0x0040` ×1 at minute 118, `0xfe00` ×1 at minute 127, `0x000e` ×1 at minute 147). So `0xf007` appears 7 times, not once, and 7 other distinct values appear in `E0001011.200`. (`E1906211.222` has only `0x0cc6` ×1 and `0x10fd` ×8.)

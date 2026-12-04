@@ -189,6 +189,8 @@ types:
     doc: |
       One minute of pulse-height counts (tag 0xba), same layout as v2's 0x1a record:
       channels 0..255 high gain (0.1 keV/um), channels 256..1279 low gain (1.0 keV/um).
+      The v2 tools' 5446-byte record limit (hawk2.ksy spectrum doc) applies to a patched
+      copy; the largest ba record here is 450 B.
     seq:
       - id: width_map
         type: u2
