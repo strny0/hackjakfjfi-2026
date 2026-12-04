@@ -62,7 +62,7 @@ Comparisons on the fully patched copy (BOD version byte added, `ba` → `1a`):
 - **SPECT2 `l` per minute** (start == end, 389 runs): hi[256] and lo[1024] equal the `hawk1.ksy` decode of that minute's `ba` record in **389 of 389** minutes.
 - **SPECT2 `l` and `t` over the whole file:** the accumulated hi and lo equal the sum of the 389 decoded spectra, and "Accumulated minutes" is 389.
 - **HWK2DAT rows:**
-  - `", " + time + ", " + date + ", " + elapsed + ", "` from `5a`, followed by the concatenated `6b`/`6a` texts of the minute, equals the printed row for 390 of 390 rows.
+  - `", " + time + ", " + date + ", " + elapsed + ", "` from `5a`, followed by the concatenated `6b`/`6a` texts of the minute, equals the printed row for 389 of 389 full rows, and the partial last row up to the appended text below.
   - The last row has "Ready to Close Data File" appended, as in v2.
 - **HWK2DAT TEXT:** the 168 `ea` records before the first `5a` equal the 168 `[TEXT ]` lines in order. `ea` records inside the data section are silent, as in v2.
 
@@ -93,7 +93,7 @@ The residual 0.005 is the 3-decimal rounding.
 
 - `5a` u2: different typical values from v2 (0x0eb2 against 0x10fd). The 0xf0xx values look like flag bits, but nothing in the file or the tools explains them.
 - Whether the pre-BOD run_id 0x66 and seq 0x67/0x68 really come from the previous run. Only one v1 file exists.
-- Short items: `aa` versus `9a`, as in v2, and the per-minute scatter of Σ samples / D: 0.25–1.42, median 0.72, at about 1.5 nGy/min.
+- Short items: `aa` versus `9a`, as in v2, and the per-minute scatter of Σ samples / D: 0.25–1.42, median 0.72, at a median D of 1.3 nGy/min (mean 7.5, max 62).
   - The meaning of raw = 0, which occurs 526 times. As 10^−15 Gy it is negligible.
 - `4a`, `3a` and `ff`: absent from the file. Their shapes are taken over from the v2 tools.
 - Whether a native v1 reader (one that accepts a 24-byte BOD) exists or handled the file differently: no v1 tool is available.

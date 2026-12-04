@@ -94,7 +94,7 @@ types:
           Dose of the sample in Gy is 10 ** log10_dose_gy (v2 formula, code 0x1480).
           Summed over the file: 2.960e-6 Gy against 2.933e-6 Gy from the minute D texts
           (ratio 1.009; E0001011 gives 1.009 with the same formula). Per minute the ratio
-          scatters 0.25..1.42 (median 0.72) at ~1.5 nGy/min, as on E0001011. Whether raw
+          scatters 0.25..1.42 (median 0.72) at a median D of 1.3 nGy/min, as on E0001011. Whether raw
           == 0 means zero dose or 1e-15 Gy is not determined (the difference is negligible).
         -status: consistent
         -evidence: corpus sum vs 6b D text; v2 code 0x1480
@@ -165,7 +165,7 @@ types:
         type: pstr
         doc: '"HHHH:MM:SS" since start of run'
         -status: consistent
-        -evidence: patch (HWK2DAT row column 3, 390 of 390 rows)
+        -evidence: patch (HWK2DAT row column 3, 390 of 390 rows incl. the partial last row)
       - id: unknown
         type: u2
         doc: |
