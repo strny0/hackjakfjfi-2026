@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import reduce
 
 import numpy as np
 
@@ -25,6 +26,20 @@ NATURAL_LINES: dict[str, float] = {
 }
 
 E_MID = CH_WIDTH_KEV * np.arange(N_CH) + CH_WIDTH_KEV / 2
+
+
+def count_quantum(spec: np.ndarray) -> float:
+    """Common step of the count values (1 for raw Poisson counts).
+
+    Simulated spectra may be Poisson counts scaled by an integer (the
+    hackathon data are all multiples of 6), so the variance is quantum x
+    counts, not counts.
+    """
+    v = np.asarray(spec)
+    v = v[np.isfinite(v) & (v > 0)]
+    if v.size == 0 or not np.all(v == np.round(v)):
+        return 1.0
+    return float(max(reduce(np.gcd, np.unique(v.astype(np.int64))), 1))
 
 
 @dataclass(frozen=True)
@@ -64,16 +79,18 @@ def _n(s: slice) -> int:
 
 
 def net_counts(spec: np.ndarray, e_kev: float, cfg: Config,
-               var: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+               var: np.ndarray | None = None, quantum: float = 1.0
+               ) -> tuple[np.ndarray, np.ndarray]:
     """Net peak counts and 1-sigma error, vectorised over leading axes.
 
     Continuum under the peak is a straight line through the mean per-channel
     counts of the two side windows (at their centres), summed over the peak
-    channels. `var` is the per-channel variance (default: Poisson, = spec);
+    channels. `var` is the per-channel variance (default: quantum x spec, i.e.
+    Poisson events each recorded as `quantum` counts, see `count_quantum`);
     pass it explicitly for derived spectra such as hot-minus-cold means.
     """
     spec = np.asarray(spec, dtype=float)
-    var = spec if var is None else np.asarray(var, dtype=float)
+    var = quantum * spec if var is None else np.asarray(var, dtype=float)
     sp = channel_slice(peak_window(e_kev, cfg))
     sl, sr = (channel_slice(w) for w in side_windows(e_kev, cfg))
     n_p, n_l, n_r = _n(sp), _n(sl), _n(sr)

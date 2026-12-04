@@ -235,6 +235,31 @@ def test_constant_h10_falls_back(tmp_path):
     assert (cfg.out_dir / "nuclides.md").exists() and (cfg.out_dir / "summary_spectrum.png").exists()
 
 
+def test_count_quantum_scales_significance(tmp_path, monkeypatch):
+    """Counts recorded as 6 x Poisson events: same verdicts and significances as the
+    raw Poisson survey; ignoring the quantum would inflate side-band z by sqrt(6)."""
+    import hotspots.l2_nuclides as l2
+    from hotspots.spectra import count_quantum
+    co57 = _source([(122.1, 400), (136.5, 50)])
+    extra = {(iy, ix): (co57, 1.5) for iy in (3, 4, 5) for ix in (3, 4, 5)}
+    extra.update({(14, 14): (_cs137(), 50.0), (14, 15): (_cs137(), 50.0)})
+    raw = _survey(extra, n=20, seed=2, natural=_natural_field(20, 2, 1.0))
+    six = Survey(grid=raw.grid, h10=raw.h10, spectra=6 * raw.spectra, e_lo=raw.e_lo)
+    assert count_quantum(six.spectra) == 6.0 and count_quantum(raw.spectra) == 1.0
+    r1 = run_l2(raw, _cfg(tmp_path / "a"))
+    r6 = run_l2(six, _cfg(tmp_path / "b"))
+    for name in r1:
+        assert r6[name]["present"] == r1[name]["present"], name
+        assert r6[name]["significance"] == pytest.approx(r1[name]["significance"], rel=1e-6)
+        assert r6[name]["sideband_sigma"] == pytest.approx(r1[name]["sideband_sigma"], rel=1e-6)
+    assert r6["Co-57"]["present"] and r6["Cs-137"]["present"]
+    monkeypatch.setattr(l2, "count_quantum", lambda spec: 1.0)
+    naive = run_l2(six, _cfg(tmp_path / "c"))
+    for name in ("Co-57", "Cs-137"):  # global set: no thinning involved
+        honest, wrong = (r[name]["by_hot_set"]["global"]["sideband_sigma"] for r in (r6, naive))
+        assert honest == pytest.approx(wrong / np.sqrt(6), rel=1e-6)
+
+
 def test_force_overrides(tmp_path):
     cfg = _cfg(tmp_path, force={"Co-60": True, "Cs-137": False})
     survey = _survey({(7, 7): (_cs137(), 50.0)})

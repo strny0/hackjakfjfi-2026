@@ -16,7 +16,7 @@ from .config import Config  # noqa: E402
 from .io import Survey  # noqa: E402
 from .io import N_CH, CH_WIDTH_KEV  # noqa: E402
 from .spectra import (E_MID, FIT_HALF_FWHM, NATURAL_LINES, compton_features,  # noqa: E402
-                      fit_peak, fwhm_kev, net_counts, peak_amplitude, peak_window,
+                      count_quantum, fit_peak, fwhm_kev, net_counts, peak_amplitude, peak_window,
                       resolved_neighbours, side_windows)
 
 log = logging.getLogger(__name__)
@@ -76,11 +76,16 @@ def _control_threshold(diff, var, controls: np.ndarray, cfg: Config
     return max(cfg.significance_sigma, float(z[i])), float(z[i]), float(controls[i])
 
 
-def _diff(spec: np.ndarray, hot: np.ndarray, cold: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Mean(hot) - mean(cold) per point, and its Poisson variance per channel."""
+def _diff(spec: np.ndarray, hot: np.ndarray, cold: np.ndarray,
+          quantum: float) -> tuple[np.ndarray, np.ndarray]:
+    """Mean(hot) - mean(cold) per point, and its variance per channel.
+
+    Each detected event is recorded as `quantum` counts, so var = quantum x counts.
+    """
     nh, nc = int(hot.sum()), int(cold.sum())
     sh, sc = spec[hot].sum(0, dtype=float), spec[cold].sum(0, dtype=float)
-    var = np.maximum(sh / nh**2 + sc / nc**2, 1 / nh**2 + 1 / nc**2)  # floor: 1 count
+    var = quantum * np.maximum(sh / nh**2 + sc / nc**2,  # floor: one event = quantum counts
+                               quantum * (1 / nh**2 + 1 / nc**2))
     return sh / nh - sc / nc, var
 
 
@@ -142,16 +147,20 @@ def run_l2(survey: Survey, cfg: Config) -> dict[str, dict]:
         # (difference = 0); the per-nuclide local sets still run.
         log.warning("H10 has no spread; global hot set = cold set = all points")
         hot, cold = valid.copy(), valid.copy()
-    g_diff, g_var = _diff(spec, hot, cold)
+    quantum = count_quantum(spec[valid])
+    if quantum != 1.0:
+        log.info("counts are multiples of %g: variance = %g x counts", quantum, quantum)
+    g_diff, g_var = _diff(spec, hot, cold, quantum)
     controls = control_energies(cfg)
     g = survey.grid
     sigma_cells = (cfg.local_smoothing_m / g.dy, cfg.local_smoothing_m / g.dx)
 
     # Split-sample (binomial thinning): half A selects per-nuclide hot points,
     # the independent half B tests them, so selecting on noise cannot bias the test.
-    counts = np.where(valid[..., None], np.rint(np.nan_to_num(spec)), 0).astype(np.int64)
-    half_a = np.random.default_rng(SPLIT_SEED).binomial(counts, 0.5)
-    half_b = counts - half_a
+    # Thin the events (counts / quantum), not the recorded counts.
+    events = np.where(valid[..., None], np.rint(np.nan_to_num(spec) / quantum), 0).astype(np.int64)
+    half_a = np.random.default_rng(SPLIT_SEED).binomial(events, 0.5)
+    half_a, half_b = quantum * half_a, quantum * (events - half_a)
 
     results: dict[str, dict] = {}
     for name, lines in cfg.nuclides.items():
@@ -159,7 +168,7 @@ def run_l2(survey: Survey, cfg: Config) -> dict[str, dict]:
         loc = _local_hot(peak_amplitude(half_a, lines[0], cfg), valid, sigma_cells)
         loc_cold = cold & ~loc
         if loc.any() and loc_cold.any():
-            b_diff, b_var = _diff(half_b, loc, loc_cold)
+            b_diff, b_var = _diff(half_b, loc, loc_cold, quantum)
             sets["local"] = (_evaluate(b_diff, b_var, lines, cfg, controls), int(loc.sum()))
         passing = [k for k, (ev, _) in sets.items() if ev["passes"]]
         best = max(passing, key=lambda k: sets[k][0]["significance"]) if passing else "global"
@@ -198,7 +207,7 @@ def run_l2(survey: Survey, cfg: Config) -> dict[str, dict]:
     out.mkdir(parents=True, exist_ok=True)
     (out / "nuclides.json").write_text(json.dumps(results, indent=2))
     (out / "nuclides.md").write_text(
-        _markdown(results, natural, cfg, int(hot.sum()), int(cold.sum()), controls))
+        _markdown(results, natural, cfg, int(hot.sum()), int(cold.sum()), controls, quantum))
     _plot(spec[valid].sum(0, dtype=float), spec[hot].mean(0), spec[cold].mean(0),
           g_diff, results, cfg, out / "summary_spectrum.png")
     return results
@@ -260,7 +269,7 @@ def _plot(total, hot_mean, cold_mean, diff, results, cfg: Config, path: Path) ->
 
 
 def _markdown(results: dict, natural: dict, cfg: Config, n_hot: int, n_cold: int,
-              controls: np.ndarray) -> str:
+              controls: np.ndarray, quantum: float) -> str:
     """Verdict table and method description."""
     s = cfg.significance_sigma
     rows = ["| Nuclide | Verdict | Main line [keV] | Peak-fit significance | Threshold "
@@ -327,7 +336,12 @@ def _markdown(results: dict, natural: dict, cfg: Config, n_hot: int, n_cold: int
         f"4. **Windows.** FWHM(E) = {cfg.fwhm_rel_662:g}·662·√(E/662) keV (NaI). Peak window "
         f"= E ± {cfg.window_k:g}·FWHM; one-FWHM side windows on both sides; the continuum "
         "under the peak is the straight line through the side-window means. "
-        "σ is Poisson-propagated from the hot and cold sums.",
+        "σ is Poisson-propagated from the hot and cold sums. "
+        f"Count quantum: every count value in this dataset is a multiple of {quantum:g} "
+        "(detected as the greatest common divisor of all counts), i.e. one detected event "
+        f"is recorded as {quantum:g} counts, so all variances are {quantum:g} × counts "
+        "(side-band, peak-fit and control significances alike), and the split-sample "
+        "thinning acts on events (counts / quantum).",
         "5. **Peak-shape test.** A linear side-band continuum fails where the continuum is "
         "curved: the multiply-scattered hump around 100–150 keV, the backscatter peak near "
         "200 keV and Compton edges (e.g. Cs-137 edge at 477 keV under Ir-192 468 keV). With "

@@ -33,7 +33,6 @@ line is mapped over the grid:
 from __future__ import annotations
 
 import json
-from functools import reduce
 from pathlib import Path
 
 import matplotlib
@@ -47,7 +46,7 @@ from .io import Survey  # noqa: E402
 from .l1_isolines import contour_polygons, polygon_feature, smooth_nan  # noqa: E402
 from .l2_nuclides import LINE_INTENSITY  # noqa: E402
 from .rasterio_io import write_geotiff  # noqa: E402
-from .spectra import fit_peak, fwhm_kev, peak_amplitude  # noqa: E402
+from .spectra import count_quantum, fit_peak, fwhm_kev, peak_amplitude  # noqa: E402
 
 CONTOUR_FRACTIONS = (0.10, 0.25, 0.50, 0.75)
 SUM_LINE_FRACTION = 0.9  # lines this strong relative to the main line are summed
@@ -65,20 +64,6 @@ def map_lines(name: str, cfg: Config) -> list[float]:
 def line_net(spec: np.ndarray, name: str, cfg: Config) -> np.ndarray:
     """Summed Gaussian-on-quadratic areas of `map_lines`; vectorised over leading axes."""
     return sum(peak_amplitude(spec, e, cfg) for e in map_lines(name, cfg))
-
-
-def count_quantum(spec: np.ndarray) -> float:
-    """Common step of the count values (1 for raw Poisson counts).
-
-    Simulated spectra may be Poisson counts scaled by an integer (the
-    hackathon data are all multiples of 6), so the variance is quantum x
-    counts, not counts.
-    """
-    v = np.asarray(spec)
-    v = v[np.isfinite(v) & (v > 0)]
-    if v.size == 0 or not np.all(v == np.round(v)):
-        return 1.0
-    return float(max(reduce(np.gcd, np.unique(v.astype(np.int64))), 1))
 
 
 def _template(spec: np.ndarray, hot: np.ndarray, cold: np.ndarray,
