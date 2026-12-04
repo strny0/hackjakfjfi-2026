@@ -47,6 +47,7 @@ test('clampToCorridor keeps points inside and pulls outside points back', () => 
   near(c.x, -3, 1e-9); near(c.y, 5, 1e-9);
   const end = clampToCorridor(route, 0, -10, 3); // beyond the start: round cap
   near(end.x, 0, 1e-9); near(end.y, -3, 1e-9); near(end.z, 0, 1e-9);
+  assert.deepEqual(clampToCorridor(route, -30, 5, Infinity), { x: -30, y: 5, z: 0.5 }); // free walk
 });
 
 test('makeGpsSimulator: noise off returns the exact pose', () => {

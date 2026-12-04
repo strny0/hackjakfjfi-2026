@@ -130,9 +130,12 @@ jsDelivr: three 0.180.0 and `@sparkjsdev/spark` 2.4.0.
 | Layers panel | toggle dose / isolines / nuclide layers / hotspots |
 | Hotspot list | choose the guidance target |
 | "Simulated GPS noise" | feed the pose through the AR fusion with σ 3 m GPS |
+| "Free walk" (or `?free=1`) | turn off the corridor clamp |
 
 The eye is 1.6 m (`eye_height_m`) above the route ground, interpolated at the nearest point of the route.
-Movement is clamped to `corridor_m` metres either side of the route polyline (round caps at the ends).
+Movement is clamped to `corridor_m` metres either side of the route polyline (round caps at the ends),
+because a splat only looks right near the camera path: further away it smears, and facades are not
+solid. "Free walk" removes the clamp to show this; the ground height still follows the nearest route point.
 
 ### Data contract
 

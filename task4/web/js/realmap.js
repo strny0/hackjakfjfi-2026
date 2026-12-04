@@ -195,13 +195,20 @@ async function main() {
   const noiseLbl = document.createElement('label');
   noiseLbl.htmlFor = 'sim-noise';
   noiseLbl.append(noiseCb, ` Simulated GPS noise (σ ${GPS_SIGMA_M} m)`);
+  // Free walk: no corridor clamp (the splat degrades away from the capture path; facades are not solid).
+  let freeWalk = params.get('free') === '1';
+  const freeCb = Object.assign(document.createElement('input'), { type: 'checkbox', id: 'free-walk', checked: freeWalk });
+  freeCb.addEventListener('change', () => { freeWalk = freeCb.checked; });
+  const freeLbl = document.createElement('label');
+  freeLbl.htmlFor = 'free-walk';
+  freeLbl.append(freeCb, ' Free walk (leave the capture corridor)');
   const help = Object.assign(document.createElement('small'), {
     className: 'help',
     textContent: touch
-      ? `Stick (bottom left) walk, push to the rim to run · drag elsewhere to look · walkable ${corridor} m either side of the capture path`
-      : `W A S D walk · Shift ×3 · drag or arrow keys look · walkable ${corridor} m either side of the capture path`,
+      ? `Stick (bottom left) walk, push to the rim to run · drag elsewhere to look · walkable ${corridor} m either side of the capture path unless Free walk`
+      : `W A S D walk · Shift ×3 · drag or arrow keys look · walkable ${corridor} m either side of the capture path unless Free walk`,
   });
-  hud.controls.append(noiseLbl, help);
+  hud.controls.append(noiseLbl, freeLbl, help);
 
   // --- Frame loop -----------------------------------------------------------------------------------
   const gps = makeGpsSimulator();
@@ -211,7 +218,7 @@ async function main() {
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     stepWalk(s, keys, dt, touch?.stick);
-    const c = clampToCorridor(route, s.e, s.n, corridor);
+    const c = clampToCorridor(route, s.e, s.n, freeWalk ? Infinity : corridor);
     s.e = c.x; s.n = c.y;
     s.groundM += (c.z - s.groundM) * Math.min(1, dt * 4);
 
