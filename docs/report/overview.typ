@@ -9,13 +9,15 @@ Prize and switching rules below are as relayed by the organisers to our team; `I
 
 $N$ teams share 4 tasks, and $n_t$ teams pick task $t$. On each task the 4 best teams present, and one of them wins. All four prizes are equal, so a team's payoff is its chance to win its own task:
 $ P("win") = P("top 4 of" n_t) dot P("win in the finals") $
-For equally strong teams this is $1 slash n_t$. If every team chased the best odds, teams would move until the odds were equal everywhere, at $n_t approx N slash 4$. The real split will not be even. Clear rubrics and flashy topics pull in more than $N slash 4$ teams, and tasks with a high entry barrier get fewer.
+For equally strong teams this is $1 slash n_t$. If every team chased the best odds, teams would move until the odds were equal everywhere, at $n_t approx N slash 4$.
 
-Two levers follow. First, pick a task where few teams can produce a strong result, because only those teams compete with us for the prize. Second, have something in the 5-minute final that the other three finalists will not have.
+*Assume every team uses AI to the maximum.* Then unfamiliar topics stop deterring anyone: an AI walks any team through a binary format, a DOS emulator or X-ray line tables. Two things follow. Teams spread out evenly, and every team gets the same ideas from the same models; our own "clever" findings (the stuck E/W flag, Ar on Ag L) came from AI and will reach others too. What separates finalists is what AI cannot produce on its own:
++ *Proof against a reference.* Numbers checked against ground truth (vendor output, a standard sample, a hidden test set), not a demo that merely runs. Expert judges will probe exactly this.
++ *Physical work.* Field tests with real people, on site, in daylight.
++ *Information from people.* Mentor answers, and the transcripts we already have.
++ *Judgement and polish* in the 5-minute final.
 
-*No commitment.* Teams can switch tasks freely and only deliver one by the deadline. Two consequences:
-- Early popularity tells us little, because anyone can still move. What does not move is the barrier: a team cannot switch into Task 1 or 2 late in the day and still deliver a strong result. Barrier tasks therefore stay underfilled, while low-barrier tasks absorb late switchers.
-- We can keep options open: prototype two tasks in parallel, then pick at a fixed decision point (for example Saturday morning) based on our own progress, mentor answers and what we hear from other teams.
+*No commitment.* Teams can switch freely and deliver one task by the deadline. With AI, switching is cheap everywhere except where physical work is needed: a field test can only run in daylight, and sunset on Saturday is around 16:00. We keep two tasks open and decide at a fixed point (Saturday morning).
 
 == What we know of the split
 There are $N = 24$ teams, so the even split is 6 per task. 15 teams answered an optional survey: *4, 4, 3 and 4* on Tasks 1–4. The other 9 include us (we have not picked a task), so 8 rivals are unaccounted for. Our odds if we join task $t$ are $1 slash (n_t + 1)$, where $n_t$ counts the other teams there:
@@ -25,30 +27,30 @@ There are $N = 24$ teams, so the even split is 6 per task. 15 teams answered an 
   inset: (x: 5pt, y: 5pt),
   table.header([*Where the 8 unknown teams go*], [*T1*], [*T2*], [*T3*], [*T4*]),
   [Same mix as the survey], [14 %], [14 %], [18 %], [14 %],
-  [Late teams favour low barriers (1, 1, 3, 3)], [17 %], [17 %], [14 %], [12 %],
+  [Late teams favour easier tasks (1, 1, 3, 3)], [17 %], [17 %], [14 %], [12 %],
 )
-The field is already close to the even split, so the counts alone move our odds only between about 12 and 18 %. The survey also shows 4 teams each on Tasks 1 and 2, more than their barrier made us expect. Two things still separate the tasks: how many declared teams actually deliver a strong result (the barrier should thin Tasks 1 and 2 by Saturday), and how we compare to them in the finals.
+The field is close to even, so counts alone move our odds only between about 12 and 18 %. The choice therefore rests on the second factor, $P("win in the finals")$: where we can show something the other finalists cannot.
 
 == Decision matrix
 #table(
   columns: (auto, 1fr, auto, auto, auto),
   stroke: (x, y) => if y == 0 { (bottom: 0.6pt + ink2) } else { (bottom: 0.3pt + rule-c) },
   inset: (x: 5pt, y: 6pt),
-  table.header([*Task*], [*Entry barrier*], [*Competition*], [*Wow*], [*Clarity*]),
-  [1 XRF painting], [X-ray spectroscopy; goal stated (materials, layer order) but no rubric], dots(3), dots(4), dots(2),
-  [2 HAWK TEPC], [binary reverse engineering, DOS emulator, microdosimetry], dots(3), dots(5), dots(3),
-  [3 Synthetic CT], [low: SimpleITK and scikit-image cover most of it], dots(3), dots(2), dots(4),
-  [4 Hotspots + AR], [low for analysis; AR is web work many teams can do], dots(4), dots(4), dots(5),
+  table.header([*Task*], [*What AI cannot do for a team*], [*Competition*], [*Edge*], [*Clarity*]),
+  [1 XRF painting], [little: no ground truth for the layer order, so every team's AI tells a plausible story], dots(3), dots(2), dots(2),
+  [2 HAWK TEPC], [prove the decoder matches the vendor tools' numbers], dots(3), dots(4), dots(3),
+  [3 Synthetic CT], [almost nothing: fully automatable, output is a metrics table], dots(4), dots(1), dots(4),
+  [4 Hotspots + AR], [an on-site test with a non-expert and a measured anchoring error], dots(4), dots(5), dots(5),
 )
-#text(8.5pt, fill: ink2)[Competition: 5 = many teams expected (bad for us). Wow and clarity: 5 = good. Competition combines the survey with our guess about late teams; the other scores are our judgement from the assignments, mentor notes and a first pass through the data.]
+#text(8.5pt, fill: ink2)[Competition: 5 = many teams expected (bad for us). Edge and clarity: 5 = good. Competition combines the survey with our guess about where the 8 undeclared teams go; with AI, easy-to-automate tasks attract them. Edge is the part of a strong result that no team's AI can generate.]
 
 == Current leaning (not a decision)
-*Task 2, with Task 1 as the alternative.*
-- The survey removed Task 2's head start on numbers: it has as many declared teams as Tasks 1 and 4. What remains is the highest barrier, which should cost declared teams more than it costs us, and the clearest wow: the mentor names an open HAWK decoder with custom lineal-energy bins as something nobody has. We have already parsed the log, found the GLE 69 storm, four data-quality traps and the framing of the binary records.
-- Task 1 has a similar barrier, and the mentor's goal (the order of paint layers) matches the task author's own method (depth from line ratios). Its weakness is the missing rubric.
-- Task 3 has the fewest declared teams, but a low barrier invites late switchers and its output (a metrics table) gives little to stand out with in the finals. Task 4 is the most fun and the most likely to draw the 8 undeclared teams.
+*Keep Task 4 and Task 2 open; decide Saturday morning.*
+- Task 4 has the strongest edge AI cannot copy. The mentor's open question is whether AR works for a non-expert; answering it needs people on site and a measured error in metres, and a properly tested negative result is accepted. It will be the most crowded task, and the field test must happen in Saturday daylight.
+- Task 2's edge is proof: a decoder whose numbers match the vendor tools within tolerance, plus custom lineal-energy bins that the mentor says nobody has. Any team's AI can write a decoder; few will show that it is right. We already have the log parsed and the framing of the binary records.
+- Task 1 lacks a reference to prove the layer order against, and Task 3 is the easiest to automate fully, so solutions will look alike.
 
-One finding per task that most teams will miss:
+One finding per task that window-level analysis misses. Assume AI-assisted teams find them too; they are table stakes, not an edge:
 #table(
   columns: (auto, 1fr),
   stroke: (x, y) => (bottom: 0.3pt + rule-c), inset: (x: 5pt, y: 5pt),

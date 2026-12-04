@@ -22,13 +22,13 @@ Problems that the data hides, found while parsing:
 - *Units switch mid-file* (nSv → µSv), and 46 rows have no GPS fix.
 
 == Assessment
-#verdict(competition: 3, wow: 5, clarity: 3,
-  note: [The assignment itself warns that the DOS and binary subtasks are hard. That deters most teams, and it is where the wow is. Judged on clarity, practicality and creativity; documentation counts more than the numbers.])
+#verdict(competition: 3, wow: 4, clarity: 3,
+  note: [AI lowers the barrier of the binary and DOS subtasks, but not the need to prove the decoder right. Judged on clarity, practicality and creativity; documentation counts more than the numbers.])
 
-*Competition.* Medium. 4 of the 15 teams in the survey declared this task, more than we expected. It needs reverse engineering of a binary file, a DOS emulator and microdosimetry, so we expect some of them to drop out or deliver only the easy subtasks.
+*Competition.* Medium. 4 of the 15 teams in the survey declared this task, more than we expected. With AI, reverse engineering and a DOS emulator are within reach of any team, so we do not count on the barrier thinning the field.
 
-*Wow.*
-- First open HAWK decoder, validated against the vendor numbers within tolerance.
+*Edge.* Any team's AI can write a decoder that runs. The edge is proof that it is right:
+- First open HAWK decoder, validated against the vendor tools' numbers within tolerance, with the comparison shown.
 - Custom lineal-energy bins and $y d(y)$ spectra per flight phase, which the mentor named as the missing capability.
 - A data-quality report that catches the stuck E/W flag, the altitude mismatch and the $overline(Q)$ anomaly before anyone presents them as physics.
 

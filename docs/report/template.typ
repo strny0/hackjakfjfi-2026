@@ -26,7 +26,7 @@
   width: 100%, inset: 8pt, radius: 3pt, stroke: 0.5pt + rule-c, below: 1em,
   grid(columns: (auto, auto, 1fr), column-gutter: 10pt, row-gutter: 5pt,
     [Expected competition], dots(competition), text(fill: ink2)[5 = many teams; we want low],
-    [Wow potential], dots(wow), text(fill: ink2)[5 = finals-winning demo nobody else has],
+    [Edge AI can't copy], dots(wow), text(fill: ink2)[5 = proof or work no team can generate],
     [Requirement clarity], dots(clarity), text(fill: ink2)[5 = rubric is explicit],
     ..if note != none { (grid.cell(colspan: 3, text(fill: ink2, note)),) },
   ),

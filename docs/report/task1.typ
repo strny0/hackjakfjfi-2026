@@ -20,12 +20,12 @@
 Working hypothesis, to be tested: a Ca ground (chalk or gypsum), Fe (an ochre or a red bole), silver and gold metal leaf, and a Cu pigment (azurite or malachite) on top. The diamond relief could be canvas weave or tooled decoration. Ar K at 2.96 keV comes from air and lies on top of Ag L at 2.98 keV, so the Ag L map needs a fit, not a window.
 
 == Assessment
-#verdict(competition: 3, wow: 4, clarity: 2,
-  note: [The mentor named the goal (materials and how the painting was made) but there is no scoring rubric. Few teams have XRF background.])
+#verdict(competition: 3, wow: 2, clarity: 2,
+  note: [The mentor named the goal (materials and how the painting was made) but there is no scoring rubric, and no ground truth for the layer order.])
 
-*Competition.* Medium. 4 of the 15 teams in the survey declared this task. The data is small and loads in a few lines, so beginners may try it. Doing it right needs spectroscopy knowledge, and most will stop at window maps.
+*Competition.* Medium. 4 of the 15 teams in the survey declared this task. The data is small, and with AI any team can calibrate, fit lines and name pigments.
 
-*Wow.*
+*Edge.* Weak. The ideas below are what any team's AI will suggest, and the layer order cannot be checked against a reference, so judges compare plausible stories. What we can prove: the energy calibration and element list against the SRM 1412 certificate, and a fit whose residuals show nothing is left unexplained.
 - A layer stack for the fragment, with each layer backed by several lines of its elements and a line-ratio depth argument. This is the mentor's stated goal.
 - Depth and relief from soft/hard line ratios, rendered as a rotatable surface. The task author published the relief idea (#doi("10.1016/j.apradiso.2011.11.012", "Trojek 2012")), and his group used Kα/Kβ and Lα/Lβ ratios to tell pigment layers apart in illuminated manuscripts (#doi("10.1016/j.apradiso.2009.09.054", "Trojek et al. 2010")).
 - NMF phase maps (#doi("10.1039/C4JA00387J", "Alfeld & Janssens 2015")) and χ² residual maps that show what the model misses.
@@ -34,6 +34,7 @@ Working hypothesis, to be tested: a Ca ground (chalk or gypsum), Fe (an ochre or
 + How will results be judged: identified pigments, layer order, map quality or quantification?
 + Tube anode, voltage, filters and geometry. Was SRM 1412 measured with the same optics?
 + Is there a photo of the fragment, and what is the painting (period, panel or canvas)?
++ Is the layer order known (for example from a cross-section), so that results can be checked?
 + Our recording starts at 06:00. Was the data format explained before that?
 
 == Key sources

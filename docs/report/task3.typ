@@ -20,13 +20,13 @@
 - *The fix:* evaluate inside body ∩ valid field of view, and report coverage as a separate verdict. Otherwise the ranking of the five patients is driven by cropping, not image quality.
 
 == Assessment
-#verdict(competition: 3, wow: 2, clarity: 4,
-  note: [A clear specification with fixed deliverables. Standard Python tools (SimpleITK, scikit-image) solve most of it.])
+#verdict(competition: 4, wow: 1, clarity: 4,
+  note: [A clear specification with fixed deliverables. Standard Python tools solve most of it, so it is the easiest task to automate end to end.])
 
-*Competition.* Medium. Only 3 of the 15 teams in the survey declared this task, the fewest, but the low barrier makes it easy to switch into late. The deliverables are explicit (metrics CSV, difference maps, a 1–2 page write-up), the tooling is mainstream, and medical imaging is an attractive topic. Many solutions will look alike.
+*Competition.* Medium to high. Only 3 of the 15 teams in the survey declared this task, the fewest, but an AI can produce a complete solution quickly, which makes it the natural late switch. The deliverables are explicit (metrics CSV, difference maps, a 1–2 page write-up), the tooling is mainstream, and medical imaging is an attractive topic. Many solutions will look alike.
 
-*Wow.* Limited, because the output is a table. Options:
-- Separate "quality inside the field of view" from "completeness"; most teams will report one MAE.
+*Edge.* Minimal: the output is a table, and AI-built solutions will converge on the same metrics. Options:
+- Separate "quality inside the field of view" from "completeness".
 - Sensitivity analysis: change in MAE for a 1–2 mm shift, which separates sCT error from alignment error.
 - A one-command HTML report with linked slice viewers, and the fastest runtime (runtime is measured on the judges' machine).
 
