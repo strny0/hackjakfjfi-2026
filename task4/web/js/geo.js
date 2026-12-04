@@ -54,3 +54,26 @@ export function siteMapper(manifest, siteId) {
   };
   return { toSite, toEnu, origin };
 }
+
+/** Placement of a grid-aligned raster as a north-up image over its lon/lat bounding box.
+ *  CONTRACT (pipeline Task 5): cornersSite = the manifest's grid.corners_wgs84 relocated to the site, in
+ *  order [SW, SE, NE, NW] as {lat, lon}; the PNG is grid-aligned with row 0 = north edge (NW→NE) and
+ *  column 0 = west edge. Returns the bbox, a canvas size (px, aspect in metres, ≤ maxPx) and the canvas
+ *  affine [a, b, c, d, e, f] (CanvasRenderingContext2D.setTransform order) mapping image pixel (u, v) to
+ *  canvas pixel (x, y) = (a·u + c·v + e, b·u + d·v + f). Lon/lat are treated as linear over the site. */
+export function rasterPlacement(cornersSite, imgW, imgH, { maxPx = 2048, pxPerCell = 8, minPpm = 4 } = {}) {
+  const [sw, , ne, nw] = cornersSite;
+  const lats = cornersSite.map((p) => p.lat), lons = cornersSite.map((p) => p.lon);
+  const west = Math.min(...lons), east = Math.max(...lons), south = Math.min(...lats), north = Math.max(...lats);
+  const r = radii((south + north) / 2);
+  const wm = (east - west) * D2R * r.n * Math.cos(((south + north) / 2) * D2R);
+  const hm = (north - south) * D2R * r.m;
+  const big = Math.max(wm, hm);
+  const ppm = Math.min(maxPx / big, Math.max(minPpm, (pxPerCell * Math.max(imgW, imgH)) / big));
+  const width = Math.max(2, Math.min(maxPx, Math.round(wm * ppm)));
+  const height = Math.max(2, Math.min(maxPx, Math.round(hm * ppm)));
+  const px = (p) => ({ x: ((p.lon - west) / (east - west)) * width, y: ((north - p.lat) / (north - south)) * height });
+  const P0 = px(nw), P1 = px(ne), P2 = px(sw);
+  const transform = [(P1.x - P0.x) / imgW, (P1.y - P0.y) / imgW, (P2.x - P0.x) / imgH, (P2.y - P0.y) / imgH, P0.x, P0.y];
+  return { west, south, east, north, width, height, transform };
+}

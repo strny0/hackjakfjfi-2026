@@ -1,6 +1,8 @@
 // Cesium viewer factory + data layers draped on the ground (globe or Google 3D tiles).
 // Cesium 1.123 is a classic script (global `Cesium`). No ion assets unless an ion token is given.
 
+import { rasterPlacement } from './geo.js';
+
 const C = () => {
   const c = globalThis.Cesium;
   if (!c) throw new Error('Cesium library not loaded (CDN blocked/offline?)');
@@ -136,26 +138,18 @@ function loadImage(src) {
 }
 
 /** Grid-aligned raster -> north-up canvas covering the lon/lat bbox of the relocated corners.
- *  The rotation (site rotation + grid convergence) is baked into the pixels with an exact affine map,
- *  so the Cesium rectangle needs no stRotation (whose sign convention differs between primitive types). */
+ *  The rotation (site rotation + grid convergence) is baked into the pixels with an exact affine map
+ *  (geo.rasterPlacement, unit-tested), so the Cesium rectangle needs no stRotation (whose sign convention
+ *  differs between primitive types). CONTRACT: cornersSite in order [SW, SE, NE, NW]; PNG row 0 = north. */
 export function rotatedRaster(img, cornersSite) {
-  const [sw, , ne, nw] = cornersSite; // SW, SE, NE, NW as {lat, lon}
-  const lats = cornersSite.map((p) => p.lat), lons = cornersSite.map((p) => p.lon);
-  const W = Math.min(...lons), E = Math.max(...lons), S = Math.min(...lats), N = Math.max(...lats);
-  const mPerLon = 111320 * Math.cos(((S + N) / 2) * Math.PI / 180), mPerLat = 110574;
-  const wm = (E - W) * mPerLon, hm = (N - S) * mPerLat;
-  const ppm = Math.min(2048 / Math.max(wm, hm), Math.max(4, (8 * img.width) / Math.max(wm, hm)));
-  const cw = Math.max(2, Math.round(wm * ppm)), ch = Math.max(2, Math.round(hm * ppm));
-  const px = (p) => ({ x: ((p.lon - W) / (E - W)) * cw, y: ((N - p.lat) / (N - S)) * ch });
-  const P0 = px(nw), P1 = px(ne), P2 = px(sw);
+  const p = rasterPlacement(cornersSite, img.width, img.height);
   const cv = document.createElement('canvas');
-  cv.width = cw; cv.height = ch;
+  cv.width = p.width; cv.height = p.height;
   const ctx = cv.getContext('2d');
   ctx.imageSmoothingEnabled = false; // keep survey cells crisp
-  ctx.setTransform((P1.x - P0.x) / img.width, (P1.y - P0.y) / img.width,
-    (P2.x - P0.x) / img.height, (P2.y - P0.y) / img.height, P0.x, P0.y);
+  ctx.setTransform(...p.transform);
   ctx.drawImage(img, 0, 0);
-  return { canvas: cv, west: W, south: S, east: E, north: N };
+  return { canvas: cv, west: p.west, south: p.south, east: p.east, north: p.north };
 }
 
 function lineParts(geometry) {
