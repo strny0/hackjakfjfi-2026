@@ -198,7 +198,9 @@ types:
       ("Bad Record Type found"), and SPECT2 skips the whole record and drops that minute
       (docs/coverage.md, mutation runs by stream E). Only two shapes exceed 5446: all 1280
       channels code 3 (5449 B), or 1279 code 3 plus one code 2 (5447 B); 5448 cannot occur.
-      Both need >= 1279 channels with a count above 65535 in one minute. The corpus maximum
+      If the instrument uses the smallest code that fits each value (as in the corpus: code 3
+      only for values >= 69 679), both need >= 1279 channels above 65535 counts in one
+      minute; the format itself does not forbid code 3 for small values. The corpus maximum
       is 912 B (19 code-3 values in all of E1906211). The spec does not reject 5447/5449,
       because nothing shows the instrument cannot write them; a writer should stay at or
       below 5446, and a reader should expect the tools to disagree above it.

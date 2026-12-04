@@ -72,7 +72,7 @@ Payload layout:
 - **Length limit of the tools (from stream E, `docs/coverage.md`).** A record's `len` is 7 + 320 + 2 + value bytes, i.e. 329 to 5449 (all 1280 channels code 3). Both tools handle at most 5446 B, and they differ above it:
   - HWK2DAT decodes the first 5446 bytes and frames the rest as the next record, which gives "Bad Record Type found".
   - SPECT2 skips the whole record. That minute is not accumulated, and framing continues correctly.
-  - Only two shapes exceed 5446: all 1280 channels at code 3 (5449 B), or 1279 at code 3 plus one at code 2 (5447 B). 5448 cannot occur. Both need at least 1279 channels with more than 65 535 counts in one minute.
+  - Only two shapes exceed 5446: all 1280 channels at code 3 (5449 B), or 1279 at code 3 plus one at code 2 (5447 B). 5448 cannot occur. If each channel uses the smallest code that fits its value, as in the corpus (code 3 only for 69 679 and above), both need at least 1279 channels with more than 65 535 counts in one minute. The format itself does not forbid code 3 for small values.
   - The corpus maximum is 912 B (E1906211; 622 B in E0001011, 450 B in the v1 file).
   - `hawk2.ksy` documents the limit and does not reject longer records: nothing shows that the instrument cannot write them. A writer should stay at or below 5446 B.
 
