@@ -24,7 +24,8 @@ def env(tmp_path, monkeypatch):
 
 def client(env):
     cfg, res, web = env
-    return TestClient(create_app(cfg, res, web))
+    return TestClient(create_app(cfg, res, web,
+                                 dotenv_path=res.parent / "nonexistent.env"))
 
 
 def test_root_redirects(env):
@@ -52,10 +53,58 @@ def test_api_config_key(env, monkeypatch):
 def test_api_run(env, monkeypatch):
     calls = []
     mod = types.SimpleNamespace(run=lambda cfg: calls.append(cfg))
+    cfg, res, web = env
+    other = res.parent / "other"
     monkeypatch.setitem(sys.modules, "hotspots.pipeline", mod)
     r = client(env).post("/api/run")
     assert r.json() == {"ok": True, "manifest": "../results/manifest.json"}
-    assert len(calls) == 1
+    assert len(calls) == 1 and calls[0].out_dir == res
+
+
+def test_api_run_uses_served_dir_and_reports_errors(env, monkeypatch):
+    cfg, res, web = env
+    seen = []
+    monkeypatch.setitem(sys.modules, "hotspots.pipeline", types.SimpleNamespace(
+        run=lambda c: seen.append(c.out_dir)))
+    other = res.parent / "other"
+    TestClient(create_app(cfg, other, web)).post("/api/run")
+    assert seen == [other]
+
+    def boom(c):
+        raise RuntimeError("bad data")
+    monkeypatch.setitem(sys.modules, "hotspots.pipeline",
+                        types.SimpleNamespace(run=boom))
+    r = client(env).post("/api/run")
+    assert r.status_code == 500 and r.json() == {"ok": False, "error": "bad data"}
+    import hotspots.server as s
+    assert s._RUN_LOCK.acquire(blocking=False)  # lock released after failure
+    s._RUN_LOCK.release()
+
+
+def test_read_dotenv_and_precedence(env, monkeypatch):
+    from hotspots.server import maps_api_key, read_dotenv
+    f = env[1].parent / ".env"
+    f.write_text('# c\n\nOTHER=1\nexport GOOGLE_MAPS_API_KEY="fromfile"\n')
+    assert read_dotenv(f)["GOOGLE_MAPS_API_KEY"] == "fromfile"
+    assert read_dotenv(env[1].parent / "none") == {}
+    assert maps_api_key(f) == "fromfile"
+    monkeypatch.setenv("GOOGLE_MAPS_API_KEY", "fromenv")
+    assert maps_api_key(f) == "fromenv"
+    c = TestClient(create_app(*env, dotenv_path=f))
+    assert c.get("/api/config").json()["googleMapsApiKey"] == "fromenv"
+
+
+def test_cert_regenerated_for_new_host(tmp_path):
+    from cryptography import x509
+    d = tmp_path / "c"
+    cert, _ = ensure_cert(d, ["localhost", "10.0.0.1"])
+    cert, _ = ensure_cert(d, ["localhost", "10.0.0.1", "192.168.5.5"])
+    c = x509.load_pem_x509_certificate(cert.read_bytes())
+    san = c.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    assert "192.168.5.5" in {str(v) for v in san.get_values_for_type(x509.IPAddress)}
+    m = cert.stat().st_mtime_ns
+    ensure_cert(d, ["localhost", "192.168.5.5"])  # subset: no regeneration
+    assert cert.stat().st_mtime_ns == m
 
 
 def test_api_run_busy(env, monkeypatch):

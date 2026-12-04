@@ -6,7 +6,7 @@ import threading
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import Config
@@ -40,15 +40,16 @@ def read_dotenv(path: Path) -> dict[str, str]:
     return out
 
 
-def maps_api_key() -> str | None:
+def maps_api_key(dotenv_path: Path | None = None) -> str | None:
     """Env var wins over task4/.env; empty counts as unset."""
     key = os.environ.get("GOOGLE_MAPS_API_KEY")
     if not key:
-        key = read_dotenv(TASK_DIR / ".env").get("GOOGLE_MAPS_API_KEY")
+        key = read_dotenv(dotenv_path or TASK_DIR / ".env").get("GOOGLE_MAPS_API_KEY")
     return key or None
 
 
-def create_app(cfg: Config, results_dir: Path, web_dir: Path) -> FastAPI:
+def create_app(cfg: Config, results_dir: Path, web_dir: Path,
+               dotenv_path: Path | None = None) -> FastAPI:
     # Native OpenTelemetry is unused here and breaks with some opentelemetry-api versions.
     app = FastAPI(title="hotspots",
                   telemetry={"tracing": False, "metrics": False, "logs": False})
@@ -59,15 +60,20 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path) -> FastAPI:
 
     @app.get("/api/config")
     def api_config():
-        return {"googleMapsApiKey": maps_api_key(), "resultsUrl": "../results/"}
+        return {"googleMapsApiKey": maps_api_key(dotenv_path), "resultsUrl": "../results/"}
 
     @app.post("/api/run")
     def api_run():  # sync handler -> runs in FastAPI's threadpool
         if not _RUN_LOCK.acquire(blocking=False):
             raise HTTPException(409, "a pipeline run is already in progress")
         try:
+            import dataclasses
+
             from . import pipeline  # lazy: heavy imports, may not exist yet
-            pipeline.run(cfg)
+            # write into the directory that is actually being served
+            pipeline.run(dataclasses.replace(cfg, out_dir=Path(results_dir)))
+        except Exception as e:  # report failure to the web app
+            return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
         finally:
             _RUN_LOCK.release()
         return {"ok": True, "manifest": "../results/manifest.json"}

@@ -40,6 +40,8 @@ def _serve(args) -> None:
     results = Path(args.results) if args.results else cfg.out_dir
     app = create_app(cfg, results, TASK_DIR / "web")
     ips = lan_ips()
+    if not ips:
+        print("WARNING: no LAN address found - tablet can't connect; check Wi-Fi")
     scheme = "http" if args.http else "https"
     url = f"{scheme}://{ips[0] if ips else 'localhost'}:{args.port}/"
     kw = {}

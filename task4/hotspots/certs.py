@@ -13,20 +13,24 @@ from cryptography.x509.oid import NameOID
 
 
 def lan_ips() -> list[str]:
-    """Best-effort list of this machine's LAN IPv4 addresses."""
-    ips: set[str] = set()
+    """LAN IPv4 addresses, default-route address first."""
+    ips: list[str] = []
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect(("10.255.255.255", 1))  # no packets sent for UDP connect
-            ips.add(s.getsockname()[0])
+            s.connect(("8.8.8.8", 80))  # UDP connect: no packets are sent
+            ips.append(s.getsockname()[0])
     except OSError:
         pass
     try:
         for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
-            ips.add(info[4][0])
+            ips.append(info[4][0])
     except OSError:
         pass
-    return sorted(i for i in ips if not i.startswith("127."))
+    out: list[str] = []
+    for i in ips:
+        if not i.startswith("127.") and i != "0.0.0.0" and i not in out:
+            out.append(i)
+    return out
 
 
 def _san(host: str) -> x509.GeneralName:
@@ -36,11 +40,26 @@ def _san(host: str) -> x509.GeneralName:
         return x509.DNSName(host)
 
 
+def _cert_ok(cert_path: Path, hosts: list[str]) -> bool:
+    """True if the cert covers every host and is valid for > 30 more days."""
+    try:
+        cert = x509.load_pem_x509_certificate(cert_path.read_bytes())
+        san = cert.extensions.get_extension_for_class(
+            x509.SubjectAlternativeName).value
+        have = {str(v) for v in san.get_values_for_type(x509.DNSName)}
+        have |= {str(v) for v in san.get_values_for_type(x509.IPAddress)}
+        expiry = cert.not_valid_after_utc
+    except Exception:
+        return False
+    soon = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=30)
+    return set(hosts) <= have and expiry > soon
+
+
 def ensure_cert(cert_dir: Path, hosts: list[str]) -> tuple[Path, Path]:
-    """Create (once) a self-signed RSA-2048 cert for `hosts`; return (cert, key)."""
+    """Self-signed RSA-2048 cert for `hosts` (regenerated if hosts change/expiry)."""
     cert_dir = Path(cert_dir)
     cert_path, key_path = cert_dir / "cert.pem", cert_dir / "key.pem"
-    if cert_path.exists() and key_path.exists():
+    if cert_path.exists() and key_path.exists() and _cert_ok(cert_path, hosts):
         return cert_path, key_path
     cert_dir.mkdir(parents=True, exist_ok=True)
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
