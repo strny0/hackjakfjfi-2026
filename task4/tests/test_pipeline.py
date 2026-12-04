@@ -90,3 +90,54 @@ def test_cli_paths_relative_to_cwd(tmp_path, tiny_zip, monkeypatch):
     assert seen["cfg"].input == work / "in/data.zip"
     assert seen["cfg"].out_dir == work / "o"
     assert load_config(cfgdir / "config.yaml").hotspot_min_separation_m == 5.0
+
+
+def _zip_of(csv, path):
+    with zipfile.ZipFile(path, "w") as f:
+        f.write(csv, "d.csv")
+    return path
+
+
+def _quiet(monkeypatch):
+    monkeypatch.setattr(pipeline, "render_rough", lambda s, p, basemap=True: p.write_bytes(b""))
+
+
+def test_second_zip_with_same_config_uses_new_data(tmp_path, tiny_csv, monkeypatch):
+    import pandas as pd
+    _quiet(monkeypatch)
+    z1 = _zip_of(tiny_csv, tmp_path / "a.zip")
+    df = pd.read_csv(tiny_csv)
+    df["X"] += 1000.0
+    csv2 = tmp_path / "b.csv"
+    df.to_csv(csv2, index=False)
+    z2 = _zip_of(csv2, tmp_path / "b.zip")
+    r1, r2 = tmp_path / "r1", tmp_path / "r2"
+    base = dict(name="same", base_dir=tmp_path, hotspot_threshold_uSv_h=0.2)
+    pipeline.run(Config(input=z1, out_dir=r1, **base))
+    pipeline.run(Config(input=z2, out_dir=r2, **base))
+    b1 = json.loads((r1 / "manifest.json").read_text())["grid"]["bounds_3045"]
+    b2 = json.loads((r2 / "manifest.json").read_text())["grid"]["bounds_3045"]
+    assert b2[0] == pytest.approx(b1[0] + 1000.0)
+
+
+def test_flat_survey_no_hotspots(tmp_path, tiny_csv, monkeypatch):
+    import pandas as pd
+    _quiet(monkeypatch)
+    df = pd.read_csv(tiny_csv)
+    df["H10"] = 1e-7
+    csv = tmp_path / "flat.csv"
+    df.to_csv(csv, index=False)
+    res = tmp_path / "res"
+    cfg = Config(name="flat", input=_zip_of(csv, tmp_path / "f.zip"), out_dir=res,
+                 base_dir=tmp_path)
+    pipeline.run(cfg)
+    gj = json.loads((res / "hotspots.geojson").read_text())
+    assert gj == {"type": "FeatureCollection", "features": []}
+    m = json.loads((res / "manifest.json").read_text())
+    for layer in m["layers"]:
+        assert (res / layer["file"]).exists()
+        lg = layer.get("legend")
+        if lg:
+            assert lg["max"] > lg["min"]
+    for f in MANDATED:
+        assert (res / f).exists(), f

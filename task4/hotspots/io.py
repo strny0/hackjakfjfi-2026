@@ -66,7 +66,8 @@ def resolve_input(cfg: Config) -> tuple[Path, Path | None]:
     """Return (csv, geotiff or None); a zip is extracted into data/<name>/."""
     src = Path(cfg.input)
     if src.suffix.lower() == ".zip":
-        dest = Path(cfg.base_dir) / "data" / cfg.name
+        st = src.stat()  # key on the zip itself so another zip never reuses stale data
+        dest = Path(cfg.base_dir) / "data" / f"{src.stem}-{st.st_size}-{st.st_mtime_ns}"
         if not any(dest.glob("*.csv")):
             dest.mkdir(parents=True, exist_ok=True)
             with zipfile.ZipFile(src) as z:

@@ -40,7 +40,7 @@ def render_rough(survey: Survey, out_png: Path, basemap: bool = True) -> None:
         try:
             import contextily as cx
             cx.add_basemap(ax, crs="EPSG:3857", source=cx.providers.Esri.WorldImagery,
-                           attribution_size=6)
+                           attribution_size=6, timeout=(5, 15))
         except Exception as exc:  # network / tile errors: plot without basemap
             log.warning("basemap unavailable (%s); plotting without it", exc)
     fig.colorbar(mesh, ax=ax, label="H*(10) [µSv/h]", shrink=0.8)

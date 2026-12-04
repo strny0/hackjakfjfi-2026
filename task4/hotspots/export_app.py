@@ -57,13 +57,15 @@ def nuclide_overlay(tif: Path, color: str, path: Path) -> dict:
         v = np.flipud(ds.read(1).astype(float))  # row 0 = south
     v = np.where(np.isfinite(v), np.maximum(v, 0), 0)
     mx = float(v.max())
+    leg_max = mx if mx > 0 else 1.0  # nominal, so the app never sees min == max
     rgb = [int(color[i:i + 2], 16) for i in (1, 3, 5)]
     rgba = np.zeros(v.shape + (4,), np.uint8)
     rgba[..., :3] = rgb
     if mx > 0:
         rgba[..., 3] = np.round(255 * v / mx).astype(np.uint8)
     _png(rgba, path)
-    return {"min": 0.0, "max": mx, "scale": "linear", "stops": [[0.0, "#000000"], [mx, color]]}
+    return {"min": 0.0, "max": leg_max, "scale": "linear",
+            "stops": [[0.0, "#000000"], [leg_max, color]]}
 
 
 def write_manifest(cfg: Config, survey: Survey, l1: dict, l2: dict, l3: dict,

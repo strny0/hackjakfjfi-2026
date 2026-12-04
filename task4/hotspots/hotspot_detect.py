@@ -31,7 +31,7 @@ def _read_map(cfg: Config, name: str, shape) -> np.ndarray | None:
 def find_hotspots(survey: Survey, l3: dict, cfg: Config) -> list[dict]:
     """Local maxima of smoothed H10 >= cfg.hotspot_threshold_uSv_h, strongest first.
 
-    peak_uSv_h is the smoothed value (peak_raw_uSv_h the raw cell maximum nearby);
+    peak_uSv_h is the raw maximum in the 3x3 cells around the peak (peak_smoothed_uSv_h the smoothed value);
     radius_m is that of the connected region >= half the smoothed peak.
     """
     g = survey.grid
@@ -67,7 +67,7 @@ def find_hotspots(survey: Survey, l3: dict, cfg: Config) -> list[dict]:
         lon, lat = to_wgs84(e, nn)
         win = raw[max(0, iy - 1):iy + 2, max(0, ix - 1):ix + 2]
         out.append({"id": rank, "e": e, "n": nn, "lon": float(lon), "lat": float(lat),
-                    "peak_uSv_h": peak, "peak_raw_uSv_h": float(np.nanmax(win)),
+                    "peak_uSv_h": float(np.nanmax(win)), "peak_smoothed_uSv_h": peak,
                     "nuclide": best, "net_cps": net, "radius_m": float(np.sqrt(area / np.pi))})
     return out
 
