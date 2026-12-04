@@ -73,3 +73,10 @@ Deliverables:
 - iowin has a Ryzen 7800X3D (16 threads); WSL gets 30 GB of RAM, and its /tmp is a 16 GB tmpfs.
 - The oracle runs 1.76 times per second alone and 17.9 per second at N=16. Use N=14, which leaves headroom for the agents.
 - Level 4 target: 20 000 inputs, about 20 minutes, or 2 hours, whichever is reached first.
+
+## Disk budget (the user asked to keep disk usage low)
+- **Per-run scratch goes in RAM**, under `/tmp` (16 GB tmpfs) or `/dev/shm`: `tempfile.TemporaryDirectory(dir=os.environ.get("HAWK_TMP", "/tmp"))`. Delete it as soon as the run's result is parsed. One oracle run needs under 1 MB.
+- **Never write a full emu2 `EMU2_DEBUG=cpu` trace to disk.** It is 14 GB per run. Coverage comes only from the `emu2-cov` bitmaps, about 3 MiB per run, merged in memory. Keep only the merged result.
+- **Fuzzing stores recipes, not files.** A mutated input is regenerated from (seed file, RNG seed, mutation list). Keep files on disk only for disagreements, after minimising them. Keep the per-input results as one compact JSONL or Parquet file.
+- **Hard cap: `out/` and `.cache/` together stay under 5 GB.** Check with `du -sh` after each long run, and report the size in the status file.
+- When tmpfs is more than 80 % full, workers lower their parallelism instead of spilling to disk.
