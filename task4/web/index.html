@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hotspots AR</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.123.0/Build/Cesium/Widgets/widgets.css">
+<link rel="stylesheet" href="css/app.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+  "jszip": "https://cdn.jsdelivr.net/npm/jszip@3.10.1/+esm"
+} }
+</script>
+<script>window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.123.0/Build/Cesium/';</script>
+<script src="https://cdn.jsdelivr.net/npm/cesium@1.123.0/Build/Cesium/Cesium.js"></script>
+</head>
+<body>
+<main id="start">
+  <h1>Hotspots AR</h1>
+  <fieldset>
+    <legend>Mode</legend>
+    <label><input type="radio" name="mode" value="sim" checked> Simulator (desktop)</label>
+    <label><input type="radio" name="mode" value="ar"> AR (phone)</label>
+  </fieldset>
+  <fieldset>
+    <legend>Results</legend>
+    <div class="row">
+      <input type="text" id="results-url" aria-label="Results URL" autocomplete="off">
+      <button id="load-url" type="button">Load</button>
+    </div>
+    <div class="row" style="margin-top:.5rem">
+      <button id="open-zip" type="button">Open zip…</button>
+      <small id="zip-name"></small>
+      <input type="file" id="zip-file" accept=".zip,application/zip" hidden>
+    </div>
+    <div id="results-msg" class="msg"></div>
+  </fieldset>
+  <fieldset>
+    <legend>Site</legend>
+    <select id="site" aria-label="Site" disabled></select>
+  </fieldset>
+  <fieldset>
+    <legend>Google Maps key (optional)</legend>
+    <input type="password" id="gkey" aria-label="Google Maps API key" autocomplete="off">
+    <small>Stored in this browser only. Without a key, open data is used.</small>
+  </fieldset>
+  <button id="start-btn" class="primary" type="button" disabled>Start</button>
+  <div id="start-msg" class="msg"></div>
+</main>
+<script type="module" src="js/start.js"></script>
+</body>
+</html>
