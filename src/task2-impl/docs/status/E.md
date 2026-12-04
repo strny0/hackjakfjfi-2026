@@ -1,7 +1,7 @@
 # Stream E status (level 5: coverage of the oracle's parse routines)
 
 Branch `t2-oracle` (merged, 67de636); follow-up on `t2-oracle-fix`. Updated 2026-12-04.
-Now also owns `validation/oracle.py` and `tests/test_oracle.py` (stream A has ended).
+Now also owns `validation/oracle.py`, `tests/test_oracle.py` and `validation/cli.py` (stream A has ended).
 
 ## Done
 - **Golden labels fix** (`cli golden`): each accept check is now labelled with its expected outcome (commit
@@ -58,6 +58,19 @@ Now also owns `validation/oracle.py` and `tests/test_oracle.py` (stream A has en
   - Coverage rerun after the change: baseline and grow give the same numbers as above. Grow now lists 10
     abnormal runs: flips 8, 12, 19 (SPECT2 HALT; HWK2DAT stray execution or unimplemented opcode 64), 28 and
     58 (one tool hangs, the other stops on an emu2 fault).
+- **cli golden by outcome (`t2-oracle-fix`, after merge 6aa76a8)**: `EXPECT` now gives the expected
+  outcome per corpus file, and `golden` checks every run (HWK2DAT, SPECT2 `l` and `t`) for
+  `outcome == expected`. Before, it compared `accepted`, so a hang or abnormal run on the v1 file passed as
+  a correct reject, and SPECT2 `t` was not checked. `summary.json` (oracle / golden) and the coverage
+  per-run list now carry `outcome` and `fault`. `cli coverage` no longer merges hang/abnormal runs. The
+  default `-j` is 6, the parallel limit.
+  - `tests/test_cli.py` (15 tests): the golden check fails on hang / abnormal / accept for each run of the
+    v1 file, and on hang / abnormal / reject for an accept file (fake summaries); `summary.json` gets
+    outcome and fault (fake oracle results); a real SPECT2 HALT on a generated input shows as `abnormal`
+    in `summary.json`.
+  - `cli golden`: all 3 corpus files OK (v1: all three runs `reject`, fault none).
+  - Whole suite after merging jakub-develop: 143 passed in 31 s; without emu2: 120 passed, 23 skipped.
+    No emu2 process left afterwards (`pgrep`).
 
 ## How the numbers were checked
 - Instruction counts: recursive descent from each entry, in private tooling. Every executed address in the
@@ -82,10 +95,7 @@ Now also owns `validation/oracle.py` and `tests/test_oracle.py` (stream A has en
 
 ## Requests (files I do not own)
 - None. (The earlier HALT request to stream A is done in `t2-oracle-fix`.)
-- **`validation/cli.py` (owner: sub-lead)**: HALT/fault/hang runs now have `accepted=False` and
-  `errors=()`, so `golden`'s `accepted == expected` check would count a hang or fault on a v1 file as a
-  correct reject. Please compare `outcome` (`== "reject"` for expected rejects) and write `outcome` /
-  `fault` into `summary.json`. (From the review of the fix; not changed here because I do not own cli.py.)
+- None.
 
 ## Disk
 - `du -sh`: `out/` 1.9 MB, `.cache/` 7.6 MB. /tmp tmpfs 3 % used.
