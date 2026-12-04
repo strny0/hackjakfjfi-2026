@@ -13,6 +13,10 @@ const CUZK_URL = 'https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO_WM/MapS
 const CUZK_PROBE = 'https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO_WM/MapServer/tile/18/88675/141262';
 const OSM_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
+// One ČÚZK reachability probe per page, shared by the main view and the minimap.
+let cuzkProbe = null;
+const cuzkAvailable = () => (cuzkProbe ??= probe(CUZK_PROBE));
+
 async function probe(url, ms = 5000) {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), ms);
@@ -26,7 +30,7 @@ const osmProvider = (Cs) => new Cs.UrlTemplateImageryProvider({ url: OSM_URL, ma
 async function openImagery(viewer, info) {
   const Cs = C();
   viewer.imageryLayers.add(new Cs.ImageryLayer(osmProvider(Cs)));
-  if (await probe(CUZK_PROBE)) {
+  if (await cuzkAvailable()) {
     viewer.imageryLayers.add(new Cs.ImageryLayer(new Cs.UrlTemplateImageryProvider({
       url: CUZK_URL, minimumLevel: 7, maximumLevel: 20, rectangle: Cs.Rectangle.fromDegrees(12.0, 48.5, 18.9, 51.1),
       credit: new Cs.Credit('Ortofoto © ČÚZK', true),
@@ -72,7 +76,16 @@ export async function createViewer(container, { googleKey = null, minimal = fals
   viewer.cesiumWidget.screenSpaceEventHandler.removeInputAction(Cs.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
   viewer.scene.globe.depthTestAgainstTerrain = true;
   viewer.camera.frustum.near = 0.2;
-  if (minimal) { viewer.scene.skyAtmosphere.show = false; viewer.scene.fog.enabled = false; }
+  if (minimal) {
+    // Minimap budget (tablets): lower resolution, coarser LOD, small caches, render only on request.
+    viewer.scene.skyAtmosphere.show = false;
+    viewer.scene.fog.enabled = false;
+    viewer.resolutionScale = 0.75;
+    viewer.scene.globe.maximumScreenSpaceError = 4;
+    viewer.scene.globe.tileCacheSize = 50;
+    viewer.scene.requestRenderMode = true;
+    viewer.scene.maximumRenderTimeChange = Infinity;
+  }
   const info = { mode: 'open', notes: [], tileset: null, ionToken, onChange: null };
   viewer.hsInfo = info;
 
@@ -80,7 +93,8 @@ export async function createViewer(container, { googleKey = null, minimal = fals
     try {
       Cs.GoogleMaps.defaultApiKey = googleKey;
       const tileset = await Cs.createGooglePhotorealistic3DTileset(undefined, {
-        showCreditsOnScreen: true, maximumScreenSpaceError: minimal ? 24 : 16,
+        showCreditsOnScreen: true, maximumScreenSpaceError: minimal ? 32 : 16,
+        cacheBytes: minimal ? 64 * 1024 * 1024 : 512 * 1024 * 1024,
       });
       viewer.scene.primitives.add(tileset);
       viewer.scene.globe.show = false;

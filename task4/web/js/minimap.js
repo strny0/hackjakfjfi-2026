@@ -39,12 +39,18 @@ export async function createMinimap(container, results, mapper, opts = {}) {
   });
 
   let expanded = false;
-  let last = null;
+  let last = null, shown = null, shownAt = 0;
   const api = {
     viewer,
-    setVisible: layers.setVisible,
-    update(pose) {
+    setVisible(id, on) { layers.setVisible(id, on); viewer.scene.requestRender(); },
+    update(pose, force = false) {
       last = pose;
+      // requestRenderMode: render at most ~15 Hz and only when the pose actually changed.
+      const now = performance.now();
+      const moved = !shown || Math.abs(pose.lat - shown.lat) * 111e3 > 0.05 || Math.abs(pose.lon - shown.lon) * 71e3 > 0.05
+        || Math.abs((pose.headingDeg || 0) - (shown.headingDeg || 0)) > 0.5 || pose.groundM !== shown.groundM;
+      if (!force && (!moved || now - shownAt < 66)) return;
+      shown = pose; shownAt = now;
       const ground = Number.isFinite(pose.groundM) ? pose.groundM : 0;
       const pos = Cs.Cartesian3.fromDegrees(pose.lon, pose.lat, ground + 1);
       user.position = pos;
@@ -55,17 +61,19 @@ export async function createMinimap(container, results, mapper, opts = {}) {
         const c = Cs.Cartographic.fromCartesian(target.position.getValue(Cs.JulianDate.now()));
         target.position = Cs.Cartesian3.fromDegrees(Cs.Math.toDegrees(c.longitude), Cs.Math.toDegrees(c.latitude), ground + 1);
       }
+      viewer.scene.requestRender();
     },
     setTarget(hs) {
       target.show = !!hs;
-      if (!hs) return;
+      if (!hs) { viewer.scene.requestRender(); return; }
       target.position = Cs.Cartesian3.fromDegrees(hs.lon, hs.lat, (last?.groundM ?? 0) + 1);
       target.label.text = `#${hs.id}`;
+      viewer.scene.requestRender();
     },
     expand(on) {
       expanded = !!on;
       container.classList.toggle('expanded', expanded);
-      if (last) api.update(last);
+      if (last) api.update(last, true);
     },
   };
 
