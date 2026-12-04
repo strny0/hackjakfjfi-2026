@@ -97,6 +97,14 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
   root.append(hud);
 
   let selectedId = null;
+  // Hotspot rows are kept and updated in place (keyed by id) so clicks are not lost to re-renders.
+  const rows = new Map();
+  const emptyLi = h('li', { class: 'empty', hidden: true }, 'No hotspots above threshold');
+  let listBusy = false; // pointer over / pressed on the list -> no reordering
+  list.addEventListener('pointerenter', () => { listBusy = true; });
+  list.addEventListener('pointerleave', () => { listBusy = false; });
+  list.addEventListener('pointerdown', () => { listBusy = true; });
+  globalThis.addEventListener?.('pointerup', (e) => { if (!list.contains?.(e.target)) listBusy = false; });
   return {
     el: hud,
     controls,
@@ -112,14 +120,30 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
     /** list: hotspots with distanceM (nearest first); selected: id or null */
     setHotspots(hotspots, selected = selectedId) {
       selectedId = selected;
-      list.replaceChildren(...hotspots.map((hs) => {
-        const li = h('li', { class: hs.id === selectedId ? 'sel' : '', tabindex: '0' }, hotspotLabel(hs));
-        const pick = () => onTargetSelect(hs);
-        li.addEventListener('click', pick);
-        li.addEventListener('keydown', (e) => { if (e.key === 'Enter') pick(); });
-        return li;
-      }));
-      if (!hotspots.length) list.append(h('li', { class: 'empty' }, 'No hotspots above threshold'));
+      const ids = hotspots.map((hs) => hs.id);
+      for (const hs of hotspots) {
+        let row = rows.get(hs.id);
+        if (!row) {
+          const li = h('li', { tabindex: '0' });
+          const pick = () => { const cur = rows.get(hs.id)?.hs; if (cur) onTargetSelect(cur); };
+          li.addEventListener('click', pick);
+          li.addEventListener('keydown', (e) => { if (e.key === 'Enter') pick(); });
+          row = { li, hs, text: '' };
+          rows.set(hs.id, row);
+        }
+        row.hs = hs;
+        const text = hotspotLabel(hs);
+        if (text !== row.text) { row.li.textContent = text; row.text = text; }
+        row.li.classList.toggle('sel', hs.id === selectedId);
+      }
+      let removed = false;
+      for (const id of [...rows.keys()]) if (!ids.includes(id)) { rows.delete(id); removed = true; }
+      emptyLi.hidden = hotspots.length > 0;
+      // Reorder (nearest first) only when the order changed and never under the user's pointer/finger.
+      const current = [...list.children].filter((li) => li !== emptyLi);
+      const changed = removed || current.length !== ids.length || current.some((li, i) => li !== rows.get(ids[i]).li);
+      // replaceChildren with the same nodes moves them: listeners and focus targets survive.
+      if (changed && (!listBusy || removed || current.length !== ids.length)) list.replaceChildren(...ids.map((id) => rows.get(id).li), emptyLi);
     },
     /** g: guidance() result plus {target} or null */
     setGuidance(g) {
