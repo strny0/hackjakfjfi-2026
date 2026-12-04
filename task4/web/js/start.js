@@ -39,11 +39,14 @@ $('zip-file').onchange = async (e) => {
 
 $('gkey').value = fetchStored('googleKey') || '';
 $('gkey').onchange = () => store('googleKey', $('gkey').value.trim() || null);
-if (!$('gkey').value) {
-  fetch('/api/config').then((r) => (r.ok ? r.json() : null)).then((c) => {
-    if (c?.google_maps_api_key && !$('gkey').value) { $('gkey').value = c.google_maps_api_key; store('googleKey', c.google_maps_api_key); }
-  }).catch(() => {});
-}
+fetch('/api/config').then((r) => (r.ok ? r.json() : null)).then((c) => {
+  if (!c) return;
+  if (c.googleMapsApiKey && !$('gkey').value) { $('gkey').value = c.googleMapsApiKey; store('googleKey', c.googleMapsApiKey); }
+  if (c.resultsUrl && !new URLSearchParams(location.search).get('results')) {
+    $('results-url').value = c.resultsUrl;
+    if (!results) fromUrl();
+  }
+}).catch(() => {});
 
 $('start-btn').onclick = async () => {
   const mode = document.querySelector('input[name=mode]:checked').value;
