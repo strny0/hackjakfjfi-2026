@@ -123,6 +123,10 @@ export async function startSimulator(root, results, siteId, opts = {}) {
       return ok.length ? Math.min(...ok) : null; // min: ignore poles / tree crowns / car roofs next to the user
     }
 
+    // Google -> open-data fallback can fire at any time (also during the initial sampling below):
+    // the globe is then flat at 0 m, so drop any tile heights. The frame loop picks up s.modeChanged.
+    const flatGround = () => { s.groundM = s.groundTarget = s.centerGroundM = 0; s.modeChanged = true; };
+    info.onChange = flatGround;
     const startLl = enuToLl(s.e, s.n, mapper.origin);
     if (info.mode !== 'open') {
       status({ message: 'Sampling ground height…' });
@@ -130,10 +134,12 @@ export async function startSimulator(root, results, siteId, opts = {}) {
         withTimeout(sampleGround(startLl.lat, startLl.lon), 15000).catch(() => null),
         withTimeout(sampleGround(mapper.origin.lat, mapper.origin.lon), 15000).catch(() => null),
       ]);
-      if (Number.isFinite(g0)) s.groundM = s.groundTarget = g0; else errors.push('ground height unknown at start (using 0 m)');
-      s.centerGroundM = Number.isFinite(gc) ? gc : s.groundM;
+      if (info.mode === 'open') flatGround(); // fell back while sampling: tile heights are stale
+      else {
+        if (Number.isFinite(g0)) s.groundM = s.groundTarget = g0; else errors.push('ground height unknown at start (using 0 m)');
+        s.centerGroundM = Number.isFinite(gc) ? gc : s.groundM;
+      }
     }
-    info.onChange = () => { s.groundM = s.groundTarget = s.centerGroundM = 0; statusDirty = true; };
 
     // --- Input -------------------------------------------------------------------------------------
     const keys = new Set();
@@ -209,6 +215,7 @@ export async function startSimulator(root, results, siteId, opts = {}) {
 
     scene.preUpdate.addEventListener(() => {
       const now = performance.now();
+      if (s.modeChanged) { s.modeChanged = false; statusDirty = true; }
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
 
@@ -233,7 +240,7 @@ export async function startSimulator(root, results, siteId, opts = {}) {
         sampling = true;
         lastSample = { t: now, e: s.e, n: s.n };
         withTimeout(sampleGround(ll.lat, ll.lon), 5000)
-          .then((g) => { if (Number.isFinite(g)) s.groundTarget = g; })
+          .then((g) => { if (Number.isFinite(g) && info.mode !== 'open') s.groundTarget = g; })
           .catch(() => {})
           .finally(() => { sampling = false; });
       }
