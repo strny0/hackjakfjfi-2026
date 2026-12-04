@@ -5,6 +5,7 @@ description = "HAWK TEPC binary format: reverse-engineered spec, reader/writer a
 requires-python = ">=3.12"
 dependencies = [
     "numpy>=2.0",
+    "kaitaistruct==0.11",
 ]
 
 [dependency-groups]
@@ -17,7 +18,7 @@ package = false
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
-testpaths = ["tests"]
+testpaths = ["tests", "indep"]
 markers = [
     "slow: runs the oracle many times",
 ]
