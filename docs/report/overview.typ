@@ -11,6 +11,10 @@ For equally strong teams this is $1 slash n_t$. If every team chased the best od
 
 Two levers follow. First, pick a task where few teams can produce a strong result, because only those teams compete with us for the prize. Second, have something in the 5-minute final that the other three finalists will not have.
 
+*No commitment.* Teams can switch tasks freely and only deliver one by the deadline. Two consequences:
+- Early popularity tells us little, because anyone can still move. What does not move is the barrier: a team cannot switch into Task 1 or 2 late in the day and still deliver a strong result. Barrier tasks therefore stay underfilled, while low-barrier tasks absorb late switchers.
+- We can keep options open: prototype two tasks in parallel, then pick at a fixed decision point (for example Saturday morning) based on our own progress, mentor answers and what we hear from other teams.
+
 == Decision matrix
 #table(
   columns: (auto, 1fr, auto, auto, auto),
@@ -42,6 +46,5 @@ One finding per task that most teams will miss:
 
 == Ask the organisers before committing
 + How many teams are registered, and can we see the current task split?
-+ Can a team change task after registration?
 
 Per-task questions for the mentors are in each task document. Research notes and paper lists are in `docs/research/<task>/`.
