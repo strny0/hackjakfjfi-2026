@@ -20,10 +20,10 @@
 - *The fix:* evaluate inside body ∩ valid field of view, and report coverage as a separate verdict. Otherwise the ranking of the five patients is driven by cropping, not image quality.
 
 == Assessment
-#verdict(competition: 4, wow: 2, clarity: 4,
+#verdict(competition: 3, wow: 2, clarity: 4,
   note: [A clear specification with fixed deliverables. Standard Python tools (SimpleITK, scikit-image) solve most of it.])
 
-*Competition.* High. The deliverables are explicit (metrics CSV, difference maps, a 1–2 page write-up), the tooling is mainstream, and medical imaging is an attractive topic. Many solutions will look alike.
+*Competition.* Medium. Only 3 of the 15 teams in the survey declared this task, the fewest, but the low barrier makes it easy to switch into late. The deliverables are explicit (metrics CSV, difference maps, a 1–2 page write-up), the tooling is mainstream, and medical imaging is an attractive topic. Many solutions will look alike.
 
 *Wow.* Limited, because the output is a table. Options:
 - Separate "quality inside the field of view" from "completeness"; most teams will report one MAE.

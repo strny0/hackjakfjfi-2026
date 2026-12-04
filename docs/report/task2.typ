@@ -22,10 +22,10 @@ Problems that the data hides, found while parsing:
 - *Units switch mid-file* (nSv → µSv), and 46 rows have no GPS fix.
 
 == Assessment
-#verdict(competition: 1, wow: 5, clarity: 3,
+#verdict(competition: 3, wow: 5, clarity: 3,
   note: [The assignment itself warns that the DOS and binary subtasks are hard. That deters most teams, and it is where the wow is. Judged on clarity, practicality and creativity; documentation counts more than the numbers.])
 
-*Competition.* Lowest of the four. It needs reverse engineering of a binary file, a DOS emulator and microdosimetry, and the physics is niche.
+*Competition.* Medium. 4 of the 15 teams in the survey declared this task, more than we expected. It needs reverse engineering of a binary file, a DOS emulator and microdosimetry, so we expect some of them to drop out or deliver only the easy subtasks.
 
 *Wow.*
 - First open HAWK decoder, validated against the vendor numbers within tolerance.

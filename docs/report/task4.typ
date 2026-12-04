@@ -20,10 +20,10 @@
 - *The GeoTIFF is stored south-up.* A pipeline that assumes north-up mirrors the map.
 
 == Assessment
-#verdict(competition: 5, wow: 4, clarity: 5,
+#verdict(competition: 4, wow: 4, clarity: 5,
   note: [Explicit points rubric (analysis 40, AR 30, open source and re-runability 30), a hidden test dataset, and a flashy AR demo.])
 
-*Competition.* Highest. AR is attractive, the rubric is explicit (including a 5-point tabletop 3D view and an on-site video), and the work splits easily across a team. With four finalist places per task, this is the hardest one to reach finals in.
+*Competition.* Medium to high. 4 of the 15 teams in the survey declared this task, and it is the most likely pick for the 8 undeclared ones. AR is attractive, the rubric is explicit (including a 5-point tabletop 3D view and an on-site video), and the work splits easily across a team.
 
 *Wow.* AR alone will not be unique; several teams will show an overlay. What can be unique:
 - A measured anchoring error (metres, with a method), from a test with a non-expert on site.

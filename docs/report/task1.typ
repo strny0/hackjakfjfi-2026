@@ -20,10 +20,10 @@
 Working hypothesis, to be tested: a Ca ground (chalk or gypsum), Fe (an ochre or a red bole), silver and gold metal leaf, and a Cu pigment (azurite or malachite) on top. The diamond relief could be canvas weave or tooled decoration. Ar K at 2.96 keV comes from air and lies on top of Ag L at 2.98 keV, so the Ag L map needs a fit, not a window.
 
 == Assessment
-#verdict(competition: 2, wow: 4, clarity: 2,
+#verdict(competition: 3, wow: 4, clarity: 2,
   note: [The mentor named the goal (materials and how the painting was made) but there is no scoring rubric. Few teams have XRF background.])
 
-*Competition.* Low to medium. The data is small and loads in a few lines, so beginners may try it. Doing it right needs spectroscopy knowledge, and most will stop at window maps.
+*Competition.* Medium. 4 of the 15 teams in the survey declared this task. The data is small and loads in a few lines, so beginners may try it. Doing it right needs spectroscopy knowledge, and most will stop at window maps.
 
 *Wow.*
 - A layer stack for the fragment, with each layer backed by several lines of its elements and a line-ratio depth argument. This is the mentor's stated goal.
