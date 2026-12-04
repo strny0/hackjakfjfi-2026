@@ -23,11 +23,18 @@ Branch `t2-oracle`. Updated 2026-12-04.
   - Checked by test: 25 truncated/random inputs × 2 tools, none hangs (timeout 15 s).
 - HWK2DAT prints the last record only partly ("Ready to Close Data File" after field 20), and SPECT2 lists that minute but does not accumulate it (E0001011: 391 minute lines, 390 accumulated; E1906211: 9 vs 8).
 
-## In progress
-- Coverage patch `tools/emu2-cov.patch` / `emu2-cov`.
+- `tools/emu2-cov.patch` (new `src/cov.c`/`cov.h`, GPL-2.0 like emu2, ~10 hook lines in cpu.c/dos.c/main.c): 1 MiB byte maps of executed instruction starts and taken / not-taken conditional jumps (Jcc, LOOP/LOOPE/LOOPNE, JCXZ), keyed by linear address CS*16+IP (the jump's own address); dumped at exit to `$EMU2_COV` with a 16-byte header (`EMU2COV1`, PSP segment of the program). `build_emu2.sh` builds it as `.cache/emu2/emu2-cov` (git worktree of the same clone, stamp = commit + patch hash).
+  - Overhead, measured with `oracle.run` on E0001011.200, median of 7 sequential runs each: HWK2DAT plain 0.569 s, cov 0.635 s (**1.12×**); SPECT2 `l` plain 0.422 s, cov 0.456 s (**1.08×**). Target was < 3×.
+  - Output with coverage is byte-identical to plain (checked, and by `test_coverage_same_output_as_plain`).
+  - `cli coverage` on the 3 corpus files (all 3 tool runs each), merged: HWK2DAT 2696 executed addresses, 149 taken, 164 not-taken jumps; SPECT2 3949 / 209 / 196. PSP segment 0x87 (EXE image base = PSP + 0x10). These include emu2's own BIOS stubs and the Turbo Pascal runtime; mapping to the parse routines is stream E's job.
+- `README.md`: setup and harness usage.
+- Tests now: 17 passed in 15 s (coverage tests included).
+
+## Next
+- Stream E (level-5 coverage) waits for the sub-lead's go.
 
 ## Blockers
 - none
 
 ## Disk
-- `.cache/`: 4.2M (emu2 source + build)
+- `.cache/`: 7.6 MB (emu2 sources + both binaries); `out/`: 1.2 MB (golden, oracle/E1906211, coverage). Checked with `du -sh` after `cli golden` and `cli coverage`.
