@@ -6,14 +6,14 @@
 
 == Motivation chain
 #chain(
-  why: [After a lost source or a contamination event, a field team must find and remove hotspots quickly. The people digging are often not radiation experts.],
-  problem: [Turning survey spectra into isolines and nuclide maps is a solved problem (#link("https://www-pub.iaea.org/MTCD/Publications/PDF/te_1363_web/PDF/print%20version.pdf")[IAEA TECDOC-1363]). Getting the result onto the ground is not: a 2D map on a tablet still leaves the worker to guess where they stand. Phone GPS is off by 7–13 m and the compass by about 12°.],
-  ours: [A re-runnable analysis pipeline (isolines, nuclide verdicts, net count-rate maps) feeding a browser AR app that draws the isolines on the ground, with a one-tap calibration on a reference point and a measured anchoring error. The mentor accepts a negative result if it is tested properly.],
+  why: [On a contaminated brownfield with unknown sources, a field team must find and remove hotspots quickly. The people digging are often not radiation experts.],
+  problem: [Survey analysis methods are established (#link("https://www-pub.iaea.org/MTCD/Publications/PDF/te_1363_web/PDF/print%20version.pdf")[IAEA TECDOC-1363]), and the mentor calls a 2D map with GPS solved. Getting the result onto the ground is not: a worker reading a map can turn the wrong way and dig in the wrong spot. Phone GPS can be off by 7–13 m near buildings (#doi("10.1371/journal.pone.0219890", "PLOS One 2019")), and the compass by about 12°.],
+  ours: [A re-runnable analysis pipeline (isolines, nuclide verdicts, net count-rate maps) feeding a browser AR app that draws the isolines on the ground, with a one-tap calibration on a reference point and a measured anchoring error. The mentor's open question is whether AR works for a non-expert at all; a properly tested negative result is accepted.],
 )
 
 == What the data already shows
 #figure(image("figures/t4_hotspots.png", width: 100%),
-  caption: [Left: three hotspots; the maximum is 49.6 µSv/h, so the 100 µSv/h isoline required by L1 does not exist in this dataset. Right: mean spectra. The Cs-137 hotspot's Compton continuum fills the Ir-192 (468 keV) and Co-57 (122 keV) windows, so gross-window maps report false positives.])
+  caption: [Left: three hotspots; the maximum is 49.6 µSv/h, so the 100 µSv/h level must be reported as not reached (L1 allows this). Right: mean spectra. The Cs-137 hotspot's Compton continuum fills the Ir-192 (468 keV) and Co-57 (122 keV) windows, so gross-window maps report false positives.])
 
 - *Present:* Cs-137 (two hotspots, also visible in the coldest 20 % of points) and Co-60 (central hotspot, 1173 + 1332 keV).
 - *Likely absent:* Ir-192 and Co-57. The gross windows light up, but only through Compton scatter and backscatter. A false "present" is penalised like a miss, so we decide with stripping and a fixed 3σ rule (#link("https://nvlpubs.nist.gov/nistpubs/sp958-lide/164-166.pdf")[Currie 1968]).
@@ -23,7 +23,7 @@
 #verdict(competition: 5, wow: 4, clarity: 5,
   note: [Explicit points rubric (analysis 40, AR 30, open source and re-runability 30), a hidden test dataset, and a flashy AR demo.])
 
-*Competition.* Highest. AR is attractive, the rubric is explicit, and the work splits easily across a team. With four finalist places per task, this is the hardest one to reach finals in.
+*Competition.* Highest. AR is attractive, the rubric is explicit (including a 5-point tabletop 3D view and an on-site video), and the work splits easily across a team. With four finalist places per task, this is the hardest one to reach finals in.
 
 *Wow.* AR alone will not be unique; several teams will show an overlay. What can be unique:
 - A measured anchoring error (metres, with a method), from a test with a non-expert on site.
@@ -31,10 +31,9 @@
 - One command that re-runs everything on the hidden dataset, including the AR scene.
 
 *Questions for the mentor.*
-+ How is the isoline IoU computed (raster or polygon, which CRS)?
-+ What format will the hidden dataset have, and will it also be south-up?
-+ The 100 µSv/h level is not reached. Is "not present" the expected answer?
-+ What are the rules for relocating the scene to our test site?
++ Is the isoline IoU computed on rasters or on the GeoJSON polygons (EPSG:3045)?
++ The hidden dataset has the same format. Will its GeoTIFF also be south-up?
++ How should a non-expert test be documented for the AR score (video, error measurement)?
 
 == Key sources
 - IAEA TECDOC-1363, airborne/ground gamma survey methods (stripping, eq. 10.2): #link("https://www-pub.iaea.org/MTCD/Publications/PDF/te_1363_web/PDF/print%20version.pdf")[IAEA PDF]

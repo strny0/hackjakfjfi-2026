@@ -5,6 +5,8 @@
 )
 
 == The game
+Prize and switching rules below are as relayed by the organisers to our team; `INFO.md` only says that each team chooses one task.
+
 $N$ teams share 4 tasks, and $n_t$ teams pick task $t$. On each task the 4 best teams present, and one of them wins. All four prizes are equal, so a team's payoff is its chance to win its own task:
 $ P("win") = P("top 4 of" n_t) dot P("win in the finals") $
 For equally strong teams this is $1 slash n_t$. If every team chased the best odds, teams would move until the odds were equal everywhere, at $n_t approx N slash 4$. The real split will not be even. Clear rubrics and flashy topics pull in more than $N slash 4$ teams, and tasks with a high entry barrier get fewer. Example with $N = 20$: if the tasks draw 8, 6, 4 and 2 teams, an average team's odds are 1/8, 1/6, 1/4 and 1/2.
@@ -21,7 +23,7 @@ Two levers follow. First, pick a task where few teams can produce a strong resul
   stroke: (x, y) => if y == 0 { (bottom: 0.6pt + ink2) } else { (bottom: 0.3pt + rule-c) },
   inset: (x: 5pt, y: 6pt),
   table.header([*Task*], [*Entry barrier*], [*Competition*], [*Wow*], [*Clarity*]),
-  [1 XRF map], [X-ray spectroscopy; open scope with no rubric], dots(2), dots(4), dots(1),
+  [1 XRF painting], [X-ray spectroscopy; goal stated (materials, layer order) but no rubric], dots(2), dots(4), dots(2),
   [2 HAWK TEPC], [binary reverse engineering, DOS emulator, microdosimetry], dots(1), dots(5), dots(3),
   [3 Synthetic CT], [low: SimpleITK and scikit-image cover most of it], dots(4), dots(2), dots(4),
   [4 Hotspots + AR], [low for analysis; AR is web work many teams can do], dots(5), dots(4), dots(5),
@@ -31,14 +33,14 @@ Two levers follow. First, pick a task where few teams can produce a strong resul
 == Current leaning (not a decision)
 *Task 2, with Task 1 as the alternative.*
 - Task 2 has the highest barrier and the clearest wow: the mentor names an open HAWK decoder with custom lineal-energy bins as something nobody has. We have already parsed the log, found the GLE 69 storm, four data-quality traps and the framing of the binary records.
-- Task 1 has a similar barrier and an idea that comes from the task author's own work (relief from line ratios). Its weakness is the missing rubric.
+- Task 1 has a similar barrier, and the mentor's goal (the order of paint layers) matches the task author's own method (depth from line ratios). Its weakness is the missing rubric.
 - Tasks 3 and 4 have the most explicit rubrics, which is why we expect them to be crowded. Task 4 is the most fun, but its prize is shared out over the largest field.
 
 One finding per task that most teams will miss:
 #table(
   columns: (auto, 1fr),
   stroke: (x, y) => (bottom: 0.3pt + rule-c), inset: (x: 5pt, y: 5pt),
-  [1], [Ar K from air sits on Ag L (2.96 vs 2.98 keV): an Ag map built from a window is partly an air map.],
+  [1], [Ar K from air sits on Ag L (2.96 vs 2.98 keV): an Ag map built from a window is partly an air map. The painting also carries Ag and Au, likely metal leaf.],
   [2], [The E/W flag is stuck on W, so the flight really starts near Düsseldorf. Dose does not follow altitude, so the data may be synthetic.],
   [3], [Every sCT is missing 38–62 axial slices. Without a coverage mask, MAE ranks cropping, not image quality.],
   [4], [The 100 µSv/h isoline does not exist, and Ir-192 and Co-57 windows light up only from Cs-137 scatter.],
@@ -46,5 +48,7 @@ One finding per task that most teams will miss:
 
 == Ask the organisers before committing
 + How many teams are registered, and can we see the current task split?
+
+Fixed dates from `INFO.md`: submit by push to `main` by Sat 5 Dec 23:59; finalists announced Sun 6 Dec 16:00; final slides (PDF) due Sun 23:59.
 
 Per-task questions for the mentors are in each task document. Research notes and paper lists are in `docs/research/<task>/`.

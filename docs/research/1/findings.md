@@ -82,7 +82,7 @@ This summarises the sources in `papers/README.md`; source IDs below (A1, B3, ...
 - Making element maps from ROI windows on overlapping lines. Pb would be reported as As, and Ba as Ti (B3, C1).
 - Reporting escape, sum, scatter, Ar or Compton peaks as elements, or using them for calibration (B1, F2).
 - Treating raw counts as concentrations. Curved surfaces and edges alone cause 5–10 % errors, and off-focus pixels can lose up to 90 % of the intensity (A1).
-- Applying sensitivity factors from glass to a metal object; the matrix effects are huge.
+- Applying sensitivity factors from glass to a paint or metal sample; the matrix effects are huge.
 - Ignoring the 20× difference in live time between the standard and the pixels. Also, a micro-beam spot on a glass standard may sample microheterogeneity (E2; unverified for SRM 1412).
 - Confusing SRM 1412 with SRM 1412a, or using the uncertified MgO, Li2O and Fe2O3 values (E1, E2).
 - Trusting PCA sign conventions, or picking the NMF rank without justification (C1).
@@ -106,4 +106,4 @@ This summarises the sources in `papers/README.md`; source IDs below (A1, B3, ...
 
 ## Data cross-check from `examples/prototype/t1_xrf_explore.py` (obs)
 
-The scan's sum spectrum shows Ag (L and K), Cu (strong), Au L, Pb L, Fe, Ca, Ar (air) and Mo Rayleigh/Compton scatter. That points to a metal object (silver/copper alloy, possibly gilded), not glass, so the glass-matrix sensitivity factors above do not apply; use fundamental parameters.
+The scan's sum spectrum shows Ag (L and K), Cu (strong), Au L, Pb L, Fe, Ca, Ar (air) and Mo Rayleigh/Compton scatter. The mentor interview (`knowledge-base/tema1_summary.md`) says the sample is a ~3 mm painting fragment, so read these as a paint stack: Ca ground, Fe ochre or bole, Ag/Au metal leaf, Cu pigment, Pb white. It is not glass, so the glass-matrix sensitivity factors above do not apply; use fundamental parameters with a layered model.

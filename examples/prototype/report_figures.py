@@ -55,7 +55,7 @@ def xrf() -> None:
     fig, axs = plt.subplots(1, 4, figsize=(7.2, 1.35))
     for ax, (title, m) in zip(axs, [("Cu Kα 8.0 keV", cu), ("Ag Kα 22.2 keV (deep)", ag_k),
                                     ("Au Lα 9.7 keV (gilding?)", au),
-                                    ("Ag L / Ag K (surface tilt)", ag_l / np.maximum(ag_k, 1))]):
+                                    ("Ag L / Ag K (depth or tilt)", ag_l / np.maximum(ag_k, 1))]):
         lo, hi = np.percentile(m, [1, 99])
         ax.imshow(m, cmap="Greys_r", vmin=lo, vmax=hi, interpolation="nearest")
         ax.set_title(title, fontsize=7)

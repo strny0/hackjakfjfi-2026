@@ -6,9 +6,9 @@
 
 == Motivation chain
 #chain(
-  why: [Aircrew receive one of the highest occupational doses in Europe, and EU rules (#link("https://eur-lex.europa.eu/eli/dir/2013/59/oj")[Directive 2013/59/Euratom], Art. 35) require it to be assessed. A TEPC is the reference instrument on board: it measures the spectrum of energy deposits (lineal energy $y$), from which both dose and radiation quality follow.],
-  problem: [HAWK data is locked in a binary format that only 1990s DOS tools can read. Those tools split the spectrum at one fixed value (25 keV/µm), which is too coarse for research. Instrument faults (high voltage, temperature) shift the gain; per the assignment, moving the 129 keV/µm calibration peak by 1 keV/µm changes dose by about 15 %.],
-  ours: [An open Python decoder for the raw files, a pipeline that flags and corrects instrument faults, and user-chosen lineal-energy bins. The mentor says no open tool exists: "you have the chance to be the first in this area".],
+  why: [Aircrew dose from cosmic radiation must be assessed under EU rules (#link("https://eur-lex.europa.eu/eli/dir/2013/59/oj")[Directive 2013/59/Euratom], Art. 35) require it to be assessed. A TEPC is the reference instrument on board: it measures the spectrum of energy deposits (lineal energy $y$), from which both dose and radiation quality follow. Labs hold large archives of such flight data.],
+  problem: [HAWK data is locked in a binary format that only 1990s DOS tools can read. Those tools split the spectrum at one fixed value (25.6 keV/µm), which the mentor calls too coarse for research. Instrument faults (high voltage, temperature) shift the gain; per the assignment, moving the 129 keV/µm calibration peak by 1 keV/µm changes dose by about 15 %.],
+  ours: [An open Python decoder for the raw files, a pipeline that flags and corrects instrument faults, and user-chosen lineal-energy bins. The mentor says nobody has done this yet: "you have the chance to be the first in this area" (translated).],
 )
 
 == What the data already shows
@@ -23,12 +23,12 @@ Problems that the data hides, found while parsing:
 
 == Assessment
 #verdict(competition: 1, wow: 5, clarity: 3,
-  note: [The assignment itself warns that the DOS and binary subtasks are hard. That deters most teams, and it is where the wow is.])
+  note: [The assignment itself warns that the DOS and binary subtasks are hard. That deters most teams, and it is where the wow is. Judged on clarity, practicality and creativity; documentation counts more than the numbers.])
 
 *Competition.* Lowest of the four. It needs reverse engineering of a binary file, a DOS emulator and microdosimetry, and the physics is niche.
 
 *Wow.*
-- First open HAWK decoder, validated against the vendor numbers within a few percent.
+- First open HAWK decoder, validated against the vendor numbers within tolerance.
 - Custom lineal-energy bins and $y d(y)$ spectra per flight phase, which the mentor named as the missing capability.
 - A data-quality report that catches the stuck E/W flag, the altitude mismatch and the $overline(Q)$ anomaly before anyone presents them as physics.
 
@@ -38,6 +38,7 @@ Problems that the data hides, found while parsing:
 + Is $overline(Q) approx 21$ during the storm real or an injected fault?
 + Is any documentation of the binary record layout available? We have decoded the framing of the first 177 records.
 + If the DOS tools cannot be run, can subtask 4 be scored from our own decoder instead?
++ Should the bonus file `D2103241.243` share the decoder, or is it a different format?
 
 == Key sources
 - Matthiä et al. 2009, aircrew dose during GLE 69: #doi("10.1029/2009JA014125", "10.1029/2009JA014125")
