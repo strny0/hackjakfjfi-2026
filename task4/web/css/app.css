@@ -15,3 +15,53 @@ button:disabled { opacity:.5; cursor:default; }
 .msg { min-height:1.4em; color:var(--muted); font-size:.9rem; }
 .msg.err { color:var(--err); }
 small { color:var(--muted); }
+
+/* ---- App view (simulator / AR) ---- */
+[hidden] { display:none !important; }
+.app { position:fixed; inset:0; overflow:hidden; background:#000; }
+.app .view { position:absolute; inset:0; }
+.minimap { position:absolute; right:12px; bottom:28px; width:min(32vw, 260px); height:min(32vw, 260px); border-radius:12px; overflow:hidden; border:2px solid rgba(255,255,255,.7); box-shadow:0 4px 18px rgba(0,0,0,.5); cursor:zoom-in; z-index:5; transition:all .2s; }
+.minimap.expanded { inset:12px; width:auto; height:auto; cursor:zoom-out; z-index:20; }
+.minimap .cesium-viewer-bottom { display:none; }
+.minimap.expanded .cesium-viewer-bottom { display:block; }
+.hud { position:absolute; inset:0; pointer-events:none; z-index:10; font-size:14px; }
+.hud > * { pointer-events:auto; }
+.hud-status { position:absolute; top:8px; left:50%; transform:translateX(-50%); max-width:calc(100% - 32px); display:flex; flex-wrap:wrap; gap:.3rem .8rem; justify-content:center; background:rgba(16,21,28,.78); padding:.35rem .8rem; border-radius:8px; color:var(--muted); font-size:12.5px; }
+.hud-status:empty { display:none; }
+.hud-status .err { color:var(--err); }
+.hud-panel { position:absolute; top:8px; left:8px; width:min(290px, calc(100vw - 32px)); max-height:calc(100% - 16px); overflow:auto; background:rgba(16,21,28,.82); border-radius:10px; padding:.5rem .7rem; }
+.hud-panel details { margin:.2rem 0 .5rem; }
+.hud-panel summary { cursor:pointer; color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.05em; }
+.hud-panel label { margin:.2rem 0; cursor:pointer; }
+.hud-panel label.absent { color:#6c7a8a; }
+.absent-head { color:#6c7a8a; font-size:12px; margin-top:.4rem; border-top:1px solid #2c3948; padding-top:.3rem; }
+.hud-legend { margin:.3rem 0 .6rem; }
+.legend-title { font-size:12px; color:var(--muted); margin-bottom:.2rem; }
+.legend-bar { height:10px; border-radius:3px; }
+.legend-ticks { position:relative; height:1.2em; font-size:11px; }
+.legend-ticks span { position:absolute; transform:translateX(-50%); white-space:nowrap; }
+.legend-ticks span:first-child { transform:none; }
+.legend-ticks span:last-child { transform:translateX(-100%); }
+.hud-hotspots { list-style:none; margin:.3rem 0 0; padding:0; }
+.hud-hotspots li { padding:.3rem .45rem; border-radius:6px; cursor:pointer; }
+.hud-hotspots li:hover { background:#243142; }
+.hud-hotspots li.sel { background:var(--accent); color:#111; font-weight:600; }
+.hud-hotspots li.empty { cursor:default; color:var(--muted); }
+.hud-controls { display:flex; flex-direction:column; gap:.4rem; border-top:1px solid #2c3948; padding-top:.5rem; }
+.hud-controls button { padding:.4rem .7rem; font-size:13px; }
+.hud-controls .help { font-size:11.5px; }
+.hud-guide { position:absolute; left:50%; bottom:24px; transform:translateX(-50%); display:flex; align-items:center; gap:.8rem; background:rgba(16,21,28,.82); border-radius:14px; padding:.5rem 1rem .5rem .6rem; }
+.guide-arrow { width:64px; height:64px; transition:transform .08s linear; }
+.guide-arrow svg { width:100%; height:100%; fill:var(--accent); stroke:#111; stroke-width:3; }
+.guide-dist { font-size:28px; font-weight:700; line-height:1.1; }
+.guide-name { font-size:12.5px; color:var(--muted); }
+.hud-guide.arrived .guide-arrow svg { fill:#3ddc84; }
+.hud-guide.arrived .guide-dist { color:#3ddc84; }
+.hud.off-limits { box-shadow:inset 0 0 0 6px rgba(255,40,40,.9), inset 0 0 60px 20px rgba(255,0,0,.45); }
+.hud-offlimits { position:absolute; top:48px; left:50%; transform:translateX(-50%); background:#d7191c; color:#fff; font-weight:700; padding:.4rem .9rem; border-radius:8px; }
+.fatal { position:absolute; top:40%; left:16px; right:16px; z-index:30; background:#2a1215; color:var(--err); border:1px solid var(--err); border-radius:8px; padding:1rem; }
+@media (max-width: 600px) {
+  .hud-panel { width:calc(100vw - 16px); max-height:40%; }
+  .hud-status { top:auto; bottom:110px; }
+  .minimap { width:38vw; height:38vw; bottom:110px; }
+}

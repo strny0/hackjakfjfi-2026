@@ -39,26 +39,52 @@ $('zip-file').onchange = async (e) => {
 
 $('gkey').value = fetchStored('googleKey') || '';
 $('gkey').onchange = () => store('googleKey', $('gkey').value.trim() || null);
-fetch('/api/config').then((r) => (r.ok ? r.json() : null)).then((c) => {
-  if (!c) return;
-  if (c.googleMapsApiKey && !$('gkey').value) { $('gkey').value = c.googleMapsApiKey; store('googleKey', c.googleMapsApiKey); }
-  if (c.resultsUrl && !new URLSearchParams(location.search).get('results')) {
-    $('results-url').value = c.resultsUrl;
-    if (!results) fromUrl();
-  }
-}).catch(() => {});
+const params = new URLSearchParams(location.search);
 
-$('start-btn').onclick = async () => {
+async function startApp() {
   const mode = document.querySelector('input[name=mode]:checked').value;
-  const opts = { results, siteId: $('site').value, googleKey: $('gkey').value.trim() || null, root: $('start') };
+  const opts = {
+    results, siteId: $('site').value, googleKey: $('gkey').value.trim() || null, root: $('start'),
+    view: params.get('view'), ionToken: params.get('ion') || fetchStored('ionToken') || null,
+  };
+  let mod;
   try {
-    const mod = await import(mode === 'sim' ? './simulator.js' : './ar.js');
-    await mod.start(opts);
+    mod = await import(mode === 'sim' ? './simulator.js' : './ar.js');
   } catch (e) {
-    const missing = e instanceof TypeError || /Failed to fetch dynamically|module/i.test(String(e.message));
-    say($('start-msg'), missing ? `${mode === 'sim' ? 'Simulator' : 'AR'} not available yet.` : String(e.message || e), true);
+    // Only a missing/unloadable module means "not available"; runtime errors are reported as such below.
+    say($('start-msg'), `${mode === 'sim' ? 'Simulator' : 'AR'} not available (${e.message || e}).`, true);
     console.warn(e);
+    return;
   }
-};
+  $('start-btn').disabled = true;
+  say($('start-msg'), 'Starting…');
+  try {
+    await mod.start(opts);
+    say($('start-msg'), '');
+  } catch (e) {
+    // If the app view is already up, its HUD shows the error; otherwise go back to the start screen.
+    if (!document.querySelector('.app')) $('start').hidden = false;
+    $('start-btn').disabled = false;
+    say($('start-msg'), String(e.message || e), true);
+    console.error(e);
+  }
+}
+$('start-btn').onclick = startApp;
 
-fromUrl();
+async function init() {
+  // /api/config: {googleMapsApiKey, resultsUrl}; absent when the app is served statically.
+  const c = await fetch('/api/config').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (c?.googleMapsApiKey && !$('gkey').value) { $('gkey').value = c.googleMapsApiKey; store('googleKey', c.googleMapsApiKey); }
+  if (c?.resultsUrl && !params.get('results')) $('results-url').value = c.resultsUrl;
+  await fromUrl();
+  // Automation: ?mode=sim&site=<id>&view=tabletop auto-starts.
+  const mode = params.get('mode');
+  if (results && (mode === 'sim' || mode === 'ar')) {
+    document.querySelector(`input[name=mode][value=${mode}]`).checked = true;
+    const site = params.get('site');
+    if (site && [...$('site').options].some((o) => o.value === site)) $('site').value = site;
+    else if (site) { say($('start-msg'), `unknown site "${site}"`, true); return; }
+    startApp();
+  }
+}
+init();
