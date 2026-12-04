@@ -10,12 +10,48 @@ def build_parser() -> argparse.ArgumentParser:
                            ("serve", "serve the AR web app")]:
         sp = sub.add_parser(name, help=helptext)
         sp.add_argument("--config", default="config.yaml")
+        if name == "serve":
+            sp.add_argument("--port", type=int, default=8443)
+            sp.add_argument("--results", default=None,
+                            help="results directory (default: config out_dir)")
+            sp.add_argument("--http", action="store_true",
+                            help="plain HTTP instead of self-signed HTTPS")
     return p
 
 
 def main(argv=None) -> None:
     args = build_parser().parse_args(argv)
+    if args.cmd == "serve":
+        _serve(args)
+        return
     raise SystemExit("not implemented")
+
+
+def _serve(args) -> None:
+    from pathlib import Path
+
+    import uvicorn
+
+    from .certs import ensure_cert, lan_ips
+    from .config import load_config
+    from .server import TASK_DIR, create_app
+
+    cfg = load_config(args.config)
+    results = Path(args.results) if args.results else cfg.out_dir
+    app = create_app(cfg, results, TASK_DIR / "web")
+    ips = lan_ips()
+    scheme = "http" if args.http else "https"
+    url = f"{scheme}://{ips[0] if ips else 'localhost'}:{args.port}/"
+    kw = {}
+    if not args.http:
+        cert, key = ensure_cert(TASK_DIR / ".certs", ["localhost", "127.0.0.1", *ips])
+        kw = {"ssl_certfile": str(cert), "ssl_keyfile": str(key)}
+    print(f"Serving {url}  (results: {results})")
+    import qrcode
+    qr = qrcode.QRCode(border=1)
+    qr.add_data(url)
+    qr.print_ascii(invert=True)
+    uvicorn.run(app, host="0.0.0.0", port=args.port, **kw)
 
 
 if __name__ == "__main__":

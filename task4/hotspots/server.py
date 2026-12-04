@@ -1,0 +1,78 @@
+"""FastAPI app serving the AR web app, pipeline results and a re-run endpoint."""
+from __future__ import annotations
+
+import os
+import threading
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
+
+from .config import Config
+
+TASK_DIR = Path(__file__).resolve().parent.parent
+_RUN_LOCK = threading.Lock()  # pyproj transformers are shared: one run at a time
+
+
+class _NoStoreStatic(StaticFiles):
+    async def get_response(self, path, scope):
+        resp = await super().get_response(path, scope)
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+
+def read_dotenv(path: Path) -> dict[str, str]:
+    """Minimal KEY=VALUE parser (comments, blank lines, optional quotes)."""
+    out: dict[str, str] = {}
+    if not path.is_file():
+        return out
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        k = k.strip().removeprefix("export ").strip()
+        v = v.strip()
+        if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+            v = v[1:-1]
+        out[k] = v
+    return out
+
+
+def maps_api_key() -> str | None:
+    """Env var wins over task4/.env; empty counts as unset."""
+    key = os.environ.get("GOOGLE_MAPS_API_KEY")
+    if not key:
+        key = read_dotenv(TASK_DIR / ".env").get("GOOGLE_MAPS_API_KEY")
+    return key or None
+
+
+def create_app(cfg: Config, results_dir: Path, web_dir: Path) -> FastAPI:
+    # Native OpenTelemetry is unused here and breaks with some opentelemetry-api versions.
+    app = FastAPI(title="hotspots",
+                  telemetry={"tracing": False, "metrics": False, "logs": False})
+
+    @app.get("/", include_in_schema=False)
+    def root():
+        return RedirectResponse("/web/")
+
+    @app.get("/api/config")
+    def api_config():
+        return {"googleMapsApiKey": maps_api_key(), "resultsUrl": "../results/"}
+
+    @app.post("/api/run")
+    def api_run():  # sync handler -> runs in FastAPI's threadpool
+        if not _RUN_LOCK.acquire(blocking=False):
+            raise HTTPException(409, "a pipeline run is already in progress")
+        try:
+            from . import pipeline  # lazy: heavy imports, may not exist yet
+            pipeline.run(cfg)
+        finally:
+            _RUN_LOCK.release()
+        return {"ok": True, "manifest": "../results/manifest.json"}
+
+    Path(results_dir).mkdir(parents=True, exist_ok=True)
+    app.mount("/results", _NoStoreStatic(directory=str(results_dir)), name="results")
+    app.mount("/web", StaticFiles(directory=str(web_dir), html=True), name="web")
+    return app
