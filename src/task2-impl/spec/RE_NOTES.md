@@ -49,7 +49,7 @@ The long-record header is `[tag][run_id][seq][len u2][checksum u2]`, 7 bytes.
 5a, ea, S S S S, 6b, ea, S S S S, 6a, S S S S, ea, ea, 6b, S S S, ea, 6b, ea, 6b ×5, 1a
 ```
 
-Here S is a short item. There are always 15 short items per minute. The last 5a of each file has no 1a record. HWK2DAT then prints a partial row and "Ready to Close Data File", which is why there are 390 rows from 391 minute headers (and 8 from 9).
+Here S is a short item. Every complete minute has 15 short items (390 of 390 and 8 of 8); the incomplete last minute of each file has 12. The last 5a of each file has no 1a record. HWK2DAT then prints a partial row and "Ready to Close Data File", which is why there are 390 rows from 391 minute headers (and 8 from 9).
 
 ### Does the record store D directly? Yes (oracle-confirmed)
 
@@ -70,20 +70,36 @@ Payload layout:
 - Each record's last value ends exactly at the record end.
 - Values seen per code: code 1 holds 1–255, code 2 holds 256–58 213, and code 3 holds 69 679–219 067 (E1906211 only).
 
-### Low-gain bin width: 1.0 keV/µm per channel, from 0 (settled)
+### Bin widths: high gain 0.1 keV/µm (oracle-confirmed), low gain 1.5 keV/µm (consistent)
 
-The high gain is 0.1 keV/µm per channel; this is oracle-confirmed because `gamma_cpm == Σ hi[0:100]`, the 10 keV/µm cut. The file stores no bin width, so the answer comes from SPECT2's label code. SPECT2 holds the high-gain spectrum as longint[256] at DS:0x1736 and the low-gain spectrum as longint[1024] at DS:0x736.
+The file stores no bin width, and **no oracle output depends on the low-gain width.** HWK2DAT prints D, H and Q̄ as instrument text (§2) and no spectra. SPECT2 prints counts, together with labels computed from the channel index alone. So no oracle run can confirm or refute the width, and the evidence comes from the instrument and the data. This section replaces stream B's earlier verdict of 1.0.
 
-- **`t` table** (loop at 0x1931 over i = 0..1023):
-  - For i ≤ 255 (0x193e) it prints hi[i] with labels `Real(i)·0.1 " to " Real(i+1)·0.1`.
-  - For i ≥ 256 (0x1a73) it prints lo[i] with labels `i " to " i+1`, as plain integers.
-  - So low-gain channel j covers [j, j+1) keV/µm. Low-gain channels 0–255 are not shown, because the high gain covers that range.
-- **`l` header.**
-  - The "Magnified" line is computed from Reals: 25.6 (`85 … 4c`) and 0.1 (`7d cd cc cc cc 4c`).
-  - The line "Spectrum 0 to 1024 keV/um @ 1.5 keV/um" is a single constant string literal (image 0x1636), and its own range of 0–1024 over 1024 channels implies 1.0.
-- **Independent check:** the k·Σyn dose fit favours 1.0 (0.18 % against 1.4 % rms on E1906211).
+**High gain: 0.1 keV/µm per channel (oracle-confirmed).** `gamma_cpm == Σ hi[0:100]`, the 10 keV/µm cut. The instrument's Table 1 text ("for hi gain 0 to 25kev/um 0.1 keV/um steps") agrees.
 
-**Verdict:** 1.0 keV/µm, with lower edge = channel index. This is the vendor tool's convention. The instrument's physical calibration cannot be checked from the files.
+**Low gain: 1.5 keV/µm per channel from 0 (consistent).**
+
+- **Instrument Q table.** Both files carry the header TEXT "Table 2, for low gain 0 to 1536 kev/um 1.5 keV/um steps" followed by 1 024 values. Those values equal ICRP-60 Q(L) at the bin centres (j + 0.5)·1.5 within 0.005, which is the 3-decimal rounding. With width 1.0 the miss is up to 10.6. Table 1 fits (j + 0.5)·0.1 with error 0.000. The fit table, which includes the v1 file (whose own text says 1 keV/µm), is in `RE_NOTES_v1.md` §5.
+- **Gain overlap (data-internal).** Both gains count the same events (Σ hi == Σ lo). E1906211 is the calibration-source file, with 1.45 M counts above 8 keV/µm.
+  - Fitting y = a + w·j so that the low-gain tail above y matches the high-gain tail over 8–25 keV/µm gives w ≈ 1.4 (1.36–1.42 depending on grid and method). The offset a is degenerate with w: 1.4–2.5 near the optimum.
+  - With w = 1.0, the best offset still leaves a worst relative tail error of about 0.8; for w = 1.4–1.5 it is 0.28–0.37. The fit is a heuristic (max relative error of survival counts), so it supports 1.4–1.5 against 1.0 but does not pin the width.
+  - The background file E0001011 has too few tail counts (2.6 k) to decide.
+  - Below about 5 keV/µm the low gain has a pedestal (channels 0–1 nearly empty, rising to a peak at channel 3), so the fit does not use that range.
+- **External sources** (`docs/research/2/findings.md`), neither one an oracle:
+  - The ODZ-UJF HAWK_TEPC calibration scripts (2023) parse SPECT2 text output. They treat the low gain as 1.5 keV/µm per channel and join the high-gain channels 0–255 to the low-gain channels from 18 onward. 18 × 1.5 = 27 keV/µm, just above the high-gain end at 25.6, which agrees with the overlap fit.
+  - The datasheet quoted in Kákona's thesis gives 0–1024 keV/µm over 1024 channels, i.e. 1.0. That is the configuration the v1 file states for itself ("1 keV/um steps"). So the width appears to be an instrument setting that each file records in its Q-table text, not a fixed property of the format.
+- **SPECT2 `l` header.** The low-gain header "Spectrum 0 to 1024 keV/um @ 1.5 keV/um" is one constant string literal (image 0x1636). Its "@ 1.5" agrees with the instrument. Its "0 to 1024" contradicts 1024 × 1.5 = 1536, so the literal is not self-consistent. The "Magnified" (high-gain) header is computed from Reals 25.6 and 0.1.
+- **What SPECT2's `t` table prints.** The loop at 0x1931 runs over i = 0..1023, under the column header "Chn# keV/um Counts | Chn# keV/um Counts".
+  - For i ≤ 255 (0x193e), the left column prints i, then `i " to " i+1` as integer Writes (width 4), then lo[i]. The right column prints i, then `Real(i)·0.1 " to " Real(i+1)·0.1` (`:6:3`), then hi[i].
+  - For i ≥ 256 (0x1a73), it prints i, then `i " to " i+1` as integer Writes, then lo[i].
+  - So the low-gain "keV/um" label is **the channel index itself**. There is no width factor (no Real multiply, no 1.0 constant), and every lo[0..1023] is printed. The earlier statement that low-gain channels 0–255 "are not shown" was wrong: they are the left column of the first 256 lines.
+  - The labels read as keV/µm only under a 1.0 width. SPECT2 has no low-gain calibration, so this is a display convention.
+  - A decoder that reproduces SPECT2's text must print the index. A decoder that reports physical keV/µm should use 1.5.
+- **Stream B's k·Σyn dose fit** (D = k·Σ y·n, one k per file, splicing hi below 25.6 keV/µm with lo above) gives 0.30 % rms for 1.0 against 1.4 % for 1.5 on E1906211 (8 minutes; B reported 0.18 %). It is not decisive:
+  - The source spectrum hardly changes between the 8 minutes, so any width that keeps Σ y·n proportional to D fits.
+  - The width moves the splice: lo channels 26+ with w = 1.0, 18+ with w = 1.5, which is 4 140 against 62 365 counts above the splice. So the fit tests the splice as much as the width.
+  - On E0001011 the same fit misses by 13–15 % for either width.
+
+**Verdict.** `hawk2.ksy` uses `y_low = (j)·1.5` and a width of 1.5 for low-gain channel j, with status **consistent**: instrument text plus ICRP-60 fit plus gain overlap, and no oracle. The offset (1.4–2.5 in the overlap fit, degenerate with w) is not settled. The spec keeps 0, as the instrument's Q table implies.
 
 ## 4. Short items: 4-second dose samples (consistent)
 
@@ -100,7 +116,7 @@ Interpreting the result as Gy, the 15 samples of each minute sum to HWK2DAT's D 
 | File | Per-minute Σ / D | Whole-file Σ / D |
 |---|---|---|
 | E1906211 (calibration source) | 0.998–1.003 (8 minutes) | n/a |
-| E0001011 (background, about 1 nGy/min) | median 0.957, spread 0.37–1.59 | 4.609e-6 / 4.564e-6 Gy = 1.010 |
+| E0001011 (background, about 1 nGy/min) | median 0.957, spread 0.37–1.59 | 390 complete minutes: 4.608e-6 / 4.564e-6 Gy = 1.009 (all 5 862 items, incl. the last minute's 12 with no D: 4.609e-6) |
 
 At the low rate the per-minute spread is not explained. Re-aligning the windows by 1–15 items makes it worse. The meaning of `aa` versus `9a` is unknown: both are dose, and their split per minute is not the gamma fraction.
 
@@ -143,10 +159,10 @@ So SPECT2 also frames by `len`, decodes values from the width map alone, and ign
 
 ## 6. Not yet explained
 
-- `5a` u2 after the elapsed string: 0x10fd in almost every minute, 0x0cc6 in the first minute, 0xf007 once in E0001011. It is not printed.
+- `5a` u2 after the elapsed string, not printed. E0001011 has 10 distinct values over 391 minutes: 0x10fd ×362, 0xf083 ×8, 0xf007 ×7, 0xf003 ×7, 0xf087 ×2, and once each 0x0cc6 (minute 0), 0x000d (82), 0x0040 (118), 0xfe00 (127), 0x000e (147). E1906211 has 0x0cc6 (minute 0) and 0x10fd ×8. (Corrected after stream G; the earlier text said "0xf007 once".)
 - `aa` versus `9a` (and `4a` versus `3a`).
 - The per-minute scatter of Σ samples / D on E0001011.
-- The layout of EOD `ff`.
+- The layout of EOD `ff`. `hawk2.ksy` parses it as a long record with a raw payload, which is unverified; HWK2DAT stops at it.
 - HWK2DAT flag `[0xd0]`, which decides header-section versus data-section printing of TEXT.
 
 ## Reproduce

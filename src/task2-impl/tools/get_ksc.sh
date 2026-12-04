@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Fetch kaitai-struct-compiler 0.11 and a user-space JRE into ~/.cache (no sudo, no system Java),
-# then optionally compile spec/hawk2.ksy to Python with --read-write.
+# then optionally compile spec/*.ksy (hawk1.ksy, hawk2.ksy) to Python with --read-write.
 #
 #   tools/get_ksc.sh                 # install only; prints the ksc path
-#   tools/get_ksc.sh compile [OUT]   # also compile spec/hawk2.ksy into OUT (default: build/ksy)
+#   tools/get_ksc.sh compile [OUT]   # also compile every spec/*.ksy into OUT (default: build/ksy)
 set -euo pipefail
 
 KSC_VER=0.11
@@ -38,7 +38,7 @@ ksc() { JAVA_HOME="$JRE_DIR" PATH="$JRE_DIR/bin:$PATH" "$KSC_DIR/bin/kaitai-stru
 if [ "${1:-}" = compile ]; then
     out="${2:-$HERE/build/ksy}"
     mkdir -p "$out"
-    ksc -t python --read-write --outdir "$out" "$HERE/spec/hawk2.ksy"
+    ksc -t python --read-write --outdir "$out" "$HERE"/spec/*.ksy
     echo "compiled -> $out (runtime: uv pip install 'kaitaistruct==0.11')"
 else
     ksc --version
