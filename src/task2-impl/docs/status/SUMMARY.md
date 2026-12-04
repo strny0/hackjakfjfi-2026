@@ -1,6 +1,6 @@
 # Task 2 status summary (sub-lead, iowin/t14)
 
-Updated: 2026-12-04 22:40 CEST: C stage 1 (reader + level 1) merged; C on stage 2 (level 2). E worker on the oracle fix.
+Updated: 2026-12-04 22:45 CEST: C stage 1 and E's oracle fix merged. C on stage 2 (level 2); E fixing the golden check in `validation/cli.py`.
 
 ## Setup
 - WSL-native clone: `~/src/hackjakfjfi-2026` on iowin (WSL2 Fedora 43), branch `jakub-develop`, pushes to origin over HTTPS via gh.
@@ -12,7 +12,7 @@ Updated: 2026-12-04 22:40 CEST: C stage 1 (reader + level 1) merged; C on stage 
 | Stream | Branch | hc terminal | State | Notes |
 |---|---|---|---|---|
 | A: oracle harness + coverage | `t2-oracle` | (ended) | **merged** 21:20 (1a44c14) | |
-| E: level-5 coverage | `t2-oracle` | iowin `t1c` | **merged** 21:58 (8eab23a); now on `t2-oracle-fix` | Follow-up: oracle counts emu2 'HALT instruction!' as accept; hangs must be bounded and reported. |
+| E: level-5 coverage | `t2-oracle` | iowin `t1c` | **merged** 21:58 (8eab23a); oracle fix **merged** 22:44 (460cbc0); now on `t2-oracle-fix` again | Follow-up: `cli golden` must compare `outcome`, so a hang or abnormal run on the v1 file is not counted as a correct reject; write outcome/fault into summary.json. |
 | B: v2 layout into Kaitai | `t2-spec` | (ended) | **merged** 21:27 (9a36db5) | Framing corrected: 7-byte long-record header with checksum; there is no break at byte 29054. |
 | B1: v1 layout (bonus) | `t2-spec-v1` | iowin `t1d` | **merged** 21:40 (9dce970); spec fix **merged** 21:56 (f1201b4); spec fix 2 **merged** 22:03 (99150a4) | 5446 B spectrum-record limit documented (from E); G's `indep/` reader moved to 1.5 keV/um. Worker ended 22:12; spec worktrees removed. |
 | C: reader/writer L1-3 | `t2-reader` | iowin `t1j` (t2-reader) | stage 1 **merged** 22:38 (cc6ef9c); now on stage 2 (level 2) | Stages: (1) reader + L1, (2) L2, (3) writer + L3, (4) L6 vs G. D and F start from the stage-3 merge. Brief `~/src/t2-briefs/C.md`. |
@@ -54,6 +54,11 @@ Updated: 2026-12-04 22:40 CEST: C stage 1 (reader + level 1) merged; C on stage 
   - Generated Python is committed (`hawk/_gen/`), so tests need no Java; the per-field table is in `docs/status/C.md`.
   - Follow-up commit 7b21d6e: `kaitaistruct==0.11` added to `pyproject.toml` (C's request), and `pytest` now also collects `indep/` (112 passed).
   - Not yet covered: the end-of-data and dose-equivalent records appear in no corpus file; C adds synthesised files in stage 3.
+
+- **E oracle fix** (`t2-oracle-fix` @ 460cbc0), 22:44. Sub-lead check on a fresh /tmp worktree merged with `jakub-develop`: the diff touches only `validation/oracle.py`, `validation/coverage.py`, their tests, `docs/coverage.md` and `E.md`. pytest 128 passed (with emu2-cov); `cli golden` OK on all 3 files; no emu2 process left; /tmp 4 % used.
+  - Every oracle run now has `outcome` = accept / reject / hang / abnormal, plus `fault`. emu2 "HALT instruction!", emu2 errors (such as an unimplemented opcode), signals and a non-zero exit without a reject message are abnormal. A run past its timeout or past 64 MiB of output is a hang, and the whole emu2 process group is killed (also on Ctrl-C).
+  - Coverage numbers are unchanged after the reclassification (HWK2DAT 1078/1078, SPECT2 1477/1489). The rerun has 10 abnormal runs.
+  - Open: `cli golden` still checks only `accepted`, so a hang or fault on D2103241 would pass as a correct reject. E now owns `validation/cli.py` for that fix.
 
 ## Coordination
 - The Windows checkout `C:\Users\jakub.strnad\source\personal\hackjakfjfi-2026` belongs to the iowin-stepan session (t16, branch `stepan-gsplat`). The sub-lead works only in the WSL clone and in the separate G clone; t16 was told so at 21:24.
