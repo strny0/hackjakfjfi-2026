@@ -81,7 +81,9 @@ def cmd_golden(a: argparse.Namespace) -> int:
         s = write_runs(OUT / "golden" / f.split(".")[0], oracle.corpus(f), a.jobs)
         acc, n = EXPECT[f]
         h = s["hwk2dat"]
-        checks = {"hwk2dat accepted": h["accepted"] == acc, "spect2 accepted": s["spect2_l"]["accepted"] == acc,
+        want = "accept" if acc else "reject"
+        checks = {f"hwk2dat accept matches (expect {want})": h["accepted"] == acc,
+                  f"spect2 accept matches (expect {want})": s["spect2_l"]["accepted"] == acc,
                   f"{n} records": h["records"] == n, "no unparsed lines": all(v["unparsed_lines"] == 0 for v in s.values())}
         for label, v in s.items():
             if (k := KNOWN.get((f, label))):
