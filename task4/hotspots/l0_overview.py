@@ -18,7 +18,7 @@ _TO_MERC = Transformer.from_crs("EPSG:3045", "EPSG:3857", always_xy=True)
 
 
 def render_rough(survey: Survey, out_png: Path, basemap: bool = True) -> None:
-    """Plot H10 (uSv/h, log colour scale) in Web Mercator; OSM tiles if reachable."""
+    """Plot H10 (uSv/h, log colour scale) in Web Mercator; Esri World Imagery tiles if reachable."""
     g = survey.grid
     xe = np.append(g.xs - g.dx / 2, g.xs[-1] + g.dx / 2)
     ye = np.append(g.ys - g.dy / 2, g.ys[-1] + g.dy / 2)
@@ -39,7 +39,7 @@ def render_rough(survey: Survey, out_png: Path, basemap: bool = True) -> None:
     if basemap:
         try:
             import contextily as cx
-            cx.add_basemap(ax, crs="EPSG:3857", source=cx.providers.OpenStreetMap.Mapnik,
+            cx.add_basemap(ax, crs="EPSG:3857", source=cx.providers.Esri.WorldImagery,
                            attribution_size=6)
         except Exception as exc:  # network / tile errors: plot without basemap
             log.warning("basemap unavailable (%s); plotting without it", exc)

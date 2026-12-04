@@ -10,6 +10,11 @@ def build_parser() -> argparse.ArgumentParser:
                            ("serve", "serve the AR web app")]:
         sp = sub.add_parser(name, help=helptext)
         sp.add_argument("--config", default="config.yaml")
+        if name == "run":
+            sp.add_argument("--input", default=None,
+                            help="CSV, directory or zip (relative to the current directory)")
+            sp.add_argument("--out", default=None,
+                            help="output directory (relative to the current directory)")
         if name == "serve":
             sp.add_argument("--port", type=int, default=8443)
             sp.add_argument("--results", default=None,
@@ -24,7 +29,28 @@ def main(argv=None) -> None:
     if args.cmd == "serve":
         _serve(args)
         return
+    if args.cmd == "run":
+        _run(args)
+        return
     raise SystemExit("not implemented")
+
+
+def _run(args) -> None:
+    import logging
+    import os
+
+    from . import pipeline
+    from .config import load_config
+
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    overrides = {}
+    # CLI paths are relative to the current directory, not to the config file
+    if args.input:
+        overrides["input"] = os.path.abspath(args.input)
+    if args.out:
+        overrides["out_dir"] = os.path.abspath(args.out)
+    manifest = pipeline.run(load_config(args.config, overrides))
+    print(f"Wrote {manifest}")
 
 
 def _serve(args) -> None:

@@ -69,7 +69,9 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
         try:
             import dataclasses
 
-            from . import pipeline  # lazy: heavy imports, may not exist yet
+            import importlib
+            # lazy (heavy imports); import_module honours sys.modules for test doubles
+            pipeline = importlib.import_module(f"{__package__}.pipeline")
             # write into the directory that is actually being served
             pipeline.run(dataclasses.replace(cfg, out_dir=Path(results_dir)))
         except Exception as e:  # report failure to the web app

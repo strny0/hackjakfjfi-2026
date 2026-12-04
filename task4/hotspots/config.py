@@ -34,6 +34,7 @@ class Config:
     nuclides: dict[str, list[float]] = field(default_factory=_default_nuclides)
     force: dict[str, bool] = field(default_factory=dict)
     hotspot_threshold_uSv_h: float = 1.0
+    hotspot_min_separation_m: float = 5.0
     off_limits_uSv_h: float = 10.0
     sites: dict[str, dict] = field(default_factory=dict)
     default_site: str = "original"
