@@ -70,9 +70,20 @@ Payload layout:
 - Each record's last value ends exactly at the record end.
 - Values seen per code: code 1 holds 1–255, code 2 holds 256–58 213, and code 3 holds 69 679–219 067 (E1906211 only).
 
-### Low-gain bin width: still unresolved
+### Low-gain bin width: 1.0 keV/µm per channel, from 0 (settled)
 
-The high gain is 0.1 keV/µm per channel; this is oracle-confirmed because `gamma_cpm == Σ hi[0:100]`, the 10 keV/µm cut. The file stores no bin width, and the instrument's dose arrives as text, so the format does not settle the low-gain width. SPECT2 labels it 1.0 in the `t` table and 1.5 in the `l` header. The k·Σyn fit favours 1.0 (0.18 % against 1.4 % rms on E1906211). SPECT2's own channel-label code has not been read yet; see §6.
+The high gain is 0.1 keV/µm per channel; this is oracle-confirmed because `gamma_cpm == Σ hi[0:100]`, the 10 keV/µm cut. The file stores no bin width, so the answer comes from SPECT2's label code. SPECT2 holds the high-gain spectrum as longint[256] at DS:0x1736 and the low-gain spectrum as longint[1024] at DS:0x736.
+
+- **`t` table** (loop at 0x1931 over i = 0..1023):
+  - For i ≤ 255 (0x193e) it prints hi[i] with labels `Real(i)·0.1 " to " Real(i+1)·0.1`.
+  - For i ≥ 256 (0x1a73) it prints lo[i] with labels `i " to " i+1`, as plain integers.
+  - So low-gain channel j covers [j, j+1) keV/µm. Low-gain channels 0–255 are not shown, because the high gain covers that range.
+- **`l` header.**
+  - The "Magnified" line is computed from Reals: 25.6 (`85 … 4c`) and 0.1 (`7d cd cc cc cc 4c`).
+  - The line "Spectrum 0 to 1024 keV/um @ 1.5 keV/um" is a single constant string literal (image 0x1636), and its own range of 0–1024 over 1024 channels implies 1.0.
+- **Independent check:** the k·Σyn dose fit favours 1.0 (0.18 % against 1.4 % rms on E1906211).
+
+**Verdict:** 1.0 keV/µm, with lower edge = channel index. This is the vendor tool's convention. The instrument's physical calibration cannot be checked from the files.
 
 ## 4. Short items: 4-second dose samples (consistent)
 
@@ -114,14 +125,27 @@ At the low rate the per-minute spread is not explained. Re-aligning the windows 
 - the BOD length must be 25 and its version byte must be 2;
 - EOF ends the loop.
 
-The oracle does **not** check the checksum, `run_id`, `seq`, or the spectrum's `len_values`. SPECT2's checks have not been read yet.
+HWK2DAT does **not** check the checksum, `run_id`, `seq`, or the spectrum's `len_values`.
+
+**SPECT2 mutations.** Each was run with `l 21jun19 12:20 21jun19 12:40` on the first `1a` record of E1906211.
+
+| Mutation | SPECT2 output |
+|---|---|
+| bad checksum | no diff |
+| run_id → 0x99 | no diff |
+| `len_values` + 1 | no diff |
+| `len_values` = 0 | no diff |
+| extra trailing byte in the payload (record len + 1) | no diff |
+| drop all short items | no diff |
+| last value byte removed (record len − 1) | 1 line differs: the last channel's value changes |
+
+So SPECT2 also frames by `len`, decodes values from the width map alone, and ignores `len_values` and any trailing bytes. Its tag and BOD-version checks print strings parallel to HWK2DAT's: "Bad Record Type found ->" and "File is not version 2 Data Format".
 
 ## 6. Not yet explained
 
 - `5a` u2 after the elapsed string: 0x10fd in almost every minute, 0x0cc6 in the first minute, 0xf007 once in E0001011. It is not printed.
 - `aa` versus `9a` (and `4a` versus `3a`).
 - The per-minute scatter of Σ samples / D on E0001011.
-- The low-gain bin width (1.0 or 1.5 keV/µm). Next step: read SPECT2's label routine.
 - The layout of EOD `ff`.
 - HWK2DAT flag `[0xd0]`, which decides header-section versus data-section printing of TEXT.
 

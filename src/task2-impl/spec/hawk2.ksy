@@ -188,9 +188,9 @@ types:
         -evidence: decoded counts equal SPECT2 per-minute hi[256]+lo[1024] for all 398 records
       - id: len_values
         type: u2
-        doc: Number of value bytes that follow (= payload length - 322).
+        doc: Number of value bytes that follow (= payload length - 322). Neither tool reads it.
         -status: consistent
-        -evidence: corpus (all 398 records)
+        -evidence: corpus (all 398 records); mut (SPECT2 output unchanged with +1 or 0)
       - id: channels
         type: channel(_index)
         repeat: expr
@@ -229,11 +229,18 @@ types:
       y_low_kev_um:
         value: 'index < 256 ? index * 0.1 : (index - 256) * 1.0'
         doc: |
-          Lower bin edge in keV/um. High gain: 0.1 keV/um per channel (gamma_cpm ==
-          sum(hi[0:100]) so the cut at 10.0 keV/um is channel 100). Low gain: 1.0 keV/um
-          per channel is assumed; SPECT2 itself says 1.0 ("t" table) and 1.5 ("l" header).
-        -status: unresolved
-        -evidence: high gain oracle-confirmed (gamma cut); low gain width open, see RE_NOTES.md
+          Lower bin edge in keV/um; the bin is [y_low, y_low + bin_width). High gain: 0.1
+          keV/um per channel (gamma_cpm == sum(hi[0:100]), cut at 10.0 keV/um). Low gain:
+          1.0 keV/um per channel from 0 (lo channel j = [j, j+1)). SPECT2 computes the "t"
+          table labels from the channel index this way (code 0x1a73); the "@ 1.5 keV/um"
+          in its "l" header is a constant string literal and contradicts its own
+          "0 to 1024 keV/um" over 1024 channels.
+        -status: oracle-confirmed
+        -evidence: SPECT2 t-table label code 0x1a73 (hi branch 0x193e multiplies by Real 0.1); SPECT2 t output
+      bin_width_kev_um:
+        value: 'index < 256 ? 0.1 : 1.0'
+        -status: oracle-confirmed
+        -evidence: SPECT2 t-table label code (see y_low_kev_um)
 
   pstr:
     doc: Turbo Pascal short string (length byte + chars); fills the payload exactly.
