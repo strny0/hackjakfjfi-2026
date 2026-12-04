@@ -13,7 +13,7 @@ def _default_nuclides() -> dict[str, list[float]]:
         "Co-57": [122.1, 136.5],
         "Co-60": [1173.2, 1332.5],
         "Cs-137": [661.7],
-        "Ir-192": [296.0, 308.5, 316.5, 468.1],
+        "Ir-192": [316.5, 468.1, 296.0, 308.5],  # first = main line
     }
 
 
@@ -28,6 +28,8 @@ class Config:
     fwhm_rel_662: float = 0.07
     window_k: float = 1.25
     significance_sigma: float = 5.0
+    hot_percentile: float = 90.0   # L2 global hot set: H10 >= this percentile
+    cold_percentile: float = 50.0  # L2 cold (background) set: H10 <= this percentile
     nuclides: dict[str, list[float]] = field(default_factory=_default_nuclides)
     force: dict[str, bool] = field(default_factory=dict)
     hotspot_threshold_uSv_h: float = 1.0
