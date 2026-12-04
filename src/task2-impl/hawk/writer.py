@@ -14,7 +14,8 @@ Two layers:
 Limits enforced unless ``allow_invalid=True`` (for fuzzing): a spectrum record longer than
 ``TOOL_SPECTRUM_LIMIT`` (5446 B, the largest both vendor tools read; spec/hawk2.ksy spectrum doc), a
 pstr over 255 chars or not ASCII, a value that does not fit its width code, a non-zero count with
-code 0, a v2 BOD whose len is not 25 or version not 2.
+code 0, a v2 BOD whose len is not 25 or version not 2, BOD time/date not 8/7 chars, minute header
+elapsed/time/date not 10/8/7 chars (the tools read those at fixed offsets).
 
 The serialiser is hand-written, not Kaitai's ``_write``: the level-3 round trip
 ``parse(write(x)) == x`` therefore compares two implementations (generated reader, this writer).
@@ -106,6 +107,13 @@ def _limits(tag: int, ln: int, p: m.Payload, version: int) -> None:
                          "(pass allow_invalid=True to write it anyway)")
     if isinstance(p, m.Bod) and version == 2 and (ln != 25 or p.version != 2):
         raise WriteError(f"v2 BOD must have len 25 and version 2 (len {ln}, version {p.version})")
+    # The tools read these pstr fields at fixed offsets as string[N] (hawk.render, case M).
+    widths = {m.Bod: (("time", 8), ("date", 7)),
+              m.MinuteHeader: (("elapsed", 10), ("time", 8), ("date", 7))}.get(type(p), ())
+    for name, n in widths:
+        if len(getattr(p, name)) != n:
+            raise WriteError(f"{type(p).__name__}.{name} {getattr(p, name)!r} must have {n} chars "
+                             "(the tools read it at a fixed offset; pass allow_invalid=True to write it anyway)")
 
 
 def record_bytes(r: m.Record, version: int = 2, *, fix: bool = True, allow_invalid: bool = False) -> bytes:
