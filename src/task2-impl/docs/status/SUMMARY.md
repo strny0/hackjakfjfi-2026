@@ -1,6 +1,6 @@
 # Task 2 status summary (sub-lead, iowin/t14)
 
-Updated: 2026-12-04 21:42 CEST, after merging B1; E and G running; B1 worker fixing the v2 bin width; C awaits the lead's go.
+Updated: 2026-12-04 21:52 CEST, after merging G; E running; B1 worker on spec fixes; C awaits the lead's go.
 
 ## Setup
 - WSL-native clone: `~/src/hackjakfjfi-2026` on iowin (WSL2 Fedora 43), branch `jakub-develop`, pushes to origin over HTTPS via gh.
@@ -14,9 +14,9 @@ Updated: 2026-12-04 21:42 CEST, after merging B1; E and G running; B1 worker fix
 | A: oracle harness + coverage | `t2-oracle` | (ended) | **merged** 21:20 (1a44c14) | |
 | E: level-5 coverage | `t2-oracle` | iowin `t1c` (t2-cov) | running since 21:22 | Fresh session; brief `~/src/t2-briefs/E.md`. |
 | B: v2 layout into Kaitai | `t2-spec` | (ended) | **merged** 21:27 (9a36db5) | Framing corrected: 7-byte long-record header with checksum; there is no break at byte 29054. |
-| B1: v1 layout (bonus) | `t2-spec-v1` | iowin `t1d` | **merged** 21:40 (9dce970) | Follow-up on `t2-spec-fix` (same worker): low-gain bin width in `hawk2.ksy`, `get_ksc.sh` compiles hawk1, gitignore `build/`. |
+| B1: v1 layout (bonus) | `t2-spec-v1` | iowin `t1d` | **merged** 21:40 (9dce970); now on `t2-spec-fix` | Fixing `hawk2.ksy`: low-gain bin width, `minute_header.unknown` description (from G), `get_ksc.sh` compiles hawk1, gitignore `build/`. |
 | C: reader/writer L1-3 | `t2-reader` | - | **A and B merged: waiting for the lead's go** | Lead: say GO C on t14's screen or edit this line. |
-| G: independent reader (L6) | `t2-indep` | iowin `t1h`, agy Gemini 4 Neon | running since 21:34 | Windows clone `C:\Users\jakub.strnad\source\personal\hackjakfjfi-2026-t2-indep` (sparse checkout hides `hawk/`, `validation/`, `tests/`, status files, research notes). Runs with `--dangerously-skip-permissions` (user-approved). Status file `indep/STATUS.md`. |
+| G: independent reader (L6) | `t2-indep` | (ended) | **merged** 21:50 (c860002) | Level-6 comparison against C's reader is pending until C exists; G's canonical JSONL format is in `indep/README.md`. |
 | D, F | - | - | waiting for C | |
 
 ## Merged into jakub-develop
@@ -33,6 +33,11 @@ Updated: 2026-12-04 21:42 CEST, after merging B1; E and G running; B1 worker fix
 - **B1** (`t2-spec-v1` @ 9dce970), 21:40. Sub-lead check on a fresh /tmp worktree: ksc 0.11 (`--read-write`) compiled `hawk1.ksy`; D2103241.243 parsed with 326 867 of 326 867 B consumed, 10 689 records (389 spectrum records, tag `ba`), and `_write` gave a byte-identical file. Diff touches only B1's three files; no disassembly in RE_NOTES_v1. pytest on the merge commit: 17 passed.
   - Worker-reported: no v1 oracle exists (both tools reject v1), so the top status in `hawk1.ksy` is *consistent*: 30 fields consistent, 1 unresolved. On a copy patched into v2 form, SPECT2 per-minute output equals the hawk1 decode in 389/389 minutes and HWK2DAT rows match in 389/389 full rows.
   - **Finding against B's v2 spec:** both v2 files carry instrument text saying 1.5 keV/um steps, and their Q tables match ICRP-60 only for 1.5 (within 0.005); `hawk2.ksy` uses 1.0 from SPECT2's labels. The B1 worker is resolving this on `t2-spec-fix` before C starts.
+
+- **G** (`t2-indep` @ c860002), 21:50. Sub-lead check on a fresh /tmp worktree: imports are standard library only; diff touches only `indep/`. `pytest indep`: 32 passed. Against the Kaitai-generated `hawk2.ksy` parser, record count and full tag sequence are identical (E0001011: 11 894 records; E1906211: 442). Rejects with a precise `Hawk2FormatError`: the file cut at 20 000 B and at 24 389 B, one flipped byte (checksum mismatch at the right offset), and the v1 file. Full suite on the merge commit: 17 passed.
+  - Note: the main `pytest` config collects only `tests/`; run `uv run --with pytest pytest indep` for G's tests. C or D should wire them in.
+  - G found that `hawk2.ksy`'s `minute_header.unknown` description is wrong on E0001011 (10 distinct values, not "0x10fd almost always"); passed to the `t2-spec-fix` task.
+  - Worker-reported: per-minute short-item dose sum / printed D on E0001011 spans 0.37-1.59 (median 0.96), on E1906211 0.998-1.003.
 
 ## Coordination
 - The Windows checkout `C:\Users\jakub.strnad\source\personal\hackjakfjfi-2026` belongs to the iowin-stepan session (t16, branch `stepan-gsplat`). The sub-lead works only in the WSL clone and in the separate G clone; t16 was told so at 21:24.
