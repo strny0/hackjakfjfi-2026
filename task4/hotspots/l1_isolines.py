@@ -59,22 +59,37 @@ def _fmt(v: float) -> str:
     return f"{v:g}"
 
 
-def _justification(sigma: float, lost: list[float]) -> str:
-    text = (
-        "The delivered isolines are computed from the **raw** grid. Each cell is "
-        "one 180 s measurement, so its dose-rate value carries Poisson noise; a "
-        f"Gaussian smoothing (sigma = {sigma:g} cells) lowers that noise but also "
-        "flattens the peak and, for small hotspots, pulls the contour inward or "
-        "removes it. Because the jury compares the isolines with the true field "
-        "(IoU), we avoid shrinking real hotspots and keep the raw polygons; the "
-        "smoothed result is reported for comparison only.")
-    if lost:
-        text += (" **Smoothing removes level(s) "
-                 + ", ".join(_fmt(v) for v in lost)
-                 + " uSv/h that the raw data reach.**")
-    else:
-        text += " Smoothing does not remove any level that the raw data reach."
-    return text
+def _justification(sigma: float, rows: list, max_raw: float, max_sm: float) -> str:
+    """Data-driven text: what smoothing did to maximum and areas, and why raw is used."""
+    drop = 100 * (1 - max_sm / max_raw) if max_raw > 0 else 0.0
+    parts = [
+        "The delivered isolines are computed from the **raw** grid. "
+        f"Gaussian smoothing (sigma = {sigma:g} cells) was evaluated for comparison: "
+        f"it lowers the maximum from {max_raw:.2f} to {max_sm:.2f} uSv/h "
+        f"({drop:.0f} % lower), i.e. it flattens real peaks."]
+    for lvl, hr, hs, ar, as_ in rows:
+        if hr and hs:
+            word = ("larger" if as_ > ar else "smaller" if as_ < ar else "unchanged")
+            rel = f" ({100 * (as_ / ar - 1):+.1f} %)" if ar > 0 else ""
+            parts.append(f"Level {_fmt(lvl)} uSv/h: area raw {ar:.1f} m2, smoothed "
+                         f"{as_:.1f} m2, smoothed region {word}{rel}.")
+        elif hr:
+            parts.append(f"Level {_fmt(lvl)} uSv/h: reached by the raw data "
+                         f"(area {ar:.1f} m2) but **removed by smoothing**.")
+        elif hs:
+            parts.append(f"Level {_fmt(lvl)} uSv/h: not reached by the raw data, "
+                         f"but the smoothed data reach it (area {as_:.1f} m2).")
+        else:
+            parts.append(f"Level {_fmt(lvl)} uSv/h: not reached, raw or smoothed.")
+    parts.append(
+        "Smoothing spreads dose over neighbouring cells, so contours move outward "
+        "or inward depending on the local shape and it can drop small hotspots "
+        "altogether. Since the jury scores the isolines by IoU against the true "
+        "field and each cell is an independent measurement, we keep the raw "
+        "polygons, which preserve the hotspot maxima, and report the smoothed "
+        "result only as a noise-robustness check.")
+    return "\n\n".join(parts[:1]) + "\n\n" + "\n".join(f"- {t}" for t in parts[1:-1]) \
+        + "\n\n" + parts[-1]
 
 
 def run_l1(survey: Survey, cfg: Config) -> dict:
@@ -89,14 +104,12 @@ def run_l1(survey: Survey, cfg: Config) -> dict:
     max_raw = float(np.nanmax(raw)) if np.isfinite(raw).any() else float("nan")
     max_sm = float(np.nanmax(smooth)) if np.isfinite(smooth).any() else float("nan")
 
-    features, rows, reached, not_reached, lost = [], [], [], [], []
+    features, rows, reached, not_reached = [], [], [], []
     for lvl in cfg.isoline_levels_uSv_h:
         pr = contour_polygons(raw, grid, lvl)
         ps = contour_polygons(smooth, grid, lvl)
         has_r, has_s = not pr.is_empty, not ps.is_empty
         (reached if has_r else not_reached).append(lvl)
-        if has_r and not has_s:
-            lost.append(lvl)
         rows.append((lvl, has_r, has_s, pr.area, ps.area))
         if has_r:
             wgs = shapely.transform(pr, lambda xy: np.column_stack(to_wgs84(xy[:, 0], xy[:, 1])))
@@ -117,7 +130,7 @@ def run_l1(survey: Survey, cfg: Config) -> dict:
                   f"| {ar:.1f} | {as_:.1f} |")
     md += ["", f"Maximum raw: {max_raw:.3f} uSv/h; maximum smoothed "
            f"(sigma = {cfg.smoothing_sigma_cells:g} cells): {max_sm:.3f} uSv/h.", "",
-           _justification(cfg.smoothing_sigma_cells, lost), ""]
+           _justification(cfg.smoothing_sigma_cells, rows, max_raw, max_sm), ""]
     (out / "isolines.md").write_text("\n".join(md))
     return {"reached": reached, "not_reached": not_reached,
             "max_raw_uSv_h": max_raw, "max_smoothed_uSv_h": max_sm,

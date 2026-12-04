@@ -2,7 +2,7 @@ import json
 
 import numpy as np
 import pytest
-from shapely.geometry import MultiPolygon, Polygon
+from shapely.geometry import MultiPolygon, Point, Polygon
 
 from hotspots.config import Config
 from hotspots.io import Grid, Survey
@@ -51,12 +51,21 @@ def test_level_not_reached(tmp_path):
 
 
 def test_edge_hotspot_closed():
+    grid = make_grid(11)
     arr = np.full((11, 11), 0.1)
     arr[0, 0] = 10.0
     arr[0, 1] = arr[1, 0] = 6.0
-    poly = contour_polygons(arr, make_grid(11), 5.0)
+    poly = contour_polygons(arr, grid, 5.0)
+    assert poly.is_valid and poly.area > 0
+    # padding closes the region around the edge sample itself
+    assert poly.buffer(1e-6).contains(Point(X0, Y0))
+    # whole southern edge hot: region is a strip along the edge, not a bare line
+    strip = np.full((11, 11), 0.1)
+    strip[0, :] = 10.0
+    poly = contour_polygons(strip, grid, 5.0)
     assert poly.is_valid
-    assert poly.area > 0
+    assert poly.area > 5.0  # ~10 m long, ~0.5 m deep
+    assert poly.buffer(1e-6).contains(Point(X0 + 5, Y0))
 
 
 def test_nan_is_below_level_and_holes_kept():
