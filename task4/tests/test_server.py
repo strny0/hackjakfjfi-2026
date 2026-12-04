@@ -126,3 +126,17 @@ def test_ensure_cert_idempotent(tmp_path):
     m = cert.stat().st_mtime_ns
     cert2, key2 = ensure_cert(d, ["localhost", "127.0.0.1"])
     assert (cert2, key2) == (cert, key) and cert2.stat().st_mtime_ns == m
+
+
+def test_realmap_served(env, tmp_path):
+    cfg, res, web = env
+    rm = tmp_path / "realmap"
+    c = TestClient(create_app(cfg, res, web, dotenv_path=tmp_path / "none.env", realmap_dir=rm))
+    assert rm.is_dir()  # created when missing
+    assert c.get("/realmap/scene.json").status_code == 404
+    (rm / "scene.json").write_text('{"splat": "street.spz"}')
+    (rm / "street.spz").write_bytes(bytes(100))
+    r = c.get("/realmap/scene.json")
+    assert r.json() == {"splat": "street.spz"} and r.headers["cache-control"] == "no-cache"
+    r = c.get("/realmap/street.spz", headers={"Range": "bytes=10-19"})
+    assert r.status_code == 206 and len(r.content) == 10

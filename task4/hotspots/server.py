@@ -22,6 +22,14 @@ class _NoStoreStatic(StaticFiles):
         return resp
 
 
+class _RevalidateStatic(StaticFiles):
+    """Large files that get swapped in place (REALMAP splat): cache, but revalidate (ETag -> 304)."""
+    async def get_response(self, path, scope):
+        resp = await super().get_response(path, scope)
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
+
 def read_dotenv(path: Path) -> dict[str, str]:
     """Minimal KEY=VALUE parser (comments, blank lines, optional quotes)."""
     out: dict[str, str] = {}
@@ -49,7 +57,7 @@ def maps_api_key(dotenv_path: Path | None = None) -> str | None:
 
 
 def create_app(cfg: Config, results_dir: Path, web_dir: Path,
-               dotenv_path: Path | None = None) -> FastAPI:
+               dotenv_path: Path | None = None, realmap_dir: Path | None = None) -> FastAPI:
     # Native OpenTelemetry is unused here and breaks with some opentelemetry-api versions.
     app = FastAPI(title="hotspots",
                   telemetry={"tracing": False, "metrics": False, "logs": False})
@@ -82,5 +90,9 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
 
     Path(results_dir).mkdir(parents=True, exist_ok=True)
     app.mount("/results", _NoStoreStatic(directory=str(results_dir)), name="results")
+    # REALMAP splat scene (scene.json + .spz/.ply), gitignored; see docs/REALMAP.md.
+    realmap_dir = Path(realmap_dir) if realmap_dir else TASK_DIR / "data" / "realmap"
+    realmap_dir.mkdir(parents=True, exist_ok=True)
+    app.mount("/realmap", _RevalidateStatic(directory=str(realmap_dir)), name="realmap")
     app.mount("/web", StaticFiles(directory=str(web_dir), html=True), name="web")
     return app

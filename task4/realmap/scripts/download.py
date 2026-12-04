@@ -10,6 +10,8 @@ are written to a temporary name and renamed when complete.
 
 Frames are fetched over plain HTTPS from the dataset's resolve URLs with a
 thread pool (the hf CLI's xet transfer stalled on /mnt/d in testing).
+If HF_TOKEN is set in the environment it is sent as a bearer token (higher
+rate limits); it is never written anywhere.
 
 Example:
     python download.py --out /mnt/d/realmap_demo --segment ../segment.json
@@ -53,7 +55,7 @@ def frame_files(first: int, last: int, cams: list[int]) -> list[str]:
     return out
 
 
-def fetch(rel: str, out: Path, retries: int = 4) -> str:
+def fetch(rel: str, out: Path, retries: int = 6, args_timeout: float = 20) -> str:
     dst = out / rel
     if dst.exists() and dst.stat().st_size > 0:
         return "skip"
@@ -61,7 +63,10 @@ def fetch(rel: str, out: Path, retries: int = 4) -> str:
     tmp = dst.with_name(dst.name + ".part")
     for attempt in range(retries):
         try:
-            with urllib.request.urlopen(BASE + rel, timeout=60) as r, open(tmp, "wb") as fh:
+            req = urllib.request.Request(BASE + rel)
+            if os.environ.get("HF_TOKEN"):
+                req.add_header("Authorization", "Bearer " + os.environ["HF_TOKEN"])
+            with urllib.request.urlopen(req, timeout=args_timeout) as r, open(tmp, "wb") as fh:
                 while chunk := r.read(1 << 20):
                     fh.write(chunk)
             os.replace(tmp, dst)

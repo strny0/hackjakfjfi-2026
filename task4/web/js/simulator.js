@@ -5,46 +5,17 @@ import { guidance, nearestFirst, insideOffLimits, featuresToSite, hotspotsFromGe
 import { createViewer, addDataLayers, groundHeight } from './cesium-scene.js';
 import { createMinimap } from './minimap.js';
 import { createHud } from './ui.js';
-import { GpsCompassFusion } from './fusion.js';
+import { DRAG_DEG_PER_PX, GPS_SIGMA_M, WALK_KEYS, makeGpsSimulator, stepWalk } from './walker.js';
 
-const WALK_MPS = 1.4;
-const RUN_FACTOR = 3;
-const YAW_DPS = 70;      // arrow keys
-const PITCH_DPS = 45;
-const DRAG_DEG_PER_PX = 0.2;
-const GPS_SIGMA_M = 3;
 const ORBIT_DPS = 6;     // tabletop auto-orbit
 const D2R = Math.PI / 180;
 
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
-const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
 
 /** Entry point used by start.js. */
 export async function start({ results, siteId, googleKey = null, root = null, view = null, ionToken = null }) {
   if (root) root.hidden = true;
   return startSimulator(document.body, results, siteId, { googleKey, view, ionToken });
-}
-
-// --- Simulated GPS noise hook ------------------------------------------------------------------------
-// Same fusion path as camera AR (fusion.js): simulated GPS fixes (σ = 3 m, 1 Hz) and the exact simulated
-// compass go into GpsCompassFusion; the fused pose (extrapolated to now) comes out. Off: exact pose.
-function makeGpsSimulator() {
-  let fusion = null, origin = null, tFix = -Infinity;
-  return {
-    fusePose(truth, nowMs, noiseOn) {
-      if (!noiseOn) { fusion = null; return { ...truth, accuracyM: 0 }; }
-      if (!fusion) { fusion = new GpsCompassFusion(); origin = { lat: truth.lat, lon: truth.lon }; tFix = -Infinity; }
-      fusion.addHeading(truth.headingDeg, nowMs);
-      if (nowMs - tFix >= 1000) {
-        const p = llToEnu(truth.lat, truth.lon, origin);
-        fusion.addGps({ e: p.e + gauss() * GPS_SIGMA_M, n: p.n + gauss() * GPS_SIGMA_M, accuracyM: GPS_SIGMA_M, t: nowMs });
-        tFix = nowMs;
-      }
-      const f = fusion.pose(nowMs);
-      const ll = enuToLl(f.e, f.n, origin);
-      return { ...truth, lat: ll.lat, lon: ll.lon, headingDeg: f.headingDeg, accuracyM: GPS_SIGMA_M, fusedAccuracyM: f.accuracyM, truth: { lat: truth.lat, lon: truth.lon } };
-    },
-  };
 }
 
 function fatal(root, err) {
@@ -156,7 +127,7 @@ export async function startSimulator(root, results, siteId, opts = {}) {
       if (isField(e.target)) return;
       if (e.code === 'KeyT' && !e.repeat) { setTabletop(!tabletop); return; }
       if (e.code === 'KeyM' && !e.repeat) { mini?.expand(!miniEl.classList.contains('expanded')); return; }
-      if (/^(Key[WASD]|Arrow(Up|Down|Left|Right)|ShiftLeft|ShiftRight|KeyQ|KeyE)$/.test(e.code)) {
+      if (WALK_KEYS.test(e.code)) {
         keys.add(e.code);
         if (e.code.startsWith('Arrow')) e.preventDefault();
       }
@@ -225,19 +196,7 @@ export async function startSimulator(root, results, siteId, opts = {}) {
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
 
-      // Move
-      const fwd = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
-      const side = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
-      if (fwd || side) {
-        const v = WALK_MPS * (keys.has('ShiftLeft') || keys.has('ShiftRight') ? RUN_FACTOR : 1) * dt / Math.hypot(fwd, side);
-        const h = s.headingDeg * D2R;
-        s.e += v * (fwd * Math.sin(h) + side * Math.cos(h));
-        s.n += v * (fwd * Math.cos(h) - side * Math.sin(h));
-      }
-      const yaw = (keys.has('ArrowRight') || keys.has('KeyE') ? 1 : 0) - (keys.has('ArrowLeft') || keys.has('KeyQ') ? 1 : 0);
-      const pit = (keys.has('ArrowUp') ? 1 : 0) - (keys.has('ArrowDown') ? 1 : 0);
-      s.headingDeg = (s.headingDeg + yaw * YAW_DPS * dt + 360) % 360;
-      s.pitchDeg = Math.max(-89, Math.min(60, s.pitchDeg + pit * PITCH_DPS * dt));
+      stepWalk(s, keys, dt);
 
       const ll = enuToLl(s.e, s.n, mapper.origin);
 

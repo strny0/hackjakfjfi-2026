@@ -43,6 +43,15 @@ const params = new URLSearchParams(location.search);
 
 async function startApp() {
   const mode = document.querySelector('input[name=mode]:checked').value;
+  if (mode === 'realmap') {
+    // Separate page (own three.js version for Spark); needs results the page can fetch, not a local zip.
+    if (results.base.protocol === 'zip:') {
+      say($('start-msg'), 'REALMAP mode loads results from a URL (Load), not from a zip.', true);
+      return;
+    }
+    location.href = `realmap.html?${new URLSearchParams({ results: results.base.href, site: 'realmap' })}`;
+    return;
+  }
   // iOS: DeviceOrientationEvent.requestPermission() only works synchronously inside the click handler,
   // i.e. before the first await below. The promise is handed to the AR module.
   let orientationPermission = null;
@@ -86,7 +95,7 @@ async function init() {
   await fromUrl();
   // Automation: ?mode=sim&site=<id>&view=tabletop auto-starts.
   const mode = params.get('mode');
-  if (results && (mode === 'sim' || mode === 'ar')) {
+  if (results && (mode === 'sim' || mode === 'ar' || mode === 'realmap')) {
     document.querySelector(`input[name=mode][value=${mode}]`).checked = true;
     const site = params.get('site');
     if (site && [...$('site').options].some((o) => o.value === site)) $('site').value = site;

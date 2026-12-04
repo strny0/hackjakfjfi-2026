@@ -235,6 +235,11 @@
       "center_lat": 50.10395,
       "center_lon": 14.3903,
       "rotation_deg": 0
+    },
+    "realmap": {
+      "center_lat": 50.0837589,
+      "center_lon": 14.4228519,
+      "rotation_deg": 41
     }
   },
   "default_site": "original",

@@ -2,6 +2,23 @@
 
 Owner: iowin session `iowin-stepan`. Newest entry first.
 
+## 2026-12-04 22:25 — viewer mode works (placeholder), SfM pipeline validated
+
+- **Viewer:** "Simulator — Prague splat (REALMAP)" works with a placeholder splat:
+  - Page: `web/realmap.html` with Spark 2.4 + three 0.180, a separate page so Cesium/AR stay on three 0.170 unchanged.
+  - Walker, HUD, guidance and GPS noise shared via the new `web/js/walker.js`.
+  - Ground overlays from the `realmap` site in `config.yaml`/manifest; the Mosaic attribution is always shown.
+  - Scene from `/realmap/scene.json` (server mount over the gitignored `task4/data/realmap/`).
+  - Screenshots in `docs/img/realmap-*.png`. Node tests 38/38. pytest: 2 failures in `test_synth.py` that were already failing before.
+- **SfM (`realmap/scripts/sfm.py`)**, smoke test on frames 460–470 (66 images):
+  - All 66 images registered; reprojection 0.47 px.
+  - GPS residual after alignment 4 cm median; the GPX looks post-processed.
+  - Ground-plane levelling removed a 2.7° tilt that position-only alignment can't see.
+  - Rig rotations within 0.06–0.12° of the dataset's reference COLMAP project; offsets within 3 cm.
+  - Camera height above ground 2.47 m (a mast on the backpack).
+- **Download:** an HF token from the user (env `HF_TOKEN` only, never stored) raised throughput from 69 to ~200 MB/min.
+- Next: full-segment SfM (720 images), then gsplat training.
+
 ## 2026-12-04 21:45 — segment chosen, data downloading
 
 - **Segment:** frames 460–579 of `reel_0017_20240117-094718` (120 frames × 6 cams = 720 images), **28. října street**, Praha 1, from Jungmannovo nám. north-east towards Můstek. Straight, 136.9 m, ornate facades 5–10 m from the rig. Defined in `task4/realmap/segment.json` (ENU origin = GPX position of frame 460: 50.0833081, 14.4222027, ele 243.89).
