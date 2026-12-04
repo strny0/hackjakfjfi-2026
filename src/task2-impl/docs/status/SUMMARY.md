@@ -1,6 +1,6 @@
 # Task 2 status summary (sub-lead, iowin/t14)
 
-Updated: 2026-12-04 21:52 CEST, after merging G; E running; B1 worker on spec fixes; C awaits the lead's go.
+Updated: 2026-12-04 22:00 CEST, after merging the spec fix and E. All of A, B, B1, G, E merged. C awaits the lead's go.
 
 ## Setup
 - WSL-native clone: `~/src/hackjakfjfi-2026` on iowin (WSL2 Fedora 43), branch `jakub-develop`, pushes to origin over HTTPS via gh.
@@ -12,10 +12,10 @@ Updated: 2026-12-04 21:52 CEST, after merging G; E running; B1 worker on spec fi
 | Stream | Branch | hc terminal | State | Notes |
 |---|---|---|---|---|
 | A: oracle harness + coverage | `t2-oracle` | (ended) | **merged** 21:20 (1a44c14) | |
-| E: level-5 coverage | `t2-oracle` | iowin `t1c` (t2-cov) | running since 21:22 | Fresh session; brief `~/src/t2-briefs/E.md`. |
+| E: level-5 coverage | `t2-oracle` | iowin `t1c` | **merged** 21:58 (8eab23a); now on `t2-oracle-fix` | Follow-up: oracle counts emu2 'HALT instruction!' as accept; hangs must be bounded and reported. |
 | B: v2 layout into Kaitai | `t2-spec` | (ended) | **merged** 21:27 (9a36db5) | Framing corrected: 7-byte long-record header with checksum; there is no break at byte 29054. |
-| B1: v1 layout (bonus) | `t2-spec-v1` | iowin `t1d` | **merged** 21:40 (9dce970); now on `t2-spec-fix` | Fixing `hawk2.ksy`: low-gain bin width, `minute_header.unknown` description (from G), `get_ksc.sh` compiles hawk1, gitignore `build/`. |
-| C: reader/writer L1-3 | `t2-reader` | - | **A and B merged: waiting for the lead's go** | Lead: say GO C on t14's screen or edit this line. |
+| B1: v1 layout (bonus) | `t2-spec-v1` | iowin `t1d` | **merged** 21:40 (9dce970); spec fix **merged** 21:56 (f1201b4); now on `t2-spec-fix2` | Follow-up: document the 5446 B spectrum-record limit (from E); move G's `indep/` reader to the 1.5 keV/um width. |
+| C: reader/writer L1-3 | `t2-reader` | - | **all prerequisites merged: waiting for the lead's go** | Lead: say GO C on t14's screen or edit this line. The spec it builds on is now `bda43b9` or later. |
 | G: independent reader (L6) | `t2-indep` | (ended) | **merged** 21:50 (c860002) | Level-6 comparison against C's reader is pending until C exists; G's canonical JSONL format is in `indep/README.md`. |
 | D, F | - | - | waiting for C | |
 
@@ -38,6 +38,15 @@ Updated: 2026-12-04 21:52 CEST, after merging G; E running; B1 worker on spec fi
   - Note: the main `pytest` config collects only `tests/`; run `uv run --with pytest pytest indep` for G's tests. C or D should wire them in.
   - G found that `hawk2.ksy`'s `minute_header.unknown` description is wrong on E0001011 (10 distinct values, not "0x10fd almost always"); passed to the `t2-spec-fix` task.
   - Worker-reported: per-minute short-item dose sum / printed D on E0001011 spans 0.37-1.59 (median 0.96), on E1906211 0.998-1.003.
+
+- **Spec fix** (`t2-spec-fix` @ f1201b4), 21:56. Sub-lead check on a fresh /tmp worktree: `tools/get_ksc.sh compile` now builds `hawk1.py` and `hawk2.py`, and `build/` stays out of `git status`. Both v2 files and the v1 file parse fully and write back byte-identical; the v1 file is rejected by `hawk2`. pytest on the merge commit: 17 passed.
+  - **Low-gain width in v2 is now 1.5 keV/um, status consistent** (no vendor output depends on it, so no oracle can confirm it). SPECT2's "1.0" labels are the channel index, not a width. Evidence for 1.5: the instrument's own Q table in both v2 files (matches ICRP-60 only for 1.5), SPECT2's "@ 1.5" header text, and the public ODZ-UJF HAWK_TEPC calibration scripts (cited in `docs/research/2/findings.md`). A gain-overlap fit on E1906211 leans slightly to 1.0 but has only 1 345 counts, so it does not decide. v1 stays at 1.0 (its own Q table). The B row above and `B.md` still say 1.0: superseded.
+  - Stream G's spec findings are folded in (minute_header.unknown histogram, short items per minute, dose sum over complete minutes, BOD length check, text/EOD docs).
+- **E** (`t2-oracle` @ 8eab23a), 21:58. Sub-lead check on a fresh /tmp worktree: pytest 43 passed; `cli golden` OK for all 3 files; `validation.coverage baseline -j 6` (34 s) and `grow -j 6` (75 s) reproduced the reported numbers exactly; `out/` + `.cache/` 3.3 MB. No disassembly in the diff (address ranges, instruction counts, branch meanings only).
+  - **Level 5:** HWK2DAT 985/1078 instructions (91.4 %) from the corpus, 1078/1078 (100 %) with generated inputs, all 43 branches taken both ways. SPECT2 1210/1489 (81.3 %) from the corpus, 1477/1489 (99.2 %) with generated inputs, 55/56 branches both ways.
+  - The uncovered SPECT2 branch (0x155a) is unreachable: SPECT2 stops with its usage text before it whenever the argument count is wrong.
+  - Not explained by the spec: a spectrum record longer than 5446 B. HWK2DAT reads 5446 B and reports "Bad Record Type found"; SPECT2 silently drops that minute. The format allows up to 5449 B. Follow-up on `t2-spec-fix2`.
+  - Oracle problems: a record of length 0 hangs both tools; some text-record lengths hang SPECT2 or both; some random mutations make SPECT2 halt in emu2, and the harness counts that as accept. These runs are excluded from the coverage numbers. Follow-up on `t2-oracle-fix`.
 
 ## Coordination
 - The Windows checkout `C:\Users\jakub.strnad\source\personal\hackjakfjfi-2026` belongs to the iowin-stepan session (t16, branch `stepan-gsplat`). The sub-lead works only in the WSL clone and in the separate G clone; t16 was told so at 21:24.
