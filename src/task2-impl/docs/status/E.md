@@ -46,7 +46,7 @@ Now also owns `validation/oracle.py` and `tests/test_oracle.py` (stream A has en
     counted as accepted.
   - `hang`: the run is killed after `timeout` s, or once stdout passes `MAX_OUTPUT` (64 MiB). emu2 now runs
     in its own session with stdout/stderr going to files in the tmpfs work dir, and the whole process group
-    gets SIGKILL. Before, a timeout killed only the direct child and buffered all output in memory.
+    gets SIGKILL, also when the caller is interrupted (Ctrl-C). Before, a timeout killed only the direct child and buffered all output in memory.
   - `coverage.py` excludes runs by `outcome` instead of its own HALT check.
   - New tests in `tests/test_oracle.py` (16), all on inputs built in the test (a 25 B BOD plus one record):
     classifier table (9 cases, no emu2 needed); len-0 `ea` record hangs both tools → `hang` in 2–6 s, no
@@ -82,8 +82,10 @@ Now also owns `validation/oracle.py` and `tests/test_oracle.py` (stream A has en
 
 ## Requests (files I do not own)
 - None. (The earlier HALT request to stream A is done in `t2-oracle-fix`.)
-- Note for `validation/cli.py` users: HALT/fault runs now have `accepted=False` and `errors=()`; read
-  `outcome` / `fault` to tell them from rejects.
+- **`validation/cli.py` (owner: sub-lead)**: HALT/fault/hang runs now have `accepted=False` and
+  `errors=()`, so `golden`'s `accepted == expected` check would count a hang or fault on a v1 file as a
+  correct reject. Please compare `outcome` (`== "reject"` for expected rejects) and write `outcome` /
+  `fault` into `summary.json`. (From the review of the fix; not changed here because I do not own cli.py.)
 
 ## Disk
 - `du -sh`: `out/` 1.9 MB, `.cache/` 7.6 MB. /tmp tmpfs 3 % used.

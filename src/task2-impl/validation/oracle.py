@@ -70,7 +70,7 @@ REJECT_MARKERS = {
 # emu2 9d8698d fault exits: cpu.c i_halt() prints this on stdout and exits 0; dbg.c print_error() prints
 # "<prog>: <message>" on stderr and exits 1.
 EMU_HALT = "HALT instruction!"
-EMU_ERROR = re.compile(r"^\S*emu2\S*: (.+)$", re.M)
+EMU_ERROR = re.compile(r"^.*?emu2[^:\n]*: (.+)$", re.M)
 OUTCOMES = ("accept", "reject", "hang", "abnormal")
 MAX_OUTPUT = 64 << 20   # bytes of stdout before a run counts as a hang (largest corpus output: ~0.1 MB)
 RUNTIME_ERROR = re.compile(r"Runtime error (\d+) at ([0-9A-F]{4}:[0-9A-F]{4})")  # Turbo Pascal RTL
@@ -231,23 +231,28 @@ def _run_bounded(cmd: list[str], cwd: Path, env: dict, timeout: float, out_path:
                              start_new_session=True)
         deadline = time.monotonic() + timeout
         wait, why = 0.002, None
-        while True:
-            try:
-                return p.wait(timeout=wait), False, None
-            except subprocess.TimeoutExpired:
-                pass
-            if time.monotonic() >= deadline:
-                why = f"timeout after {timeout:g} s"
-            elif out_path.stat().st_size > MAX_OUTPUT:
-                why = f"output over {MAX_OUTPUT} bytes"
-            if why:
+        try:
+            while True:
+                try:
+                    rc = p.wait(timeout=wait)
+                except subprocess.TimeoutExpired:
+                    rc = None
+                if out_path.stat().st_size > MAX_OUTPUT:
+                    why = f"output over {MAX_OUTPUT} bytes"
+                elif rc is not None:
+                    return rc, False, None
+                elif time.monotonic() >= deadline:
+                    why = f"timeout after {timeout:g} s"
+                if why:
+                    return None, True, why
+                wait = min(wait * 2, 0.05)
+        finally:   # also on KeyboardInterrupt etc.: emu2 is in its own session and would outlive us
+            if p.poll() is None or why:
                 try:
                     os.killpg(p.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
                 p.wait()
-                return None, True, why
-            wait = min(wait * 2, 0.05)
 
 
 def run(tool: str, input_path: Path | str | bytes | None, args: Sequence[str] = (), *,
@@ -285,7 +290,7 @@ def run(tool: str, input_path: Path | str | bytes | None, args: Sequence[str] = 
         rc, timed_out, why = _run_bounded(cmd, work, env, timeout, work / "stdout.bin", work / "stderr.bin")
         duration = time.perf_counter() - t0
         with open(work / "stdout.bin", "rb") as f:
-            out = f.read(MAX_OUTPUT)
+            out = f.read(min(MAX_OUTPUT, os.fstat(f.fileno()).st_size))
         with open(work / "stderr.bin", "rb") as f:
             err = f.read(1 << 20)
         cov = None

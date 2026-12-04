@@ -1,7 +1,9 @@
 """Oracle harness: the vendor tools run under emu2, repeatably, and their output parses; every run gets one
 outcome (accept / reject / hang / abnormal). The outcome classifier tests need no emu2."""
 
+import os
 import random
+import re
 import subprocess
 
 import pytest
@@ -146,7 +148,7 @@ def _text(n: int, fill: bytes) -> bytes:
     ("partial", "", None, True, (), ("hang", "timeout")),
     ("x\nHALT instruction!\n", "", 0, False, (), ("abnormal", "emu2 HALT instruction (stray code)")),
     ("Bad Record Type found\nHALT instruction!\n", "", 0, False, ("bad_record_type",), ("abnormal", None)),
-    ("", "emu2: error, unimplemented opcode FF at cs:ip = 0097:2034\n", 1, False, (),
+    ("", "/x y/emu2-cov: error, unimplemented opcode FF at cs:ip = 0097:2034\n", 1, False, (),
      ("abnormal", "emu2 fault: error, unimplemented opcode FF at cs:ip = 0097:2034")),
     ("", "", -9, False, (), ("abnormal", "emu2 killed by signal 9")),
     ("", "", 3, False, (), ("abnormal", "emu2 exit status 3")),
@@ -165,30 +167,40 @@ def test_generated_inputs_are_well_formed():
     assert len(d) == 25 + 607 + 1 and d[28:30] == (607).to_bytes(2, "little")
 
 
+def _name(tag: str) -> str:
+    """An 8.3 name unique to this pytest process, so concurrent sessions cannot confuse _alive."""
+    return f"{tag}{os.getpid() % 100000:05d}.DAT"
+
+
 def _alive(name: str) -> bool:
-    return subprocess.run(["pgrep", "-f", name], capture_output=True).returncode == 0
+    """An emu2 process with this input file name is still running (the name is the last argument)."""
+    pat = "emu2.* " + re.escape(name) + "$"
+    return subprocess.run(["pgrep", "-f", pat], capture_output=True).returncode == 0
 
 
 @needs_oracle
 @pytest.mark.parametrize("tool", list(oracle.TOOLS))
-def test_hang_is_bounded_and_reported(tool):
+def test_hang_is_bounded_and_reported(tool, monkeypatch):
     """A long record with len 0 never advances the read position: both tools loop forever."""
+    monkeypatch.setattr(oracle, "MAX_OUTPUT", 1 << 40)   # only the timeout may stop it here
     data = BOD + bytes([0xEA, 1, 2, 0, 0]) + bytes(8)
     args = ("l", *oracle.WHOLE_WINDOW) if tool == "spect2" else ()
-    r = oracle.run(tool, data, args, name="HANG0.DAT", timeout=2)
+    name = _name("H" + tool[0].upper())
+    r = oracle.run(tool, data, args, name=name, timeout=2)
     assert (r.outcome, r.accepted, r.timed_out, r.returncode) == ("hang", False, True, None)
     assert r.fault == "timeout after 2 s" and 2 <= r.duration < 6
-    assert not _alive("HANG0.DAT"), "the emu2 process group was not killed"
+    assert not _alive(name), "the emu2 process group was not killed"
 
 
 @needs_oracle
 def test_runaway_output_is_bounded(monkeypatch):
     """HWK2DAT prints '[TEXT ]' forever on the len-0 record; the output cap stops it before the timeout."""
     monkeypatch.setattr(oracle, "MAX_OUTPUT", 1 << 16)
-    r = oracle.run("hwk2dat", BOD + bytes([0xEA, 1, 2, 0, 0]) + bytes(8), name="HANG1.DAT", timeout=60)
+    name = _name("HO")
+    r = oracle.run("hwk2dat", BOD + bytes([0xEA, 1, 2, 0, 0]) + bytes(8), name=name, timeout=60)
     assert (r.outcome, r.accepted, r.returncode) == ("hang", False, None)
     assert r.fault.startswith("output over") and r.duration < 30 and len(r.stdout_raw) <= 1 << 16
-    assert not _alive("HANG1.DAT")
+    assert not _alive(name)
 
 
 @needs_oracle
