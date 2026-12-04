@@ -1,6 +1,6 @@
 # Task 2 status summary (sub-lead, iowin/t14)
 
-Updated: 2026-12-04 22:00 CEST, after merging the spec fix and E. All of A, B, B1, G, E merged. C awaits the lead's go.
+Updated: 2026-12-04 22:03 CEST, after merging t2-spec-fix2. E worker on the oracle fix. C awaits the lead's go.
 
 ## Setup
 - WSL-native clone: `~/src/hackjakfjfi-2026` on iowin (WSL2 Fedora 43), branch `jakub-develop`, pushes to origin over HTTPS via gh.
@@ -14,7 +14,7 @@ Updated: 2026-12-04 22:00 CEST, after merging the spec fix and E. All of A, B, B
 | A: oracle harness + coverage | `t2-oracle` | (ended) | **merged** 21:20 (1a44c14) | |
 | E: level-5 coverage | `t2-oracle` | iowin `t1c` | **merged** 21:58 (8eab23a); now on `t2-oracle-fix` | Follow-up: oracle counts emu2 'HALT instruction!' as accept; hangs must be bounded and reported. |
 | B: v2 layout into Kaitai | `t2-spec` | (ended) | **merged** 21:27 (9a36db5) | Framing corrected: 7-byte long-record header with checksum; there is no break at byte 29054. |
-| B1: v1 layout (bonus) | `t2-spec-v1` | iowin `t1d` | **merged** 21:40 (9dce970); spec fix **merged** 21:56 (f1201b4); now on `t2-spec-fix2` | Follow-up: document the 5446 B spectrum-record limit (from E); move G's `indep/` reader to the 1.5 keV/um width. |
+| B1: v1 layout (bonus) | `t2-spec-v1` | iowin `t1d` | **merged** 21:40 (9dce970); spec fix **merged** 21:56 (f1201b4); spec fix 2 **merged** 22:03 (99150a4) | 5446 B spectrum-record limit documented (from E); G's `indep/` reader moved to 1.5 keV/um. Worker idle. |
 | C: reader/writer L1-3 | `t2-reader` | - | **all prerequisites merged: waiting for the lead's go** | Lead: say GO C on t14's screen or edit this line. The spec it builds on is now `bda43b9` or later. |
 | G: independent reader (L6) | `t2-indep` | (ended) | **merged** 21:50 (c860002) | Level-6 comparison against C's reader is pending until C exists; G's canonical JSONL format is in `indep/README.md`. |
 | D, F | - | - | waiting for C | |
@@ -47,6 +47,8 @@ Updated: 2026-12-04 22:00 CEST, after merging the spec fix and E. All of A, B, B
   - The uncovered SPECT2 branch (0x155a) is unreachable: SPECT2 stops with its usage text before it whenever the argument count is wrong.
   - Not explained by the spec: a spectrum record longer than 5446 B. HWK2DAT reads 5446 B and reports "Bad Record Type found"; SPECT2 silently drops that minute. The format allows up to 5449 B. Follow-up on `t2-spec-fix2`.
   - Oracle problems: a record of length 0 hangs both tools; some text-record lengths hang SPECT2 or both; some random mutations make SPECT2 halt in emu2, and the harness counts that as accept. These runs are excluded from the coverage numbers. Follow-up on `t2-oracle-fix`.
+
+- **Spec fix 2** (`t2-spec-fix2` @ 99150a4), 22:03. Sub-lead check on a fresh /tmp worktree: both specs compile; all three files parse fully and write back byte-identical; pytest 40 passed, 3 skipped (no emu2-cov in that worktree); `pytest indep` 32 passed; diff touches only `spec/` and `indep/`, no new imports in `indep/`. The spec documents but does not reject spectrum records over 5446 B (largest in the corpus: 912 B).
 
 ## Coordination
 - The Windows checkout `C:\Users\jakub.strnad\source\personal\hackjakfjfi-2026` belongs to the iowin-stepan session (t16, branch `stepan-gsplat`). The sub-lead works only in the WSL clone and in the separate G clone; t16 was told so at 21:24.
