@@ -1,6 +1,6 @@
 # Task 2 status summary (sub-lead, iowin/t14)
 
-Updated: 2026-12-04 22:33 CEST: C stage 1 and both E follow-ups merged; E done. C on stage 2 (level 2). D and F start after C's stage 3.
+Updated: 2026-12-04 22:36 CEST: C stage 2 (level 2) merged; C on stage 3 (writer + level 3). D and F start after it.
 
 ## Setup
 - WSL-native clone: `~/src/hackjakfjfi-2026` on iowin (WSL2 Fedora 43), branch `jakub-develop`, pushes to origin over HTTPS via gh.
@@ -15,7 +15,7 @@ Updated: 2026-12-04 22:33 CEST: C stage 1 and both E follow-ups merged; E done. 
 | E: level-5 coverage | `t2-oracle` | (ended) | **merged** 21:58 (8eab23a); oracle fix **merged** 22:25 (460cbc0); golden-check fix **merged** 22:32 (a11c5ba) | Done. No open requests in `E.md`. |
 | B: v2 layout into Kaitai | `t2-spec` | (ended) | **merged** 21:27 (9a36db5) | Framing corrected: 7-byte long-record header with checksum; there is no break at byte 29054. |
 | B1: v1 layout (bonus) | `t2-spec-v1` | iowin `t1d` | **merged** 21:40 (9dce970); spec fix **merged** 21:56 (f1201b4); spec fix 2 **merged** 22:03 (99150a4) | 5446 B spectrum-record limit documented (from E); G's `indep/` reader moved to 1.5 keV/um. Worker ended 22:12; spec worktrees removed. |
-| C: reader/writer L1-3 | `t2-reader` | iowin `t1j` (t2-reader) | stage 1 **merged** 22:22 (cc6ef9c); now on stage 2 (level 2) | Stages: (1) reader + L1, (2) L2, (3) writer + L3, (4) L6 vs G. D and F start from the stage-3 merge. Brief `~/src/t2-briefs/C.md`. |
+| C: reader/writer L1-3 | `t2-reader` | iowin `t1j` (t2-reader) | stage 1 **merged** 22:22 (cc6ef9c); stage 2 **merged** 22:36 (eb49f3c); now on stage 3 (writer + level 3) | Stages: (1) reader + L1, (2) L2, (3) writer + L3, (4) L6 vs G. D and F start from the stage-3 merge. Brief `~/src/t2-briefs/C.md`. |
 | G: independent reader (L6) | `t2-indep` | (ended) | **merged** 21:50 (c860002) | Level-6 comparison against C's reader is pending until C exists; G's canonical JSONL format is in `indep/README.md`. |
 | D, F | - | - | waiting for C | |
 
@@ -62,6 +62,14 @@ Updated: 2026-12-04 22:33 CEST: C stage 1 and both E follow-ups merged; E done. 
 
 - **E golden-check fix** (`t2-oracle-fix` @ a11c5ba), 22:32. Sub-lead check on a fresh /tmp worktree merged with `jakub-develop`: the diff touches only `validation/cli.py`, `tests/test_cli.py` and `E.md`. pytest 143 passed; `cli golden` OK, with the v1 file giving `reject` on all three runs (HWK2DAT, SPECT2 l, SPECT2 t); each `summary.json` entry has `outcome` and `fault`; no emu2 left over.
   - `cli golden` now fails if any run that should reject is a hang, abnormal or accept (and the reverse for files that should be accepted). `cli coverage` leaves hang and abnormal runs out of the coverage maps. Default `-j` is now 6.
+
+- **C stage 2, level 2** (`t2-reader` @ eb49f3c), 22:36. Sub-lead check on a fresh /tmp worktree merged with `jakub-develop`: diff touches only `hawk/`, `tests/test_level2_golden.py` and `C.md`. `test_level2_golden.py` 13 passed (19 s); full suite 156 passed; no emu2 left over.
+  - `hawk/render.py` computes the HWK2DAT text and SPECT2 output (formats l and t, any date window) from the parsed records; the normalisation rules are in its module docstring.
+  - On E0001011 and E1906211 the computed HWK2DAT text is **byte-identical** to the tool's stdout, and every field `oracle_parse` extracts from SPECT2 matches: whole file in both formats, every minute alone (391 + 9 windows), and 8 edge windows (empty, reversed, before the first minute). Every oracle run must end with `outcome == "accept"`.
+  - v1: no level-2 claim; both tools reject D2103241 as "not version 2" (tested).
+  - Tool behaviour seen on small synthesised files (now in `C.md`): HWK2DAT ends a row at the next 5a, not at the 1a; an EOD record makes both tools print `[ EOD ]` and stop; SPECT2 skips minutes before the window and stops at the first one past its end; SPECT2 adds only the first 1a after each in-window 5a; "Power On" is printed once per BOD.
+  - Spec gap: the tools read the BOD strings at fixed widths 8/7 and the 5a strings at 10/8/7; with shorter strings HWK2DAT prints stale memory. The spec does not state these widths. The writer refuses other widths unless `allow_invalid` is set. To fold into the spec.
+  - Request (was E's file): `oracle_parse.parse_spect2` puts SPECT2's `[ EOD ]` line in `unparsed`; it should get an `eod` field like the HWK2DAT parser. Given to stream D, which needs it.
 
 ## Coordination
 - The Windows checkout `C:\Users\jakub.strnad\source\personal\hackjakfjfi-2026` belongs to the iowin-stepan session (t16, branch `stepan-gsplat`). The sub-lead works only in the WSL clone and in the separate G clone; t16 was told so at 21:24.
