@@ -251,7 +251,7 @@ types:
           "Table 2, for low gain 0 to 1536 kev/um 1.5 keV/um steps", whose 1024 values equal
           ICRP-60 Q at (j + 0.5) * 1.5 within 0.005 (width 1.0 misses by up to 10.6). On
           E1906211 the low-gain tail above 8 keV/um matches the high-gain tail for a width
-          of ~1.4 and not for 1.0. SPECT2's "l" header literal also says "@ 1.5 keV/um",
+          of ~1.4 (heuristic fit) rather than 1.0. SPECT2's "l" header literal also says "@ 1.5 keV/um",
           and the ODZ-UJF calibration scripts use 1.5 (docs/research/2/findings.md). The
           datasheet's 0..1024 keV/um (1.0) is what the v1 file states for itself, so the
           width is an instrument setting recorded in each file's Q table text.

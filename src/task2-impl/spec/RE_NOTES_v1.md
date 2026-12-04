@@ -87,7 +87,7 @@ The residual 0.005 is the 3-decimal rounding.
 
 - **v1:** low-gain channel j covers [j, j+1) keV/µm. `hawk1.ksy` uses this, with status consistent (instrument text).
 - **v2:** the instrument's own tables in both v2 files use 1.5 keV/µm per low-gain channel, and `hawk2.ksy` now uses 1.5 (status consistent; RE_NOTES.md §3). SPECT2's `t`-table low-gain labels, which read as 1.0, are the integer channel index, not a width, and no oracle output depends on the width.
-- **Gain overlap.** Fitting y = a + w·j so that the low-gain tail matches the high-gain tail over 8–25 keV/µm (RE_NOTES.md §3) gives w ≈ 1.42 on the v2 calibration file E1906211. On this file there are only 1 345 counts above 8 keV/µm. The best w is ≈ 1.24, and the best-offset error is 0.28 for 1.0 against 0.37 for 1.5. That leans towards 1.0 but does not decide it.
+- **Gain overlap.** Fitting y = a + w·j so that the low-gain tail matches the high-gain tail over 8–25 keV/µm (RE_NOTES.md §3) gives w ≈ 1.42 on the v2 calibration file E1906211. On this file there are only 1 345 counts above 8 keV/µm. The best-offset error is lower for 1.0 than for 1.5 (two independent runs of the fit: 0.28 against 0.37, and 0.34 against 0.44; the best w lands between 1.0 and 1.25). That leans towards 1.0 but does not decide it.
 - **A QFact recomputation does not decide the width.** Σ Q·y·n / Σ y·n with either width does not reproduce the instrument's QFact, and the error spreads over 0.55–2.6 across minutes. So the instrument's H algorithm is not that simple weighted mean.
 
 ## 6. Not explained

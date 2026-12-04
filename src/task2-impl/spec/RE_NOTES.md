@@ -80,10 +80,10 @@ The file stores no bin width, and **no oracle output depends on the low-gain wid
 
 - **Instrument Q table.** Both files carry the header TEXT "Table 2, for low gain 0 to 1536 kev/um 1.5 keV/um steps" followed by 1 024 values. Those values equal ICRP-60 Q(L) at the bin centres (j + 0.5)·1.5 within 0.005, which is the 3-decimal rounding. With width 1.0 the miss is up to 10.6. Table 1 fits (j + 0.5)·0.1 with error 0.000. The fit table, which includes the v1 file (whose own text says 1 keV/µm), is in `RE_NOTES_v1.md` §5.
 - **Gain overlap (data-internal).** Both gains count the same events (Σ hi == Σ lo). E1906211 is the calibration-source file, with 1.45 M counts above 8 keV/µm.
-  - Fitting y = a + w·j so that the low-gain tail above y matches the high-gain tail over 8–25 keV/µm gives w ≈ 1.42 at a ≈ 1.4.
-  - With w = 1.0, no offset gets the worst relative tail error below 0.80; near w = 1.5 it is 0.25–0.28.
+  - Fitting y = a + w·j so that the low-gain tail above y matches the high-gain tail over 8–25 keV/µm gives w ≈ 1.4 (1.36–1.42 depending on grid and method). The offset a is degenerate with w: 1.4–2.5 near the optimum.
+  - With w = 1.0, the best offset still leaves a worst relative tail error of about 0.8; for w = 1.4–1.5 it is 0.28–0.37. The fit is a heuristic (max relative error of survival counts), so it supports 1.4–1.5 against 1.0 but does not pin the width.
   - The background file E0001011 has too few tail counts (2.6 k) to decide.
-  - Below about 5 keV/µm the low gain has a pedestal (channels 0–2 nearly empty, then a peak at channel 3), so the fit does not use that range.
+  - Below about 5 keV/µm the low gain has a pedestal (channels 0–1 nearly empty, rising to a peak at channel 3), so the fit does not use that range.
 - **External sources** (`docs/research/2/findings.md`), neither one an oracle:
   - The ODZ-UJF HAWK_TEPC calibration scripts (2023) parse SPECT2 text output. They treat the low gain as 1.5 keV/µm per channel and join the high-gain channels 0–255 to the low-gain channels from 18 onward. 18 × 1.5 = 27 keV/µm, just above the high-gain end at 25.6, which agrees with the overlap fit.
   - The datasheet quoted in Kákona's thesis gives 0–1024 keV/µm over 1024 channels, i.e. 1.0. That is the configuration the v1 file states for itself ("1 keV/um steps"). So the width appears to be an instrument setting that each file records in its Q-table text, not a fixed property of the format.
@@ -99,7 +99,7 @@ The file stores no bin width, and **no oracle output depends on the low-gain wid
   - The width moves the splice: lo channels 26+ with w = 1.0, 18+ with w = 1.5, which is 4 140 against 62 365 counts above the splice. So the fit tests the splice as much as the width.
   - On E0001011 the same fit misses by 13–15 % for either width.
 
-**Verdict.** `hawk2.ksy` uses `y_low = (j)·1.5` and a width of 1.5 for low-gain channel j, with status **consistent**: instrument text plus ICRP-60 fit plus gain overlap, and no oracle. The offset (a ≈ 1.4 in the overlap fit) is not settled. The spec keeps 0, as the instrument's Q table implies.
+**Verdict.** `hawk2.ksy` uses `y_low = (j)·1.5` and a width of 1.5 for low-gain channel j, with status **consistent**: instrument text plus ICRP-60 fit plus gain overlap, and no oracle. The offset (1.4–2.5 in the overlap fit, degenerate with w) is not settled. The spec keeps 0, as the instrument's Q table implies.
 
 ## 4. Short items: 4-second dose samples (consistent)
 
