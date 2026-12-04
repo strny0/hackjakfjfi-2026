@@ -6,7 +6,9 @@
 
 Each tool run is HWK2DAT plus SPECT2 ``l`` and ``t`` over the whole file. For each run the directory gets
 ``<run>.txt`` (stdout as the tool printed it, CP437 bytes), ``<run>.json`` (the parsed output) and an
-entry in ``summary.json`` (return code, accepted, errors, duration, sha256 of stdout).
+entry in ``summary.json`` (outcome, fault, return code, accepted, errors, duration, sha256 of stdout).
+``outcome`` is accept / reject / hang / abnormal (see ``oracle.outcome``); ``golden`` compares it with the
+expected outcome, so a hang or an emulator fault never passes as a correct reject.
 """
 
 from __future__ import annotations
@@ -29,10 +31,10 @@ KNOWN = {
     ("E0001011.200", "hwk2dat"): {"bytes": 105630,
                                   "sha256": "a0098950ddacbc397d840f898a631e9cf89c1f7e94a359e245ef52059cff48f9"},
 }
-EXPECT = {  # corpus file -> (accepted, complete HWK2DAT records)
-    "E0001011.200": (True, 390),
-    "E1906211.222": (True, 8),
-    "D2103241.243": (False, 0),
+EXPECT = {  # corpus file -> (expected outcome of every run, complete HWK2DAT records)
+    "E0001011.200": ("accept", 390),
+    "E1906211.222": ("accept", 8),
+    "D2103241.243": ("reject", 0),
 }
 
 
@@ -53,7 +55,8 @@ def write_runs(dest: Path, path: Path, workers: int) -> dict[str, dict]:
         parsed = parse(r)
         (dest / f"{label}.json").write_text(dumps(parsed))
         summary[label] = {
-            "tool": r.tool, "args": list(r.args), "input_name": r.input_name, "returncode": r.returncode,
+            "tool": r.tool, "args": list(r.args), "input_name": r.input_name,
+            "outcome": r.outcome, "fault": r.fault, "returncode": r.returncode,
             "timed_out": r.timed_out, "accepted": r.accepted, "errors": list(r.errors),
             "duration_s": round(r.duration, 3), "stdout_bytes": len(r.stdout_raw),
             "stdout_sha256": hashlib.sha256(r.stdout_raw).hexdigest(),
@@ -69,27 +72,32 @@ def cmd_oracle(a: argparse.Namespace) -> int:
     dest = OUT / "oracle" / path.name.split(".")[0]
     s = write_runs(dest, path, a.jobs)
     for label, v in s.items():
-        print(f"{label:9s} accepted={v['accepted']!s:5s} errors={v['errors']} records={v['records']} "
+        print(f"{label:9s} outcome={v['outcome']:8s} fault={v['fault']} errors={v['errors']} records={v['records']} "
               f"{v['stdout_bytes']} B {v['duration_s']} s")
     print(f"wrote {dest}")
     return 0
+
+
+def golden_checks(f: str, s: dict[str, dict]) -> dict[str, bool]:
+    """Named checks of one corpus file's write_runs summary against EXPECT and KNOWN."""
+    want, n = EXPECT[f]
+    checks = {f"{label} outcome {want}": v["outcome"] == want for label, v in s.items()}
+    checks[f"{n} records"] = s["hwk2dat"]["records"] == n
+    checks["no unparsed lines"] = all(v["unparsed_lines"] == 0 for v in s.values())
+    for label, v in s.items():
+        if (k := KNOWN.get((f, label))):
+            checks[f"{label} {k['bytes']} B"] = v["stdout_bytes"] == k["bytes"]
+            checks[f"{label} sha256 {k['sha256'][:8]}"] = v["stdout_sha256"] == k["sha256"]
+    return checks
 
 
 def cmd_golden(a: argparse.Namespace) -> int:
     ok = True
     for f in oracle.CORPUS:
         s = write_runs(OUT / "golden" / f.split(".")[0], oracle.corpus(f), a.jobs)
-        acc, n = EXPECT[f]
-        h = s["hwk2dat"]
-        want = "accept" if acc else "reject"
-        checks = {f"hwk2dat accept matches (expect {want})": h["accepted"] == acc,
-                  f"spect2 accept matches (expect {want})": s["spect2_l"]["accepted"] == acc,
-                  f"{n} records": h["records"] == n, "no unparsed lines": all(v["unparsed_lines"] == 0 for v in s.values())}
-        for label, v in s.items():
-            if (k := KNOWN.get((f, label))):
-                checks[f"{label} {k['bytes']} B"] = v["stdout_bytes"] == k["bytes"]
-                checks[f"{label} sha256 {k['sha256'][:8]}"] = v["stdout_sha256"] == k["sha256"]
-        bad = [k for k, v in checks.items() if not v]
+        checks = golden_checks(f, s)
+        bad = [k + (f" (got {s[k.split()[0]]['outcome']}: {s[k.split()[0]]['fault']})" if " outcome " in k else "")
+               for k, v in checks.items() if not v]
         ok &= not bad
         print(f"{f}: {'OK' if not bad else 'FAIL ' + ', '.join(bad)} ({', '.join(checks)})")
     print(f"wrote {OUT / 'golden'}")
@@ -107,11 +115,12 @@ def cmd_coverage(a: argparse.Namespace) -> int:
     per_run = []
     results = oracle.iter_many((j for *_, j in jobs), workers=a.jobs, coverage=True)
     for (fname, label, _), r in zip(jobs, results):
-        if r.coverage is None:
-            print(f"{fname} {label}: no coverage dump", file=sys.stderr)
+        if r.outcome in ("hang", "abnormal") or r.coverage is None:   # stray code must not inflate coverage
+            print(f"{fname} {label}: not merged: {r.outcome} {r.fault or 'no coverage dump'}", file=sys.stderr)
             continue
         merged[r.tool] = merged[r.tool] | r.coverage
-        per_run.append({"file": fname, "run": label, "accepted": r.accepted, "errors": list(r.errors),
+        per_run.append({"file": fname, "run": label, "outcome": r.outcome, "fault": r.fault,
+                        "accepted": r.accepted, "errors": list(r.errors),
                         "duration_s": round(r.duration, 3), **r.coverage.counts()})
     for t, c in merged.items():
         np.savez_compressed(dest / f"{t}.npz", executed=c.executed, taken=c.taken, not_taken=c.not_taken,
@@ -126,7 +135,7 @@ def cmd_coverage(a: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="validation.cli", description=__doc__.split("\n\n")[0])
-    ap.add_argument("-j", "--jobs", type=int, default=8, help="parallel oracle runs (default 8)")
+    ap.add_argument("-j", "--jobs", type=int, default=6, help="parallel oracle runs (default 6)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("oracle", help="run both tools on one file, write out/oracle/<stem>/")
     p.add_argument("file")
