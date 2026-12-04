@@ -11,8 +11,8 @@ Updated: 2026-12-04, after workers A and B started.
 ## Streams
 | Stream | Branch | hc terminal | State | Notes |
 |---|---|---|---|---|
-| A: oracle harness + coverage | `t2-oracle` | iowin `t19` (t2-oracle) | running since ~21:25 | Parallelism cap 8 while B runs. E follows on the same branch after sub-lead go. |
-| B: v2 layout into Kaitai | `t2-spec` | iowin `t1b` (t2-spec) | running since ~21:25 | Parallelism cap 6. No Java in WSL: fetches a user-space JRE for ksc. |
+| A: oracle harness + coverage | `t2-oracle` | iowin `t19` (t2-oracle) | running since 21:10 CEST | Parallelism cap 8 while B runs. E follows on the same branch after sub-lead go. |
+| B: v2 layout into Kaitai | `t2-spec` | iowin `t1b` (t2-spec) | running since 21:10 CEST | Parallelism cap 6. No Java in WSL: fetches a user-space JRE for ksc. |
 | B1: v1 layout | `t2-spec-v1` | - | waiting for B "FRAMING PUSHED" | |
 | C: reader/writer L1-3 | `t2-reader` | - | waiting for A+B merged, then lead approval | Will ask the lead here before starting. |
 | E, G, D, F | - | - | waiting on dependencies | |
