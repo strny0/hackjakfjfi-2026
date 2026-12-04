@@ -1,6 +1,6 @@
 # Task 2 status summary (sub-lead, iowin/t14)
 
-Updated: 2026-12-04 22:12 CEST: lead said GO C; C started. E worker on the oracle fix.
+Updated: 2026-12-04 22:40 CEST: C stage 1 (reader + level 1) merged; C on stage 2 (level 2). E worker on the oracle fix.
 
 ## Setup
 - WSL-native clone: `~/src/hackjakfjfi-2026` on iowin (WSL2 Fedora 43), branch `jakub-develop`, pushes to origin over HTTPS via gh.
@@ -15,7 +15,7 @@ Updated: 2026-12-04 22:12 CEST: lead said GO C; C started. E worker on the oracl
 | E: level-5 coverage | `t2-oracle` | iowin `t1c` | **merged** 21:58 (8eab23a); now on `t2-oracle-fix` | Follow-up: oracle counts emu2 'HALT instruction!' as accept; hangs must be bounded and reported. |
 | B: v2 layout into Kaitai | `t2-spec` | (ended) | **merged** 21:27 (9a36db5) | Framing corrected: 7-byte long-record header with checksum; there is no break at byte 29054. |
 | B1: v1 layout (bonus) | `t2-spec-v1` | iowin `t1d` | **merged** 21:40 (9dce970); spec fix **merged** 21:56 (f1201b4); spec fix 2 **merged** 22:03 (99150a4) | 5446 B spectrum-record limit documented (from E); G's `indep/` reader moved to 1.5 keV/um. Worker ended 22:12; spec worktrees removed. |
-| C: reader/writer L1-3 | `t2-reader` | iowin `t1j` (t2-reader) | running since 22:10 (lead GO at ~22:08) | From `jakub-develop` ed4610f. Brief `~/src/t2-briefs/C.md` (WORKPLAN has no C section, so the brief defines it): reader from ksc over both specs, writer for every record type and edge value, rendering for level 2, tests for levels 1-3 and a level-6 comparison with G's JSONL. Delivers in 4 stages; D and F start from the stage-3 merge. |
+| C: reader/writer L1-3 | `t2-reader` | iowin `t1j` (t2-reader) | stage 1 **merged** 22:38 (cc6ef9c); now on stage 2 (level 2) | Stages: (1) reader + L1, (2) L2, (3) writer + L3, (4) L6 vs G. D and F start from the stage-3 merge. Brief `~/src/t2-briefs/C.md`. |
 | G: independent reader (L6) | `t2-indep` | (ended) | **merged** 21:50 (c860002) | Level-6 comparison against C's reader is pending until C exists; G's canonical JSONL format is in `indep/README.md`. |
 | D, F | - | - | waiting for C | |
 
@@ -49,6 +49,11 @@ Updated: 2026-12-04 22:12 CEST: lead said GO C; C started. E worker on the oracl
   - Oracle problems: a record of length 0 hangs both tools; some text-record lengths hang SPECT2 or both; some random mutations make SPECT2 halt in emu2, and the harness counts that as accept. These runs are excluded from the coverage numbers. Follow-up on `t2-oracle-fix`.
 
 - **Spec fix 2** (`t2-spec-fix2` @ 99150a4), 22:03. Sub-lead check on a fresh /tmp worktree: both specs compile; all three files parse fully and write back byte-identical; pytest 40 passed, 3 skipped (no emu2-cov in that worktree); `pytest indep` 32 passed; diff touches only `spec/` and `indep/`, no new imports in `indep/`. The spec documents but does not reject spectrum records over 5446 B (largest in the corpus: 912 B).
+
+- **C stage 1** (`t2-reader` @ cc6ef9c), 22:38. Sub-lead check on a fresh /tmp worktree: diff touches only `hawk/`, `tests/test_level1*` and `docs/status/C.md`. Level-1 tests 37 passed, including the regen test (ksc output byte-identical to the committed `hawk/_gen/`). Full suite 77 passed, 3 skipped (emu2-cov not in a fresh worktree); 80 passed on the merge commit. `hawk.parse` gives 11 894 / 442 / 10 689 records for E0001011 / E1906211 / D2103241 (same as G and B1) and raises `HawkFormatError` on a flipped byte and on a one-byte truncation.
+  - Generated Python is committed (`hawk/_gen/`), so tests need no Java; the per-field table is in `docs/status/C.md`.
+  - Follow-up commit 7b21d6e: `kaitaistruct==0.11` added to `pyproject.toml` (C's request), and `pytest` now also collects `indep/` (112 passed).
+  - Not yet covered: the end-of-data and dose-equivalent records appear in no corpus file; C adds synthesised files in stage 3.
 
 ## Coordination
 - The Windows checkout `C:\Users\jakub.strnad\source\personal\hackjakfjfi-2026` belongs to the iowin-stepan session (t16, branch `stepan-gsplat`). The sub-lead works only in the WSL clone and in the separate G clone; t16 was told so at 21:24.
