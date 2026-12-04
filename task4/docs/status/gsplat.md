@@ -2,7 +2,27 @@
 
 Owner: iowin session `iowin-stepan`. Newest entry first.
 
-## 2026-12-04 22:55 — download complete, serving path ready, full SfM running
+## 2026-12-04 22:50 — full SfM done, training running
+
+- **SfM (720 images, CPU, pycolmap 4.2.1):**
+  - All 720 images registered in one model, with 447,379 points, a mean reprojection error of 0.52 px and a mean track length of 5.1.
+  - 16,248 verified pairs.
+  - About 27 minutes in total: extraction and matching ~15 min, incremental mapping 11.8 min.
+- **ENU alignment:**
+  - Scale 10.90. GPX residual: median 0.075 m, p90 0.116 m, 120/120 frames kept.
+  - Ground tilt after levelling: 0.04° (52.6 k RANSAC inliers).
+  - Rig height above the ground: 2.46 m.
+- **Rig check against the dataset's reference COLMAP:** rotations agree within 0.03–0.10° and offsets within 9–15 mm for all 5 non-reference cameras. Numbers are in `realmap/sfm_report.json`.
+- **Incident: the alignment step was OOM-killed at 30 GB RSS.**
+  - Cause: `plane_ransac` called `np.linalg.svd` with full matrices, which builds an N×N U for ~60 k inliers. The 11-frame smoke test had too few points to show it.
+  - Fixed with `full_matrices=False`. The alignment now runs in under 1 GB.
+  - The OOM also left the WSL service unresponsive (`E_UNEXPECTED`). The user approved a `wsl --shutdown`, after which the server was restarted. The Windows relay survived because the WSL IP stayed the same.
+- **Viewer:**
+  - Touch controls: a stick for walking, drag to look.
+  - "Free walk" (`?free=1`) lifts the 7 m corridor clamp.
+- **Training:** started 22:47 (30 k steps, MCMC cap 2 M, `--app-opt`, initialised from the 447 k SfM points), at ~13 it/s at the start.
+
+## 2026-12-04 22:15 — download complete, serving path ready, full SfM running
 
 - **Download:** done, 1451 files, 2.7 GB in `/mnt/d/realmap_demo`.
   - One image (cam1 frame 487) was truncated: `urllib`'s `read(n)` doesn't raise on a short body.

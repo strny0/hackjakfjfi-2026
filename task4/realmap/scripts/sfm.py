@@ -136,7 +136,7 @@ def plane_ransac(p, thr=0.08, iters=2000, seed=0):
             best, best_n = inl, inl.sum()
     q = p[best]
     c = q.mean(0)
-    n = np.linalg.svd(q - c)[2][2]
+    n = np.linalg.svd(q - c, full_matrices=False)[2][2]  # full U would be N x N (tens of GB)
     return (n if n[2] > 0 else -n), best
 
 

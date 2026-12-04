@@ -1,0 +1,122 @@
+{
+ "images": 720,
+ "registered": 720,
+ "models": [
+  720
+ ],
+ "points3D": 447379,
+ "mean_reproj_px": 0.517,
+ "mean_track_length": 5.12,
+ "verified_pairs": 16248,
+ "frames_with_pose": 120,
+ "gps_xy_residual_m": {
+  "median": 0.075,
+  "p90": 0.116
+ },
+ "rig_height_above_ground_m": 2.462,
+ "align": {
+  "scale": 10.902651316149747,
+  "rotation": [
+   [
+    0.1275516533826573,
+    -0.07579857350962685,
+    -0.9889313181274298
+   ],
+   [
+    0.9908525422749164,
+    0.054037227426861414,
+    0.12365766259861324
+   ],
+   [
+    0.04406603211868815,
+    -0.9956578500197361,
+    0.08199774696533677
+   ]
+  ],
+  "translation": [
+   47.500489994589415,
+   50.06947236981506,
+   0.2287112876236496
+  ],
+  "align": {
+   "iter0": {
+    "ground_pts": 85674,
+    "ground_inliers": 52797,
+    "tilt_deg": 2.819,
+    "gps_rms_m": 0.079,
+    "gps_inliers": 120,
+    "frames": 120,
+    "scale": 10.91277973882018
+   },
+   "iter1": {
+    "ground_pts": 85968,
+    "ground_inliers": 52571,
+    "tilt_deg": 0.044,
+    "gps_rms_m": 0.081,
+    "gps_inliers": 120,
+    "frames": 120,
+    "scale": 10.902651316149747
+   }
+  },
+  "note": "x_enu = scale * R @ x_sfm_raw + t; ENU origin = segment.json origin"
+ },
+ "rig_check_vs_reference": {
+  "cam1": {
+   "rot_diff_deg": 0.099,
+   "offset_m": [
+    0.065,
+    0.003,
+    -0.063
+   ],
+   "offset_diff_m": 0.015,
+   "frames_mine": 120,
+   "frames_ref": 11
+  },
+  "cam2": {
+   "rot_diff_deg": 0.059,
+   "offset_m": [
+    -0.08,
+    0.007,
+    -0.055
+   ],
+   "offset_diff_m": 0.013,
+   "frames_mine": 120,
+   "frames_ref": 11
+  },
+  "cam3": {
+   "rot_diff_deg": 0.034,
+   "offset_m": [
+    -0.054,
+    -0.005,
+    -0.15
+   ],
+   "offset_diff_m": 0.009,
+   "frames_mine": 120,
+   "frames_ref": 11
+  },
+  "cam4": {
+   "rot_diff_deg": 0.084,
+   "offset_m": [
+    -0.02,
+    -0.046,
+    -0.075
+   ],
+   "offset_diff_m": 0.015,
+   "frames_mine": 120,
+   "frames_ref": 11
+  },
+  "cam5": {
+   "rot_diff_deg": 0.064,
+   "offset_m": [
+    0.04,
+    -0.007,
+    -0.155
+   ],
+   "offset_diff_m": 0.009,
+   "frames_mine": 120,
+   "frames_ref": 11
+  },
+  "ref_images": 66
+ },
+ "timing": {}
+}
