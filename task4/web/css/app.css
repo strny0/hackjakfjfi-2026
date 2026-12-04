@@ -81,3 +81,16 @@ small { color:var(--muted); }
 /* ---- REALMAP splat viewer (realmap.js) ---- */
 .app.realmap .view canvas { display:block; width:100%; height:100%; }
 .realmap-attribution { position:fixed; right:8px; bottom:6px; z-index:40; background:rgba(16,21,28,.78); color:var(--fg); font-size:12px; padding:.2rem .55rem; border-radius:6px; pointer-events:none; }
+
+/* ---- Touch controls (touchpad.js) ---- */
+.touch-stick { position:fixed; left:max(16px, env(safe-area-inset-left)); bottom:max(20px, env(safe-area-inset-bottom)); z-index:20; width:132px; height:132px; border-radius:50%; background:rgba(16,21,28,.45); border:2px solid rgba(255,255,255,.35); touch-action:none; user-select:none; -webkit-user-select:none; }
+.touch-knob { position:absolute; left:50%; top:50%; width:56px; height:56px; margin:-28px 0 0 -28px; border-radius:50%; background:rgba(255,255,255,.75); box-shadow:0 2px 8px rgba(0,0,0,.4); pointer-events:none; }
+.touch-stick.active { background:rgba(16,21,28,.6); }
+.touch-stick.run { border-color:var(--accent); }
+.touch-stick.run .touch-knob { background:var(--accent); }
+.touch-hint { position:absolute; left:0; right:0; top:-20px; text-align:center; font-size:11px; color:#fff; text-shadow:0 1px 3px #000; pointer-events:none; }
+.app.touch .hud-panel { max-height:45%; }
+@media (max-width: 600px) {
+  .app.touch .hud-guide { bottom:176px; }
+  .app.touch .hud-status { bottom:346px; font-size:11px; }
+}

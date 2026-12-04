@@ -14,12 +14,22 @@ const D2R = Math.PI / 180;
 
 const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
 
-/** Advance walker state s {e, n, headingDeg, pitchDeg} by dt seconds for the pressed key codes. */
-export function stepWalk(s, keys, dt) {
-  const fwd = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
-  const side = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+export const STICK_DEAD = 0.12;  // touch stick dead zone (fraction of its radius)
+export const STICK_RUN = 0.95;   // stick pushed to the rim = run
+
+/** Advance walker state s {e, n, headingDeg, pitchDeg} by dt seconds for the pressed key codes.
+ *  stick (optional, touch): {x: right, y: forward}, each in [-1, 1]; used when no WASD key is down. */
+export function stepWalk(s, keys, dt, stick = null) {
+  let fwd = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
+  let side = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+  let speed = WALK_MPS * (keys.has('ShiftLeft') || keys.has('ShiftRight') ? RUN_FACTOR : 1);
+  const mag = stick ? Math.min(1, Math.hypot(stick.x, stick.y)) : 0;
+  if (!fwd && !side && mag > STICK_DEAD) {
+    fwd = stick.y; side = stick.x;
+    speed = WALK_MPS * (mag >= STICK_RUN ? RUN_FACTOR : (mag - STICK_DEAD) / (STICK_RUN - STICK_DEAD));
+  }
   if (fwd || side) {
-    const v = WALK_MPS * (keys.has('ShiftLeft') || keys.has('ShiftRight') ? RUN_FACTOR : 1) * dt / Math.hypot(fwd, side);
+    const v = speed * dt / Math.hypot(fwd, side);
     const h = s.headingDeg * D2R;
     s.e += v * (fwd * Math.sin(h) + side * Math.cos(h));
     s.n += v * (fwd * Math.cos(h) - side * Math.sin(h));

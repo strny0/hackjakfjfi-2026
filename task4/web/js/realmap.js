@@ -10,6 +10,7 @@ import { guidance, nearestFirst, insideOffLimits, featuresToSite, hotspotsFromGe
 import { buildOverlay, setLayerVisible, setLineResolution } from './overlay.js';
 import { createHud } from './ui.js';
 import { DRAG_DEG_PER_PX, GPS_SIGMA_M, WALK_KEYS, makeGpsSimulator, stepWalk, routeProject, clampToCorridor } from './walker.js';
+import { createTouchControls, wantTouchControls } from './touchpad.js';
 
 const D2R = Math.PI / 180;
 const ATTRIBUTION = 'Prague REALMAP © Mosaic, CC BY-NC 4.0';
@@ -166,17 +167,28 @@ async function main() {
   addEventListener('blur', () => keys.clear());
   const canvas = renderer.domElement;
   canvas.style.touchAction = 'none';
-  let drag = null;
-  canvas.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); });
+  let drag = null;  // one look finger/mouse at a time (a second touch must not make the view jump)
+  canvas.addEventListener('pointerdown', (e) => {
+    if (drag) return;
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    canvas.setPointerCapture(e.pointerId);
+  });
   canvas.addEventListener('pointermove', (e) => {
-    if (!drag) return;
+    if (!drag || e.pointerId !== drag.id) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-    drag = { x: e.clientX, y: e.clientY };
+    drag.x = e.clientX; drag.y = e.clientY;
     s.headingDeg = (s.headingDeg - dx * DRAG_DEG_PER_PX + 360) % 360;
     s.pitchDeg = Math.max(-89, Math.min(60, s.pitchDeg + dy * DRAG_DEG_PER_PX));
   });
-  canvas.addEventListener('pointerup', () => { drag = null; });
-  canvas.addEventListener('pointercancel', () => { drag = null; });
+  const endDrag = (e) => { if (drag && e.pointerId === drag.id) drag = null; };
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+
+  const touch = wantTouchControls(params) ? createTouchControls(app) : null;
+  if (touch) {
+    app.classList.add('touch');
+    app.querySelectorAll('.hud-panel details').forEach((d) => { d.open = false; });  // keep the street visible
+  }
 
   const noiseCb = Object.assign(document.createElement('input'), { type: 'checkbox', id: 'sim-noise' });
   noiseCb.addEventListener('change', () => { noiseOn = noiseCb.checked; statusDirty = true; });
@@ -185,7 +197,9 @@ async function main() {
   noiseLbl.append(noiseCb, ` Simulated GPS noise (σ ${GPS_SIGMA_M} m)`);
   const help = Object.assign(document.createElement('small'), {
     className: 'help',
-    textContent: `W A S D walk · Shift ×3 · drag or arrow keys look · walkable ${corridor} m either side of the capture path`,
+    textContent: touch
+      ? `Stick (bottom left) walk, push to the rim to run · drag elsewhere to look · walkable ${corridor} m either side of the capture path`
+      : `W A S D walk · Shift ×3 · drag or arrow keys look · walkable ${corridor} m either side of the capture path`,
   });
   hud.controls.append(noiseLbl, help);
 
@@ -196,7 +210,7 @@ async function main() {
     const now = performance.now();
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
-    stepWalk(s, keys, dt);
+    stepWalk(s, keys, dt, touch?.stick);
     const c = clampToCorridor(route, s.e, s.n, corridor);
     s.e = c.x; s.n = c.y;
     s.groundM += (c.z - s.groundM) * Math.min(1, dt * 4);

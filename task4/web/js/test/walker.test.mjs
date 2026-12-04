@@ -14,6 +14,19 @@ test('stepWalk: W walks along the heading, D strafes right', () => {
   near(s.n, -WALK_MPS, 1e-9, 'n');
 });
 
+test('stepWalk: touch stick walks analogue, runs at the rim, keys win', () => {
+  const s = { e: 0, n: 0, headingDeg: 0, pitchDeg: 0 };
+  stepWalk(s, new Set(), 1, { x: 0, y: 0.05 });            // dead zone
+  near(s.n, 0, 1e-9, 'dead zone');
+  stepWalk(s, new Set(), 1, { x: 0, y: 1 });               // rim: run
+  near(s.n, WALK_MPS * 3, 1e-9, 'run');
+  stepWalk(s, new Set(), 1, { x: 0.5, y: 0 });             // half right: slower strafe east
+  assert.ok(s.e > 0 && s.e < WALK_MPS, `strafe ${s.e}`);
+  const e0 = s.e;
+  stepWalk(s, new Set(['KeyS']), 1, { x: 0, y: 1 });       // a key overrides the stick
+  near(s.n, WALK_MPS * 2, 1e-9, 'key wins'); near(s.e, e0, 1e-9);
+});
+
 test('stepWalk: arrows turn and pitch within limits', () => {
   const s = { e: 0, n: 0, headingDeg: 350, pitchDeg: 59 };
   stepWalk(s, new Set(['ArrowRight', 'ArrowUp']), 0.5);

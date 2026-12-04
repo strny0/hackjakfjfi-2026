@@ -124,6 +124,8 @@ jsDelivr: three 0.180.0 and `@sparkjsdev/spark` 2.4.0.
 | Input | Action |
 | --- | --- |
 | W A S D | walk (1.4 m/s); Shift = ×3 |
+| Touch: stick (bottom left) | walk, speed follows the push; at the rim = run ×3. Shown on touch devices (force with , hide with ) |
+| Touch: one-finger drag elsewhere | look around (works while the other thumb walks) |
 | Drag, arrow keys, Q / E | look around |
 | Layers panel | toggle dose / isolines / nuclide layers / hotspots |
 | Hotspot list | choose the guidance target |
