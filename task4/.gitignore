@@ -6,3 +6,9 @@ results_*/
 __pycache__/
 .pytest_cache/
 .DS_Store
+# REALMAP raw images, masks, SfM workspaces and trained splats (CC BY-NC, never commit)
+realmap/work/
+realmap/raw/
+data/realmap/
+*.spz
+*.ply
