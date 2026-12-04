@@ -221,3 +221,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Downloaded third-party papers (copyrighted; keep notes in Markdown, not the PDFs)
+docs/research/**/papers/*.pdf
+# Prototype scratch data and outputs
+examples/prototype/data/
+examples/prototype/out/
