@@ -248,7 +248,10 @@ types:
           0.1 keV/um steps" and "Table 2, for low gain 0 to 1023 kev/um 1 keV/um steps".
           The tabulated values equal ICRP-60 Q(L) at the bin centres (j + 0.5) * width
           within 0.005 for width 0.1 (256 values) and 1.0 (1024 values); width 1.5 misses
-          by up to 10.6. The v2 files state 1.5 keV/um for the low gain (RE_NOTES_v1.md, §5).
+          by up to 10.6. The v2 files state 1.5 keV/um for the low gain, and hawk2.ksy uses
+          1.5 (RE_NOTES_v1.md, §5). No oracle output depends on the width: SPECT2's "t"
+          labels are the integer channel index (RE_NOTES.md §3). The hi/lo tail overlap on
+          this file (1 345 counts above 8 keV/um) prefers 1.0 to 1.5 but is too thin to decide.
         -status: consistent
         -evidence: instr (Q table text and values, ICRP-60 fit); corpus (gamma cut at hi channel 100 = 10 keV/um)
       bin_width_kev_um:
@@ -257,7 +260,9 @@ types:
         -evidence: instr (see y_low_kev_um)
 
   pstr:
-    doc: Turbo Pascal short string (length byte + chars); fills the payload exactly.
+    doc: |
+      Turbo Pascal short string (length byte + chars). As the whole payload of ea/6a/6b it
+      fills the payload exactly; inside bod and minute_header it is one field of several.
     seq:
       - id: len
         type: u1
@@ -281,4 +286,4 @@ enums:
     0x9a: dose_sample_b
     0x4a: doseq_sample_a   # absent from the v1 corpus; short per the v2 tools
     0x3a: doseq_sample_b   # absent from the v1 corpus; short per the v2 tools
-    0xff: eod              # absent from the v1 corpus; the v2 tools print "[ EOD ]" and stop
+    0xff: eod              # absent from the v1 corpus; the v2 tools print "[ EOD ]" and stop. Parsed as a long record with a raw payload (unverified)

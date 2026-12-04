@@ -86,7 +86,8 @@ The tabulated values are ICRP-60 Q(L) (1 for L < 10, 0.32 L − 2.2 for 10–100
 The residual 0.005 is the 3-decimal rounding.
 
 - **v1:** low-gain channel j covers [j, j+1) keV/µm. `hawk1.ksy` uses this, with status consistent (instrument text).
-- **v2 (outside B1's scope; reported as a request in `docs/status/B1.md`):** the instrument's own tables in both v2 files use 1.5 keV/µm per low-gain channel. Stream B settled 1.0 from SPECT2's `t`-table label code. That is the vendor tool's display convention, and it contradicts the instrument's Q table in the same file. SPECT2's "@ 1.5 keV/um" header string agrees with the instrument.
+- **v2:** the instrument's own tables in both v2 files use 1.5 keV/µm per low-gain channel, and `hawk2.ksy` now uses 1.5 (status consistent; RE_NOTES.md §3). SPECT2's `t`-table low-gain labels, which read as 1.0, are the integer channel index, not a width, and no oracle output depends on the width.
+- **Gain overlap.** Fitting y = a + w·j so that the low-gain tail matches the high-gain tail over 8–25 keV/µm (RE_NOTES.md §3) gives w ≈ 1.42 on the v2 calibration file E1906211. On this file there are only 1 345 counts above 8 keV/µm. The best w is ≈ 1.24, and the best-offset error is 0.28 for 1.0 against 0.37 for 1.5. That leans towards 1.0 but does not decide it.
 - **A QFact recomputation does not decide the width.** Σ Q·y·n / Σ y·n with either width does not reproduce the instrument's QFact, and the error spreads over 0.55–2.6 across minutes. So the instrument's H algorithm is not that simple weighted mean.
 
 ## 6. Not explained
@@ -101,9 +102,7 @@ The residual 0.005 is the 3-decimal rounding.
 ## Reproduce
 
 ```sh
-# ksc 0.11 from tools/get_ksc.sh (it compiles hawk2.ksy only; for hawk1 call ksc directly)
-C=~/.cache/hawk-ksc; JAVA_HOME=$C/jre-21 PATH=$C/jre-21/bin:$PATH \
-  $C/kaitai-struct-compiler-0.11/bin/kaitai-struct-compiler -t python --read-write --outdir /tmp/ksy src/task2-impl/spec/hawk1.ksy
+src/task2-impl/tools/get_ksc.sh compile /tmp/ksy   # ksc 0.11; compiles hawk1.ksy and hawk2.ksy
 uv run --with kaitaistruct==0.11 python -c "import sys; sys.path.insert(0,'/tmp/ksy'); from hawk1 import Hawk1; \
   h=Hawk1.from_file('assignments/2/D2103241.243'); h._read(); print(len(h.records), h._io.pos())"
 ```

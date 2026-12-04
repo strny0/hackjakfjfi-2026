@@ -14,7 +14,9 @@ meta:
   -evidence-legend: >
     "code 0xNNN" = HWK2DAT.EXE image offset of the routine (image = file offset - 0x3a0);
     "corpus" = checked on every record of E0001011.200 and E1906211.222;
-    "mut" = mutation experiment run through the oracle (RE_NOTES.md, Experiments).
+    "mut" = mutation experiment run through the oracle (RE_NOTES.md, Experiments);
+    "instr" = the instrument's own TEXT records in the same file;
+    "ext" = outside source listed in docs/research/2/findings.md.
 doc: |
   A v2 file is a flat stream of records written by the instrument. There is no file
   header and no padding; records follow each other to EOF (both corpus files tokenise to
@@ -26,7 +28,8 @@ doc: |
 
   Within one minute the instrument writes: 5a minute header, ea texts, 6b/6a text
   fragments of the CSV row, 15 short items (4-s dose samples) interleaved, and finally a
-  1a spectrum record. The last minute of a file has no 1a record.
+  1a spectrum record. The last minute of a file is incomplete: 12 short items and no 1a
+  record (both corpus files).
 doc-ref: src/task2-impl/spec/RE_NOTES.md
 
 seq:
@@ -90,8 +93,10 @@ types:
           Dose of the sample in Gy is 10 ** log10_dose_gy (Kaitai has no pow(), so the
           exponent is exposed). Code 0x1480 computes exp(ln(10) * (e + m/2048 - 15)) with
           6-byte Reals. The 15 samples of a minute sum to the HWK2DAT D of that minute:
-          ratio 0.998..1.003 on E1906211 (8 minutes); whole-file sum 4.609e-6 Gy against
-          4.564e-6 Gy on E0001011 (per-minute ratio 0.37..1.59 at ~1 nGy/min, unexplained).
+          ratio 0.998..1.003 on E1906211 (8 minutes); on E0001011 the 390 complete minutes
+          sum to 4.608e-6 Gy against 4.564e-6 Gy of D (ratio 1.009; 4.609e-6 Gy if the 12
+          items of the incomplete last minute, which has no D, are included). Per-minute
+          ratio on E0001011: 0.37..1.59 at ~1 nGy/min, unexplained.
           Whether 4a/3a hold dose equivalent in Sv is not checked (absent from corpus).
         -status: consistent
         -evidence: code 0x1480 disassembly; corpus sum vs oracle D (RE_NOTES.md)
@@ -134,7 +139,10 @@ types:
         -evidence: code 0xa4f dispatch to handlers; corpus
 
   bod:
-    doc: Beginning of data. HWK2DAT requires len == 25 and version == 2, else "This file is not version 2.0 data format".
+    doc: |
+      Beginning of data. HWK2DAT requires len == 25 and version == 2, else "This file is
+      not version 2.0 data format". `version` checks both. It is the first record in both
+      corpus files; the spec does not enforce that position (a decoder should).
     seq:
       - id: time
         type: pstr
@@ -146,7 +154,8 @@ types:
         -evidence: HWK2DAT "[BOD]" line
       - id: version
         type: u1
-        valid: 2
+        valid:
+          expr: _ == 2 and _parent.len == 25
         -status: oracle-confirmed
         -evidence: code (BOD handler compares len with 0x19 and this byte with 2)
 
@@ -160,7 +169,10 @@ types:
         -evidence: HWK2DAT row column 3
       - id: unknown
         type: u2
-        doc: 0x10fd in almost every minute; 0x0cc6 in the first, 0xf007 seen once. Not printed.
+        doc: |
+          Not printed. E0001011 (391 minutes, 10 distinct values): 0x10fd x362, 0xf083 x8,
+          0xf007 x7, 0xf003 x7, 0xf087 x2, and once each 0x0cc6 (minute 0), 0x000d (82),
+          0x0040 (118), 0xfe00 (127), 0x000e (147). E1906211: 0x0cc6 (minute 0), 0x10fd x8.
         -status: unresolved
         -evidence: corpus only
       - id: time
@@ -177,7 +189,8 @@ types:
   spectrum:
     doc: |
       One minute of pulse-height counts: channels 0..255 high gain (0.1 keV/um per
-      channel), channels 256..1279 low gain. Variable-width packing.
+      channel), channels 256..1279 low gain (1.5 keV/um per channel, see y_low_kev_um).
+      Variable-width packing.
     seq:
       - id: width_map
         type: u2
@@ -227,23 +240,39 @@ types:
         -status: oracle-confirmed
         -evidence: SPECT2 l output (256 "Magnified" + 1024 values); sum(hi) == sum(lo) == total cpm
       y_low_kev_um:
-        value: 'index < 256 ? index * 0.1 : (index - 256) * 1.0'
+        value: 'index < 256 ? index * 0.1 : (index - 256) * 1.5'
         doc: |
-          Lower bin edge in keV/um; the bin is [y_low, y_low + bin_width). High gain: 0.1
-          keV/um per channel (gamma_cpm == sum(hi[0:100]), cut at 10.0 keV/um). Low gain:
-          1.0 keV/um per channel from 0 (lo channel j = [j, j+1)). SPECT2 computes the "t"
-          table labels from the channel index this way (code 0x1a73); the "@ 1.5 keV/um"
-          in its "l" header is a constant string literal and contradicts its own
-          "0 to 1024 keV/um" over 1024 channels.
-        -status: oracle-confirmed
-        -evidence: SPECT2 t-table label code 0x1a73 (hi branch 0x193e multiplies by Real 0.1); SPECT2 t output
+          Lower bin edge in keV/um; the bin is [y_low, y_low + bin_width). No file field
+          and no oracle output depends on the width; it is physics metadata.
+          High gain, 0.1 per channel: gamma_cpm == sum(hi[0:100]) (cut at 10 keV/um), and
+          the instrument's own Q table text, "Table 1, for hi gain 0 to 25kev/um 0.1 keV/um
+          steps", with values equal to ICRP-60 Q at (j + 0.5) * 0.1.
+          Low gain, 1.5 per channel from 0: both corpus files carry the instrument TEXT
+          "Table 2, for low gain 0 to 1536 kev/um 1.5 keV/um steps", whose 1024 values equal
+          ICRP-60 Q at (j + 0.5) * 1.5 within 0.005 (width 1.0 misses by up to 10.6). On
+          E1906211 the low-gain tail above 8 keV/um matches the high-gain tail for a width
+          of ~1.4 and not for 1.0. SPECT2's "l" header literal also says "@ 1.5 keV/um",
+          and the ODZ-UJF calibration scripts use 1.5 (docs/research/2/findings.md). The
+          datasheet's 0..1024 keV/um (1.0) is what the v1 file states for itself, so the
+          width is an instrument setting recorded in each file's Q table text.
+          SPECT2's "t" table labels low-gain channel j as "j to j+1" under a "keV/um"
+          header: those are the integer channel index (code 0x1a73, integer Write, no
+          scaling), not a width of 1.0. A decoder reproducing SPECT2 text prints the
+          index; see RE_NOTES.md §3.
+        -status: consistent
+        -evidence: >-
+          instr (Q table text and values, ICRP-60 fit, both files); corpus (hi/lo tail
+          match on E1906211); ext (ODZ-UJF scripts use 1.5); hi gain: gamma_cpm == sum(hi[0:100])
       bin_width_kev_um:
-        value: 'index < 256 ? 0.1 : 1.0'
-        -status: oracle-confirmed
-        -evidence: SPECT2 t-table label code (see y_low_kev_um)
+        value: 'index < 256 ? 0.1 : 1.5'
+        -status: consistent
+        -evidence: instr (see y_low_kev_um)
 
   pstr:
-    doc: Turbo Pascal short string (length byte + chars); fills the payload exactly.
+    doc: |
+      Turbo Pascal short string (length byte + chars). As the whole payload of ea/6a/6b it
+      fills the payload exactly; inside bod and minute_header it is one field of several.
+      Text is 7-bit ASCII; one ea record (offset 339 in both files) contains tab bytes.
     seq:
       - id: len
         type: u1
@@ -267,4 +296,4 @@ enums:
     0x9a: dose_sample_b
     0x4a: doseq_sample_a
     0x3a: doseq_sample_b
-    0xff: eod  # code: prints "[ EOD ]" and stops; layout unverified, absent from corpus
+    0xff: eod  # code: prints "[ EOD ]" and stops; absent from corpus. Parsed here as a long record with a raw payload; that layout is unverified
