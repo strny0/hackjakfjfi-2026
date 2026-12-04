@@ -2,6 +2,19 @@
 
 Owner: iowin session `iowin-stepan`. Newest entry first.
 
+## 2026-12-04 22:55 — download complete, serving path ready, full SfM running
+
+- **Download:** done, 1451 files, 2.7 GB in `/mnt/d/realmap_demo`.
+  - One image (cam1 frame 487) was truncated: `urllib`'s `read(n)` doesn't raise on a short body.
+  - `download.py` now checks Content-Length and the JPEG/PNG end markers, so a rerun re-fetches truncated files.
+- **Serving:**
+  - WSL runs in NAT mode, Tailscale on the host is not logged in, and the shell has no admin, so no portproxy.
+  - Instead, `realmap/scripts/winrelay.py` (stdlib TCP relay, TLS passes through) runs on Windows with the uv Python that already has an inbound firewall rule.
+  - `hotspots serve --public-host <ip>` puts the Windows LAN IP in the self-signed cert.
+  - Tested: `https://192.168.1.8:8443/web/realmap.html` and `/realmap/scene.json` both return 200 through the relay.
+- **Docs:** `LICENSE-DATA.md` (CC BY-NC 4.0, sources checked) and the pipeline section of `docs/REALMAP.md`.
+- Next: full SfM (720 images) → training (30k steps, cap 2 M) → export → swap the splat in.
+
 ## 2026-12-04 22:25 — viewer mode works (placeholder), SfM pipeline validated
 
 - **Viewer:** "Simulator — Prague splat (REALMAP)" works with a placeholder splat:

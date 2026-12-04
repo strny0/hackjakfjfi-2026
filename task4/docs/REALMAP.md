@@ -1,5 +1,95 @@
 # Prague REALMAP Gaussian-splat walkthrough
 
+A walkable 3D Gaussian splat of one Prague street, trained from the Mosaic Prague REALMAP demo
+imagery. The Task 4 survey overlays and hotspot guidance are shown on top of it.
+Licence: CC BY-NC 4.0, see [`../LICENSE-DATA.md`](../LICENSE-DATA.md).
+
+## Dataset
+
+[`ishipachev/Prague-REALMAP-Demo`](https://huggingface.co/datasets/ishipachev/Prague-REALMAP-Demo)
+on Hugging Face is a free subset of Mosaic's REALMAP (Prague, January 2024).
+
+- **Capture:** a backpack rig with 6 cameras (Mosaic 51). In this reel, cam0 looks forward, cam1 right,
+  cam2 back and cam5 left, and cam3/cam4 are tilted up. The cameras are about 2.5 m above the ground.
+- **Images:** undistorted pinhole JPEGs, `SIMPLE_PINHOLE 3008×4096, f = 1900`, the same for all cameras.
+- **Masks:** one per image for the GDPR anonymisation (faces and plates are blurred) and the operator.
+- **Positions:** a GPX track synced to the frames (`route_frame_synced.gpx`). There is also a small
+  reference COLMAP project of another part of the reel, which is used here only to check the rig.
+
+The segment used here (`realmap/segment.json`) is frames 460–579 of `reel_0017_20240117-094718`:
+120 frames × 6 cameras = 720 images, 136.9 m along **28. října** (Praha 1), heading north-east from
+Jungmannovo náměstí. The ENU origin is the GPX position of frame 460.
+
+## Pipeline
+
+Run in WSL with an NVIDIA GPU. The scripts are in `realmap/scripts/`, each has `--help`, and each is
+idempotent: finished outputs are skipped unless `--force` or `--redo` is given.
+
+| Step | Script | Output |
+|---|---|---|
+| 1. Pick the segment | `segment.py` | `realmap/segment.json`: frames, GPX → ENU positions, origin |
+| 2. Download | `download.py --segment ../segment.json` | 1451 files, 2.7 GB, to `/mnt/d/realmap_demo` (raw, outside git). `HF_TOKEN` (environment only) raises the HF rate limit. |
+| 3. Working copy | `prepare.py` | `~/gsplat/work/images/camN/*.jpg` at ½ resolution (1504×2048, f = 950) and binary masks |
+| 4. SfM and georegistration | `sfm.py` (pycolmap 4.2, CPU) | `~/gsplat/work/sparse/0`, a COLMAP model in ENU metres. `realmap/sfm_report.json` |
+| 5. Train | `train.py` (gsplat 1.5.3, `venv-train`) | `~/gsplat/train/street/ply/point_cloud_29999.ply`, `train_report.json` |
+| 6. Export | `export.py --ply …` | `data/realmap/street.spz`, `scene.json`, `export_stats.json` |
+| 7. Serve | `python -m hotspots serve` (+ `winrelay.py` on Windows) | `https://<host>:8443/web/?mode=realmap` |
+
+**SfM (`sfm.py`).**
+- **Features:** SIFT with the masks applied, so no features fall on anonymised regions or the operator.
+- **Cameras:** one per physical camera (`camN` folders), intrinsics fixed to the calibration.
+- **Matching:** spatial, using GPX position priors (80 neighbours within 15 m).
+- **Mapping:** incremental.
+- **Alignment to ENU:**
+  - **Level:** rotate so that the mean "up" vector of the horizontal cameras (0/1/2/5) points up, then
+    refine with a RANSAC plane fitted to the sparse points under the path. Fitting positions alone
+    cannot fix roll about an almost straight path.
+  - **Scale and heading:** a 2-D similarity (Umeyama) fitted to the GPX xy, with outliers rejected.
+  - **Height:** the median z offset.
+- **Rig check:** the relative rotations and offsets between cameras are compared with the reference
+  COLMAP project from the dataset.
+- **Ground height:** measured per frame from the sparse points under the rig. It sets the walker's eye
+  height.
+
+**Training (`train.py`).** gsplat's `simple_trainer.py` (v1.5.3), copied and patched. Each patch must
+match exactly once, otherwise the script stops.
+- **SSIM:** a pure-PyTorch replacement for `fused_ssim`, because no nvcc is available.
+- **Loss masks:** masked pixels (anonymised content, the operator) give no gradient. They are never
+  reconstructed or recovered.
+
+It trains in ENU metres without world normalisation, using MCMC densification with a splat cap and
+appearance embeddings (`--app-opt`, which absorbs exposure and white-balance changes between cameras).
+Every 24th image is held out for evaluation.
+
+**Export (`export.py`).** Drops splats that are:
+- non-finite;
+- nearly transparent (opacity < 0.03);
+- oversized (an axis > 8 m);
+- more than 35 m from the path horizontally;
+- outside 4 m below to 40 m above the street.
+
+The rest is converted to `.spz` with `@playcanvas/splat-transform` (`npx`, Node ≥ 18). `scene.json`
+gets the route (SfM rig positions plus the measured ground height), the start heading and the
+attribution.
+
+### Serving from WSL to the LAN
+
+WSL 2 in NAT mode can't be reached from other machines. With admin rights, use
+`netsh interface portproxy` and a firewall rule. Without admin, run the server in WSL and relay the
+port on Windows with a Python that already has an inbound firewall rule:
+
+```bash
+# WSL
+cd task4 && .venv/bin/python -m hotspots serve --port 8443 --public-host <windows-lan-ip>
+```
+```powershell
+# Windows
+python realmap\scripts\winrelay.py --port 8443 --distro FedoraLinux-43
+```
+
+`--public-host` adds the Windows IP to the self-signed certificate and to the printed URL. The relay
+forwards raw TCP, so TLS runs end to end.
+
 ## Viewer
 
 Start-screen mode **"Simulator — Prague splat (REALMAP)"**: a first-person walk through the trained splat of
