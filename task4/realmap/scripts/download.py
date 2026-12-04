@@ -5,8 +5,10 @@ Fetches only the chosen frame range (all 6 cameras) of the undistorted pinhole
 images plus their blur masks, and the small metadata files (calibration, GPX,
 frame times, the reference COLMAP model).
 
-Idempotent: a file that already exists with a non-zero size is skipped. Files
-are written to a temporary name and renamed when complete.
+Idempotent: a file that already exists and looks complete is skipped (JPEGs
+must end with the EOI marker, PNGs with the IEND chunk; anything else must be
+non-empty). Files are written to a temporary name, checked against the
+Content-Length header, and renamed only when complete.
 
 Frames are fetched over plain HTTPS from the dataset's resolve URLs with a
 thread pool (the hf CLI's xet transfer stalled on /mnt/d in testing).
@@ -55,9 +57,22 @@ def frame_files(first: int, last: int, cams: list[int]) -> list[str]:
     return out
 
 
+def complete(path: Path) -> bool:
+    """Cheap truncation check: a short read leaves no end marker."""
+    if not path.exists() or path.stat().st_size == 0:
+        return False
+    tail = {".jpg": b"\xff\xd9", ".png": b"IEND\xaeB`\x82"}.get(path.suffix)
+    if tail is None:
+        return True
+    with open(path, "rb") as fh:
+        if path.stat().st_size > 64:
+            fh.seek(-64, os.SEEK_END)
+        return tail in fh.read()
+
+
 def fetch(rel: str, out: Path, retries: int = 6, args_timeout: float = 20) -> str:
     dst = out / rel
-    if dst.exists() and dst.stat().st_size > 0:
+    if complete(dst):
         return "skip"
     dst.parent.mkdir(parents=True, exist_ok=True)
     tmp = dst.with_name(dst.name + ".part")
@@ -66,9 +81,14 @@ def fetch(rel: str, out: Path, retries: int = 6, args_timeout: float = 20) -> st
             req = urllib.request.Request(BASE + rel)
             if os.environ.get("HF_TOKEN"):
                 req.add_header("Authorization", "Bearer " + os.environ["HF_TOKEN"])
+            got = 0
             with urllib.request.urlopen(req, timeout=args_timeout) as r, open(tmp, "wb") as fh:
-                while chunk := r.read(1 << 20):
+                want = int(r.headers.get("Content-Length") or -1)
+                while chunk := r.read(1 << 20):  # read(n) does not raise on a short body
                     fh.write(chunk)
+                    got += len(chunk)
+            if want >= 0 and got != want:
+                raise OSError(f"short read {got}/{want}")
             os.replace(tmp, dst)
             return "ok"
         except Exception as e:  # network hiccup: retry with backoff
