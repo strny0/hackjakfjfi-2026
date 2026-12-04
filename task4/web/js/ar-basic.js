@@ -1,0 +1,387 @@
+// Camera AR without WebXR (iOS Safari, any Android browser): rear camera video behind a transparent
+// three.js canvas. Orientation from DeviceOrientation (gyro-stable), yaw anchored to the compass,
+// position from GPS through a Kalman filter (fusion.js); manual "Align" corrections on top.
+// Desktop testing: ?fakegps=lat,lon&fakeheading=deg[&fakenoise=sigma_m] feeds the same fusion path.
+import * as THREE from 'three';
+import { buildOverlay, setLayerVisible, setLineResolution } from './overlay.js';
+import { siteMapper, llToEnu, enuToLl } from './geo.js';
+import { guidance, nearestFirst, insideOffLimits, featuresToSite, hotspotsFromGeojson } from './guidance.js';
+import { createHud, fmtDist } from './ui.js';
+import { createMinimap } from './minimap.js';
+import {
+  GpsCompassFusion, orientationQuaternion, poseQuaternion, quatMul, yawQuaternion, quatHeadingDeg, wrap360,
+} from './fusion.js';
+import { startSensors } from './sensors.js';
+
+const D2R = Math.PI / 180;
+const DISPLAY_TAU_S = 0.4;        // camera position easing towards the fused pose (no jumps at 1 Hz fixes)
+const ORIENTATION_STALE_MS = 1000;
+const ROTATE_DEG_PER_PX = 0.15;
+const DEFAULT_PITCH_DEG = -30;    // view used when there is no orientation sensor (desktop)
+const FOV_KEY = 'arFovDeg';
+const WALK_MPS = 1.4;
+
+const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+
+/** Entry point used by start.js. */
+export async function start({ results, siteId, googleKey = null, root = null, ionToken = null, orientationPermission = null }) {
+  if (root) root.hidden = true;
+  return startBasicAr(document.body, results, siteId, { googleKey, ionToken, orientationPermission });
+}
+
+/** Parses ?fakegps=lat,lon&fakeheading=deg[&fakenoise=m&fakepitch=deg&fakeeye=m] (desktop testing). */
+export function fakeParams(search) {
+  const p = new URLSearchParams(search);
+  const g = p.get('fakegps')?.split(',').map(Number);
+  const heading = p.has('fakeheading') ? Number(p.get('fakeheading')) : null;
+  if (!(g?.length === 2 && g.every(Number.isFinite)) && !Number.isFinite(heading)) return null;
+  return {
+    gps: g?.length === 2 && g.every(Number.isFinite) ? { lat: g[0], lon: g[1] } : null,
+    headingDeg: Number.isFinite(heading) ? heading : null,
+    noiseM: Number(p.get('fakenoise')) || 0,
+    pitchDeg: p.has('fakepitch') ? Number(p.get('fakepitch')) : null,
+    eyeM: Number(p.get('fakeeye')) || null, // desktop overview shots only
+  };
+}
+
+const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
+
+/** Fake sensors with the startSensors() callback contract; WASD moves, Q/E turns. */
+function startFakeSensors(fake, { onGps, onHeading }) {
+  const state = { ...fake };
+  const keys = new Set();
+  const down = (e) => { if (!/^(INPUT|SELECT|TEXTAREA)$/.test(e.target?.tagName)) keys.add(e.code); };
+  const up = (e) => keys.delete(e.code);
+  window.addEventListener('keydown', down);
+  window.addEventListener('keyup', up);
+  let last = performance.now();
+  const tick = setInterval(() => {
+    const now = performance.now(), dt = (now - last) / 1000;
+    last = now;
+    if (state.headingDeg != null) {
+      const turn = (keys.has('KeyE') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0);
+      state.headingDeg = wrap360(state.headingDeg + turn * 60 * dt);
+      onHeading(state.headingDeg, now);
+    }
+    if (state.gps) {
+      const fwd = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
+      const side = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+      if (fwd || side) {
+        const h = (state.headingDeg ?? 0) * D2R, v = WALK_MPS * dt;
+        state.gps = enuToLl(v * (fwd * Math.sin(h) + side * Math.cos(h)), v * (fwd * Math.cos(h) - side * Math.sin(h)), state.gps);
+      }
+    }
+  }, 33);
+  const fix = () => {
+    if (!state.gps) return;
+    const p = fake.noiseM ? enuToLl(gauss() * fake.noiseM, gauss() * fake.noiseM, state.gps) : state.gps;
+    onGps({ lat: p.lat, lon: p.lon, accuracyM: fake.noiseM || 3, t: performance.now() });
+  };
+  fix();
+  const gpsTick = setInterval(fix, 1000);
+  return () => { clearInterval(tick); clearInterval(gpsTick); window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); };
+}
+
+async function startCamera(video) {
+  if (!navigator.mediaDevices?.getUserMedia) throw new Error(globalThis.isSecureContext === false ? 'needs https' : 'getUserMedia unsupported');
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: false,
+    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+  });
+  video.srcObject = stream;
+  await video.play();
+  return stream;
+}
+
+/** startBasicAr(root, results, siteId, {googleKey, ionToken, orientationPermission, search}) */
+export async function startBasicAr(root, results, siteId, opts = {}) {
+  const m = results.manifest;
+  const mapper = siteMapper(m, siteId);
+  const eye = Number(m.eye_height_m) || 1.6;
+
+  // --- DOM ---
+  const app = el('div', { className: 'app ar' });
+  const video = el('video', { className: 'ar-video', autoplay: true, muted: true, playsInline: true });
+  video.setAttribute('playsinline', ''); video.setAttribute('muted', '');
+  const view = el('div', { className: 'view' });
+  const miniEl = el('div', { className: 'minimap' });
+  app.append(video, view, miniEl);
+  root.append(app);
+
+  // --- State ---
+  const fusion = new GpsCompassFusion();
+  const messages = new Map(); // code -> {text, error}
+  let statusDirty = true, listDirty = true;
+  const note = (code, text, error = true) => { messages.set(code, { text, error }); statusDirty = true; };
+  const clear = (...codes) => { for (const c of codes) if (messages.delete(c)) statusDirty = true; };
+  let lastFix = null, lastOrient = null, compassSeen = false, frozen = false;
+  let target = null, hotspots = [], offFeatures = [], mini = null;
+  const offLevel = Number(m.off_limits_uSv_h);
+  // Without any GPS fix the camera starts 6 m south of the grid looking north (desktop keeps rendering).
+  const cornersEnu = m.grid.corners_wgs84.map(([lon, lat]) => mapper.toEnu(lat, lon));
+  const display = { e: 0, n: Math.min(...cornersEnu.map((c) => c.n)) - 6, init: false };
+
+  const hud = createHud(app, results, {
+    onLayerToggle: (id, on) => { if (overlay) setLayerVisible(overlay, id, on); mini?.setVisible(id, on); },
+    onTargetSelect: (hs) => { target = hs; mini?.setTarget(hs); listDirty = true; },
+  });
+  hud.setStatus({ message: 'Starting camera and sensors…' });
+
+  // --- three.js ---
+  const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  renderer.setClearColor(0x000000, 0);
+  view.append(renderer.domElement);
+  renderer.domElement.style.touchAction = 'none';
+  const scene = new THREE.Scene();
+  let fovDeg = Number(store.get(FOV_KEY)) || Number(m.ar_fov_deg) || 60;
+  const camera = new THREE.PerspectiveCamera(fovDeg, 1, 0.1, 2000);
+  let overlay = null;
+  try {
+    overlay = await buildOverlay(results, siteId);
+    scene.add(overlay);
+  } catch (e) { note('overlay', `Overlay failed: ${e.message || e}`); console.error(e); }
+
+  function resize() {
+    const w = app.clientWidth || innerWidth, h = app.clientHeight || innerHeight;
+    renderer.setSize(w, h, false);
+    renderer.domElement.style.width = '100%'; renderer.domElement.style.height = '100%';
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    if (overlay) setLineResolution(overlay, w, h);
+  }
+  resize();
+  addEventListener('resize', resize);
+  screen.orientation?.addEventListener?.('change', resize);
+  addEventListener('orientationchange', () => setTimeout(resize, 200));
+
+  // --- Data for guidance ---
+  if (m.hotspots) {
+    try { hotspots = hotspotsFromGeojson(await results.json(m.hotspots), mapper); } catch (e) { note('hotspots', `hotspots: ${e.message}`); }
+  }
+  for (const hs of hotspots) Object.assign(hs, llToEnu(hs.lat, hs.lon, mapper.origin));
+  target = hotspots[0] || null;
+  const isoLayer = m.layers.find((l) => l.id === 'isolines') || m.layers.find((l) => l.kind === 'lines' && l.property === 'level_uSv_h');
+  if (isoLayer) {
+    try { offFeatures = featuresToSite(await results.json(isoLayer.file), mapper); } catch (e) { note('isolines', `isolines: ${e.message}`); }
+  }
+
+  // --- Camera video ---
+  startCamera(video).then(() => clear('camera')).catch((e) => {
+    note('camera', `Camera unavailable (${e.name === 'NotAllowedError' ? 'permission denied' : e.message || e.name})`);
+    video.hidden = true;
+  });
+
+  // --- Sensors (real or fake) ---
+  const fake = fakeParams(opts.search ?? location.search);
+  const onGps = ({ lat, lon, accuracyM, t }) => {
+    lastFix = { lat, lon, accuracyM, t };
+    clear('permission-denied', 'position-unavailable', 'gps-wait');
+    if (!frozen) {
+      const p = llToEnu(lat, lon, mapper.origin);
+      fusion.addGps({ e: p.e, n: p.n, accuracyM, t });
+    }
+    statusDirty = true;
+  };
+  const onHeading = (deg, t, ref) => {
+    fusion.addHeading(deg, t, ref);
+    if (!compassSeen) { compassSeen = true; clear('no-compass', 'needs-gesture'); compassBtn.hidden = true; }
+  };
+  const onOrientation = (o) => { lastOrient = o; };
+  const onError = (code, message) => {
+    if (code === 'no-compass' && compassSeen) return;
+    note(code, message);
+    if (code === 'needs-gesture') compassBtn.hidden = false;
+  };
+  const compassBtn = el('button', { type: 'button', textContent: 'Enable compass', hidden: true });
+  let sensors;
+  if (fake) {
+    note('fake', `Fake sensors${fake.gps ? ` GPS ${fake.gps.lat.toFixed(5)},${fake.gps.lon.toFixed(5)}` : ''}${fake.headingDeg != null ? ` heading ${fake.headingDeg}°` : ''} (W A S D / Q E)`, false);
+    if (!fake.gps) note('gps-wait', 'Waiting for GPS…', false);
+    sensors = startFakeSensors(fake, { onGps, onHeading });
+  } else {
+    note('gps-wait', 'Waiting for GPS…', false);
+    sensors = startSensors({ onGps, onHeading, onOrientation, onError, permission: opts.orientationPermission });
+    compassBtn.addEventListener('click', () => { sensors.enableCompass?.(); compassBtn.hidden = true; });
+  }
+  navigator.wakeLock?.request?.('screen').catch(() => {});
+
+  // --- Align panel ---
+  let alignMode = null; // null | 'rotate' | 'shift'
+  let pitchDeg = fake?.pitchDeg ?? DEFAULT_PITCH_DEG;
+  const fovLabel = el('span', { textContent: `${Math.round(fovDeg)}°` });
+  const fov = el('input', { type: 'range', min: 30, max: 90, step: 1, value: String(Math.round(fovDeg)) });
+  fov.addEventListener('input', () => {
+    fovDeg = Number(fov.value); fovLabel.textContent = `${fovDeg}°`;
+    camera.fov = fovDeg; camera.updateProjectionMatrix(); store.set(FOV_KEY, String(fovDeg));
+  });
+  const modeBtn = (mode, label) => {
+    const b = el('button', { type: 'button', textContent: label });
+    b.addEventListener('click', () => { alignMode = alignMode === mode ? null : mode; syncAlign(); });
+    return b;
+  };
+  const rotBtn = modeBtn('rotate', 'Rotate (drag ↔)');
+  const shiftBtn = modeBtn('shift', 'Shift (drag ground)');
+  const hsSel = el('select', { ariaLabel: 'Hotspot to snap to' });
+  for (const hs of hotspots) hsSel.add(new Option(`#${hs.id}`, String(hs.id)));
+  const snapBtn = el('button', { type: 'button', textContent: 'I\'m standing on' });
+  snapBtn.disabled = !hotspots.length;
+  snapBtn.addEventListener('click', () => {
+    const hs = hotspots.find((h) => String(h.id) === hsSel.value);
+    const p = fusion.pose();
+    if (!hs) return;
+    const off = fusion.manualOffset();
+    if (p.e == null) { note('align', 'No GPS fix yet — snap applied to the start position', false); }
+    const cur = p.e == null ? display : p;
+    fusion.setManualOffset({ ...off, de: off.de + (hs.e - cur.e), dn: off.dn + (hs.n - cur.n) });
+    if (p.e == null) { display.e = hs.e; display.n = hs.n; }
+    statusDirty = true;
+  });
+  const freeze = el('input', { type: 'checkbox', id: 'ar-freeze' });
+  freeze.addEventListener('change', () => { frozen = freeze.checked; statusDirty = true; });
+  const reset = el('button', { type: 'button', textContent: 'Reset alignment' });
+  reset.addEventListener('click', () => { fusion.setManualOffset({}); statusDirty = true; });
+  const offTxt = el('small');
+  const panel = el('div', { className: 'ar-align', hidden: true },
+    el('div', { className: 'row' }, rotBtn, shiftBtn),
+    el('div', { className: 'row' }, snapBtn, hsSel),
+    el('label', { htmlFor: 'ar-freeze' }, freeze, ' Freeze GPS (hold position)'),
+    el('label', {}, 'Camera FOV ', fovLabel, fov),
+    el('div', { className: 'row' }, reset, offTxt));
+  const alignBtn = el('button', { type: 'button', textContent: 'Align…' });
+  alignBtn.addEventListener('click', () => { panel.hidden = !panel.hidden; if (panel.hidden) alignMode = null; syncAlign(); });
+  function syncAlign() {
+    rotBtn.classList.toggle('on', alignMode === 'rotate');
+    shiftBtn.classList.toggle('on', alignMode === 'shift');
+    app.classList.toggle('aligning', !!alignMode);
+    const o = fusion.manualOffset();
+    offTxt.textContent = `offset ${o.de.toFixed(1)} E, ${o.dn.toFixed(1)} N, ${o.dyawDeg.toFixed(0)}°`;
+  }
+  syncAlign();
+  hud.controls.append(compassBtn, alignBtn, panel);
+
+  // Drag on the canvas: rotate / shift in Align mode; look around when there is no orientation sensor.
+  const ray = new THREE.Raycaster();
+  const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const groundHit = (x, y) => {
+    const r = renderer.domElement.getBoundingClientRect();
+    ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera);
+    const p = new THREE.Vector3();
+    return ray.ray.intersectPlane(ground, p) && p.distanceTo(camera.position) < 200 ? p : null;
+  };
+  let drag = null;
+  const cv = renderer.domElement;
+  cv.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    const o = fusion.manualOffset();
+    if (alignMode === 'shift') {
+      const a = groundHit(drag.x, drag.y), b = groundHit(e.clientX, e.clientY);
+      // Camera moves opposite to the finger so the painted ground follows it.
+      if (a && b) {
+        fusion.setManualOffset({ ...o, de: o.de - (b.x - a.x), dn: o.dn + (b.z - a.z) });
+        display.e -= b.x - a.x; display.n += b.z - a.z;
+      }
+    } else if (alignMode === 'rotate' || !orientationLive()) {
+      fusion.setManualOffset({ ...o, dyawDeg: wrap360(o.dyawDeg - dx * ROTATE_DEG_PER_PX + 180) - 180 });
+      if (!orientationLive()) pitchDeg = Math.max(-89, Math.min(30, pitchDeg + dy * ROTATE_DEG_PER_PX));
+    }
+    drag = { x: e.clientX, y: e.clientY };
+    syncAlign();
+  });
+  const endDrag = () => { drag = null; };
+  cv.addEventListener('pointerup', endDrag);
+  cv.addEventListener('pointercancel', endDrag);
+
+  // --- Minimap (failure must not stop AR) ---
+  if (globalThis.Cesium) {
+    createMinimap(miniEl, results, mapper, { googleKey: opts.googleKey, ionToken: opts.ionToken, hotspots })
+      .then((mm) => {
+        mini = mm;
+        for (const id of [...m.layers.map((l) => l.id), 'hotspots']) {
+          const cb = document.getElementById(`lt-${id}`);
+          if (cb) mm.setVisible(id, cb.checked);
+        }
+        mm.setTarget(target);
+      })
+      .catch((e) => { miniEl.hidden = true; note('minimap', `minimap: ${e.message || e}`); console.error(e); });
+  } else miniEl.hidden = true;
+
+  // --- Frame loop ---
+  const orientationLive = () => lastOrient && performance.now() - lastOrient.t < ORIENTATION_STALE_MS;
+  let last = performance.now(), lastSlow = 0, lastMini = 0, pose = null;
+
+  function cameraQuaternion(fp) {
+    const manualYaw = fusion.manualOffset().dyawDeg;
+    if (orientationLive()) {
+      const o = lastOrient;
+      const q = orientationQuaternion(o.alpha, o.beta, o.gamma, o.screenAngle);
+      // iOS: relative alpha + filtered compass offset; Android absolute: alpha already north-referenced.
+      const yaw = (fusion.headingOffsetDeg() ?? 0) + manualYaw;
+      return quatMul(yawQuaternion(yaw), q);
+    }
+    return poseQuaternion(fp.headingDeg ?? manualYaw, pitchDeg);
+  }
+
+  function frame() {
+    const now = performance.now();
+    const dt = Math.min(0.5, (now - last) / 1000);
+    last = now;
+    const fp = fusion.pose(now);
+    if (fp.e != null) {
+      if (!display.init) { display.e = fp.e; display.n = fp.n; display.init = true; }
+      const k = 1 - Math.exp(-dt / DISPLAY_TAU_S);
+      display.e += (fp.e - display.e) * k;
+      display.n += (fp.n - display.n) * k;
+    }
+    const q = cameraQuaternion(fp);
+    camera.position.set(display.e, fake?.eyeM ?? eye, -display.n);
+    camera.quaternion.set(q[0], q[1], q[2], q[3]);
+
+    const ll = enuToLl(display.e, display.n, mapper.origin);
+    const headingDeg = quatHeadingDeg(q);
+    pose = { lat: ll.lat, lon: ll.lon, e: display.e, n: display.n, headingDeg, groundM: 0, accuracyM: fp.accuracyM, t: now };
+    hud.setGuidance(target ? { ...guidance(pose, target), target } : null);
+
+    if (mini && now - lastMini > 100) { lastMini = now; try { mini.update(pose); } catch (e) { console.error(e); } }
+    if (now - lastSlow > 250 || listDirty || statusDirty) {
+      lastSlow = now;
+      hud.setHotspots(nearestFirst(hotspots, pose), target?.id ?? null);
+      listDirty = false;
+      hud.setOffLimits(Number.isFinite(offLevel) && fp.e != null && insideOffLimits(pose, offFeatures, offLevel));
+      if (statusDirty || now - lastFix?.t > 5000) {
+        const live = orientationLive();
+        const compass = compassSeen && (live || fake);
+        const tracking = fake ? 'fake sensors'
+          : !lastFix ? 'waiting for GPS'
+          : frozen ? 'GPS frozen' : compass ? 'GPS + compass' : 'GPS only';
+        const stale = lastFix && now - lastFix.t > 5000 ? `GPS fix ${Math.round((now - lastFix.t) / 1000)} s old` : null;
+        const msgs = [...messages.values()];
+        const o = fusion.manualOffset();
+        const aligned = o.de || o.dn || o.dyawDeg ? `aligned ${fmtDist(Math.hypot(o.de, o.dn))} / ${Math.round(o.dyawDeg)}°` : null;
+        hud.setStatus({
+          gpsAccuracyM: lastFix?.accuracyM,
+          tracking,
+          message: [...msgs.map((x) => x.text), stale, aligned].filter(Boolean).join(' · '),
+          error: msgs.some((x) => x.error),
+        });
+        statusDirty = false;
+      }
+    }
+    renderer.render(scene, camera);
+  }
+  renderer.setAnimationLoop(frame);
+
+  const api = {
+    fusion, camera, scene, overlay, renderer,
+    getPose: () => pose,
+    setTarget(hs) { target = hs; mini?.setTarget(hs); listDirty = true; },
+    hotspots,
+    stop() { renderer.setAnimationLoop(null); sensors?.(); video.srcObject?.getTracks?.().forEach((t) => t.stop()); },
+  };
+  globalThis.hsAr = api; // automation / debugging
+  return api;
+}

@@ -32,7 +32,34 @@ def main(argv=None) -> None:
     if args.cmd == "run":
         _run(args)
         return
+    if args.cmd == "synth":
+        _synth(args)
+        return
     raise SystemExit("not implemented")
+
+
+def _synth(args) -> None:
+    import dataclasses
+    from pathlib import Path
+
+    from .config import load_config
+    from .io import load_survey, resolve_input
+    from .synth import generate
+
+    cfg = load_config(args.config)
+    sy = cfg.synth
+    if "source_input" not in sy or not sy.get("sources"):
+        raise SystemExit("config has no synth.source_input / synth.sources")
+    src_cfg = dataclasses.replace(
+        cfg, input=(cfg.base_dir / sy["source_input"]).resolve(),
+        name=sy.get("source_name", "hackathon"))
+    csv, _ = resolve_input(src_cfg)
+    out = cfg.base_dir / sy.get("out_dir", "data/ntk")
+    readme = next(iter(sorted(csv.parent.glob("readme*.txt"))), None)
+    zpath = generate(load_survey(csv), out, sy.get("center_lat", 50.10395),
+                     sy.get("center_lon", 14.39030), sy["sources"], sy.get("seed", 0),
+                     cfg=cfg, readme_text=readme.read_text() if readme else None)
+    print(f"Wrote {zpath}")
 
 
 def _run(args) -> None:

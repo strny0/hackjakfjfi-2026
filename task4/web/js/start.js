@@ -43,13 +43,20 @@ const params = new URLSearchParams(location.search);
 
 async function startApp() {
   const mode = document.querySelector('input[name=mode]:checked').value;
+  // iOS: DeviceOrientationEvent.requestPermission() only works synchronously inside the click handler,
+  // i.e. before the first await below. The promise is handed to the AR module.
+  let orientationPermission = null;
+  if (mode === 'ar' && typeof globalThis.DeviceOrientationEvent?.requestPermission === 'function') {
+    try { orientationPermission = DeviceOrientationEvent.requestPermission(); orientationPermission.catch(() => {}); } catch { /* no gesture */ }
+  }
   const opts = {
     results, siteId: $('site').value, googleKey: $('gkey').value.trim() || null, root: $('start'),
-    view: params.get('view'), ionToken: params.get('ion') || fetchStored('ionToken') || null,
+    view: params.get('view'), ionToken: params.get('ion') || fetchStored('ionToken') || null, orientationPermission,
   };
   let mod;
   try {
-    mod = await import(mode === 'sim' ? './simulator.js' : './ar.js');
+    // AR: camera + GPS/compass (ar-basic.js); Task 11 picks WebXR here when supported.
+    mod = await import(mode === 'sim' ? './simulator.js' : './ar-basic.js');
   } catch (e) {
     // Only a missing/unloadable module means "not available"; runtime errors are reported as such below.
     say($('start-msg'), `${mode === 'sim' ? 'Simulator' : 'AR'} not available (${e.message || e}).`, true);

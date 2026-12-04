@@ -12,12 +12,15 @@ line is mapped over the grid:
    Ir-192 window from -17..-23 % of the Cs net, varying with distance, to
    about 0.2 %, and also lowered the noise. Lines emitted in (nearly) every
    decay (intensity >= 90 % of the main line: Co-60 1173 + 1332) are summed.
-2. **Stripping.** What is left of a higher-energy present nuclide P in the
-   target window is proportional to P. For each such P a template spectrum
-   (mean of P's hot set minus the cold mean) gives the ratio net_T / net_P,
-   solved jointly for all such P, and k_P * map_P is subtracted. P is not
-   stripped when T itself shows a significant, well-centred peak in P's
-   template (co-located sources), so a real line is never removed.
+2. **Stripping.** What is left of another present nuclide P in the target
+   window (Compton continuum of a higher line, or a weak line of a lower-
+   energy nuclide) is proportional to P. For each P whose template (mean of
+   P's hot set minus the mean of a ring just outside it, so that smooth tails
+   of other sources cancel) gives a significantly positive T net, the
+   ratios net_T / net_P are solved jointly by non-negative least squares,
+   capped at STRIP_MAX, and k_P * map_P is subtracted. P is not stripped
+   when T itself shows a significant, well-centred, detector-width peak in
+   P's template (co-located sources), so a real line is not removed.
 3. **Natural contribution.** Natural lines inside the fit region (Bi-214 609
    under Cs-137, K-40 near Co-60 1332, ...) are spatially near-uniform; the
    median net cps over the cold area (H10 <= P`cold_percentile`) is
@@ -39,17 +42,19 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
-from scipy.ndimage import gaussian_filter  # noqa: E402
+from scipy.ndimage import binary_dilation, gaussian_filter  # noqa: E402
+from scipy.optimize import nnls  # noqa: E402
 
 from .config import Config  # noqa: E402
 from .io import Survey  # noqa: E402
 from .l1_isolines import contour_polygons, polygon_feature, smooth_nan  # noqa: E402
-from .l2_nuclides import LINE_INTENSITY  # noqa: E402
+from .l2_nuclides import LINE_INTENSITY, WIDTH_DCHI2, WIDTH_MAX  # noqa: E402
 from .rasterio_io import write_geotiff  # noqa: E402
 from .spectra import count_quantum, fit_peak, fwhm_kev, peak_amplitude  # noqa: E402
 
 CONTOUR_FRACTIONS = (0.10, 0.25, 0.50, 0.75)
 SUM_LINE_FRACTION = 0.9  # lines this strong relative to the main line are summed
+STRIP_MAX = 1.0  # cap on a stripping coefficient (leak per unit net of the source)
 
 
 def map_lines(name: str, cfg: Config) -> list[float]:
@@ -61,14 +66,21 @@ def map_lines(name: str, cfg: Config) -> list[float]:
                          and abs(e - lines[0]) >= 2 * fwhm_kev(lines[0], cfg.fwhm_rel_662)]
 
 
+def _weights(name: str, cfg: Config, n_ch: int) -> np.ndarray:
+    """Per-channel weights of the (linear) `line_net` filter."""
+    eye = np.eye(n_ch)
+    return sum(peak_amplitude(eye, e, cfg) for e in map_lines(name, cfg))
+
+
 def line_net(spec: np.ndarray, name: str, cfg: Config) -> np.ndarray:
     """Summed Gaussian-on-quadratic areas of `map_lines`; vectorised over leading axes."""
-    return sum(peak_amplitude(spec, e, cfg) for e in map_lines(name, cfg))
+    spec = np.asarray(spec, dtype=float)
+    return spec @ _weights(name, cfg, spec.shape[-1])
 
 
 def _template(spec: np.ndarray, hot: np.ndarray, cold: np.ndarray,
               quantum: float) -> tuple[np.ndarray, np.ndarray]:
-    """Mean(hot) - mean(cold) spectrum and its variance per channel."""
+    """Mean(hot) - mean(background) spectrum and its variance per channel."""
     nh, nc = int(hot.sum()), int(cold.sum())
     sh, sc = spec[hot].sum(0, dtype=float), spec[cold].sum(0, dtype=float)
     var = quantum * np.maximum(sh / nh**2 + sc / nc**2, 1 / nh**2 + 1 / nc**2)
@@ -76,27 +88,40 @@ def _template(spec: np.ndarray, hot: np.ndarray, cold: np.ndarray,
 
 
 def _line_in_template(diff: np.ndarray, var: np.ndarray, e: float, cfg: Config) -> bool:
-    """Is there a significant, well-centred photopeak at e in the template?"""
+    """Is there a significant, well-centred photopeak of detector width at e?
+
+    Same width rule as Level 2: a broad scatter hump near e is not a peak.
+    """
     fit = fit_peak(diff, var, e, cfg)
-    return bool(fit.z >= cfg.significance_sigma
+    narrow = not (fit.width_ratio > WIDTH_MAX and fit.width_dchi2 > WIDTH_DCHI2)
+    return bool(fit.z >= cfg.significance_sigma and narrow
                 and abs(fit.centroid_kev - e) <= 0.5 * fwhm_kev(e, cfg.fwhm_rel_662))
 
 
 def _net_var(spec: np.ndarray, name: str, cfg: Config, quantum: float) -> np.ndarray:
     """Variance of `line_net` for independent channels of variance quantum*counts."""
-    eye = np.eye(spec.shape[-1])
-    w = sum(peak_amplitude(eye, e, cfg) for e in map_lines(name, cfg))  # filter weights
+    w = _weights(name, cfg, spec.shape[-1])
     return quantum * (np.maximum(spec, 0.0) @ (w**2))
 
 
 def _smoothed_var(var: np.ndarray, sigma: float) -> np.ndarray:
-    """Variance of smooth_nan(x, sigma) for independent cells of variance `var`."""
+    """Variance of smooth_nan(x, sigma) for independent cells of variance `var`.
+
+    smooth_nan divides by the kernel mass over valid cells (den < 1 at edges
+    and gaps), so var_s = sum(w^2 var) / den^2 with w the raw Gaussian kernel;
+    sum(w^2 var) is a Gaussian of sigma/sqrt(2) scaled by sum(w^2).
+    """
     if sigma <= 0:
         return var
     delta = np.zeros((2 * int(4 * sigma) + 1,) * 2)
     delta[delta.shape[0] // 2, delta.shape[1] // 2] = 1.0
     sum_w2 = float((gaussian_filter(delta, sigma, mode="constant") ** 2).sum())
-    return smooth_nan(var, sigma / np.sqrt(2)) * sum_w2
+    ok = np.isfinite(var)
+    num = gaussian_filter(np.where(ok, var, 0.0), sigma / np.sqrt(2), mode="constant") * sum_w2
+    den = gaussian_filter(ok.astype(float), sigma, mode="constant")
+    out = np.divide(num, den**2, out=np.full(var.shape, np.nan), where=den > 1e-9)
+    out[~ok] = np.nan
+    return out
 
 
 def _smooth(a: np.ndarray, sigma: float) -> np.ndarray:
@@ -127,20 +152,16 @@ def run_l3(survey: Survey, cfg: Config, verdicts: dict) -> dict[str, dict]:
     for p in present:
         sm = _smooth(cps[p], sigma)
         peak = np.nanmax(sm)
-        hot = (valid & ~cold & (sm >= 0.5 * peak)) if peak > 0 else np.zeros_like(valid)
+        hot = (valid & (sm >= 0.5 * peak)) if peak > 0 else np.zeros_like(valid)
+        # local background: a ring one cell outside the hot set, so a smooth
+        # tail of another source cancels; global cold set if there is no ring
+        ring = valid & binary_dilation(hot, iterations=2) & ~binary_dilation(hot)
         if hot.any():
-            templates[p] = _template(spec, hot, cold, quantum)
+            templates[p] = _template(spec, hot, ring if ring.any() else cold & ~hot, quantum)
 
     results: dict[str, dict] = {}
     for t in cfg.nuclides:
-        e_t = cfg.nuclides[t][0]
-        src = [p for p in templates if p != t and cfg.nuclides[p][0] > e_t
-               and not (t in present and _line_in_template(*templates[p], e_t, cfg))]
-        k = np.zeros(len(src))
-        if src:
-            m = np.array([[line_net(templates[p][0], q, cfg) for q in src] for p in src])
-            b = np.array([line_net(templates[p][0], t, cfg) for p in src])
-            k = np.linalg.lstsq(m, b, rcond=None)[0]
+        src, k = _strip_coefficients(t, templates, t in present, cfg)
         c, v = cps[t].copy(), var[t].copy()
         for kp, p in zip(k, src):
             c -= kp * cps[p]
@@ -151,6 +172,41 @@ def run_l3(survey: Survey, cfg: Config, verdicts: dict) -> dict[str, dict]:
                            "stripped": {p: float(kp) for p, kp in zip(src, k)},
                            "count_quantum": quantum})
     return results
+
+
+def _strip_coefficients(t: str, templates: dict, t_present: bool,
+                        cfg: Config) -> tuple[list[str], np.ndarray]:
+    """Sources P to strip from T's map and their leak ratios k_P >= 0.
+
+    Any present P (higher or lower in energy: lower-energy nuclides have weak
+    lines inside higher windows, e.g. Ir-192 588-612 keV under Cs-137) whose
+    template gives a significantly positive T net. A negative leak only pulls
+    the map down and is left alone. P is skipped when T is present and its
+    own photopeak shows in P's template (co-located sources), unless P has a
+    known line within 0.5 FWHM of T's line: then the peak is attributed to P,
+    as NaI cannot separate the two. Ratios are
+    solved jointly by non-negative least squares (templates overlap, e.g. a
+    Cs tail at the Co-60 spot) and capped at STRIP_MAX, so near-identical
+    templates cannot produce large or negative coefficients.
+    """
+    e_t = cfg.nuclides[t][0]
+    half = 0.5 * fwhm_kev(e_t, cfg.fwhm_rel_662)
+    src = []
+    for p, (diff, var) in templates.items():
+        if p == t:
+            continue
+        own_line = any(abs(e - e_t) <= half for e in cfg.nuclides[p])  # P explains a peak at e_t
+        if t_present and not own_line and _line_in_template(diff, var, e_t, cfg):
+            continue
+        w = _weights(t, cfg, diff.shape[-1])
+        if diff @ w > cfg.significance_sigma * np.sqrt(var @ w**2):
+            src.append(p)
+    if not src:
+        return [], np.zeros(0)
+    m = np.array([[line_net(templates[p][0], q, cfg) for q in src] for p in src])
+    b = np.array([line_net(templates[p][0], t, cfg) for p in src])
+    k = np.clip(nnls(m, b)[0], 0.0, STRIP_MAX)
+    return src, k
 
 
 def _write_maps(name: str, net: np.ndarray, var: np.ndarray, grid, cfg: Config,

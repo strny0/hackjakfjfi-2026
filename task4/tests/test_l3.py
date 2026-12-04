@@ -6,7 +6,7 @@ import rasterio
 
 from hotspots.config import Config
 from hotspots.io import Grid, Survey
-from hotspots.l3_unmix import count_quantum, map_lines, run_l3
+from hotspots.l3_unmix import STRIP_MAX, count_quantum, map_lines, run_l3
 from hotspots.spectra import fwhm_kev
 
 E = 3.0 * np.arange(1024) + 1.5
@@ -85,15 +85,18 @@ def test_l3_hotspot_position(tmp_path):
     assert 10 < lon < 20 and 45 < lat < 55  # WGS84, not EPSG:3045
 
 
-def test_l3_absent_nuclide_writes_empty(tmp_path):
+@pytest.mark.parametrize("ir_present", [False, True])
+def test_l3_absent_nuclide_writes_empty(tmp_path, ir_present):
+    """No Ir-192 source: empty contours whether the verdict gate or the
+    significance mask (ir_present=True) is what has to suppress them."""
     cfg = _cfg(tmp_path)
-    res = run_l3(_survey([(_cs137, CS_AT, 50000)]), cfg, VERDICTS)
+    v = dict(VERDICTS, **{"Ir-192": {"present": ir_present}})
+    res = run_l3(_survey([(_cs137, CS_AT, 50000)]), cfg, v)
     for name in cfg.nuclides:
         for suffix in ("_cps.tif", "_cps_raw.tif", "_cps.geojson", "_cps.png"):
             assert (cfg.out_dir / "maps" / f"{name}{suffix}").exists()
-    assert res["Ir-192"]["present"] is False
-    feats = _features(cfg.out_dir, "Ir-192")
-    assert feats == [] or all(f["properties"]["level_cps"] > 0 for f in feats)
+    assert res["Ir-192"]["present"] is ir_present
+    assert _features(cfg.out_dir, "Ir-192") == []
     assert set(res) == set(cfg.nuclides)
 
 
@@ -105,7 +108,7 @@ def test_natural_patch_does_not_fake_hotspot(tmp_path, line, area, nuclide):
     cfg = _cfg(tmp_path)
     patch = np.zeros((N, N, 1024))
     patch[:4, :4] = _gauss(line, area)
-    v = {n: {"present": False} for n in cfg.nuclides}
+    v = {n: {"present": n == nuclide} for n in cfg.nuclides}  # mask, not gate, decides
     res = run_l3(_survey([], natural=patch), cfg, v)
     assert _features(cfg.out_dir, nuclide) == []
     assert res[nuclide]["max_cps"] < 5 * res[nuclide]["noise_cps"]
@@ -131,7 +134,8 @@ def test_compton_leak_is_stripped(tmp_path):
     the Cs template must remove it."""
     cfg = _cfg(tmp_path)
     leak = lambda a: _cs137(a, hump=3.0)  # noqa: E731
-    res = run_l3(_survey([(leak, CS_AT, 50000)]), cfg, VERDICTS)
+    v = dict(VERDICTS, **{"Ir-192": {"present": True}})  # mask, not gate, decides
+    res = run_l3(_survey([(leak, CS_AT, 50000)]), cfg, v)
     assert _features(cfg.out_dir, "Ir-192") == []
     # without stripping the leak is ~5 % of the Cs maximum (~65 sigma)
     assert res["Ir-192"]["max_cps"] < 0.01 * res["Cs-137"]["max_cps"]
@@ -150,3 +154,51 @@ def test_co60_does_not_leak_into_cs(tmp_path):
     assert np.unravel_index(np.nanargmax(cs), cs.shape) == CS_AT
     # Cs map at the Co-60 spot is just the 1/r^2 Cs tail, not a second peak
     assert cs[8, 9] <= cs[7, 8] + 3 * res["Cs-137"]["noise_cps"]
+
+
+def _ir192(area):
+    """Ir-192 with its weak lines under the Cs-137 window (NNDC intensities)."""
+    lines = {316.5: 82.9, 468.1: 47.8, 308.5: 30.0, 296.0: 28.7,
+             604.4: 8.2, 612.5: 5.3, 588.6: 4.5}
+    return sum(_gauss(e, area * i / 82.9) for e, i in lines.items())
+
+
+def _x400(area):
+    """Hypothetical low-energy nuclide with a weak line right under Cs-137 662."""
+    return _gauss(400.0, area) + _gauss(655.0, 0.05 * area)
+
+
+@pytest.mark.parametrize("name, lines, fn", [("Ir-192", None, _ir192),
+                                             ("X-400", [400.0, 655.0], _x400)])
+def test_lower_energy_source_does_not_leak_up(tmp_path, name, lines, fn):
+    """A present lower-energy nuclide with weak lines inside the Cs-137 fit
+    region must not create a Cs-137 hotspot at its own location."""
+    nuclides = {"Cs-137": [661.7]}
+    nuclides[name] = lines or Config(name="d", input=".", out_dir=".").nuclides[name]
+    cfg = _cfg(tmp_path, nuclides=nuclides)
+    v = {"Cs-137": {"present": True}, name: {"present": True}}
+    res = run_l3(_survey([(_cs137, CS_AT, 50000), (fn, (8, 9), 200000)]), cfg, v)
+    with rasterio.open(cfg.out_dir / "maps" / "Cs-137_cps.tif") as ds:
+        cs = np.flipud(ds.read(1))
+    assert np.unravel_index(np.nanargmax(cs), cs.shape) == CS_AT
+    assert cs[8, 9] <= cs[7, 8] + 3 * res["Cs-137"]["noise_cps"]
+    assert all(k >= 0 for k in res["Cs-137"]["stripped"].values())
+
+
+@pytest.mark.parametrize("co_at", [CS_AT, (4, 4)])
+def test_colocated_templates_give_bounded_strip(tmp_path, co_at):
+    """Cs-137 (leaking into the Ir-192 window) and Co-60 (not leaking) at the
+    same or adjacent cell: templates are identical or nearly so and each
+    contains the other source. The solve must stay finite, non-negative and
+    capped (unconstrained least squares gives k_Co60 = -0.005 at (4, 4))."""
+    cfg = _cfg(tmp_path)
+    hump = np.exp(-0.5 * ((E - 330) / 25) ** 2)
+    cs = lambda a: _cs137(a) + 0.03 * a * hump  # noqa: E731
+    v = dict(VERDICTS, **{"Co-60": {"present": True}})
+    res = run_l3(_survey([(cs, CS_AT, 50000), (_co60, co_at, 50000)], seed=1), cfg, v)
+    assert len(res["Ir-192"]["stripped"]) == 2  # both sources enter the joint solve
+    for name, r in res.items():
+        assert np.isfinite(r["max_cps"]) and r["max_cps"] >= 0
+        for k in r["stripped"].values():
+            assert np.isfinite(k) and 0 <= k <= STRIP_MAX
+    assert _features(cfg.out_dir, "Ir-192") == []

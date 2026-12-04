@@ -5,6 +5,7 @@ import { guidance, nearestFirst, insideOffLimits, featuresToSite, hotspotsFromGe
 import { createViewer, addDataLayers, groundHeight } from './cesium-scene.js';
 import { createMinimap } from './minimap.js';
 import { createHud } from './ui.js';
+import { GpsCompassFusion } from './fusion.js';
 
 const WALK_MPS = 1.4;
 const RUN_FACTOR = 3;
@@ -25,18 +26,23 @@ export async function start({ results, siteId, googleKey = null, root = null, vi
 }
 
 // --- Simulated GPS noise hook ------------------------------------------------------------------------
-// Task 10 replaces `fusePose` with GpsCompassFusion (fusion.js): simulated GPS fixes (σ = 3 m, 1 Hz) and
-// the exact simulated compass go in, the fused pose comes out. Until then: pass-through of the noisy fix.
+// Same fusion path as camera AR (fusion.js): simulated GPS fixes (σ = 3 m, 1 Hz) and the exact simulated
+// compass go into GpsCompassFusion; the fused pose (extrapolated to now) comes out. Off: exact pose.
 function makeGpsSimulator() {
-  let fix = null, tFix = -Infinity;
+  let fusion = null, origin = null, tFix = -Infinity;
   return {
     fusePose(truth, nowMs, noiseOn) {
-      if (!noiseOn) return { ...truth, accuracyM: 0 };
-      if (nowMs - tFix >= 1000 || !fix) {
-        fix = enuToLl(gauss() * GPS_SIGMA_M, gauss() * GPS_SIGMA_M, truth);
+      if (!noiseOn) { fusion = null; return { ...truth, accuracyM: 0 }; }
+      if (!fusion) { fusion = new GpsCompassFusion(); origin = { lat: truth.lat, lon: truth.lon }; tFix = -Infinity; }
+      fusion.addHeading(truth.headingDeg, nowMs);
+      if (nowMs - tFix >= 1000) {
+        const p = llToEnu(truth.lat, truth.lon, origin);
+        fusion.addGps({ e: p.e + gauss() * GPS_SIGMA_M, n: p.n + gauss() * GPS_SIGMA_M, accuracyM: GPS_SIGMA_M, t: nowMs });
         tFix = nowMs;
       }
-      return { ...truth, lat: fix.lat, lon: fix.lon, accuracyM: GPS_SIGMA_M, truth: { lat: truth.lat, lon: truth.lon } };
+      const f = fusion.pose(nowMs);
+      const ll = enuToLl(f.e, f.n, origin);
+      return { ...truth, lat: ll.lat, lon: ll.lon, headingDeg: f.headingDeg, accuracyM: GPS_SIGMA_M, fusedAccuracyM: f.accuracyM, truth: { lat: truth.lat, lon: truth.lon } };
     },
   };
 }
