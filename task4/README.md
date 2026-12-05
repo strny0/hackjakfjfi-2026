@@ -229,6 +229,15 @@ Two kinds of site (field `kind`, `dataset` or `results`; without it the server p
 - `GET /api/sites/<id>/qr.svg?origin=` is a QR code of the start page with the site picked
   (`/web/?results=/results/sites/<id>/&site=<id>`, or `/web/?site=ntk`). `origin` must be this server or a LAN
   address. Site management's **Share** shows it with the link (the phone's share sheet on a touch screen).
+- `GET /api/sites/<id>/deliverables.zip` streams the files the assignment asks for, for `ntk` or a finished upload
+  (409 while it runs), with the assignment's names and folders: `results/rough.png`, `results/isolines_total.geojson`
+  (+ `isolines.md`), `results/summary_spectrum.png`, `results/nuclides.md`, `results/maps/<nuclide>_cps.geojson` and
+  `.tif`, `results/tabletop.mp4` when there is one, and a `README.txt` (what each file is, the CRS, what is missing
+  and why). Files are copied as the run wrote them: original coordinates (GeoJSON WGS 84, GeoTIFF in the survey's
+  CRS), never the placement. A dose-only site has only the isolines; a results-only site has the layers it was given;
+  a pipeline site not in EPSG:3045 leaves out `rough.png` (drawn as if in EPSG:3045). `GET /api/sites/<id>/deliverables`
+  is the same list as JSON (`files`, `missing`, `kind`, `crs`, `placement`). No admin header, like `/results`.
+  Site management's **Export deliverables** shows the list and downloads the zip.
 - A finished site is at `/results/sites/<id>/` (same layout as `/results/`; `manifest.json` has an `import` block
   with the notes); open it in AR with `/web/?results=/results/sites/<id>/&site=<id>`. A dig session on an uploaded site
   (session `site` = the site id) gets that `&results=` in its operator QR code (`/api/sessions/<id>/qr.svg`).

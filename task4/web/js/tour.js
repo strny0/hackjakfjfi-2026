@@ -1,6 +1,7 @@
 // The first-launch tour: an offer ("Take a 1 minute tour?" Start / Skip), then one card per step that
 // highlights the real element. Back / Next / Skip, step counter, Done. Esc skips, arrows step, Tab stays inside.
 import { TOUR_STEPS, SKIP_NOTE, DONE_NOTE, tourStep, findTarget, tourDecision, markTourSeen } from './tour-core.js';
+import { t } from './i18n.js';
 
 export function createTour({ steps = TOUR_STEPS, doc = document } = {}) {
   let st = { i: 0, open: false }, target = null, prevFocus = null, mode = 'steps';
@@ -13,9 +14,9 @@ export function createTour({ steps = TOUR_STEPS, doc = document } = {}) {
   card.setAttribute('aria-describedby', 'tour-text');
   const count = mk('span', 'tour-count');
   const btn = (label, cls, fn) => { const b = mk('button', 'tour-btn-x ' + cls, label); b.type = 'button'; b.addEventListener('click', fn); return b; };
-  const skip = btn('Skip', 'quiet', () => finish('skip'));
-  const back = btn('Back', '', () => go('back'));
-  const next = btn('Next', 'primary', () => go('next'));
+  const skip = btn(t('Skip'), 'quiet', () => finish('skip'));
+  const back = btn(t('Back'), '', () => go('back'));
+  const next = btn(t('Next'), 'primary', () => go('next'));
   const row = mk('div', 'tour-row'); row.append(count, skip, back, next);
   card.append(title, body, row);
   const note = mk('div', 'tour-note'); note.setAttribute('role', 'status');
@@ -44,10 +45,10 @@ export function createTour({ steps = TOUR_STEPS, doc = document } = {}) {
 
   function showOffer() {
     mode = 'offer'; target = null;
-    title.textContent = 'Take a 1 minute tour?';
-    body.textContent = 'A few taps show how to upload a zone, see the map, view it in AR and share it. You can skip it and replay it later with the Tour button.';
+    title.textContent = t('Take a 1 minute tour?');
+    body.textContent = t('A few taps show how to upload a zone, see the map, view it in AR and share it. You can skip it and replay it later with the Tour button.');
     count.textContent = ''; back.hidden = true;
-    skip.textContent = 'Skip'; next.textContent = 'Start';
+    skip.textContent = t('Skip'); next.textContent = t('Start');
     settle(); next.focus();
   }
   function show() {
@@ -58,11 +59,11 @@ export function createTour({ steps = TOUR_STEPS, doc = document } = {}) {
       const r0 = target.getBoundingClientRect(), vh = doc.documentElement.clientHeight;
       if (r0.top < 8 || r0.bottom > vh - 8) target.scrollIntoView?.({ block: r0.height > vh / 2 ? 'start' : 'center' });
     }
-    title.textContent = s.title; body.textContent = s.text;
-    count.textContent = `Step ${st.i + 1} of ${steps.length}`;
+    title.textContent = t(s.title); body.textContent = t(s.text);
+    count.textContent = t('Step {i} of {n}', { i: st.i + 1, n: steps.length });
     back.hidden = false; back.disabled = st.i === 0;
-    skip.textContent = 'Skip'; skip.hidden = st.i === steps.length - 1;
-    next.textContent = st.i === steps.length - 1 ? 'Done' : 'Next';
+    skip.textContent = t('Skip'); skip.hidden = st.i === steps.length - 1;
+    next.textContent = t(st.i === steps.length - 1 ? 'Done' : 'Next');
     settle(); next.focus();
   }
   function go(action) {
@@ -92,7 +93,7 @@ export function createTour({ steps = TOUR_STEPS, doc = document } = {}) {
     doc.removeEventListener('keydown', onKey, true);
     markTourSeen();
     prevFocus?.focus?.();
-    if (msg) say(msg);
+    if (msg) say(t(msg));
   }
   function open(first) {
     if (st.open) return;

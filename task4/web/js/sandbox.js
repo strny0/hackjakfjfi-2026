@@ -6,6 +6,7 @@
 // THREE comes from the caller (no bare 'three' import here: the helpers are node-tested).
 import { el, haptic } from './glass.js';
 import { doseT, rampColor } from './overlay-math.js';
+import { t } from './i18n.js';
 
 const DOSE_MIN = 0.1, DOSE_MAX = 5; // µSv/h, the random test reading (log-uniform)
 const COLOR_DOMAIN = [0.1, 100]; // = overlay.js MEAS_DOMAIN: the colour a real reading of that value gets
@@ -101,8 +102,8 @@ function disposeTree(o) {
  *  or the overlay is not drawn (WebXR before the first calibration, or after a reset: no heading, a drop would land
  *  north of the user). */
 export function dropWait(pose, shown) {
-  if (!pose || !Number.isFinite(pose.e) || !Number.isFinite(pose.n)) return 'Waiting for position…';
-  return shown ? '' : 'Waiting for position and heading…';
+  if (!pose || !Number.isFinite(pose.e) || !Number.isFinite(pose.n)) return t('Waiting for position…');
+  return shown ? '' : t('Waiting for position and heading…');
 }
 
 /** The recorder event for a dropped marker m: where it is, the user pose and the XR pose at the drop. */
@@ -128,8 +129,8 @@ export function createSandbox({ THREE, root, mount, getPose, getXrPose = () => n
 
   const status = el('div', { className: 'sbx-status', role: 'status' });
   const list = el('ol', { className: 'sbx-list' });
-  const clearBtn = el('button', { type: 'button', className: 'chip-btn sbx-clear', textContent: 'Clear markers', hidden: true });
-  const dropBtn = el('button', { type: 'button', className: 'chip-btn chip-primary sbx-drop', textContent: 'Drop test marker' });
+  const clearBtn = el('button', { type: 'button', className: 'chip-btn sbx-clear', textContent: t('Clear markers'), hidden: true });
+  const dropBtn = el('button', { type: 'button', className: 'chip-btn chip-primary sbx-drop', textContent: t('Drop test marker') });
   const panel = el('div', { className: 'sbx glass' }, el('div', { className: 'sbx-row' }, dropBtn, clearBtn), status, list);
   mount(panel);
 

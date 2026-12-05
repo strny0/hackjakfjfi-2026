@@ -1,6 +1,7 @@
 // Pure guidance maths (Node-importable): distance/bearing to a target, hotspot ordering, off-limits test.
 import { bearingDeg, distanceM, llToEnu } from './geo.js';
 import { fmtDose, fmtLen } from './overlay-math.js';
+import { t } from './i18n.js';
 
 export const ARRIVED_M = 2;
 /** Default dose budget (mSv) for the stay-time hint in the hotspot detail. */
@@ -190,15 +191,15 @@ export function digCue({ distanceM: d, pitRadiusM, sigmaM, rmsM, controlled = fa
   if (!inPit && !arrived) return null;
   const s = digSigmaEff(sigmaM, rmsM);
   const uncertain = !(s < pitRadiusM);
-  const pos = Number.isFinite(s) ? `Position ±${fmtLen(s)}` : 'Position unknown';
+  const pos = Number.isFinite(s) ? t('Position ±{d}', { d: fmtLen(s) }) : t('Position unknown');
   if (controlled === true || inOffLimits) {
-    return { kind: 'controlled', title: 'Controlled area',
-      sub: `Dig only with RP supervision + dosimeter${inPit && uncertain ? ` · ${pos}` : ''}` };
+    return { kind: 'controlled', title: t('Controlled area'),
+      sub: `${t('Dig only with RP supervision + dosimeter')}${inPit && uncertain ? ` · ${pos}` : ''}` };
   }
-  if (controlled === null) return { kind: 'uncertain', title: 'Off-limits zone unknown', sub: 'check with RP before digging' };
+  if (controlled === null) return { kind: 'uncertain', title: t('Off-limits zone unknown'), sub: t('check with RP before digging') };
   if (!inPit) return null;
-  if (uncertain) return { kind: 'uncertain', title: pos, sub: 'add a landmark before digging' };
-  return { kind: 'dig', title: 'Dig here', sub: '' };
+  if (uncertain) return { kind: 'uncertain', title: pos, sub: t('add a landmark before digging') };
+  return { kind: 'dig', title: t('Dig here'), sub: '' };
 }
 
 /** Hours to reach budgetMSv at uSv_h (Infinity for a non-positive rate). */
@@ -217,16 +218,16 @@ export function fmtStay(h) {
 /** Safety lines for a hotspot's detail: stay time to the dose budget at the mapped peak, and the stop rule. */
 export function safetyLines(hs, { budgetMSv = DOSE_BUDGET_MSV } = {}) {
   const v = hs?.peak_uSv_h;
-  if (!(v > 0)) return [`If your dosimeter reads > ${STOP_RULE_FACTOR}× the mapped value, stop and call the RPO.`];
+  if (!(v > 0)) return [t('If your dosimeter reads > {f}× the mapped value, stop and call the RPO.', { f: STOP_RULE_FACTOR })];
   return [
-    `${budgetMSv} mSv in ~${fmtStay(stayTimeH(v, budgetMSv))} at ${fmtDose(v)} (mapped peak)`,
-    `If your dosimeter reads > ${STOP_RULE_FACTOR}× the mapped value (> ${fmtDose(STOP_RULE_FACTOR * v)}), stop and call the RPO.`,
+    t('{b} mSv in ~{stay} at {dose} (mapped peak)', { b: budgetMSv, stay: fmtStay(stayTimeH(v, budgetMSv)), dose: fmtDose(v) }),
+    t('If your dosimeter reads > {f}× the mapped value (> {dose}), stop and call the RPO.', { f: STOP_RULE_FACTOR, dose: fmtDose(STOP_RULE_FACTOR * v) }),
   ];
 }
 
 /** Explains the off-limits threshold: a site-plan parameter (manifest off_limits_uSv_h), not a legal limit. */
 export function offLimitsNote(level) {
   return Number.isFinite(level)
-    ? `Off-limits ≥ ${fmtDose(level)} is a site-plan parameter, not a legal limit.`
-    : 'Off-limits threshold: not set in the site plan.';
+    ? t('Off-limits ≥ {dose} is a site-plan parameter, not a legal limit.', { dose: fmtDose(level) })
+    : t('Off-limits threshold: not set in the site plan.');
 }

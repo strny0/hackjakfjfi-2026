@@ -2,6 +2,7 @@
 // chunking, session-list merging / filtering, client-side export files and the flat-map <-> 3D camera maths.
 // DOM-free (node tests).
 import { DOSE_RAMP, rampColor, doseT } from './overlay-math.js';
+import { t } from './i18n.js';
 
 export const DEFAULT_DOMAIN = [0.1, 100];
 const hex2 = (v) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, '0');
@@ -198,10 +199,10 @@ export function sessionFile(s) {
  */
 export function parseSessionFile(text) {
   let raw;
-  try { raw = JSON.parse(text); } catch { throw new Error('not a JSON file'); }
+  try { raw = JSON.parse(text); } catch { throw new Error(t('not a JSON file')); }
   if (raw && typeof raw === 'object' && raw.session && typeof raw.session === 'object' && !Array.isArray(raw.session)) raw = raw.session;
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('not a session file (expected a JSON object)');
-  if (!('spots' in raw || 'measurements' in raw || 'hotspots' in raw || 'title' in raw)) throw new Error('not a session file (no title, spots or measurements)');
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error(t('not a session file (expected a JSON object)'));
+  if (!('spots' in raw || 'measurements' in raw || 'hotspots' in raw || 'title' in raw)) throw new Error(t('not a session file (no title, spots or measurements)'));
   const arr = (v) => (Array.isArray(v) ? v : []);
   const body = {
     title: String(raw.title || 'Imported session').slice(0, 120), site: typeof raw.site === 'string' ? raw.site : '',

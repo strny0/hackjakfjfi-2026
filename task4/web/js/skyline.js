@@ -16,6 +16,7 @@ import {
   NBINS, ProfileAcc, binCenterDeg, frameSamples, frameUsable, matchProfiles, rotate, screenAxes, segmentSky, synthFrame, uprightFrame, yawEl,
 } from './skyline-core.js';
 import { createSkylineModel, fakeProfile } from './skyline-model.js';
+import { t } from './i18n.js';
 import { canReadAsync, createReadback, downsample2x } from './xr-readback.js';
 
 const D2R = Math.PI / 180;
@@ -243,9 +244,9 @@ export function createSkyline(o) {
   const title = el('div', { className: 'skyline-title' }), sub = el('div', { className: 'skyline-sub' });
   const off = el('div', { className: 'skyline-off' });
   const btns = el('div', { className: 'skyline-btns' });
-  const panel = el('div', { className: 'skyline-panel', hidden: true, role: 'dialog', 'aria-label': 'Skyline alignment' },
+  const panel = el('div', { className: 'skyline-panel', hidden: true, role: 'dialog', 'aria-label': t('Skyline alignment') },
     el('div', { className: 'skyline-head' }, ring, el('div', { className: 'skyline-txt' }, title, sub), off), btns);
-  const hint = el('div', { className: 'skyline-drag-hint', textContent: '◀ ▶  heading   ·   ▲ ▼  height' });
+  const hint = el('div', { className: 'skyline-drag-hint', textContent: `◀ ▶  ${t('heading')}   ·   ▲ ▼  ${t('height')}` });
   const drag = el('div', { className: 'skyline-drag', hidden: true }, hint);
   const toastEl = el('div', { className: 'skyline-toast', hidden: true });
   app.append(drag, panel, toastEl);
@@ -310,39 +311,39 @@ export function createSkyline(o) {
     app.classList.toggle('skyline-align', !!mode);
     if (!mode) { drag.hidden = true; return; }
     const base = o.baseThetaDeg();
-    off.replaceChildren(base == null ? '' : fmtSigned(wrap180(held - base)), el('small', { textContent: `height ${fmtSigned(elOff)}` }));
+    off.replaceChildren(base == null ? '' : fmtSigned(wrap180(held - base)), el('small', { textContent: `${t('height')} ${fmtSigned(elOff)}` }));
     drag.hidden = mode === 'auto' && !auto?.match && !auto?.failed; // while turning, taps go to the scene (the sim's look-drag)
     ring.style.display = mode === 'auto' ? '' : 'none';
     btns.replaceChildren();
     if (mode === 'manual') {
-      title.textContent = 'Drag the line onto the rooftops';
-      sub.textContent = canAuto() ? 'Sideways turns it, up/down raises it. Or tap Auto and turn slowly in a full circle'
-        : 'Sideways turns it, up/down raises it; a short drag is a fraction of a degree';
-      btns.append(chip('Lock', () => lock('manual'), 'chip-primary'));
-      if (canAuto()) btns.append(chip('Auto', startAuto));
+      title.textContent = t('Drag the line onto the rooftops');
+      sub.textContent = canAuto() ? t('Sideways turns it, up/down raises it. Or tap Auto and turn slowly in a full circle')
+        : t('Sideways turns it, up/down raises it; a short drag is a fraction of a degree');
+      btns.append(chip(t('Lock'), () => lock('manual'), 'chip-primary'));
+      if (canAuto()) btns.append(chip(t('Auto'), startAuto));
     } else {
       const cov = auto.acc.coverageDeg();
       arc.setAttribute('stroke-dasharray', `${(Math.min(360, cov) / 360) * 2 * Math.PI * 22} 999`);
       ringText.textContent = `${Math.round(Math.min(360, cov))}°`;
       if (auto.match) {
         arc.setAttribute('stroke', '#34c759');
-        title.textContent = `Matched ±${Math.max(MIN_LOCK_SIGMA_DEG, auto.match.sigmaDeg).toFixed(1)}°`;
-        sub.textContent = auto.done ? 'Check that the line sits on the rooftops, then Lock (drag to adjust)'
-          : `Lock now, or keep turning to confirm (${Math.round(Math.min(360, cov))}°)`;
-        btns.append(chip('Lock', () => lock('auto'), 'chip-primary'));
+        title.textContent = t('Matched ±{s}°', { s: Math.max(MIN_LOCK_SIGMA_DEG, auto.match.sigmaDeg).toFixed(1) });
+        sub.textContent = auto.done ? t('Check that the line sits on the rooftops, then Lock (drag to adjust)')
+          : t('Lock now, or keep turning to confirm ({d}°)', { d: Math.round(Math.min(360, cov)) });
+        btns.append(chip(t('Lock'), () => lock('auto'), 'chip-primary'));
       } else if (auto.failed) {
         arc.setAttribute('stroke', '#ff9f0a');
-        title.textContent = 'No clear match. Align by dragging';
+        title.textContent = t('No clear match. Align by dragging');
         sub.textContent = auto.failed;
-        btns.append(chip('Lock', () => lock('manual'), 'chip-primary'), chip('Retry', startAuto));
+        btns.append(chip(t('Lock'), () => lock('manual'), 'chip-primary'), chip(t('Retry'), startAuto));
       } else {
         arc.setAttribute('stroke', '#00e5ff');
-        title.textContent = `Turn slowly… ${Math.round(Math.min(360, cov))}°/360°`;
-        sub.textContent = auto.hint || 'Keep the horizon in view, phone upright';
-        btns.append(chip('Drag instead', () => { auto = null; mode = 'manual'; renderPanel(); }));
+        title.textContent = t('Turn slowly… {d}°/360°', { d: Math.round(Math.min(360, cov)) });
+        sub.textContent = auto.hint || t('Keep the horizon in view, phone upright');
+        btns.append(chip(t('Drag instead'), () => { auto = null; mode = 'manual'; renderPanel(); }));
       }
     }
-    btns.append(chip('Cancel', cancel, 'chip-cancel'));
+    btns.append(chip(t('Cancel'), cancel, 'chip-cancel'));
   }
 
   // The model is rendered once at the start and then only when the panel opens away from where it was rendered:
@@ -353,12 +354,12 @@ export function createSkyline(o) {
   function open() {
     if (model.state.status === 'ready' && staleM(o.getPos()) > STALE_M) {
       if (!model.state.pending) model.recompute(o.getPos());
-      toast('Updating the skyline model for this spot. Tap again in a few seconds');
+      toast(t('Updating the skyline model for this spot. Tap again in a few seconds'));
       return;
     }
     if (model.state.status !== 'ready') { toast(statusText()); return; }
     const base = o.baseThetaDeg();
-    if (base == null) { toast('Waiting for a first heading (compass or walk)'); return; }
+    if (base == null) { toast(t('Waiting for a first heading (compass or walk)')); return; }
     held = base;
     mode = 'manual';
     model.freeze(true);
@@ -366,7 +367,7 @@ export function createSkyline(o) {
     renderPanel();
   }
   function startAuto() {
-    if (!canAuto()) { toast(`Auto align unavailable: ${autoBlocked()}`); return; }
+    if (!canAuto()) { toast(t('Auto align unavailable: {why}', { why: autoBlocked() })); return; }
     mode = 'auto';
     auto = { acc: new ProfileAcc(), t0: performance.now(), lastCov: 0, match: null, failed: null, done: false, hint: '', last: null, frames: 0, skipped: {} };
     log('skyline-auto', { state: 'start', thetaDeg: r1(held), elOffDeg: r1(elOff) });
@@ -387,7 +388,7 @@ export function createSkyline(o) {
     bgApplied = { theta, t: performance.now(), how };
     bg = null;
     haptic([10, 40, 10]);
-    toast(msg || `Skyline lock ±${sigma.toFixed(1)}°`);
+    toast(msg || t('Skyline lock ±{s}°', { s: sigma.toFixed(1) }));
   }
 
   // --- Auto: frames -> observed profile -> match ---
@@ -395,11 +396,11 @@ export function createSkyline(o) {
     if (!fr || !auto) return;
     auto.frames++;
     const skip = (why, hint) => { auto.skipped[why] = (auto.skipped[why] || 0) + 1; auto.hint = hint; };
-    if (!frameUsable(fr.q)) { skip('tilt', 'Hold the phone level with the horizon in view'); return; }
+    if (!frameUsable(fr.q)) { skip('tilt', t('Hold the phone level with the horizon in view')); return; }
     fr = uprightFrame(fr); // sky at the top of the image, whatever way the device is held
     if (fr.turns) auto.turned = (auto.turned || 0) + 1;
     const seg = segmentSky(fr.rgba, fr.w, fr.h);
-    if (!seg.ok) { skip(seg.reason, `Skipped a frame: ${seg.reason}`); return; }
+    if (!seg.ok) { skip(seg.reason, t('Skipped a frame: {reason}', { reason: seg.reason })); return; }
     auto.hint = '';
     auto.acc.addAll(frameSamples(seg.rows, fr.w, fr.h, fr.P, fr.q));
     const cov = auto.acc.coverageDeg();
@@ -510,7 +511,7 @@ export function createSkyline(o) {
     const msg = o.apply(r.thetaDeg, sigma, 'auto-bg', { elOffDeg: r1(elOff), covDeg: Math.round(cov) });
     bgApplied = { theta: r.thetaDeg, t: now, how: 'auto-bg', sigma, msg };
     lockedUntil = now + 1500;
-    if (first || msg) { haptic(msg ? 8 : [10, 40, 10]); toast(msg || `Heading locked to the skyline ±${sigma.toFixed(1)}°`); }
+    if (first || msg) { haptic(msg ? 8 : [10, 40, 10]); toast(msg || t('Heading locked to the skyline ±{s}°', { s: sigma.toFixed(1) })); }
     refreshStatus();
   }
   /** Standing still away from where the model was rendered: recompute it there (the hidden viewer is reused). */
@@ -638,27 +639,28 @@ export function createSkyline(o) {
   // --- Sheet section and entry button ---
   const statusText = () => {
     const s = model.state;
-    if (s.status === 'loading' || (s.status === 'idle' && !s.profile)) return s.status === 'idle' ? 'Skyline model: waiting for a position' : `Skyline model: ${s.text || 'loading'} (${Math.round(s.progress * 100)} %)`;
-    if (s.status === 'failed') return `Skyline model unavailable: ${s.error}`;
-    return `Skyline model ready (${Math.round(s.coverageDeg)}° of skyline${s.partial ? ', more loading' : ''}${s.cached ? ', cached' : ''})${fakeSeed != null && fakeSeed !== '0' ? ', synthetic' : ''}`;
+    if (s.status === 'loading' || (s.status === 'idle' && !s.profile)) return s.status === 'idle' ? t('Skyline model: waiting for a position') : t('Skyline model: {state} ({p} %)', { state: t(s.text || 'loading'), p: Math.round(s.progress * 100) });
+    if (s.status === 'failed') return t('Skyline model unavailable: {err}', { err: s.error });
+    const info = [t('{d}° of skyline', { d: Math.round(s.coverageDeg) }), s.partial && t('more loading'), s.cached && t('cached')];
+    return `${t('Skyline model ready ({info})', { info: info.filter(Boolean).join(', ') })}${fakeSeed != null && fakeSeed !== '0' ? ', synthetic' : ''}`;
   };
   const bgText = () => {
-    if (!autoOn) return 'Automatic lock is off';
-    if (kind === 'basic') return 'Automatic lock needs WebXR';
-    if (!bgCapable()) return `Automatic lock unavailable: ${autoBlocked()}`;
+    if (!autoOn) return t('Automatic lock is off');
+    if (kind === 'basic') return t('Automatic lock needs WebXR');
+    if (!bgCapable()) return t('Automatic lock unavailable: {why}', { why: autoBlocked() });
     const parts = [];
-    if (bgApplied?.how === 'auto-bg') parts.push(`Locked ±${bgApplied.sigma.toFixed(1)}° ${Math.round((performance.now() - bgApplied.t) / 1000)} s ago`);
-    else if (bgApplied) parts.push(`Locked by hand ${Math.round((performance.now() - bgApplied.t) / 1000)} s ago`);
-    if (o.isHeld?.()) parts.push('paused while the overlay is held');
-    else if (bg) parts.push(`${Math.round(bg.acc.coverageDeg())}° of skyline seen${bg.last && !bg.last.ok ? ` (${bg.last.reason})` : ''}`);
-    else if (!bgApplied) parts.push('look around with the horizon in view');
-    return `Automatic: ${parts.join(' · ')}`;
+    if (bgApplied?.how === 'auto-bg') parts.push(t('Locked ±{s}° {n} s ago', { s: bgApplied.sigma.toFixed(1), n: Math.round((performance.now() - bgApplied.t) / 1000) }));
+    else if (bgApplied) parts.push(t('Locked by hand {n} s ago', { n: Math.round((performance.now() - bgApplied.t) / 1000) }));
+    if (o.isHeld?.()) parts.push(t('paused while the overlay is held'));
+    else if (bg) parts.push(`${t('{d}° of skyline seen', { d: Math.round(bg.acc.coverageDeg()) })}${bg.last && !bg.last.ok ? ` (${bg.last.reason})` : ''}`);
+    else if (!bgApplied) parts.push(t('look around with the horizon in view'));
+    return t('Automatic: {parts}', { parts: parts.join(' · ') });
   };
   const bgStatusEl = el('div', { className: 'skyline-status' });
   const statusEl = el('div', { className: 'skyline-status' });
-  const alignBtn = el('button', { type: 'button', className: 'chip-btn chip-primary', onclick: open }, 'Align with skyline');
-  const sw = switchRow('Show skyline line', showLine, (on) => setShowLine(on));
-  const swAuto = switchRow('Lock heading automatically', autoOn, (on) => {
+  const alignBtn = el('button', { type: 'button', className: 'chip-btn chip-primary', onclick: open }, t('Align with skyline'));
+  const sw = switchRow(t('Show skyline line'), showLine, (on) => setShowLine(on));
+  const swAuto = switchRow(t('Lock heading automatically'), autoOn, (on) => {
     autoOn = on; bg = null;
     try { globalThis.localStorage?.setItem(AUTO_KEY, on ? '1' : '0'); } catch { /* private mode */ }
     log('skyline-bg', { state: on ? 'on' : 'off' });
@@ -669,8 +671,8 @@ export function createSkyline(o) {
     if (sw.input) sw.input.checked = on;
     try { globalThis.localStorage?.setItem(LINE_KEY, on ? '1' : '0'); } catch { /* private mode */ }
   }
-  o.addSection?.(section('Skyline', statusEl, bgStatusEl, swAuto.el, el('div', { className: 'btn-row' }, alignBtn), sw.el));
-  const entry = o.topRight ? el('button', { type: 'button', className: 'round-btn skyline-btn', 'aria-label': 'Align with skyline', onclick: open }) : null;
+  o.addSection?.(section(t('Skyline'), statusEl, bgStatusEl, swAuto.el, el('div', { className: 'btn-row' }, alignBtn), sw.el));
+  const entry = o.topRight ? el('button', { type: 'button', className: 'round-btn skyline-btn', 'aria-label': t('Align with skyline'), onclick: open }) : null;
   if (entry) { entry.innerHTML = ICON; o.topRight.append(entry); }
   let lastBgText = '';
   function refreshStatus() { // DOM writes only on change (called on every model progress step)

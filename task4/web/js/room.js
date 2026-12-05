@@ -5,6 +5,7 @@
 // (data-area centre) is the midpoint of A-B and grid east points from A to B, so the area spans sizeM
 // metres around the marks. Only local metres matter; lat/lon are about the grid centre.
 import { enuToLl, llToEnu } from './geo.js';
+import { t } from './i18n.js';
 
 const num = (v, d) => (Number(v) > 0 ? Number(v) : d);
 
@@ -24,7 +25,7 @@ export function roomSite(manifest, params = new URLSearchParams()) {
     lock_span_m: Math.min(1, abM / 2), // two marks abM apart lock the fit (default 5 m is outdoor-sized)
     room: true,
     room_ab_m: abM,
-    calibration_points: [point('A (tape mark 1)', -abM / 2), point(`B (tape mark 2, ${abM} m from A)`, abM / 2)],
+    calibration_points: [point(t('A (tape mark 1)'), -abM / 2), point(t('B (tape mark 2, {d} m from A)', { d: abM }), abM / 2)],
   };
 }
 
@@ -33,8 +34,8 @@ export function roomSite(manifest, params = new URLSearchParams()) {
 export function roomSteps(points, abM) {
   const d = `${Number((Number(abM) || 2).toFixed(2))} m`;
   const text = [
-    'Stand at your first spot (a tape mark on the floor), aim the cross at it and tap Mark.',
-    `Walk to a second spot ${d} away (use a tape measure), aim the cross at it and tap Mark.`,
+    t('Stand at your first spot (a tape mark on the floor), aim the cross at it and tap Mark.'),
+    t('Walk to a second spot {d} away (use a tape measure), aim the cross at it and tap Mark.', { d }),
   ];
   return points.slice(0, 2).map((p, i) => ({ ...p, text: text[i] }));
 }

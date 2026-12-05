@@ -19,8 +19,9 @@ import {
 import { track } from './analytics.js';
 import {
   BUILTIN_ID, FORMATS, ADMIN_TOKEN_KEY, shapeSites, siteViewLinks, siteViewReason, siteOfSession, sessionsOfSite, siteStateText, siteArLink, makeFrame, framedMap,
-  siteShareUrl, siteFootprint, siteAt, sitesBounds, sceneNear, ZOOM_3D_OFFER,
+  siteShareUrl, siteFootprint, siteAt, sitesBounds, sceneNear, ZOOM_3D_OFFER, deliverablesZipUrl, deliverablesView,
 } from './manage-sites.js';
+import { t, tn } from './i18n.js';
 import { listScenes } from './splat-source.js';
 import { openSiteWizard } from './manage-wizard.js';
 import { createTutorial, shouldOfferTutorial, markTutorialSeen } from './manage-tutorial.js';
@@ -103,7 +104,7 @@ function loadSite(url) {
         m,
         info: new Map(features.map((f) => [String(f.properties.id), f.properties])),
         hotspots: features.map((f) => ({ id: String(f.properties.id), lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1],
-          title: `#${f.properties.id} ${hotspotName(f.properties, 'unknown')} · ${fmtValue(f.properties.peak_uSv_h)} µSv/h` })),
+          title: `#${f.properties.id} ${hotspotName(f.properties, t('unknown'))} · ${fmtValue(f.properties.peak_uSv_h)} µSv/h` })),
         hasDose: !!(dose && m.grid?.corners_wgs84), hasIso: !!iso,
         doseUrl: dose && abs(dose.file), isoUrl: iso && abs(iso.file), isoData: iso ? await results.json(iso.file).catch(() => null) : null,
       };
@@ -155,7 +156,7 @@ try {
   rawMap = raw;
   flat = framedMap(raw, () => frame);
 } catch (e) {
-  mapEl.append(el('div', { className: 'map-fail', textContent: `The map could not load (${e.message}). Check the network connection and reload.` }));
+  mapEl.append(el('div', { className: 'map-fail', textContent: t('The map could not load ({msg}). Check the network connection and reload.', { msg: e.message }) }));
   const noop = () => {};
   flat = new Proxy({ getView: () => null }, { get: (t, k) => (k in t ? t[k] : noop) });
   rawMap = flat;
@@ -215,39 +216,39 @@ let fittedSite = null; // the list centres the map on a site once, not on every 
 async function showList() {
   leaveSession();
   const token = ++viewToken;
-  titleEl.textContent = 'Site management';
-  document.title = 'Hotspots · Site management';
+  titleEl.textContent = t('Site management');
+  document.title = t('Hotspots · Site management');
   const site = curSite();
   siteSel = site.id;
-  const q = el('input', { type: 'search', placeholder: 'Search title, author…', value: listState.q, 'aria-label': 'Search sessions' });
+  const q = el('input', { type: 'search', placeholder: t('Search title, author…'), value: listState.q, 'aria-label': t('Search sessions') });
   const mine = el('input', { type: 'checkbox', checked: listState.mine });
   const siteList = el('ul', { className: 'site-list' });
-  const list = el('ul', { className: 'sess-list' }, el('li', { className: 'muted pad', textContent: 'Loading…' }));
+  const list = el('ul', { className: 'sess-list' }, el('li', { className: 'muted pad', textContent: t('Loading…') }));
   const note = el('p', { className: 'muted small', hidden: true });
   const fileIn = el('input', { type: 'file', accept: '.json,application/json', hidden: true });
   fileIn.addEventListener('change', () => { if (fileIn.files[0]) importSessionFile(fileIn.files[0]); fileIn.value = ''; });
-  const name = el('input', { type: 'text', maxLength: 60, placeholder: 'shown as author', value: getName() });
+  const name = el('input', { type: 'text', maxLength: 60, placeholder: t('shown as author'), value: getName() });
   name.addEventListener('change', () => { name.value = setName(name.value); });
-  const newBtn = button('+ New session', () => newSession(newBtn), 'btn btn-primary big', { 'data-tut': 'new-session', disabled: !site.ready,
-    title: site.ready ? `Plan a new session on ${site.name}` : 'The site is not ready yet' });
-  const newSiteBtn = button('+ New site', () => newSite(), 'btn big', { 'data-tut': 'new-site', title: 'Upload survey data or finished results and make a site from them' });
-  const formats = el('details', { className: 'disclosure sm-formats' }, el('summary', { textContent: 'Which file goes where?' }),
+  const newBtn = button(t('+ New session'), () => newSession(newBtn), 'btn btn-primary big', { 'data-tut': 'new-session', disabled: !site.ready,
+    title: site.ready ? t('Plan a new session on {name}', { name: site.name }) : t('The site is not ready yet') });
+  const newSiteBtn = button(t('+ New site'), () => newSite(), 'btn big', { 'data-tut': 'new-site', title: t('Upload survey data or finished results and make a site from them') });
+  const formats = el('details', { className: 'disclosure sm-formats' }, el('summary', { textContent: t('Which file goes where?') }),
     el('dl', { className: 'small' },
-      el('dt', { textContent: '+ New site' }), el('dd', { textContent: FORMATS.dataset }), el('dd', { textContent: FORMATS.results }),
-      el('dt', { textContent: 'Import readings… (in a session)' }), el('dd', { textContent: FORMATS.readings }),
-      el('dt', { textContent: 'Import session file…' }), el('dd', { textContent: FORMATS.session })));
+      el('dt', { textContent: t('+ New site') }), el('dd', { textContent: t(FORMATS.dataset) }), el('dd', { textContent: t(FORMATS.results) }),
+      el('dt', { textContent: t('Import readings… (in a session)') }), el('dd', { textContent: t(FORMATS.readings) }),
+      el('dt', { textContent: t('Import session file…') }), el('dd', { textContent: t(FORMATS.session) })));
   sideBody.replaceChildren(
     el('section', { className: 'sm-sec', 'data-tut': 'sites' },
-      el('div', { className: 'sm-head' }, el('h2', { textContent: 'Sites' }), el('span', { className: 'muted small', textContent: 'a dataset and where it is shown' })),
+      el('div', { className: 'sm-head' }, el('h2', { textContent: t('Sites') }), el('span', { className: 'muted small', textContent: t('a dataset and where it is shown') })),
       siteList, newSiteBtn),
     el('section', { className: 'sm-sec', 'data-tut': 'sessions' },
-      el('div', { className: 'sm-head' }, el('h2', { textContent: 'Sessions' }), el('span', { className: 'muted small', textContent: `on ${site.name}` })),
-      el('div', { className: 'row2' }, newBtn, button('Import session file…', () => fileIn.click(), 'btn', { title: FORMATS.session }), fileIn),
-      el('div', { className: 'filter-row' }, q, el('label', { className: 'chk', title: 'Only sessions this browser can edit' }, mine, el('span', { textContent: 'Mine' }))),
+      el('div', { className: 'sm-head' }, el('h2', { textContent: t('Sessions') }), el('span', { className: 'muted small', textContent: t('on {name}', { name: site.name }) })),
+      el('div', { className: 'row2' }, newBtn, button(t('Import session file…'), () => fileIn.click(), 'btn', { title: t(FORMATS.session) }), fileIn),
+      el('div', { className: 'filter-row' }, q, el('label', { className: 'chk', title: t('Only sessions this browser can edit') }, mine, el('span', { textContent: t('Mine') }))),
       note,
       list),
     formats,
-    el('div', { className: 'side-foot' }, field('Your name', name, 'field inline')));
+    el('div', { className: 'side-foot' }, field(t('Your name'), name, 'field inline')));
 
   let rows = [], scope = 'all';
   const drawSites = () => siteList.replaceChildren(...sites.map((x) => siteCard(x, x.id === site.id, sessionsOfSite(rows, sites, x.id).length, scope)));
@@ -277,19 +278,19 @@ async function showList() {
   ({ rows, scope } = await loadSessionRows());
   if (token !== viewToken) return;
   drawSites();
-  if (scope !== 'all') { note.hidden = false; note.textContent = 'This server lists only the sessions this browser created or holds a key for.'; }
+  if (scope !== 'all') { note.hidden = false; note.textContent = t('This server lists only the sessions this browser created or holds a key for.'); }
   const siteRows = sessionsOfSite(rows, sites, site.id);
   const draw = () => {
     const shown = filterSessions(siteRows, listState.q, { mine: listState.mine });
     const head = siteViewRow(site);
     if (!site.ready) {
       list.replaceChildren(head, el('li', { className: 'empty', textContent: site.state === 'failed'
-        ? 'Processing failed: “Log…” on the site card shows why. Delete the site and upload again.'
-        : 'This site is being processed. Sessions can be planned when it is ready (“Progress…” on the site card).' }));
+        ? t('Processing failed: “Log…” on the site card shows why. Delete the site and upload again.')
+        : t('This site is being processed. Sessions can be planned when it is ready (“Progress…” on the site card).') }));
       return;
     }
-    if (!siteRows.length) { list.replaceChildren(head, el('li', { className: 'empty', textContent: `No sessions on ${site.name} yet. “+ New session” plans one (spots to dig, readings); or import a session file.` })); return; }
-    if (!shown.length) { list.replaceChildren(head, el('li', { className: 'muted pad', textContent: 'No session matches.' })); return; }
+    if (!siteRows.length) { list.replaceChildren(head, el('li', { className: 'empty', textContent: t('No sessions on {name} yet. “+ New session” plans one (spots to dig, readings); or import a session file.', { name: site.name }) })); return; }
+    if (!shown.length) { list.replaceChildren(head, el('li', { className: 'muted pad', textContent: t('No session matches.') })); return; }
     list.replaceChildren(head, ...shown.map((r) => sessionRow(r, scope)));
   };
   q.addEventListener('input', () => { listState.q = q.value; draw(); });
@@ -318,7 +319,7 @@ const ringMid = (r) => { const n = r.length - 1; return { lat: r.slice(0, n).red
 function drawOverview() {
   const list = sites.map((x) => ({ id: x.id, name: x.name, footprint: footprints[x.id] || null, on: x.id === siteSel,
     center: footprints[x.id] ? ringMid(footprints[x.id]) : x.center })).filter((x) => x.center);
-  if (pendingPlace) list.push({ id: '__new', name: 'New site', center: pendingPlace, footprint: null, pending: true, points: pendingPlace.landmarks || [] });
+  if (pendingPlace) list.push({ id: '__new', name: t('New site'), center: pendingPlace, footprint: null, pending: true, points: pendingPlace.landmarks || [] });
   rawMap?.setSites?.(list, (id) => { fittedSite = null; selectSite(id); });
 }
 function fitAll() {
@@ -354,7 +355,7 @@ function linkSite(at) {
   return siteAt(at, sites, footprints, siteSel);
 }
 
-const offer = el('div', { className: 'zoom-offer glass', hidden: true, role: 'region', 'aria-label': '3D at this spot' });
+const offer = el('div', { className: 'zoom-offer glass', hidden: true, role: 'region', 'aria-label': t('3D at this spot') });
 stage.append(offer);
 let offerOff = false; // closed: back when zoomed out and in again
 function drawOffer(at) {
@@ -365,10 +366,10 @@ function drawOffer(at) {
   const here = new URL(`manage.html?site=${encodeURIComponent(s.id)}`, location.href).href;
   const go = siteViewLinks(s, here, { at, splat: !!scene });
   offer.replaceChildren(
-    el('span', { className: 'zo-text', textContent: `Zoomed in on ${s.name}.${scene ? ' A 3D scan covers this spot.' : ''} See it in 3D from here:` }),
-    el('a', { className: 'btn btn-s btn-primary', href: go.view, target: '_blank', rel: 'noopener', textContent: 'Open 3D simulator here' }),
-    el('a', { className: 'btn btn-s', href: go.walk, textContent: 'Walk in 3D here' }),
-    button('×', () => { offerOff = true; offer.hidden = true; }, 'btn btn-s btn-quiet zo-x', { 'aria-label': 'Hide', title: 'Hide until the next zoom in' }));
+    el('span', { className: 'zo-text', textContent: `${t('Zoomed in on {name}.', { name: s.name })}${scene ? ` ${t('A 3D scan covers this spot.')}` : ''} ${t('See it in 3D from here:')}` }),
+    el('a', { className: 'btn btn-s btn-primary', href: go.view, target: '_blank', rel: 'noopener', textContent: t('Open 3D simulator here') }),
+    el('a', { className: 'btn btn-s', href: go.walk, textContent: t('Walk in 3D here') }),
+    button('×', () => { offerOff = true; offer.hidden = true; }, 'btn btn-s btn-quiet zo-x', { 'aria-label': t('Hide'), title: t('Hide until the next zoom in') }));
   offer.hidden = false;
 }
 /** Map moved: the 3D offer; zoomed in on another site (no session open): show that site's detail. */
@@ -386,43 +387,72 @@ function shareSite(x) {
   const url = siteShareUrl(x, location.href);
   const title = `Hotspots AR: ${x.name}`;
   if (navigator.share && matchMedia('(pointer: coarse)').matches) { // phone: the system share sheet
-    navigator.share({ title, text: `${x.name} in Hotspots AR`, url }).catch((e) => { if (e?.name !== 'AbortError') shareDialog(x); });
+    navigator.share({ title, text: t('{name} in Hotspots AR', { name: x.name }), url }).catch((e) => { if (e?.name !== 'AbortError') shareDialog(x); });
     return;
   }
   shareDialog(x, true);
 }
 function shareDialog(x, copyNow = false) {
   hideDialog();
-  const originIn = el('input', { type: 'text', value: location.origin, 'aria-label': 'Address the phone uses' });
-  const img = el('img', { alt: `QR code: ${x.name} in Hotspots AR`, width: 240, height: 240 });
+  const originIn = el('input', { type: 'text', value: location.origin, 'aria-label': t('Address the phone uses') });
+  const img = el('img', { alt: t('QR code: {name} in Hotspots AR', { name: x.name }), width: 240, height: 240 });
   const link = el('code', { className: 'share-link' });
-  const copyBtn = button('Copy link', null, 'btn btn-primary');
+  const copyBtn = button(t('Copy link'), null, 'btn btn-primary');
   const page = () => `${originIn.value.trim().replace(/\/+$/, '')}${location.pathname}`;
   const refresh = () => {
     link.textContent = siteShareUrl(x, page());
     img.src = `/api/sites/${encodeURIComponent(x.id)}/qr.svg?origin=${encodeURIComponent(originIn.value.trim().replace(/\/+$/, ''))}`;
   };
   const copy = async () => {
-    try { await navigator.clipboard.writeText(link.textContent); copyBtn.textContent = 'Copied'; } catch { copyBtn.textContent = 'Select and copy the text'; }
-    setTimeout(() => { copyBtn.textContent = 'Copy link'; }, 1500);
+    try { await navigator.clipboard.writeText(link.textContent); copyBtn.textContent = t('Copied'); } catch { copyBtn.textContent = t('Select and copy the text'); }
+    setTimeout(() => { copyBtn.textContent = t('Copy link'); }, 1500);
   };
   copyBtn.addEventListener('click', copy);
   originIn.addEventListener('change', refresh);
-  img.addEventListener('error', () => { img.replaceWith(el('p', { className: 'muted small', textContent: 'No QR code from this server: copy the link instead.' })); }, { once: true });
+  img.addEventListener('error', () => { img.replaceWith(el('p', { className: 'muted small', textContent: t('No QR code from this server: copy the link instead.') })); }, { once: true });
   refresh();
-  const box = el('div', { className: 'dlg glass share-site', role: 'dialog', 'aria-modal': 'true', 'aria-label': `Share ${x.name}` },
-    el('h2', { textContent: `Share “${x.name}”` }),
-    el('p', { className: 'muted', textContent: 'Scan with another phone, or send the link. It opens the start page with this site picked: tap Start AR. No login, no install.' }),
+  const box = el('div', { className: 'dlg glass share-site', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('Share {name}', { name: x.name }) },
+    el('h2', { textContent: t('Share “{name}”', { name: x.name }) }),
+    el('p', { className: 'muted', textContent: t('Scan with another phone, or send the link. It opens the start page with this site picked: tap Start AR. No login, no install.') }),
     el('div', { className: 'qr' }, img, link),
     el('div', { className: 'btn-row' }, copyBtn,
-      navigator.share ? button('Share…', () => navigator.share({ title: `Hotspots AR: ${x.name}`, url: link.textContent }).catch(() => {})) : null,
-      button('Close', hideDialog)),
-    field('Phone opens (change to the LAN or public address)', originIn));
+      navigator.share ? button(t('Share…'), () => navigator.share({ title: `Hotspots AR: ${x.name}`, url: link.textContent }).catch(() => {})) : null,
+      button(t('Close'), hideDialog)),
+    field(t('Phone opens (change to the LAN or public address)'), originIn));
   dialog.onclick = (e) => { if (e.target === dialog) hideDialog(); };
   dialog.replaceChildren(box);
   dialog.hidden = false;
   copyBtn.focus();
   if (copyNow) copy();
+}
+
+// ---------- export a site's assignment deliverables (hotspots/deliverables.py) ----------
+async function exportSite(x) {
+  hideDialog();
+  const body = el('div', { className: 'wz-plan small' }, el('p', { className: 'muted', textContent: t('Reading the file list…') }));
+  // a button, not a styled link (no underline); the server sends the zip as an attachment
+  const dl = button(t('Download zip'), () => el('a', { href: deliverablesZipUrl(x), download: `${x.id}-deliverables.zip` }).click(), 'btn btn-primary');
+  const box = el('div', { className: 'dlg glass', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('Export deliverables') },
+    el('h2', { textContent: t('Export deliverables of “{name}”', { name: x.name }) }),
+    el('p', { className: 'muted', textContent: t('The files the assignment asks for, with its names and folders (results/, results/maps/), and a README.txt. Original coordinates: GeoJSON in WGS 84, GeoTIFF in the survey’s coordinate system.') }),
+    body,
+    el('div', { className: 'btn-row' }, dl, button(t('Close'), hideDialog)));
+  dialog.onclick = (e) => { if (e.target === dialog) hideDialog(); };
+  dialog.replaceChildren(box);
+  dialog.hidden = false;
+  dl.focus();
+  const list = (rows) => el('ul', {}, ...rows.map((f) => el('li', {}, el('strong', { textContent: f.path }), ` · ${f.level} · ${f.text}`)));
+  try {
+    const r = await fetch(`/api/sites/${encodeURIComponent(x.id)}/deliverables`, { cache: 'no-store' });
+    if (!r.ok) throw new Error((await r.json().catch(() => null))?.detail || `HTTP ${r.status}`);
+    const v = deliverablesView(await r.json());
+    body.replaceChildren(
+      el('p', { className: 'muted', textContent: tn(v.files.length, 'In the zip: {n} file and README.txt', 'In the zip: {n} files and README.txt') }),
+      list(v.files),
+      ...(v.missing.length ? [el('p', { className: 'muted', textContent: t('Not available here, and why:') }), list(v.missing)] : []));
+  } catch (e) {
+    body.replaceChildren(el('p', { className: 'muted', textContent: t('Could not read the file list: {msg}', { msg: e.message }) }));
+  }
 }
 
 /** While a site is queued / running, re-read the list every 5 s; a state change redraws the list. */
@@ -438,26 +468,27 @@ function watchSites(token) {
 }
 
 function siteCard(x, on, nSessions, scope) {
-  const where = x.center ? `${x.center.lat.toFixed(5)}, ${x.center.lon.toFixed(5)}${x.rotationDeg ? ` · turned ${x.rotationDeg}°` : ''}` : 'survey coordinates';
-  const count = x.ready ? `${nSessions} ${nSessions === 1 ? 'session' : 'sessions'}${scope === 'all' ? '' : ' here'}` : '';
+  const where = x.center ? `${x.center.lat.toFixed(5)}, ${x.center.lon.toFixed(5)}${x.rotationDeg ? ` · ${t('turned {deg}°', { deg: x.rotationDeg })}` : ''}` : t('survey coordinates');
+  const count = x.ready ? (scope === 'all' ? tn(nSessions, '{n} session', '{n} sessions') : tn(nSessions, '{n} session here', '{n} sessions here')) : '';
   const stop = (e) => e.stopPropagation();
   // View / Walk in 3D on every card; off with the reason until the site is processed
   const go = x.ready ? siteViewLinks(x, new URL(`manage.html?site=${encodeURIComponent(x.id)}`, location.href).href) : null, why = siteViewReason(x);
   const acts = el('div', { className: 'sc-acts' },
-    el('span', { className: 'sc-go', 'data-tut': 'site-view', ...(why ? { title: why } : {}) },
-      go ? el('a', { className: 'btn btn-s', href: go.view, target: '_blank', rel: 'noopener', textContent: 'View', title: 'Open the site in the simulator (new tab), where the map looks if it looks at the site', onclick: (e) => { stop(e); e.currentTarget.href = siteLinksHere(x).view; } })
-        : el('button', { type: 'button', className: 'btn btn-s', disabled: true, textContent: 'View' }),
-      go ? el('a', { className: 'btn btn-s', href: go.walk, textContent: 'Walk in 3D', title: 'Walk the site in 3D (its Back link returns here)', onclick: (e) => { stop(e); e.currentTarget.href = siteLinksHere(x).walk; } })
-        : el('button', { type: 'button', className: 'btn btn-s', disabled: true, textContent: 'Walk in 3D' }),
-      why ? el('span', { className: 'sc-why muted', textContent: why }) : null),
-    x.ready ? el('a', { className: 'btn btn-s sc-sel', href: siteArLink(x), target: '_blank', rel: 'noopener', textContent: 'Open in AR', title: 'The phones\' start page with this site picked: one tap to Start AR', onclick: stop }) : null,
-    x.ready ? button('Share', (e) => { stop(e); shareSite(x); }, 'btn btn-s sc-sel', { title: 'A link and QR code that open this site on another phone' }) : null,
-    !x.builtin && !x.ready ? button(x.state === 'failed' ? 'Log…' : 'Progress…', (e) => { stop(e); newSite(x.id); }, 'btn btn-s sc-sel') : null,
-    x.builtin ? null : button('Delete', (e) => { stop(e); deleteSite(x); }, 'btn btn-s btn-quiet btn-danger sc-sel'));
-  const li = el('li', { className: `site-card${on ? ' on' : ''}`, tabIndex: 0, 'aria-current': on ? 'true' : 'false', title: on ? 'Centre the map on the site' : `Show ${x.name} and its sessions` },
+    el('span', { className: 'sc-go', 'data-tut': 'site-view', ...(why ? { title: t(why) } : {}) },
+      go ? el('a', { className: 'btn btn-s', href: go.view, target: '_blank', rel: 'noopener', textContent: t('View'), title: t('Open the site in the simulator (new tab), where the map looks if it looks at the site'), onclick: (e) => { stop(e); e.currentTarget.href = siteLinksHere(x).view; } })
+        : el('button', { type: 'button', className: 'btn btn-s', disabled: true, textContent: t('View') }),
+      go ? el('a', { className: 'btn btn-s', href: go.walk, textContent: t('Walk in 3D'), title: t('Walk the site in 3D (its Back link returns here)'), onclick: (e) => { stop(e); e.currentTarget.href = siteLinksHere(x).walk; } })
+        : el('button', { type: 'button', className: 'btn btn-s', disabled: true, textContent: t('Walk in 3D') }),
+      why ? el('span', { className: 'sc-why muted', textContent: t(why) }) : null),
+    x.ready ? el('a', { className: 'btn btn-s sc-sel', href: siteArLink(x), target: '_blank', rel: 'noopener', textContent: t('Open in AR'), title: t('The phones\' start page with this site picked: one tap to Start AR'), onclick: stop }) : null,
+    x.ready ? button(t('Share'), (e) => { stop(e); shareSite(x); }, 'btn btn-s sc-sel', { title: t('A link and QR code that open this site on another phone') }) : null,
+    x.ready ? button(t('Export deliverables'), (e) => { stop(e); exportSite(x); }, 'btn btn-s sc-sel', { title: t('Download the files the assignment asks for (zip)') }) : null,
+    !x.builtin && !x.ready ? button(x.state === 'failed' ? t('Log…') : t('Progress…'), (e) => { stop(e); newSite(x.id); }, 'btn btn-s sc-sel') : null,
+    x.builtin ? null : button(t('Delete'), (e) => { stop(e); deleteSite(x); }, 'btn btn-s btn-quiet btn-danger sc-sel'));
+  const li = el('li', { className: `site-card${on ? ' on' : ''}`, tabIndex: 0, 'aria-current': on ? 'true' : 'false', title: on ? t('Centre the map on the site') : t('Show {name} and its sessions', { name: x.name }) },
     el('div', { className: 'sc-top' },
       el('span', { className: 'sc-name', textContent: x.name }),
-      el('span', { className: `badge st-${x.builtin ? 'builtin' : x.state}`, textContent: siteStateText(x) })),
+      el('span', { className: `badge st-${x.builtin ? 'builtin' : x.state}`, textContent: t(siteStateText(x)) })),
     el('div', { className: 'sc-meta muted', textContent: [where, count].filter(Boolean).join(' · ') }),
     acts);
   const open = () => { if (!on) selectSite(x.id); else fitSite(x, analysis); };
@@ -468,11 +499,11 @@ function siteCard(x, on, nSessions, scope) {
 
 /** The plain site without a plan: what the phones show from the start screen's site card. */
 function siteViewRow(site) {
-  const li = el('li', { className: 'sess-row site-view', tabIndex: 0, title: 'Centre the map on the site' },
-    el('div', { className: 'sr-top' }, el('span', { className: 'sr-title', textContent: `${site.name} · site view` }), el('span', { className: 'badge ro', textContent: 'default' })),
-    el('div', { className: 'sr-meta muted', textContent: 'The site without a plan: its hotspots and dose map, as the phones show it.' }),
-    site.ready ? el('div', { className: 'sr-acts show' }, el('a', { className: 'btn btn-quiet', href: siteArLink(site), target: '_blank', rel: 'noopener', textContent: 'Open in AR', onclick: (e) => e.stopPropagation() }),
-      button('Share', (e) => { e.stopPropagation(); shareSite(site); }, 'btn btn-quiet')) : null);
+  const li = el('li', { className: 'sess-row site-view', tabIndex: 0, title: t('Centre the map on the site') },
+    el('div', { className: 'sr-top' }, el('span', { className: 'sr-title', textContent: `${site.name} · ${t('site view')}` }), el('span', { className: 'badge ro', textContent: t('default') })),
+    el('div', { className: 'sr-meta muted', textContent: t('The site without a plan: its hotspots and dose map, as the phones show it.') }),
+    site.ready ? el('div', { className: 'sr-acts show' }, el('a', { className: 'btn btn-quiet', href: siteArLink(site), target: '_blank', rel: 'noopener', textContent: t('Open in AR'), onclick: (e) => e.stopPropagation() }),
+      button(t('Share'), (e) => { e.stopPropagation(); shareSite(site); }, 'btn btn-quiet')) : null);
   const open = () => fitSite(site, analysis);
   li.addEventListener('click', open);
   li.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === li) open(); });
@@ -504,12 +535,12 @@ function newSite(jobId = null) {
       const done = (p) => { flat.map.off('click', onClick); toastEl.hidden = true; dialog.hidden = false; resolve(p); };
       const onClick = (e) => done({ lat: e.lngLat.lat, lon: e.lngLat.lng });
       flat.map.once('click', onClick);
-      toast('Click the map where the centre of the data area should be.', { ms: 0, actions: [['Cancel', () => done(null)]] });
+      toast(t('Click the map where the centre of the data area should be.'), { ms: 0, actions: [[t('Cancel'), () => done(null)]] });
     }),
     onCreated: async () => { await fetchSites(); if (!cur) showList(); },
     onOpenSite: (id) => { fittedSite = null; selectSite(id); },
     onPlanSession: async (id) => { await fetchSites(); fittedSite = null; selectSite(id); },
-    onShare: (id) => shareSite(sites.find((x) => x.id === id) || { id, builtin: false, name: 'the new site', resultsUrl: `/results/sites/${encodeURIComponent(id)}/` }),
+    onShare: (id) => shareSite(sites.find((x) => x.id === id) || { id, builtin: false, name: t('the new site'), resultsUrl: `/results/sites/${encodeURIComponent(id)}/` }),
     onPreview: (p) => {
       pendingPlace = p;
       drawOverview();
@@ -520,10 +551,10 @@ function newSite(jobId = null) {
 }
 
 async function deleteSite(x) {
-  if (!confirm(`Delete the site “${x.name}” and its results? Its sessions stay and are listed under ${sites[0].name}.`)) return;
+  if (!confirm(t('Delete the site “{name}” and its results? Its sessions stay and are listed under {builtin}.', { name: x.name, builtin: sites[0].name }))) return;
   let token = '';
   try { token = sessionStorage.getItem(ADMIN_TOKEN_KEY) || ''; } catch { /* storage off */ }
-  token = token || (prompt('Admin token (the server\'s HOTSPOTS_ADMIN_TOKEN):') || '').trim();
+  token = token || (prompt(t('Admin token (the server\'s HOTSPOTS_ADMIN_TOKEN):')) || '').trim();
   if (!token) return;
   try {
     const r = await fetch(`/api/sites/${encodeURIComponent(x.id)}`, { method: 'DELETE', headers: { 'X-Hotspots-Admin': token } });
@@ -532,8 +563,8 @@ async function deleteSite(x) {
       throw new Error((await r.json().catch(() => ({}))).detail || `HTTP ${r.status}`);
     }
     try { sessionStorage.setItem(ADMIN_TOKEN_KEY, token); } catch { /* storage off */ }
-  } catch (e) { toast(`Delete failed: ${e.message}`, { err: true }); return; }
-  toast(`Site “${x.name}” deleted.`);
+  } catch (e) { toast(t('Delete failed: {msg}', { msg: e.message }), { err: true }); return; }
+  toast(t('Site “{name}” deleted.', { name: x.name }));
   siteCache.delete(x.resultsUrl);
   await fetchSites();
   if (siteSel === x.id) selectSite(BUILTIN_ID); else if (!cur) showList();
@@ -553,32 +584,32 @@ async function loadSessionRows() {
 
 function sessionRow(r, scope) {
   const missing = r.localOnly && scope === 'all';
-  const meta = missing ? 'not on this server any more'
-    : [r.site && !uploadedSite(r) && r.site !== BUILTIN_ID ? PLACEMENT_TEXT[r.site] || r.site : '', fmtTime(r.updated), `${r.n_spots ?? '?'} ${r.n_spots === 1 ? 'spot' : 'spots'}`, `${r.n_measurements ?? '?'} ${r.n_measurements === 1 ? 'reading' : 'readings'}`, r.created_by].filter(Boolean).join(' · ');
+  const meta = missing ? t('not on this server any more')
+    : [r.site && !uploadedSite(r) && r.site !== BUILTIN_ID ? (PLACEMENT_TEXT[r.site] ? t(PLACEMENT_TEXT[r.site]) : r.site) : '', fmtTime(r.updated), r.n_spots == null ? `? ${t('spots')}` : tn(r.n_spots, '{n} spot', '{n} spots'), r.n_measurements == null ? `? ${t('readings')}` : tn(r.n_measurements, '{n} reading', '{n} readings'), r.created_by].filter(Boolean).join(' · ');
   const acts = el('div', { className: 'sr-acts' });
   if (!missing) {
-    acts.append(button('Duplicate', async (e) => {
+    acts.append(button(t('Duplicate'), async (e) => {
       e.stopPropagation();
       e.target.disabled = true;
       try {
         const c = await createSession(duplicateBody(await fetchSession(r.id)));
         track('session_create', { session: c.id, props: { duplicate: true } });
         go(c.id);
-      } catch (err) { toast(`Duplicate failed: ${err.message}`, { err: true }); e.target.disabled = false; }
+      } catch (err) { toast(t('Duplicate failed: {msg}', { msg: err.message }), { err: true }); e.target.disabled = false; }
     }, 'btn btn-quiet'));
   }
   if (r.editKey || missing) {
-    acts.append(button(missing ? 'Forget' : 'Delete', async (e) => {
+    acts.append(button(missing ? t('Forget') : t('Delete'), async (e) => {
       e.stopPropagation();
       if (missing) { forgetSession(r.id); showList(); return; }
-      if (!confirm(`Delete “${r.title || 'Session'}” for everyone? Operators lose the plan.`)) return;
-      try { await deleteSession(r.id, r.editKey); showList(); } catch (err) { toast(`Delete failed: ${err.message}`, { err: true }); }
+      if (!confirm(t('Delete “{title}” for everyone? Operators lose the plan.', { title: r.title || t('Session') }))) return;
+      try { await deleteSession(r.id, r.editKey); showList(); } catch (err) { toast(t('Delete failed: {msg}', { msg: err.message }), { err: true }); }
     }, 'btn btn-quiet btn-danger'));
   }
   const li = el('li', { className: `sess-row${missing ? ' gone' : ''}`, tabIndex: 0 },
     el('div', { className: 'sr-top' },
-      el('span', { className: 'sr-title', textContent: r.title || 'Session' }),
-      r.editKey ? el('span', { className: 'badge', textContent: 'editor', title: 'This browser holds the edit key' }) : el('span', { className: 'badge ro', textContent: 'view only' })),
+      el('span', { className: 'sr-title', textContent: r.title || t('Session') }),
+      r.editKey ? el('span', { className: 'badge', textContent: t('editor'), title: t('This browser holds the edit key') }) : el('span', { className: 'badge ro', textContent: t('view only') })),
     el('div', { className: 'sr-meta muted', textContent: meta }),
     acts);
   const open = () => { if (!missing) go(r.id); };
@@ -599,7 +630,7 @@ async function newSession(btn) {
     track('session_create', { session: r.id });
     focusTitleOnOpen = true;
     go(r.id);
-  } catch (e) { toast(`Create failed: ${e.message}`, { err: true }); btn.disabled = false; }
+  } catch (e) { toast(t('Create failed: {msg}', { msg: e.message }), { err: true }); btn.disabled = false; }
 }
 let focusTitleOnOpen = false;
 
@@ -607,12 +638,12 @@ let focusTitleOnOpen = false;
 async function openSession(id, key) {
   leaveSession();
   const token = ++viewToken;
-  titleEl.textContent = 'Session';
-  sideBody.replaceChildren(el('p', { className: 'muted pad', textContent: 'Loading…' }));
+  titleEl.textContent = t('Session');
+  sideBody.replaceChildren(el('p', { className: 'muted pad', textContent: t('Loading…') }));
   let s;
   try { s = await fetchSession(id); } catch (e) {
     if (token !== viewToken) return;
-    sideBody.replaceChildren(backRow(), el('p', { className: 'err pad', textContent: `Could not open the session: ${e.message}` }));
+    sideBody.replaceChildren(backRow(), el('p', { className: 'err pad', textContent: t('Could not open the session: {msg}', { msg: e.message }) }));
     return;
   }
   if (token !== viewToken) return;
@@ -627,8 +658,8 @@ async function openSession(id, key) {
     id, key, s, editable: !!key, selected: null, tab: (s.measurements || []).length || !(s.spots || []).length ? 'readings' : 'spots',
     q: '', minDose: 0, sort: 'added', mode: 'select', saving: 0, failed: null, chain: Promise.resolve(), pending: new Map(), drafts: new Map(),
   };
-  document.title = `Hotspots · ${s.title || 'Session'}`;
-  titleEl.textContent = s.title || 'Session';
+  document.title = `Hotspots · ${s.title || t('Session')}`;
+  titleEl.textContent = s.title || t('Session');
   buildEditor(c);
   flat.setEditable(c.editable);
   renderModebar();
@@ -647,7 +678,7 @@ async function openSession(id, key) {
   live.classList.add('on');
 }
 
-const backRow = (...kids) => el('div', { className: 'ed-top' }, button(`‹ ${curSite().name}`, () => go(null), 'btn btn-quiet back', { title: 'The sites and their sessions' }), ...kids);
+const backRow = (...kids) => el('div', { className: 'ed-top' }, button(`‹ ${curSite().name}`, () => go(null), 'btn btn-quiet back', { title: t('The sites and their sessions') }), ...kids);
 
 /** Field-app link for session c: an uploaded site's sessions open its results, at its placement. */
 function arLink(c, o) {
@@ -659,16 +690,16 @@ const PLACEMENT_TEXT = { ntk: 'NTK site', room: 'Room test (indoor)', original: 
 
 function buildEditor(c) {
   const s = c.s, ro = !c.editable;
-  const status = el('span', { className: 'save-state muted', textContent: ro ? 'View only' : 'All changes saved' });
-  const title = el('input', { type: 'text', maxLength: 120, value: s.title || '', className: 'title-in', disabled: ro, 'aria-label': 'Session title', placeholder: 'Session title' });
+  const status = el('span', { className: 'save-state muted', textContent: ro ? t('View only') : t('All changes saved') });
+  const title = el('input', { type: 'text', maxLength: 120, value: s.title || '', className: 'title-in', disabled: ro, 'aria-label': t('Session title'), placeholder: t('Session title') });
   const up = uploadedSite(s);
-  const site = el('select', { disabled: ro || !!up, title: up ? 'A session stays on its site' : 'Where the phones show the NTK data' });
+  const site = el('select', { disabled: ro || !!up, title: up ? t('A session stays on its site') : t('Where the phones show the NTK data') });
   if (up) site.add(new Option(up.name, up.id));
-  else for (const sid of new Set([...siteIds(), ...(s.site ? [s.site] : [])])) site.add(new Option(PLACEMENT_TEXT[sid] || sid, sid));
+  else for (const sid of new Set([...siteIds(), ...(s.site ? [s.site] : [])])) site.add(new Option(PLACEMENT_TEXT[sid] ? t(PLACEMENT_TEXT[sid]) : sid, sid));
   site.value = s.site || siteIds()[0];
-  const desc = el('textarea', { rows: 2, maxLength: 2000, disabled: ro, value: s.description || '', placeholder: 'Notes for the crew: access, PPE, where to tip spoil…' });
+  const desc = el('textarea', { rows: 2, maxLength: 2000, disabled: ro, value: s.description || '', placeholder: t('Notes for the crew: access, PPE, where to tip spoil…') });
   const formChanged = () => later(c, 'form', () => {
-    if (cur === c) titleEl.textContent = title.value.trim() || 'Session';
+    if (cur === c) titleEl.textContent = title.value.trim() || t('Session');
     save(c, { title: title.value.trim(), site: site.value, description: desc.value });
   }, 600);
   title.addEventListener('input', formChanged);
@@ -677,18 +708,18 @@ function buildEditor(c) {
 
   const link = (text, href, props = {}) => el('a', { className: 'btn btn-s', href, textContent: text, ...props });
   const links = el('div', { className: 'link-row' },
-    ...(ro ? [link('Open as operator', arLink(c, { operator: true }))] : [
-      button('Share…', () => openShare(c), 'btn btn-s btn-primary', { 'data-tut': 'share' }),
-      link('Open in AR', arLink(c, { editKey: c.key, mode: 'ar' }), { target: '_blank', rel: 'noopener' }),
-      link('Simulator', arLink(c, { editKey: c.key, mode: 'sim' }), { target: '_blank', rel: 'noopener' }),
+    ...(ro ? [link(t('Open as operator'), arLink(c, { operator: true }))] : [
+      button(t('Share…'), () => openShare(c), 'btn btn-s btn-primary', { 'data-tut': 'share' }),
+      link(t('Open in AR'), arLink(c, { editKey: c.key, mode: 'ar' }), { target: '_blank', rel: 'noopener' }),
+      link(t('Simulator'), arLink(c, { editKey: c.key, mode: 'sim' }), { target: '_blank', rel: 'noopener' }),
     ]),
-    link('Live ops', `ops.html?session=${encodeURIComponent(c.id)}`, { target: '_blank', rel: 'noopener' }));
+    link(t('Live ops'), `ops.html?session=${encodeURIComponent(c.id)}`, { target: '_blank', rel: 'noopener' }));
 
   const fileIn = el('input', { type: 'file', accept: '.csv,.txt,.json,.geojson,.kml,.kmz,.tif,.tiff,text/csv,application/json,application/geo+json', hidden: true });
   fileIn.addEventListener('change', () => { if (fileIn.files[0]) importReadingsFile(fileIn.files[0]); fileIn.value = ''; });
-  const exportBtn = button('Export ▾', (e) => { e.stopPropagation(); openExportMenu(c, e.currentTarget); }, 'btn btn-s');
+  const exportBtn = button(t('Export ▾'), (e) => { e.stopPropagation(); openExportMenu(c, e.currentTarget); }, 'btn btn-s');
   const dataRow = el('div', { className: 'link-row' },
-    ro ? null : button('Import readings…', () => fileIn.click(), 'btn btn-s', { title: FORMATS.readings, 'data-tut': 'import' }),
+    ro ? null : button(t('Import readings…'), () => fileIn.click(), 'btn btn-s', { title: t(FORMATS.readings), 'data-tut': 'import' }),
     exportBtn, fileIn);
 
   const tabs = el('div', { className: 'seg tabs', role: 'tablist' });
@@ -696,14 +727,14 @@ function buildEditor(c) {
   c.ui = { status, title, site, desc, tabs, tabBody, exportBtn };
   sideBody.replaceChildren(...[
     backRow(status),
-    ro ? el('p', { className: 'ro-note', textContent: 'View only: this browser has no edit key for the session. Ask its manager for the manager link.' }) : null,
-    el('div', { className: 'form' }, title, el('div', { className: 'grid2' }, field(up ? 'Site' : 'Placement', site), field('Author', el('input', { type: 'text', value: s.created_by || '–', disabled: true }))), desc),
+    ro ? el('p', { className: 'ro-note', textContent: t('View only: this browser has no edit key for the session. Ask its manager for the manager link.') }) : null,
+    el('div', { className: 'form' }, title, el('div', { className: 'grid2' }, field(up ? t('Site') : t('Placement'), site), field(t('Author'), el('input', { type: 'text', value: s.created_by || '–', disabled: true }))), desc),
     links, dataRow, tabs, tabBody].filter(Boolean));
 }
 
 function showStatus(c) {
   if (!c.editable) return;
-  c.ui.status.textContent = c.failed ? `Not saved: ${c.failed}` : c.saving ? 'Saving…' : 'All changes saved';
+  c.ui.status.textContent = c.failed ? t('Not saved: {msg}', { msg: c.failed }) : c.saving ? t('Saving…') : t('All changes saved');
   c.ui.status.classList.toggle('err', !!c.failed);
 }
 
@@ -738,7 +769,7 @@ function save(c, patch, what = 'session_edit') {
     if (what) track(what, { session: c.id });
   }).catch(async (e) => {
     c.failed = e.message;
-    toast(`Not saved${cur === c ? '' : ` in “${c.s.title || c.id}”`}: ${e.message}`, { err: true, ms: 7000 });
+    toast(cur === c ? t('Not saved: {msg}', { msg: e.message }) : t('Not saved in “{title}”: {msg}', { title: c.s.title || c.id, msg: e.message }), { err: true, ms: 7000 });
     try { const srv = await fetchSession(c.id); if (cur === c && c.saving === 1) adopt(c, srv); } catch { /* keep the local copy */ }
   }).finally(() => { c.saving--; if (cur === c) showStatus(c); });
 }
@@ -755,7 +786,7 @@ function adopt(c, srv) {
   if (document.activeElement !== ui.title) ui.title.value = srv.title || '';
   if (document.activeElement !== ui.desc) ui.desc.value = srv.description || '';
   if (document.activeElement !== ui.site && srv.site) ui.site.value = srv.site;
-  titleEl.textContent = srv.title || 'Session';
+  titleEl.textContent = srv.title || t('Session');
   rememberSession(c.id, { title: srv.title, updated: srv.updated });
   renderAll();
 }
@@ -787,7 +818,7 @@ function renderAll() {
 // ---------- tabs: spots / readings / plan ----------
 function renderTabs(c) {
   const s = c.s;
-  const tabs = [['spots', `Spots ${(s.spots || []).length}`], ['readings', `Readings ${(s.measurements || []).length}`], ['plan', `Plan ${(s.hotspots || []).length}`]];
+  const tabs = [['spots', t('Spots {n}', { n: (s.spots || []).length })], ['readings', t('Readings {n}', { n: (s.measurements || []).length })], ['plan', t('Plan {n}', { n: (s.hotspots || []).length })]];
   c.ui.tabs.replaceChildren(...tabs.map(([v, t]) => el('label', {},
     el('input', { type: 'radio', name: 'tab', value: v, checked: c.tab === v, onchange: () => { c.tab = v; renderTab(c, true); } }),
     el('span', { textContent: t }))));
@@ -807,14 +838,14 @@ function renderTab(c, fresh = false) {
 function renderItems(c) {
   const isSpots = c.tab === 'spots', body = c.ui.tabBody, s = c.s;
   if (!c.ui.list) {
-    const q = el('input', { type: 'search', placeholder: isSpots ? 'Filter spots…' : 'Filter readings…', value: c.q, 'aria-label': 'Filter' });
+    const q = el('input', { type: 'search', placeholder: isSpots ? t('Filter spots…') : t('Filter readings…'), value: c.q, 'aria-label': t('Filter') });
     q.addEventListener('input', () => { c.q = q.value; renderItems(c); });
     const extra = [];
     if (!isSpots) {
-      const min = el('input', { type: 'number', min: '0', step: 'any', placeholder: '≥ µSv/h', value: c.minDose || '', className: 'min-in', title: 'Show readings at or above this dose rate (map and list)' });
+      const min = el('input', { type: 'number', min: '0', step: 'any', placeholder: '≥ µSv/h', value: c.minDose || '', className: 'min-in', title: t('Show readings at or above this dose rate (map and list)') });
       min.addEventListener('input', () => { c.minDose = Number(min.value) > 0 ? Number(min.value) : 0; flat.setMinDose(c.minDose); renderItems(c); });
-      const sort = el('select', { title: 'Order' });
-      sort.add(new Option('Added', 'added')); sort.add(new Option('Dose ↓', 'dose')); sort.add(new Option('Dose ↑', 'dose-asc'));
+      const sort = el('select', { title: t('Order') });
+      sort.add(new Option(t('Added'), 'added')); sort.add(new Option(t('Dose ↓'), 'dose')); sort.add(new Option(t('Dose ↑'), 'dose-asc'));
       sort.value = c.sort;
       sort.addEventListener('change', () => { c.sort = sort.value; renderItems(c); });
       extra.push(min, sort);
@@ -834,8 +865,8 @@ function renderItems(c) {
   if (!isSpots && c.minDose > 0) items = items.filter((m) => m.uSv_h >= c.minDose);
   if (!isSpots && c.sort !== 'added') items = [...items].sort((a, b) => (c.sort === 'dose' ? b.uSv_h - a.uSv_h : a.uSv_h - b.uSv_h));
   L.items = items;
-  L.count.textContent = !all.length ? (isSpots ? 'No spots yet.' : 'No readings yet.') + (c.editable ? (isSpots ? ' Use “Add spot” on the map.' : ' Use “Add reading” on the map or import a file.') : '')
-    : items.length === all.length ? `${all.length} ${isSpots ? 'spots' : 'readings'}` : `${items.length} of ${all.length} shown`;
+  L.count.textContent = !all.length ? (isSpots ? t('No spots yet.') : t('No readings yet.')) + (c.editable ? (isSpots ? ` ${t('Use “Add spot” on the map.')}` : ` ${t('Use “Add reading” on the map or import a file.')}`) : '')
+    : items.length === all.length ? (isSpots ? tn(all.length, '{n} spots', '{n} spots') : tn(all.length, '{n} readings', '{n} readings')) : t('{n} of {total} shown', { n: items.length, total: all.length });
   L.inner.style.height = `${items.length * ROW_H}px`;
   L.from = -1; // repaint
   paintList(c);
@@ -862,13 +893,13 @@ function itemRow(c, it) {
   const isSpot = c.tab === 'spots', id = String(it.id);
   const icon = isSpot ? diamond(it.kind) : el('i', { className: 'mdot', style: `background:${doseColorCss(it.uSv_h)}`, 'aria-hidden': 'true' });
   const main = isSpot
-    ? el('span', { className: 'it-main' }, it.label || KIND_TEXT[it.kind] || 'Spot',
-      el('small', { textContent: ` ${KIND_TEXT[it.kind] || ''}${Number.isFinite(it.uSv_h) ? ` · ${fmtValue(it.uSv_h)} µSv/h` : ''}${it.radius_m ? ` · r ${it.radius_m} m` : ''}` }))
+    ? el('span', { className: 'it-main' }, it.label || t(KIND_TEXT[it.kind] || 'Spot'),
+      el('small', { textContent: ` ${KIND_TEXT[it.kind] ? t(KIND_TEXT[it.kind]) : ''}${Number.isFinite(it.uSv_h) ? ` · ${fmtValue(it.uSv_h)} µSv/h` : ''}${it.radius_m ? ` · r ${it.radius_m} m` : ''}` }))
     : el('span', { className: 'it-main' }, el('b', { textContent: `${fmtValue(it.uSv_h)}` }), ' µSv/h', el('small', { textContent: it.note ? ` · ${it.note}` : '' }));
   const row = el('div', { className: `vrow${id === c.selected ? ' sel' : ''}`, 'data-id': id, role: 'button', tabIndex: 0 },
     icon, main, el('code', { textContent: id }));
   if (c.editable) {
-    row.append(el('button', { type: 'button', className: 'x', title: 'Delete', 'aria-label': `Delete ${id}`,
+    row.append(el('button', { type: 'button', className: 'x', title: t('Delete'), 'aria-label': t('Delete {id}', { id }),
       onclick: (e) => { e.stopPropagation(); deleteItem(id); } }, '×'));
   }
   row.addEventListener('click', () => pick({ type: isSpot ? 'spot' : 'reading', id }, { fly: true }));
@@ -910,20 +941,20 @@ function renderDetail(c) {
   const it = f.it, ro = !c.editable, key = `item:${it.id}`;
   const head = el('div', { className: 'det-head' },
     f.type === 'spot' ? diamond(it.kind) : el('i', { className: 'mdot', style: `background:${doseColorCss(it.uSv_h)}` }),
-    el('strong', { textContent: f.type === 'spot' ? `Spot ${it.id}` : `Reading ${it.id}` }),
+    el('strong', { textContent: f.type === 'spot' ? t('Spot {id}', { id: it.id }) : t('Reading {id}', { id: it.id }) }),
     el('small', { className: 'muted', textContent: ` · ${it.added_via || ''}${it.by ? ` · ${it.by}` : ''}${it.t ? ` · ${fmtTime(it.t)}` : ''}` }),
     el('span', { className: 'spacer' }),
-    button('×', () => pick(null), 'btn btn-quiet close', { title: 'Close (Esc)' }));
-  const pos = el('div', { className: 'pos muted', textContent: `${it.lat.toFixed(6)}, ${it.lon.toFixed(6)}${ro ? '' : ' · drag on the map to move'}` });
-  const del = ro ? null : button('Delete', () => deleteItem(String(it.id)), 'btn btn-s btn-danger', { title: 'Delete (Del)' });
+    button('×', () => pick(null), 'btn btn-quiet close', { title: t('Close (Esc)') }));
+  const pos = el('div', { className: 'pos muted', textContent: `${it.lat.toFixed(6)}, ${it.lon.toFixed(6)}${ro ? '' : ` · ${t('drag on the map to move')}`}` });
+  const del = ro ? null : button(t('Delete'), () => deleteItem(String(it.id)), 'btn btn-s btn-danger', { title: t('Delete (Del)') });
   if (f.type === 'spot') {
-    const label = el('input', { type: 'text', maxLength: 80, value: it.label || '', placeholder: KIND_TEXT[it.kind], disabled: ro });
+    const label = el('input', { type: 'text', maxLength: 80, value: it.label || '', placeholder: t(KIND_TEXT[it.kind]), disabled: ro });
     const kind = el('select', { disabled: ro });
-    for (const k of SPOT_KINDS) kind.add(new Option(KIND_TEXT[k], k));
+    for (const k of SPOT_KINDS) kind.add(new Option(t(KIND_TEXT[k]), k));
     kind.value = it.kind;
-    const val = el('input', { type: 'number', min: '0', step: 'any', value: it.uSv_h ?? '', placeholder: 'optional', disabled: ro });
+    const val = el('input', { type: 'number', min: '0', step: 'any', value: it.uSv_h ?? '', placeholder: t('optional'), disabled: ro });
     const rad = el('input', { type: 'number', min: '0.1', max: '50', step: '0.1', value: it.radius_m ?? '', placeholder: '–', disabled: ro });
-    const note = el('textarea', { rows: 2, maxLength: 500, value: it.note || '', placeholder: 'note for the crew', disabled: ro });
+    const note = el('textarea', { rows: 2, maxLength: 500, value: it.note || '', placeholder: t('note for the crew'), disabled: ro });
     const push = () => {
       const cur0 = findItem(c, String(it.id))?.it;
       if (!cur0) return; // deleted meanwhile
@@ -936,25 +967,25 @@ function renderDetail(c) {
     };
     for (const i of [label, val, rad, note]) i.addEventListener('input', () => later(c, key, push, 500));
     kind.addEventListener('change', () => later(c, key, push, 0));
-    d.replaceChildren(head, el('div', { className: 'grid2' }, field('Kind', kind), field('Label', label), field('Dose µSv/h', val), field('Radius m', rad)),
-      field('Note', note), el('div', { className: 'det-foot' }, pos, del));
+    d.replaceChildren(head, el('div', { className: 'grid2' }, field(t('Kind'), kind), field(t('Label'), label), field(t('Dose µSv/h'), val), field(t('Radius m'), rad)),
+      field(t('Note'), note), el('div', { className: 'det-foot' }, pos, del));
   } else {
     const val = el('input', { type: 'number', min: '0', step: 'any', value: it.uSv_h, disabled: ro });
-    const note = el('input', { type: 'text', maxLength: 500, value: it.note || '', placeholder: 'note', disabled: ro });
+    const note = el('input', { type: 'text', maxLength: 500, value: it.note || '', placeholder: t('note'), disabled: ro });
     const push = () => {
       const cur0 = findItem(c, String(it.id))?.it;
       const v = Number(val.value);
       if (cur0 && val.value !== '' && v >= 0) save(c, { measurements: [{ ...cur0, uSv_h: v, note: note.value }] });
     };
     for (const i of [val, note]) i.addEventListener('input', () => later(c, key, push, 500));
-    d.replaceChildren(head, el('div', { className: 'grid2' }, field('Dose µSv/h', val), field('Note', note)), el('div', { className: 'det-foot' }, pos, del));
+    d.replaceChildren(head, el('div', { className: 'grid2' }, field(t('Dose µSv/h'), val), field(t('Note'), note)), el('div', { className: 'det-foot' }, pos, del));
   }
 }
 
 function renderPlan(c) {
   const body = c.ui.tabBody;
   if (!analysis?.info.size) {
-    body.replaceChildren(el('p', { className: 'muted pad', textContent: 'No analysis hotspots on this server (results/ is not published). Spots of kind “source” or “pit” are dug as well.' }));
+    body.replaceChildren(el('p', { className: 'muted pad', textContent: t('No analysis hotspots on this server (results/ is not published). Spots of kind “source” or “pit” are dug as well.') }));
     return;
   }
   const focus = document.activeElement;
@@ -974,10 +1005,10 @@ function renderPlan(c) {
     };
     const li = el('li', { className: on ? 'on' : '' },
       el('span', { className: 'ord', textContent: on ? String(i + 1) : '–' }),
-      el('span', { className: 'name' }, `#${hid} ${hotspotName(p, 'unknown')}`, el('small', { textContent: ` · ${fmtValue(p.peak_uSv_h)} µSv/h` })),
+      el('span', { className: 'name' }, `#${hid} ${hotspotName(p, t('unknown'))}`, el('small', { textContent: ` · ${fmtValue(p.peak_uSv_h)} µSv/h` })),
       el('span', { className: 'mv' }, ...(on && c.editable ? [
-        el('button', { type: 'button', textContent: '↑', title: 'Earlier', 'data-mv': `${hid}:-1`, onclick: (e) => { e.stopPropagation(); mv(-1); } }),
-        el('button', { type: 'button', textContent: '↓', title: 'Later', 'data-mv': `${hid}:1`, onclick: (e) => { e.stopPropagation(); mv(1); } }),
+        el('button', { type: 'button', textContent: '↑', title: t('Earlier'), 'data-mv': `${hid}:-1`, onclick: (e) => { e.stopPropagation(); mv(-1); } }),
+        el('button', { type: 'button', textContent: '↓', title: t('Later'), 'data-mv': `${hid}:1`, onclick: (e) => { e.stopPropagation(); mv(1); } }),
       ] : [])));
     li.addEventListener('click', (e) => {
       if (e.target.closest('textarea, button')) return;
@@ -986,7 +1017,7 @@ function renderPlan(c) {
       if (c.editable) toggleHotspot(c, hid);
     });
     if (on) {
-      const ta = el('textarea', { rows: 1, maxLength: 500, placeholder: 'note for the crew (depth, access, PPE…)', value: c.drafts.get(hid) ?? notes[hid] ?? '', disabled: !c.editable });
+      const ta = el('textarea', { rows: 1, maxLength: 500, placeholder: t('note for the crew (depth, access, PPE…)'), value: c.drafts.get(hid) ?? notes[hid] ?? '', disabled: !c.editable });
       const key = `note:${hid}`;
       ta.addEventListener('input', () => {
         const v = ta.value;
@@ -997,7 +1028,7 @@ function renderPlan(c) {
     }
     return li;
   }));
-  body.replaceChildren(el('p', { className: 'muted small', textContent: c.editable ? 'Click a hotspot (here or on the map) to add it to the dig order or take it out.' : 'Dig order of the pipeline hotspots.' }),
+  body.replaceChildren(el('p', { className: 'muted small', textContent: c.editable ? t('Click a hotspot (here or on the map) to add it to the dig order or take it out.') : t('Dig order of the pipeline hotspots.') }),
     el('div', { className: 'plan-scroll' }, pickEl));
   if (refocus) pickEl.querySelector(`[data-mv="${CSS.escape(refocus)}"]`)?.focus();
   if (!prefs.overlays.hotspots) { prefs.overlays.hotspots = true; savePrefs(); applyOverlays(); }
@@ -1083,8 +1114,8 @@ function deleteItem(id) {
   c.pending.delete(`item:${id}`);
   if (c.selected === id) c.selected = null;
   save(c, { delete: [id] });
-  const what = f.type === 'spot' ? `Spot “${f.it.label || KIND_TEXT[f.it.kind] || id}”` : `Reading ${fmtValue(f.it.uSv_h)} µSv/h`;
-  toast(`${what} deleted.`, { ms: 8000, actions: [['Undo', () => {
+  const what = f.type === 'spot' ? t('Spot “{name}” deleted.', { name: f.it.label || (KIND_TEXT[f.it.kind] ? t(KIND_TEXT[f.it.kind]) : id) }) : t('Reading {v} µSv/h deleted.', { v: fmtValue(f.it.uSv_h) });
+  toast(what, { ms: 8000, actions: [[t('Undo'), () => {
     save(c, f.type === 'spot' ? { spots: [f.it] } : { measurements: [f.it] }, f.type === 'spot' ? 'spot_add' : 'measurement_add');
     if (cur === c) pick({ type: f.type, id });
   }]] });
@@ -1105,10 +1136,10 @@ function renderModebar() {
   const c = cur;
   if (!c?.editable) { modebar.hidden = true; return; }
   modebar.hidden = false;
-  if (is3d) { modebar.replaceChildren(el('span', { className: 'muted mb-note', textContent: 'Switch to Map to add or move spots and readings' })); return; }
-  const opt = (v, t, key) => el('label', { title: `${t} (${key})` }, el('input', { type: 'radio', name: 'mode', value: v, checked: c.mode === v, onchange: () => setMode(v) }), el('span', { textContent: t }));
-  modebar.replaceChildren(el('div', { className: 'seg' }, opt('select', 'Select', 'V'), opt('spot', 'Add spot', 'S'), opt('reading', 'Add reading', 'R')),
-    ...(c.mode !== 'select' ? [el('span', { className: 'muted mb-note', textContent: 'Click the map to place · Esc to stop' })] : []));
+  if (is3d) { modebar.replaceChildren(el('span', { className: 'muted mb-note', textContent: t('Switch to Map to add or move spots and readings') })); return; }
+  const opt = (v, text, key) => el('label', { title: `${text} (${key})` }, el('input', { type: 'radio', name: 'mode', value: v, checked: c.mode === v, onchange: () => setMode(v) }), el('span', { textContent: text }));
+  modebar.replaceChildren(el('div', { className: 'seg' }, opt('select', t('Select'), 'V'), opt('spot', t('Add spot'), 'S'), opt('reading', t('Add reading'), 'R')),
+    ...(c.mode !== 'select' ? [el('span', { className: 'muted mb-note', textContent: t('Click the map to place · Esc to stop') })] : []));
 }
 
 let placeForm = null, placeMove = null;
@@ -1124,15 +1155,15 @@ function onPlace({ lat, lon }, view = { lat, lon }) {
   closePlaceForm();
   const isSpot = c.mode === 'spot';
   const form = el('form', { className: 'place-form glass' });
-  const cancel = button('Cancel', () => closePlaceForm(), 'btn btn-s btn-quiet');
-  const add = el('button', { type: 'submit', className: 'btn btn-s btn-primary', textContent: isSpot ? 'Add spot' : 'Add reading' });
+  const cancel = button(t('Cancel'), () => closePlaceForm(), 'btn btn-s btn-quiet');
+  const add = el('button', { type: 'submit', className: 'btn btn-s btn-primary', textContent: isSpot ? t('Add spot') : t('Add reading') });
   let first;
   if (isSpot) {
     const kind = el('select');
-    for (const k of SPOT_KINDS) kind.add(new Option(KIND_TEXT[k], k));
+    for (const k of SPOT_KINDS) kind.add(new Option(t(KIND_TEXT[k]), k));
     kind.value = lastPlace.kind;
-    const label = el('input', { type: 'text', maxLength: 80, placeholder: 'label (optional)' });
-    const val = el('input', { type: 'number', min: '0', step: 'any', placeholder: 'µSv/h (optional)' });
+    const label = el('input', { type: 'text', maxLength: 80, placeholder: t('label (optional)') });
+    const val = el('input', { type: 'number', min: '0', step: 'any', placeholder: t('µSv/h (optional)') });
     form.append(el('div', { className: 'pf-row' }, kind, label), el('div', { className: 'pf-row' }, val, cancel, add));
     first = label;
     form.addEventListener('submit', (e) => {
@@ -1146,15 +1177,15 @@ function onPlace({ lat, lon }, view = { lat, lon }) {
       pick({ type: 'spot', id: p.id });
     });
   } else {
-    const val = el('input', { type: 'number', min: '0', step: 'any', placeholder: 'µSv/h', value: lastPlace.value, required: true, 'aria-label': 'Dose rate µSv/h' });
-    const note = el('input', { type: 'text', maxLength: 500, placeholder: 'note (optional)' });
+    const val = el('input', { type: 'number', min: '0', step: 'any', placeholder: 'µSv/h', value: lastPlace.value, required: true, 'aria-label': t('Dose rate µSv/h') });
+    const note = el('input', { type: 'text', maxLength: 500, placeholder: t('note (optional)') });
     form.append(el('div', { className: 'pf-row' }, val, note), el('div', { className: 'pf-row end' }, cancel, add));
     first = val;
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const m = makeMeasurement(c.s, { lat, lon, uSv_h: val.value, note: note.value.trim(), via: 'map' });
       if (!m) { val.focus(); val.classList.add('need'); return; }
-      if ((c.s.measurements || []).length >= MAX_READINGS) { toast(`A session holds at most ${MAX_READINGS} readings.`, { err: true }); return; }
+      if ((c.s.measurements || []).length >= MAX_READINGS) { toast(t('A session holds at most {n} readings.', { n: MAX_READINGS }), { err: true }); return; }
       lastPlace.value = val.value;
       closePlaceForm();
       c.selected = m.id;
@@ -1180,10 +1211,10 @@ function onPlace({ lat, lon }, view = { lat, lon }) {
 function renderLegend() {
   const ticks = decadeTicks(...domain);
   legend.replaceChildren(
-    el('div', { className: 'lg-title' }, 'Dose rate ', el('small', { textContent: 'µSv/h' })),
+    el('div', { className: 'lg-title' }, `${t('Dose rate')} `, el('small', { textContent: 'µSv/h' })),
     el('div', { className: 'lg-bar', style: `background:${rampCss('to right')}` }),
     el('div', { className: 'lg-ticks' }, ...ticks.map((v, i) => el('span', { style: `left:${(i / (ticks.length - 1)) * 100}%`, textContent: fmtValue(v) }))),
-    el('div', { className: 'lg-kinds' }, ...SPOT_KINDS.map((k) => el('span', {}, diamond(k), KIND_TEXT[k]))));
+    el('div', { className: 'lg-kinds' }, ...SPOT_KINDS.map((k) => el('span', {}, diamond(k), t(KIND_TEXT[k])))));
 }
 
 function applyOverlays() {
@@ -1193,19 +1224,19 @@ function applyOverlays() {
 function renderLayers() {
   const box = $('layers');
   const radio = (id) => el('label', { className: 'opt' }, el('input', { type: 'radio', name: 'basemap', checked: prefs.basemap === id,
-    onchange: () => { prefs.basemap = id; prefs.chosen.basemap = true; savePrefs(); flat.setBasemap(id); } }), el('span', { textContent: BASEMAPS[id].name }));
-  const check = (key, text, enabled = true, sub = '') => el('label', { className: `opt${enabled ? '' : ' off'}`, title: enabled ? '' : 'Not available on this server' },
+    onchange: () => { prefs.basemap = id; prefs.chosen.basemap = true; savePrefs(); flat.setBasemap(id); } }), el('span', { textContent: t(BASEMAPS[id].name) }));
+  const check = (key, text, enabled = true, sub = '') => el('label', { className: `opt${enabled ? '' : ' off'}`, title: enabled ? '' : t('Not available on this server') },
     el('input', { type: 'checkbox', checked: prefs.overlays[key] && enabled, disabled: !enabled,
       onchange: (e) => { prefs.overlays[key] = e.target.checked; prefs.chosen[key] = true; savePrefs(); applyOverlays(); } }),
     el('span', { textContent: text }), sub ? el('small', { textContent: sub }) : null);
   box.replaceChildren(
-    el('h3', { textContent: 'Base map' }), ...Object.keys(BASEMAPS).map(radio),
-    el('h3', { textContent: 'Overlays' }),
-    check('dose', 'Analysis dose map', !!analysis?.hasDose),
-    check('iso', 'Isolines 1 / 10 / 100 µSv/h', !!analysis?.hasIso),
-    check('hotspots', 'Pipeline hotspots', !!analysis?.hotspots.length),
-    check('landmarks', 'Site landmarks'),
-    ...(analysis ? [] : [el('p', { className: 'muted small', textContent: 'No analysis results (results/) on this server.' })]));
+    el('h3', { textContent: t('Base map') }), ...Object.keys(BASEMAPS).map(radio),
+    el('h3', { textContent: t('Overlays') }),
+    check('dose', t('Analysis dose map'), !!analysis?.hasDose),
+    check('iso', t('Isolines 1 / 10 / 100 µSv/h'), !!analysis?.hasIso),
+    check('hotspots', t('Pipeline hotspots'), !!analysis?.hotspots.length),
+    check('landmarks', t('Site landmarks')),
+    ...(analysis ? [] : [el('p', { className: 'muted small', textContent: t('No analysis results (results/) on this server.') })]));
 }
 
 $('layers-btn').addEventListener('click', (e) => {
@@ -1234,7 +1265,7 @@ async function set3d(on) {
       })));
     } catch (e) {
       g3dLoad = null;
-      toast(`3D view failed: ${e.message}`, { err: true, ms: 8000 });
+      toast(t('3D view failed: {msg}', { msg: e.message }), { err: true, ms: 8000 });
       return set3d(false);
     }
     if (!is3d) return;
@@ -1274,11 +1305,11 @@ function openExportMenu(c, anchor) {
   const item = (text, sub, fn) => el('button', { type: 'button', className: 'mi', onclick: () => { closeMenu(); fn(); } }, el('span', { textContent: text }), el('small', { textContent: sub }));
   const n = (c.s.measurements || []).length;
   menuEl = el('div', { className: 'menu glass', role: 'menu' },
-    item('Session file (JSON)', 'everything; import it again later', () => exportFile(c, 'session')),
-    item('Readings (CSV)', `${n} readings`, () => exportFile(c, 'csv')),
-    item('Readings (GeoJSON)', `${n} readings`, () => exportFile(c, 'geojson')),
-    filtered ? item('Filtered readings (CSV)', `${filteredReadings(c).length} shown in the list`, () => exportFiltered(c, 'csv')) : null,
-    filtered ? item('Filtered readings (GeoJSON)', `${filteredReadings(c).length} shown in the list`, () => exportFiltered(c, 'geojson')) : null);
+    item(t('Session file (JSON)'), t('everything; import it again later'), () => exportFile(c, 'session')),
+    item(t('Readings (CSV)'), tn(n, '{n} readings', '{n} readings'), () => exportFile(c, 'csv')),
+    item(t('Readings (GeoJSON)'), tn(n, '{n} readings', '{n} readings'), () => exportFile(c, 'geojson')),
+    filtered ? item(t('Filtered readings (CSV)'), t('{n} shown in the list', { n: filteredReadings(c).length }), () => exportFiltered(c, 'csv')) : null,
+    filtered ? item(t('Filtered readings (GeoJSON)'), t('{n} shown in the list', { n: filteredReadings(c).length }), () => exportFiltered(c, 'geojson')) : null);
   const r = anchor.getBoundingClientRect();
   menuEl.style.left = `${r.left}px`;
   menuEl.style.top = `${r.bottom + 6}px`;
@@ -1319,11 +1350,11 @@ async function exportFile(c, kind) {
   if (r && r.status !== 404 && r.status !== 405) { // the server has the export but refused: say why
     let msg = `HTTP ${r.status}`;
     try { msg = (await r.json()).detail || msg; } catch { /* not JSON */ }
-    toast(`Export failed: ${msg}`, { err: true, ms: 8000 });
+    toast(t('Export failed: {msg}', { msg }), { err: true, ms: 8000 });
     return;
   }
   download(new Blob([spec.local()], { type: spec.type }), fallbackName);
-  toast(r ? 'Exported from this browser (the server has no export).' : 'Exported from this browser (the server could not be reached).');
+  toast(r ? t('Exported from this browser (the server has no export).') : t('Exported from this browser (the server could not be reached).'));
 }
 
 function exportFiltered(c, kind) {
@@ -1344,7 +1375,7 @@ async function parseReadings(file, every = 1) {
   fd.append('file', file, file.name);
   if (every > 1) fd.append('every', String(every));
   const r = await fetch('/api/readings/parse', { method: 'POST', body: fd, headers: apiHeaders() });
-  if (r.status === 404 || r.status === 405) throw new Error('Importing readings is not available on this server.');
+  if (r.status === 404 || r.status === 405) throw new Error(t('Importing readings is not available on this server.'));
   if (!r.ok) {
     let msg = `HTTP ${r.status}`;
     try { msg = (await r.json()).detail || msg; } catch { /* not JSON */ }
@@ -1355,20 +1386,20 @@ async function parseReadings(file, every = 1) {
 
 async function importReadingsFile(file) {
   const c = cur;
-  if (!c?.editable) { toast('Open a session you can edit to import readings.', { err: true }); return; }
+  if (!c?.editable) { toast(t('Open a session you can edit to import readings.'), { err: true }); return; }
   if (is3d) await set3d(false);
   setMode('select');
   closePanel();
   panel.hidden = false;
-  const close = button('×', () => closePanel(), 'btn btn-quiet close', { title: 'Cancel' });
-  const head = el('div', { className: 'det-head' }, el('strong', { textContent: 'Import readings' }), el('span', { className: 'spacer' }), close);
+  const close = button('×', () => closePanel(), 'btn btn-quiet close', { title: t('Cancel') });
+  const head = el('div', { className: 'det-head' }, el('strong', { textContent: t('Import readings') }), el('span', { className: 'spacer' }), close);
   const fileLine = el('div', { className: 'muted small', textContent: `${file.name} · ${(file.size / 1024).toFixed(0)} kB` });
-  panel.replaceChildren(head, fileLine, el('p', { className: 'muted', textContent: 'Reading the file…' }));
+  panel.replaceChildren(head, fileLine, el('p', { className: 'muted', textContent: t('Reading the file…') }));
   let res1;
   try { res1 = await parseReadings(file); } catch (e) {
     if (cur !== c) return;
     panel.replaceChildren(head, fileLine, el('p', { className: 'err', textContent: e.message }),
-      el('p', { className: 'muted small', textContent: 'Readable: the survey CSV (X, Y in EPSG:3045, H10 in Sv/h), CSV with lat / lon or X / Y and a dose column (uSv_h, nSv_h, Sv_h, H10), GeoJSON or KML / KMZ points with a dose property, or a GeoTIFF dose map (its cells become readings).' }));
+      el('p', { className: 'muted small', textContent: t('Readable: the survey CSV (X, Y in EPSG:3045, H10 in Sv/h), CSV with lat / lon or X / Y and a dose column (uSv_h, nSv_h, Sv_h, H10), GeoJSON or KML / KMZ points with a dose property, or a GeoTIFF dose map (its cells become readings).') }));
     return;
   }
   if (cur !== c) return;
@@ -1389,8 +1420,8 @@ async function importReadingsFile(file) {
   const warn = el('p', { className: 'warn', hidden: true });
   const bar = el('div', { className: 'prog', hidden: true }, el('span', { style: 'width:0%' }));
   const reparse = el('button', { type: 'button', className: 'btn btn-s', hidden: true });
-  const go2 = el('button', { type: 'button', className: 'btn btn-s btn-primary', textContent: 'Add readings' });
-  const cancel = button('Cancel', () => closePanel(), 'btn btn-s btn-quiet');
+  const go2 = el('button', { type: 'button', className: 'btn btn-s btn-primary', textContent: t('Add readings') });
+  const cancel = button(t('Cancel'), () => closePanel(), 'btn btn-s btn-quiet');
   const alive = () => cur === c && panel.contains(go2);
   const nOf = () => Math.max(1, Math.floor(Number(every.value) || 1));
   let shown = null, prepared = null, landed = false, timer = null;
@@ -1402,16 +1433,16 @@ async function importReadingsFile(file) {
     const w = b ? Math.round((b.east - b.west) * 111320 * Math.cos(((b.north + b.south) / 2) * Math.PI / 180)) : 0;
     const h = b ? Math.round((b.north - b.south) * 110574) : 0;
     stats.replaceChildren(
-      el('div', {}, el('b', { textContent: String(readings.length) }), ` readings to add (${n > 1 ? `every ${nth(n)} of ` : ''}${tif
-        ? `${res1.count} cells${res1.cell_step > 1 ? `: every ${nth(res1.cell_step)} cell each way of ${res1.total_rows}` : ''}`
-        : `${res1.total_rows} rows${res.skipped ? `, ${res.skipped} skipped` : ''}`})`),
-      el('div', { className: 'muted small', textContent: `Format: ${res.format || '?'} · area ${w} × ${h} m · dose ${rng ? `${fmtValue(rng[0])} – ${fmtValue(rng[1])} µSv/h` : '-'}` }),
+      el('div', {}, el('b', { textContent: String(readings.length) }), ` ${t('readings to add ({what})', { what: `${n > 1 ? t('every {nth} of ', { nth: nth(n) }) : ''}${tif
+        ? `${t('{n} cells', { n: res1.count })}${res1.cell_step > 1 ? t(': every {nth} cell each way of {total}', { nth: nth(res1.cell_step), total: res1.total_rows }) : ''}`
+        : `${t('{n} rows', { n: res1.total_rows })}${res.skipped ? t(', {n} skipped', { n: res.skipped }) : ''}`}` })}`),
+      el('div', { className: 'muted small', textContent: t('Format: {f} · area {w} × {h} m · dose {dose}', { f: res.format || '?', w, h, dose: rng ? `${fmtValue(rng[0])} – ${fmtValue(rng[1])} µSv/h` : '-' }) }),
       ...(Array.isArray(res1.notes) ? res1.notes.map((t) => el('div', { className: 'muted small', textContent: String(t) })) : []));
     flat.setPreview(readings, b);
     const need = landed ? withoutIds(prepared.ms, have()).length : readings.length;
     const over = cut(res) || need > room();
     warn.hidden = !over && readings.length > 0;
-    warn.textContent = !readings.length ? 'No readings in this file.' : `The session can take ${Math.max(0, room())} more readings (at most ${MAX_READINGS}). Keep fewer: raise n to ${autoN()} or more.`;
+    warn.textContent = !readings.length ? t('No readings in this file.') : t('The session can take {n} more readings (at most {max}). Keep fewer: raise n to {auto} or more.', { n: Math.max(0, room()), max: MAX_READINGS, auto: autoN() });
     go2.disabled = over || !readings.length;
   };
   const update = () => {
@@ -1419,17 +1450,17 @@ async function importReadingsFile(file) {
     if (local || parsed.has(n)) { reparse.hidden = true; show(n, parsed.get(local ? 1 : n)); return; }
     go2.disabled = true;
     reparse.hidden = false; reparse.disabled = false;
-    reparse.textContent = `Read the file again keeping every ${nth(n)} row`;
+    reparse.textContent = t('Read the file again keeping every {nth} row', { nth: nth(n) });
     warn.hidden = false;
-    warn.textContent = `The preview shows ${shown.n > 1 ? `every ${nth(shown.n)} row` : 'every row'}${cut(shown.res) ? ', cut at the parse limit' : ''}. Read the file again to keep every ${nth(n)} row.`;
+    warn.textContent = t('The preview shows {what}{cut}. Read the file again to keep every {nth} row.', { what: shown.n > 1 ? t('every {nth} row', { nth: nth(shown.n) }) : t('every row'), cut: cut(shown.res) ? t(', cut at the parse limit') : '', nth: nth(n) });
   };
   every.addEventListener('input', () => { go2.disabled = true; clearTimeout(timer); timer = setTimeout(update, 250); });
   reparse.addEventListener('click', async () => {
     const n = nOf();
-    reparse.disabled = true; reparse.textContent = 'Reading the file…';
+    reparse.disabled = true; reparse.textContent = t('Reading the file…');
     try { parsed.set(n, await parseReadings(file, n)); } catch (e) {
       if (!alive()) return;
-      reparse.disabled = false; reparse.textContent = 'Try again';
+      reparse.disabled = false; reparse.textContent = t('Try again');
       warn.hidden = false; warn.textContent = e.message;
       return;
     }
@@ -1444,10 +1475,10 @@ async function importReadingsFile(file) {
     reparse.hidden = true;
     bar.hidden = false;
     try {
-      await addReadings(c, send, (done, total) => { landed ||= done > 0; bar.firstChild.style.width = `${Math.round((done / total) * 100)}%`; go2.textContent = `Adding… ${done} / ${total}`; });
+      await addReadings(c, send, (done, total) => { landed ||= done > 0; bar.firstChild.style.width = `${Math.round((done / total) * 100)}%`; go2.textContent = t('Adding… {done} / {total}', { done, total }); });
       if (cur !== c) return;
       closePanel();
-      toast(`Added ${prepared.ms.length} readings from ${file.name}.`);
+      toast(t('Added {n} readings from {file}.', { n: prepared.ms.length, file: file.name }));
       track('measurement_add', { session: c.id, props: { import: true, n: prepared.ms.length } });
       c.tab = 'readings'; renderTabs(c); renderTab(c, true);
     } catch (e) {
@@ -1456,13 +1487,13 @@ async function importReadingsFile(file) {
       landed ||= prepared.ms.some((m) => ids.has(m.id)); // landed, though the answer was lost
       every.disabled = landed; // the readings that landed belong to this n
       show(n, shown.res);
-      go2.textContent = landed ? 'Add the rest' : 'Add readings';
+      go2.textContent = landed ? t('Add the rest') : t('Add readings');
       warn.hidden = false;
-      warn.textContent = `Import stopped: ${e.message}.${landed ? ' “Add the rest” sends only the readings that are missing.' : ''}`;
+      warn.textContent = `${t('Import stopped: {msg}.', { msg: e.message })}${landed ? ` ${t('“Add the rest” sends only the readings that are missing.')}` : ''}`;
     }
   });
   panel.replaceChildren(head, fileLine, stats,
-    el('label', { className: 'field inline' }, el('span', { textContent: 'Keep every n-th row of the file' }), every),
+    el('label', { className: 'field inline' }, el('span', { textContent: t('Keep every n-th row of the file') }), every),
     warn, reparse, bar, el('div', { className: 'pf-row end' }, cancel, go2));
   show(1, res1);
   update();
@@ -1471,8 +1502,8 @@ async function importReadingsFile(file) {
 }
 
 const nth = (n) => {
-  const t = n % 100, u = n % 10;
-  return `${n}${t >= 11 && t <= 13 ? 'th' : u === 1 ? 'st' : u === 2 ? 'nd' : u === 3 ? 'rd' : 'th'}`;
+  const h = n % 100, u = n % 10;
+  return h >= 11 && h <= 13 ? t('{n}th', { n }) : u === 1 ? t('{n}st', { n }) : u === 2 ? t('{n}nd', { n }) : u === 3 ? t('{n}rd', { n }) : t('{n}th', { n });
 };
 
 /** PATCH the readings in chunks (after any earlier edits); progress(done, total). Adopts the final server copy. */
@@ -1493,7 +1524,7 @@ async function addReadings(c, ms, progress) {
   } catch (e) {
     c.failed = e.message;
     try { last = await fetchSession(c.id); } catch { /* keep */ }
-    throw new Error(done ? `${e.message} (${done} of ${ms.length} were added)` : e.message);
+    throw new Error(done ? t('{msg} ({done} of {total} were added)', { msg: e.message, done, total: ms.length }) : e.message);
   } finally {
     c.saving--;
     if (last && cur === c && !c.saving) adopt(c, last);
@@ -1510,9 +1541,9 @@ async function importSessionFile(file) {
   const spots = validItems(body.spots, { measurement: false }), valid = validItems(parsed.measurements);
   body.spots = spots.items;
   if (!body.created_by) body.created_by = getName();
-  toast(`Importing ${file.name}…`, { ms: 0 });
+  toast(t('Importing {file}…', { file: file.name }), { ms: 0 });
   let r;
-  try { r = await createSession(body); } catch (e) { toast(`Import failed: ${e.message}`, { err: true }); return; }
+  try { r = await createSession(body); } catch (e) { toast(t('Import failed: {msg}', { msg: e.message }), { err: true }); return; }
   track('session_create', { session: r.id, props: { import: true } });
   const ms = valid.items.slice(0, MAX_READINGS), chunks = chunkItems(ms, CHUNK);
   let done = 0, lost = 0;
@@ -1520,19 +1551,19 @@ async function importSessionFile(file) {
     try {
       await patchSession(r.id, r.edit_key, { measurements: chunks[i] });
       done += chunks[i].length; i++;
-      toast(`Importing ${file.name}… ${done} / ${ms.length} readings`, { ms: 0 });
+      toast(t('Importing {file}… {done} / {total} readings', { file: file.name, done, total: ms.length }), { ms: 0 });
     } catch (e) {
       const from = done + lost + 1, to = done + lost + chunks[i].length;
-      const choice = await ask('Adding readings failed', `Readings ${from}–${to} of ${ms.length} were not added: ${e.message}`,
-        [['Retry', 'retry'], [`Skip these ${chunks[i].length}`, 'skip'], ['Stop here', 'stop']]);
+      const choice = await ask(t('Adding readings failed'), t('Readings {from}–{to} of {total} were not added: {msg}', { from, to, total: ms.length, msg: e.message }),
+        [[t('Retry'), 'retry'], [t('Skip these {n}', { n: chunks[i].length }), 'skip'], [t('Stop here'), 'stop']]);
       if (choice === 'skip') { lost += chunks[i].length; i++; } else if (choice === 'stop') { lost = ms.length - done; break; }
     }
   }
   const left = [
-    spots.dropped + valid.dropped ? `${spots.dropped + valid.dropped} invalid items left out` : '',
-    valid.items.length > ms.length ? `${valid.items.length - ms.length} readings over the limit left out` : '',
-    lost ? `${lost} readings not added after an error` : ''].filter(Boolean);
-  toast(`Imported “${body.title}”${done ? ` with ${done} readings` : ''}${left.length ? ` (${left.join('; ')})` : ''}.`, { err: !!lost, ms: left.length ? 10000 : 4000 });
+    spots.dropped + valid.dropped ? t('{n} invalid items left out', { n: spots.dropped + valid.dropped }) : '',
+    valid.items.length > ms.length ? t('{n} readings over the limit left out', { n: valid.items.length - ms.length }) : '',
+    lost ? t('{n} readings not added after an error', { n: lost }) : ''].filter(Boolean);
+  toast(`${t('Imported “{title}”', { title: body.title })}${done ? t(' with {n} readings', { n: done }) : ''}${left.length ? ` (${left.join('; ')})` : ''}.`, { err: !!lost, ms: left.length ? 10000 : 4000 });
   go(r.id);
 }
 
@@ -1541,7 +1572,7 @@ const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
 document.addEventListener('dragover', (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault();
-  dropEl.textContent = cur?.editable ? 'Drop to import readings (CSV, GeoJSON, KML / KMZ, GeoTIFF) or a session file' : 'Drop a session file (JSON) to import it';
+  dropEl.textContent = cur?.editable ? t('Drop to import readings (CSV, GeoJSON, KML / KMZ, GeoTIFF) or a session file') : t('Drop a session file (JSON) to import it');
   dropEl.hidden = false;
 });
 dropEl.addEventListener('dragleave', () => { dropEl.hidden = true; });
@@ -1560,7 +1591,7 @@ async function routeFile(f) {
     try { raw = JSON.parse(await f.text()); } catch { /* not JSON: let the parser report it */ }
     if (raw && raw.type !== 'FeatureCollection') { importSessionFile(f); return; }
   }
-  if (!cur?.editable) { toast('Open a session you can edit to import readings into it.', { err: true }); return; }
+  if (!cur?.editable) { toast(t('Open a session you can edit to import readings into it.'), { err: true }); return; }
   importReadingsFile(f);
 }
 
@@ -1611,12 +1642,12 @@ function ask(title, text, choices) {
 }
 function openShare(c) {
   const { id, key, s } = c;
-  const originIn = el('input', { type: 'text', value: location.origin, 'aria-label': 'Address the phone uses' });
-  const img = el('img', { alt: 'QR code: operator link', width: 260, height: 260 });
+  const originIn = el('input', { type: 'text', value: location.origin, 'aria-label': t('Address the phone uses') });
+  const img = el('img', { alt: t('QR code: operator link'), width: 260, height: 260 });
   const link = el('code', { className: 'share-link' });
-  const copyBtn = button('Copy operator link', null, 'btn btn-primary');
+  const copyBtn = button(t('Copy operator link'), null, 'btn btn-primary');
   const mlink = el('code', { className: 'share-link' });
-  const mcopy = button('Copy manager link', null);
+  const mcopy = button(t('Copy manager link'), null);
   const loc = () => ({ origin: originIn.value.trim().replace(/\/+$/, ''), pathname: location.pathname });
   const refresh = () => {
     const o = loc();
@@ -1626,23 +1657,23 @@ function openShare(c) {
     mlink.textContent = managerLink(id, key, o);
   };
   const copy = async (btn, text, label) => {
-    try { await navigator.clipboard.writeText(text); btn.textContent = 'Copied'; } catch { btn.textContent = 'Select and copy the text'; }
+    try { await navigator.clipboard.writeText(text); btn.textContent = t('Copied'); } catch { btn.textContent = t('Select and copy the text'); }
     setTimeout(() => { btn.textContent = label; }, 1500);
   };
-  copyBtn.addEventListener('click', () => copy(copyBtn, link.textContent, 'Copy operator link'));
-  mcopy.addEventListener('click', () => copy(mcopy, mlink.textContent, 'Copy manager link'));
+  copyBtn.addEventListener('click', () => copy(copyBtn, link.textContent, t('Copy operator link')));
+  mcopy.addEventListener('click', () => copy(mcopy, mlink.textContent, t('Copy manager link')));
   originIn.addEventListener('change', refresh);
   refresh();
   track('share_open', { session: id });
-  const box = el('div', { className: 'dlg glass', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Share session' },
-    el('h2', { textContent: `Share “${s.title || 'Session'}”` }),
-    el('p', { className: 'muted', textContent: 'The crew scans this with the phone camera. Operators see the plan and report progress; they cannot change it.' }),
+  const box = el('div', { className: 'dlg glass', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('Share session') },
+    el('h2', { textContent: t('Share “{name}”', { name: s.title || t('Session') }) }),
+    el('p', { className: 'muted', textContent: t('The crew scans this with the phone camera. Operators see the plan and report progress; they cannot change it.') }),
     el('div', { className: 'qr' }, img, link),
-    el('div', { className: 'btn-row' }, copyBtn, button('Close', hideDialog)),
-    field('Phone opens (change to the LAN or public address)', originIn),
-    el('details', { className: 'disclosure inner mgr' }, el('summary', { textContent: 'Manager link (can edit)' }),
+    el('div', { className: 'btn-row' }, copyBtn, button(t('Close'), hideDialog)),
+    field(t('Phone opens (change to the LAN or public address)'), originIn),
+    el('details', { className: 'disclosure inner mgr' }, el('summary', { textContent: t('Manager link (can edit)') }),
       el('div', { className: 'group' },
-        el('p', { className: 'warn', textContent: 'Anyone with this link can change or delete the session. Send it only to another manager, never to the crew.' }),
+        el('p', { className: 'warn', textContent: t('Anyone with this link can change or delete the session. Send it only to another manager, never to the crew.') }),
         mlink, mcopy)));
   dialog.onclick = (e) => { if (e.target === dialog) hideDialog(); };
   dialog.replaceChildren(box);
@@ -1666,5 +1697,5 @@ const tutorial = createTutorial({
 $('tut-btn').addEventListener('click', () => { toastEl.hidden = true; tutorial.start(); });
 if (shouldOfferTutorial()) {
   markTutorialSeen(); // offered once; the “?” button stays
-  toast('New here? A short tour shows how sites and sessions work.', { ms: 20000, actions: [['Take the tour', () => tutorial.start()], ['Not now', () => {}]] });
+  toast(t('New here? A short tour shows how sites and sessions work.'), { ms: 20000, actions: [[t('Take the tour'), () => tutorial.start()], [t('Not now'), () => {}]] });
 }

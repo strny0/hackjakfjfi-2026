@@ -4,6 +4,7 @@
 import { R2D, applyT, enuHeadingDeg, invApplyT, xrToUv } from './calib.js';
 import { enuToLl } from './geo.js';
 import { orientationQuaternion, poseQuaternion, quatHeadingDeg, quatPitchDeg } from './fusion.js';
+import { t } from './i18n.js';
 
 export const XR_REQUIRED = ['local-floor'];
 export const XR_OPTIONAL = ['hit-test', 'dom-overlay', 'camera-access']; // camera-access: skyline auto align (skyline.js)
@@ -24,18 +25,17 @@ export function requestArSession(overlayRoot) {
  * @returns {{mode: 'webxr'|'xrsim'|'basic', reason: string}}
  */
 export function chooseArMode({ params, hasXr, xrSupported, secure, ios, tryXr = false }) {
-  if (params.get('mode') === 'basic') return { mode: 'basic', reason: 'camera AR forced by ?mode=basic' };
+  if (params.get('mode') === 'basic') return { mode: 'basic', reason: t('camera AR forced by ?mode=basic') };
   const sim = params.get('xrsim');
-  if (sim != null && sim !== '0') return { mode: 'xrsim', reason: 'WebXR flow with simulated tracking (?xrsim=1)' };
-  if (!secure) return { mode: 'basic', reason: 'camera AR: not https, WebXR needs a secure context' };
+  if (sim != null && sim !== '0') return { mode: 'xrsim', reason: t('WebXR flow with simulated tracking (?xrsim=1)') };
+  if (!secure) return { mode: 'basic', reason: t('camera AR: not https, WebXR needs a secure context') };
   if (hasXr && !xrSupported && (tryXr || params.get('xr') === '1')) {
-    const said = xrSupported == null ? 'did not answer' : 'said no';
-    return { mode: 'webxr', reason: `WebXR AR, trying it (the support check ${said})` };
+    return { mode: 'webxr', reason: t(xrSupported == null ? 'WebXR AR, trying it (the support check did not answer)' : 'WebXR AR, trying it (the support check said no)') };
   }
-  if (ios) return { mode: 'basic', reason: 'camera AR: iOS Safari has no WebXR' };
-  if (!hasXr) return { mode: 'basic', reason: 'camera AR: this browser has no WebXR' };
-  if (!xrSupported) return { mode: 'basic', reason: 'camera AR: WebXR AR not supported here (no ARCore?)' };
-  return { mode: 'webxr', reason: 'WebXR AR (ARCore tracking)' };
+  if (ios) return { mode: 'basic', reason: t('camera AR: iOS Safari has no WebXR') };
+  if (!hasXr) return { mode: 'basic', reason: t('camera AR: this browser has no WebXR') };
+  if (!xrSupported) return { mode: 'basic', reason: t('camera AR: WebXR AR not supported here (no ARCore?)') };
+  return { mode: 'webxr', reason: t('WebXR AR (ARCore tracking)') };
 }
 
 export function median(xs) {

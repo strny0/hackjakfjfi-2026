@@ -2,6 +2,8 @@
 // server session), the sandbox (AR at the GPS fix without data, js/sandbox.js test markers), the indoor room test,
 // or the dig session of a ?session= link. DOM-free (node tests).
 
+import { t } from './i18n.js';
+
 export const PRESET_SITE = 'ntk';
 export const PRESET_TITLE = 'NTK site';
 
@@ -26,7 +28,7 @@ export function sessionSite(site, manifest, resultsHref = null) {
   const fallback = presetSite(manifest);
   if (site && manifest?.sites?.[site]) return { siteId: site, note: '' };
   if (site && site === uploadedSiteId(resultsHref)) return { siteId: fallback, note: '' };
-  return { siteId: fallback, note: site ? `Site "${site}" is not in these results; shown on ${fallback}.` : '' };
+  return { siteId: fallback, note: site ? t('Site "{site}" is not in these results; shown on {fallback}.', { site, fallback }) : '' };
 }
 
 /** The same results without pipeline layers or hotspots (the sandbox): the grid stays (extent, minimap). */

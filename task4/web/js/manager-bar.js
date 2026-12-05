@@ -6,6 +6,7 @@ import { el, haptic } from './glass.js';
 import { siteToData, watchSession, KIND_TEXT } from './session.js';
 import { SPOT_KINDS, makeSpot, makeMeasurement, patchSession } from './session-edit.js';
 import { track } from './analytics.js';
+import { t } from './i18n.js';
 
 /**
  * followSession({session, editKey, manifest, siteId, getPose(), parent, via: 'sim'|'ar', onSession(s), toast})
@@ -47,42 +48,42 @@ function managerBar(o) {
       o.apply(s);
       say(text);
       close();
-    } catch (e) { say(`Not saved: ${e.message}`, true); }
+    } catch (e) { say(t('Not saved: {msg}', { msg: e.message }), true); }
   }
 
   function markForm() {
     let kind = 'pit';
-    const seg = el('div', { className: 'seg', role: 'radiogroup', 'aria-label': 'Spot kind' }, ...SPOT_KINDS.map((k) =>
-      el('label', {}, el('input', { type: 'radio', name: 'mgr-kind', value: k, checked: k === kind, onchange: () => { kind = k; } }), el('span', { textContent: KIND_TEXT[k] }))));
-    const label = el('input', { type: 'text', maxLength: 80, placeholder: 'label (optional)', 'aria-label': 'Spot label' });
-    const val = el('input', { type: 'number', min: '0', step: 'any', inputMode: 'decimal', placeholder: 'µSv/h', 'aria-label': 'Dose rate, µSv/h (optional)' });
-    const ok = el('button', { type: 'submit', className: 'btn btn-primary', textContent: 'Mark spot' });
+    const seg = el('div', { className: 'seg', role: 'radiogroup', 'aria-label': t('Spot kind') }, ...SPOT_KINDS.map((k) =>
+      el('label', {}, el('input', { type: 'radio', name: 'mgr-kind', value: k, checked: k === kind, onchange: () => { kind = k; } }), el('span', { textContent: t(KIND_TEXT[k]) }))));
+    const label = el('input', { type: 'text', maxLength: 80, placeholder: t('label (optional)'), 'aria-label': t('Spot label') });
+    const val = el('input', { type: 'number', min: '0', step: 'any', inputMode: 'decimal', placeholder: 'µSv/h', 'aria-label': t('Dose rate, µSv/h (optional)') });
+    const ok = el('button', { type: 'submit', className: 'btn btn-primary', textContent: t('Mark spot') });
     ok.addEventListener('click', () => {
       const ll = here();
-      if (!ll) { say('No position yet', true); return; }
+      if (!ll) { say(t('No position yet'), true); return; }
       const p = makeSpot(o.current(), { ...ll, kind, label: label.value.trim(), uSv_h: val.value, via });
-      save({ spots: [p] }, 'spot_add', `${KIND_TEXT[p.kind]} ${p.label || p.id} marked here`);
+      save({ spots: [p] }, 'spot_add', t('{what} marked here', { what: `${t(KIND_TEXT[p.kind])} ${p.label || p.id}` }));
     });
-    form.replaceChildren(el('div', { className: 'mgr-h', textContent: 'Mark a spot at your position' }), seg,
+    form.replaceChildren(el('div', { className: 'mgr-h', textContent: t('Mark a spot at your position') }), seg,
       el('div', { className: 'row' }, label, val), el('div', { className: 'btn-row' }, cancelBtn(), ok));
   }
 
   function measForm() {
-    const val = el('input', { type: 'number', min: '0', step: 'any', inputMode: 'decimal', placeholder: 'µSv/h', required: true, 'aria-label': 'Dose rate, µSv/h' });
-    const note = el('input', { type: 'text', maxLength: 200, placeholder: 'note (optional)', 'aria-label': 'Measurement note' });
-    const ok = el('button', { type: 'submit', className: 'btn btn-primary', textContent: 'Log' });
+    const val = el('input', { type: 'number', min: '0', step: 'any', inputMode: 'decimal', placeholder: 'µSv/h', required: true, 'aria-label': t('Dose rate, µSv/h') });
+    const note = el('input', { type: 'text', maxLength: 200, placeholder: t('note (optional)'), 'aria-label': t('Measurement note') });
+    const ok = el('button', { type: 'submit', className: 'btn btn-primary', textContent: t('Log') });
     ok.addEventListener('click', () => {
       const ll = here();
-      if (!ll) { say('No position yet', true); return; }
+      if (!ll) { say(t('No position yet'), true); return; }
       const m = makeMeasurement(o.current(), { ...ll, uSv_h: val.value, note: note.value.trim(), via });
-      if (!m) { val.focus(); say('Enter the dose rate in µSv/h', true); return; }
-      save({ measurements: [m] }, 'measurement_add', `Logged ${m.uSv_h} µSv/h here`);
+      if (!m) { val.focus(); say(t('Enter the dose rate in µSv/h'), true); return; }
+      save({ measurements: [m] }, 'measurement_add', t('Logged {v} µSv/h here', { v: m.uSv_h }));
     });
-    form.replaceChildren(el('div', { className: 'mgr-h', textContent: 'Log a measurement at your position' }),
+    form.replaceChildren(el('div', { className: 'mgr-h', textContent: t('Log a measurement at your position') }),
       el('div', { className: 'row' }, val, note), el('div', { className: 'btn-row' }, cancelBtn(), ok));
     setTimeout(() => val.focus(), 50);
   }
-  const cancelBtn = () => el('button', { type: 'button', className: 'btn btn-quiet', textContent: 'Cancel', onclick: close });
+  const cancelBtn = () => el('button', { type: 'button', className: 'btn btn-quiet', textContent: t('Cancel'), onclick: close });
 
   const toggle = (btn, build) => () => {
     const open = !form.hidden && btn.classList.contains('on');
@@ -92,17 +93,17 @@ function managerBar(o) {
     build();
     form.hidden = false;
   };
-  const markBtn = el('button', { type: 'button', className: 'chip-btn', textContent: 'Mark spot here' });
-  const measBtn = el('button', { type: 'button', className: 'chip-btn', textContent: 'Log measurement here' });
+  const markBtn = el('button', { type: 'button', className: 'chip-btn', textContent: t('Mark spot here') });
+  const measBtn = el('button', { type: 'button', className: 'chip-btn', textContent: t('Log measurement here') });
   markBtn.addEventListener('click', toggle(markBtn, markForm));
   measBtn.addEventListener('click', toggle(measBtn, measForm));
-  const back = el('a', { className: 'chip-btn', href: `manage.html?session=${encodeURIComponent(o.current().id)}`, textContent: 'Back to editor' });
+  const back = el('a', { className: 'chip-btn', href: `manage.html?session=${encodeURIComponent(o.current().id)}`, textContent: t('Back to editor') });
   // Keys typed into the forms must not walk the simulator (WASD) or trigger its shortcuts.
   for (const ev of ['keydown', 'keyup']) form.addEventListener(ev, (e) => e.stopPropagation());
 
   const wrap = el('div', { className: 'mgr-wrap' },
-    el('div', { className: 'mgr-bar glass', role: 'toolbar', 'aria-label': 'Manager tools' },
-      el('span', { className: 'mgr-cap', textContent: 'Manager' }), markBtn, measBtn, back),
+    el('div', { className: 'mgr-bar glass', role: 'toolbar', 'aria-label': t('Manager tools') },
+      el('span', { className: 'mgr-cap', textContent: t('Manager') }), markBtn, measBtn, back),
     form, msg);
   o.parent.append(wrap);
   return wrap;

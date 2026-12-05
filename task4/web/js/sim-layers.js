@@ -8,6 +8,7 @@
 import { enuToLl, llToEnu } from './geo.js';
 import { DOSE_RAMP, decodeDoseGrid, doseT, fmtDose, hotspotName, pitRadius, rampColor } from './overlay-math.js';
 import { cleanHeights, doseRgba, gridPoint, gridUv, heightAt, rampStops } from './sim-core.js';
+import { t } from './i18n.js';
 
 const GROUND_N = 25;      // first ground lattice (per side) over the grid plus MARGIN: quick, so the walker can start
 const FINE_CELL_M = 2.5;  // then a finer lattice (this cell size, GROUND_N..FINE_N_MAX per side) so the layers hug the
@@ -336,7 +337,7 @@ function makeLabels(viewer, el, hotspots, hot) {
     const c = hot(h);
     div.style.setProperty('--hot', css(c));
     const kick = Object.assign(document.createElement('b'), { textContent: `#${h.id}` });
-    const name = Object.assign(document.createElement('span'), { className: 'sim-label-name', textContent: hotspotName(h, 'Unidentified') });
+    const name = Object.assign(document.createElement('span'), { className: 'sim-label-name', textContent: hotspotName(h, t('Unidentified')) });
     const dose = Object.assign(document.createElement('span'), { className: 'sim-label-dose', textContent: fmtDose(h.peak_uSv_h) });
     const dist = Object.assign(document.createElement('span'), { className: 'sim-label-dist' });
     const top = document.createElement('div');

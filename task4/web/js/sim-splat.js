@@ -16,6 +16,7 @@ import { llToEnu, siteMapper } from './geo.js';
 import { listScenes } from './splat-source.js';
 import { cesiumAtLeast, placementFor, scanNearSite } from './site3d-core.js';
 import { clipMap, doseShader, doseTexture, loadScan, mapTilesets } from './splat-tiles.js';
+import { t } from './i18n.js';
 
 const D2R = Math.PI / 180;
 const store = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -30,21 +31,21 @@ export async function initSimSplat(sim) {
   const label = document.createElement('label');
   label.htmlFor = 'lt-splat';
   label.className = 'absent';
-  const note = Object.assign(document.createElement('small'), { className: 'splat-note', textContent: ' (looking for a scan…)' });
-  label.append(cb, ' 3D photo scan', note);
+  const note = Object.assign(document.createElement('small'), { className: 'splat-note', textContent: ` (${t('looking for a scan…')})` });
+  label.append(cb, ` ${t('3D photo scan')}`, note);
   sim.layersEl.append(label);
   const disable = (why) => { cb.disabled = true; cb.checked = false; label.className = 'absent'; note.textContent = ` (${why})`; return null; };
 
-  if (!cesiumAtLeast(Cs?.VERSION, '1.135')) return disable(`needs CesiumJS 1.135 or newer, this is ${Cs?.VERSION ?? '?'}`);
+  if (!cesiumAtLeast(Cs?.VERSION, '1.135')) return disable(t('needs CesiumJS 1.135 or newer, this is {v}', { v: Cs?.VERSION ?? '?' }));
   const paintable = cesiumAtLeast(Cs.VERSION, '1.148');   // custom shaders on splat tilesets
 
   let mapper;
-  try { mapper = sim.mapper || siteMapper(m, siteId); } catch { return disable('No 3D scan at this site'); }
+  try { mapper = sim.mapper || siteMapper(m, siteId); } catch { return disable(t('No 3D scan at this site')); }
   const site = m.sites?.[siteId] || {};
   const corners = m.grid.corners_wgs84.map(([lo, la]) => mapper.toSite(la, lo));
   let entry = null;
   try { entry = scanNearSite(await listScenes(), corners); } catch (e) { console.warn('splat index', e); }
-  if (!entry) return disable('No 3D scan at this site');
+  if (!entry) return disable(t('No 3D scan at this site'));
 
   cb.disabled = false;
   label.className = '';
@@ -108,11 +109,11 @@ export async function initSimSplat(sim) {
   async function setOn(want) {
     st.on = want;
     if (want && !st.scan) {
-      note.textContent = ' (loading…)';
+      note.textContent = ` (${t('loading…')})`;
       try { await (st.loading ||= load()); note.textContent = ''; } catch (e) {
         st.loading = null; st.error = e.message || String(e);
         console.warn('splat', e);
-        note.textContent = ' (could not load the scan)';
+        note.textContent = ` (${t('could not load the scan')})`;
         cb.checked = false; st.on = false;
         return;
       }
@@ -144,7 +145,7 @@ export async function initSimSplat(sim) {
   }
   cb.addEventListener('change', () => { setOn(cb.checked); });
 
-  // The dose raster checkbox ("H*(10) rate", the panel's first) switches the paint on the splat too. The ground
+  // The dose raster checkbox ("H*(10) rate", #lt-dose) switches the paint on the splat too. The ground
   // drape (sim-layers.js) stays under the splat and is hidden where the splat is opaque.
   const doseCb = sim.layersEl.querySelector('#lt-dose') || sim.layersEl.querySelector('input[type=checkbox]:not(#lt-splat)');
   const syncPaint = () => { st.paint?.setPaint(!doseCb || doseCb.checked ? 0.85 : 0, 2.0); render(); };

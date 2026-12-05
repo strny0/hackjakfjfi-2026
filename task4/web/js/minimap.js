@@ -17,6 +17,7 @@ function crispText(weight, px) {
   return { font: `${weight} ${Math.round(px * r)}px system-ui, sans-serif`, outlineWidth: Math.round(3 * r), scale: 1 / r };
 }
 import { enuToLl } from './geo.js';
+import { t } from './i18n.js';
 
 const ALT_M = 120;          // camera height above the user
 const PITCH_DEG = -65;      // oblique top-down
@@ -369,7 +370,7 @@ export async function createMinimap(container, results, mapper, opts = {}) {
   // Tap (no drag) toggles full-screen. In pick mode a long press (HOLD_MS, ring under the finger) reports the
   // ground point, so a stray tap while handling the phone cannot set a landmark; a short tap shows a hint.
   const ring = Object.assign(document.createElement('div'), { className: 'pick-ring', hidden: true });
-  const hint = Object.assign(document.createElement('div'), { className: 'pick-hint', textContent: 'Hold to drop the point' });
+  const hint = Object.assign(document.createElement('div'), { className: 'pick-hint', textContent: t('Hold to drop the point') });
   container.append(ring, hint);
   let down = null, holdTimer = 0;
   const on = { signal: life.signal };

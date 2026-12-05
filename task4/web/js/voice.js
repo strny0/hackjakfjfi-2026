@@ -2,6 +2,8 @@
 // Hands-free for someone in gloves. Off by default. guidancePhrase / createVoiceGate are pure (node-tested);
 // createVoice is the speechSynthesis player.
 
+import { lang, t, tn } from './i18n.js';
+
 export const VOICE_LABEL = 'Voice guidance';
 export const VOICE_HINT = 'speaks distance and direction';
 const VOICE_KEY = 'hotspots.voice.v1';
@@ -10,13 +12,14 @@ export const loadVoicePref = () => { try { return globalThis.localStorage?.getIt
 export const saveVoicePref = (on) => { try { globalThis.localStorage?.setItem(VOICE_KEY, on ? '1' : '0'); } catch { /* storage off */ } };
 
 const SPOKEN_NUCLIDE = { 'Cs-137': 'caesium 137', 'Co-60': 'cobalt 60', 'Co-57': 'cobalt 57', 'Ir-192': 'iridium 192' };
+const spokenNuclide = (n) => (SPOKEN_NUCLIDE[n] ? t(SPOKEN_NUCLIDE[n]) : '');
 
 const dirWord = (relDeg) => {
-  const a = Math.abs(relDeg), side = relDeg > 0 ? 'right' : 'left';
-  if (a <= 15) return 'ahead';
-  if (a <= 45) return `slightly ${side}`;
-  if (a <= 135) return `turn ${side}`;
-  return 'behind you';
+  const a = Math.abs(relDeg), right = relDeg > 0;
+  if (a <= 15) return t('ahead');
+  if (a <= 45) return t(right ? 'slightly right' : 'slightly left');
+  if (a <= 135) return t(right ? 'turn right' : 'turn left');
+  return t('behind you');
 };
 
 /** Turn instruction from relativeDeg (> 0 = turn right). prev: the word last spoken; it is kept until the angle
@@ -29,7 +32,7 @@ export function spokenDirection(relDeg, prev) {
 const metresStep = (d) => (d < 10 ? 1 : d < 50 ? 5 : 10);
 const metresWord = (d) => {
   const m = Math.max(1, Math.round(d / metresStep(d)) * metresStep(d));
-  return `${m} ${m === 1 ? 'metre' : 'metres'}`;
+  return tn(m, '{n} metre', '{n} metres');
 };
 
 /** Distance rounded the way it is spoken: 1 m steps below 10 m, 5 m below 50 m, then 10 m. prev: kept until the
@@ -48,19 +51,19 @@ export function spokenMetres(d, prev) {
 export function guidancePhrase(g, cue, prev = {}) {
   if (!g?.target) return null;
   const id = g.target.id;
-  if (cue?.kind === 'dig') return { key: `dig:${id}`, text: `Dig here. Hotspot ${id}.` };
-  if (cue?.kind === 'controlled') return { key: `ctl:${id}`, text: 'Controlled area. Dig only with radiation protection supervision.' };
+  if (cue?.kind === 'dig') return { key: `dig:${id}`, text: t('Dig here. Hotspot {id}.', { id }) };
+  if (cue?.kind === 'controlled') return { key: `ctl:${id}`, text: t('Controlled area. Dig only with radiation protection supervision.') };
   if (cue?.kind === 'uncertain') {
-    return /^Position/.test(cue.title)
-      ? { key: `unc:${id}`, text: 'Position not certain enough to dig here. Add a landmark.' }
-      : { key: `unk:${id}`, text: 'Off-limits zone unknown. Check with radiation protection before digging.' };
+    return cue.title !== t('Off-limits zone unknown') // else the position cue (guidance.js digCue)
+      ? { key: `unc:${id}`, text: t('Position not certain enough to dig here. Add a landmark.') }
+      : { key: `unk:${id}`, text: t('Off-limits zone unknown. Check with radiation protection before digging.') };
   }
   const dist = spokenMetres(g.distanceM, prev.dist);
   if (!dist) return null;
   const dir = Number.isFinite(g.relativeDeg) ? spokenDirection(g.relativeDeg, prev.dir) : null;
   // Hotspot #1 style: H*(10) high but the spectrum does not back the nuclide tag, so do not name one.
-  const nuc = g.target.spectrum_consistent === false ? 'dose anomaly' : SPOKEN_NUCLIDE[g.target.nuclide] ?? '';
-  return { key: `go:${id}:${dir}:${dist}`, text: `Hotspot ${id}${nuc ? `, ${nuc}` : ''}, ${dist}${dir ? `, ${dir}` : ''}.`, dir, dist };
+  const nuc = g.target.spectrum_consistent === false ? t('dose anomaly') : spokenNuclide(g.target.nuclide);
+  return { key: `go:${id}:${dir}:${dist}`, text: `${t('Hotspot {id}', { id })}${nuc ? `, ${nuc}` : ''}, ${dist}${dir ? `, ${dir}` : ''}.`, dir, dist };
 }
 
 /** Rough speaking time of a phrase (ms) at rate ~1. */
@@ -101,7 +104,7 @@ export function createVoice() {
     const go = () => {
       try {
         const u = new SpeechSynthesisUtterance(text);
-        u.lang = 'en-GB';
+        u.lang = lang === 'cs' ? 'cs-CZ' : 'en-GB';
         u.rate = 1.05;
         synth.resume?.();
         synth.speak(u);
@@ -130,7 +133,7 @@ export function createVoice() {
       gate.reset();
       prev = {};
       globalThis.document?.addEventListener('pointerdown', unlock, { once: true, capture: true });
-      alert('Voice guidance on.');
+      alert(t('Voice guidance on.'));
     },
     stop() {
       active = false;

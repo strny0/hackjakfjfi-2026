@@ -560,12 +560,16 @@ function readout(ev) {
 // ------------------------------------------------------------------ AR table (WebXR immersive-ar)
 let xr = null;
 async function startAr() {
-  if (!navigator.xr || !(await navigator.xr.isSessionSupported('immersive-ar').catch(() => false))) {
-    alert('AR needs a phone/tablet with WebXR AR (Android Chrome, Quest browser).'); return;
-  }
-  const session = await navigator.xr.requestSession('immersive-ar', {
-    requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay', 'local-floor'], domOverlay: { root: document.body },
-  });
+  const noAr = 'AR needs a phone/tablet with WebXR AR (Android Chrome with ARCore, iPhone / iPad in the App Clip, Quest browser).';
+  if (!navigator.xr) { alert(noAr); return; }
+  // No isSessionSupported gate: the App Clip (Needle Go, xr-math.js chooseArMode) may answer it wrongly, and the
+  // request must stay inside the tap's user activation. A refused request says so instead.
+  let session;
+  try {
+    session = await navigator.xr.requestSession('immersive-ar', {
+      requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay', 'local-floor'], domOverlay: { root: document.body },
+    });
+  } catch (e) { alert(`${noAr}\n(${e?.message || e})`); return; }
   renderer.xr.setReferenceSpaceType('local');
   await renderer.xr.setSession(session);
   const viewer = await session.requestReferenceSpace('viewer');

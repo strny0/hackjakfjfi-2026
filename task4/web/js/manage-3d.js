@@ -6,6 +6,7 @@ import { createViewer, groundHeight } from './cesium-scene.js';
 import { doseColor, rangeForZoom, zoomForRange, toCesiumPitch, fromCesiumPitch } from './manage-core.js';
 import { SPOT_COLORS } from './manage-map.js';
 import { fmtValue } from './ui.js';
+import { t } from './i18n.js';
 
 const CESIUM_BASE = 'https://cdn.jsdelivr.net/npm/cesium@1.148.1/Build/Cesium/';
 let cesiumLoad = null;
@@ -20,7 +21,7 @@ function loadCesium() {
     const s = document.createElement('script');
     s.src = `${CESIUM_BASE}Cesium.js`;
     s.onload = () => resolve(globalThis.Cesium);
-    s.onerror = () => { cesiumLoad = null; reject(new Error('Cesium could not be loaded (offline or CDN blocked)')); };
+    s.onerror = () => { cesiumLoad = null; reject(new Error(t('Cesium could not be loaded (offline or CDN blocked)'))); };
     document.head.append(s);
   }));
 }
@@ -55,7 +56,7 @@ function diamondImage(color) {
  * view: flat-map view {lat, lon, zoom, bearing, pitch, heightPx}.
  */
 export async function open3d(container, { onPick = () => {}, onStatus = () => {} } = {}) {
-  onStatus('Loading 3D…');
+  onStatus(t('Loading 3D…'));
   const [Cs, cfg] = await Promise.all([loadCesium(), loadConfig()]);
   const noGoogle = new URLSearchParams(location.search).get('google') === '0'; // ?google=0: open data (tests, no tile quota)
   const viewer = await createViewer(container, { googleKey: noGoogle ? null : cfg?.googleMapsApiKey || null, ionToken: cfg?.cesiumIonToken || null });
@@ -107,7 +108,7 @@ export async function open3d(container, { onPick = () => {}, onStatus = () => {}
       spotById.clear();
       for (const p of spots || []) {
         const id = String(p.id), color = SPOT_COLORS[p.kind] || SPOT_COLORS.pit;
-        const text = `${p.label || { source: 'Source', pit: 'Pit', note: 'Note' }[p.kind] || 'Spot'}${Number.isFinite(p.uSv_h) ? ` · ${fmtValue(p.uSv_h)} µSv/h` : ''}`;
+        const text = `${p.label || { source: t('Source'), pit: t('Pit'), note: t('Note') }[p.kind] || t('Spot')}${Number.isFinite(p.uSv_h) ? ` · ${fmtValue(p.uSv_h)} µSv/h` : ''}`;
         const e = ds.entities.add({
           id: `spot:${id}`, position: Cs.Cartesian3.fromDegrees(p.lon, p.lat, ground + 1.5),
           billboard: { image: diamondImage(color), disableDepthTestDistance: Number.POSITIVE_INFINITY },

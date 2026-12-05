@@ -21,13 +21,14 @@ import { hotspotsFromGeojson } from './guidance.js';
 import { fmtDose } from './overlay-math.js';
 import { clipMap, doseShader, doseTexture, loadScan, mapTilesets } from './splat-tiles.js';
 import { backHref, parseAt, parsePlace, pickScenes, pickSiteId, placementFor, simBackHref } from './site3d-core.js';
+import { t, tn } from './i18n.js';
 
 const Cs = globalThis.Cesium;
 if (!Cs) throw new Error('CesiumJS did not load (offline or CDN blocked)');
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const on = (id) => document.getElementById(id)?.checked !== false;   // missing toggle (stale cached HTML) = on
-const say = (t) => { $('status').textContent = t; };
+const say = (text) => { $('status').textContent = text; };
 const D2R = Math.PI / 180;
 const store = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 
@@ -51,7 +52,7 @@ const cornersG = m.grid.corners_wgs84.map(([lo, la]) => llToEnu(la, lo, gridC));
 const wantedSite = params.get('site');
 const place = wantedSite && !m.sites?.[wantedSite] ? parsePlace(params.get('place')) : null;
 const siteId = place ? wantedSite : pickSiteId(m, wantedSite);
-const siteNote = wantedSite && !place && siteId !== wantedSite ? `Site "${wantedSite}" is not in these results, showing ${siteId}.` : '';
+const siteNote = wantedSite && !place && siteId !== wantedSite ? t('Site "{want}" is not in these results, showing {id}.', { want: wantedSite, id: siteId }) : '';
 const siteCentre = placementFor({ manifest: m, siteId, place });
 
 let sceneIds = (params.get('scenes') || params.get('scene') || '').split(',').filter(Boolean);
@@ -110,9 +111,9 @@ for (const id of sceneIds) {
     $('scenes').append(Object.assign(document.createElement('div'), { className: 'mut', textContent: `${id}: ${e.message || e}` }));
   }
 }
-if (!scenes.length) $('scenes').append(Object.assign(document.createElement('div'), { className: 'mut', textContent: 'No 3D scan of this site yet. Walk on site walks the map.' }));
+if (!scenes.length) $('scenes').append(Object.assign(document.createElement('div'), { className: 'mut', textContent: t('No 3D scan of this site yet. Walk on site walks the map.') }));
 // The site centre as a walkable spot without a splat: "Walk on site" when there is no scan.
-const siteSpot = { id: siteId, sc: { name: `site ${siteId}`, origin: { lat: placement.lat, lon: placement.lon } }, ground: 0, centre: Cs.Cartesian3.fromDegrees(placement.lon, placement.lat, 0) };
+const siteSpot = { id: siteId, sc: { name: t('site {id}', { id: siteId }), origin: { lat: placement.lat, lon: placement.lon } }, ground: 0, centre: Cs.Cartesian3.fromDegrees(placement.lon, placement.lat, 0) };
 // Zooming in this close to the site centre (or anywhere over the data area) walks the map there.
 const dataR = Math.max(45, ...m.grid.corners_wgs84.map(([lo, la]) => { const p = mapper.toEnu(la, lo); return Math.hypot(p.e, p.n); }));
 
@@ -150,7 +151,7 @@ async function settleHeights() {
     s.centre = Cs.Cartesian3.fromDegrees(o.lon, o.lat, s.ground);
   }
   painter.setPlacement(placement, scenes[0]?.ground || 0);
-  $('heightInfo').textContent = (scenes.length ? scenes : [siteSpot]).map((s) => `${s.sc.name}: ground ${s.ground.toFixed(1)} m${s.groundSrc ? ` (${s.groundSrc})` : ' (not sampled yet)'}`).join(' · ');
+  $('heightInfo').textContent = (scenes.length ? scenes : [siteSpot]).map((s) => `${t('{name}: ground {h} m', { name: s.sc.name, h: s.ground.toFixed(1) })}${s.groundSrc ? ` (${s.groundSrc})` : ` (${t('not sampled yet')})`}`).join(' · ');
   return missing;
 }
 async function settleUntilKnown(tries = 30) {
@@ -195,8 +196,8 @@ function updateFade() {
     clipped = want;
   }
   const w = globalThis.__walk;   // declared further down (renders start while the module is still loading)
-  if (w && (w.on || w.flying)) { $('mode').textContent = `🚶 walking · ${w.scene.sc.name}`; return; }
-  $('mode').textContent = fadeBest > 0.95 ? `3D scene · ${best.sc.name}` : fadeBest > 0.01 ? `transition ${(fadeBest * 100).toFixed(0)} %` : 'map';
+  if (w && (w.on || w.flying)) { $('mode').textContent = `🚶 ${t('walking')} · ${w.scene.sc.name}`; return; }
+  $('mode').textContent = fadeBest > 0.95 ? `${t('3D scene')} · ${best.sc.name}` : fadeBest > 0.01 ? t('transition {p} %', { p: (fadeBest * 100).toFixed(0) }) : t('map');
 }
 viewer.scene.preRender.addEventListener(updateFade);
 
@@ -226,7 +227,7 @@ function flyToMap(duration = 2.5) {
 // Enter: "Walk" button, clicking a scene pin, or zooming below AUTO_WALK_H over a scene (auto-walk on).
 // Drag = look, WASD / arrows = move (Shift = run), wheel = step, Q/E = up/down, Esc = back up to the map.
 const EYE = 1.6, AUTO_WALK_H = 14, WALK_SPEED = 1.6, RUN = 3.5;
-const WALK_LABEL = '🚶 Walk on site';
+const WALK_LABEL = `🚶 ${t('Walk on site')}`;
 const walk = { on: false, scene: null, h: EYE, keys: new Set(), heading: 0, pitch: 0, flying: false, last: 0, drag: null };
 const ssc = viewer.scene.screenSpaceCameraController;
 globalThis.__walk = walk;
@@ -268,7 +269,7 @@ function enterWalk(s, { from = 'auto', at = null } = {}) {
     orientation: { heading, pitch: Cs.Math.toRadians(-6), roll: 0 },
     duration: from === 'at' ? 0 : from === 'auto' ? 2.2 : 3.2,
     easingFunction: Cs.EasingFunction.QUADRATIC_IN_OUT,
-    complete: () => { ssc.enableInputs = false; walk.flying = false; walk.on = true; walk.heading = heading; walk.pitch = Cs.Math.toRadians(-6); walk.last = performance.now(); $('walkBtn').textContent = '⬆ Leave walk mode (Esc)'; $('walkHelp').hidden = false; },
+    complete: () => { ssc.enableInputs = false; walk.flying = false; walk.on = true; walk.heading = heading; walk.pitch = Cs.Math.toRadians(-6); walk.last = performance.now(); $('walkBtn').textContent = `⬆ ${t('Leave walk mode (Esc)')}`; $('walkHelp').hidden = false; },
     cancel: () => { walk.flying = false; ssc.enableInputs = true; },
   });
 }
@@ -407,7 +408,9 @@ for (const h of [...hotspots].sort((a, b) => (b.peak_uSv_h ?? 0) - (a.peak_uSv_h
   b.onclick = () => viewer.camera.flyToBoundingSphere(new Cs.BoundingSphere(Cs.Cartesian3.fromDegrees(h.lon, h.lat, siteSpot.ground), 4), { offset: new Cs.HeadingPitchRange(Cs.Math.toRadians(200), Cs.Math.toRadians(-35), 18), duration: 2 });
   $('hotspots').append(b);
 }
-$('placeInfo').textContent = `data placed at ${placement.lat.toFixed(6)}, ${placement.lon.toFixed(6)}, ${placement.rot.toFixed(1)}° (${placement.from})${scenes.length ? '. Move it in the splat editor.' : ''}`;
+// placement.from stays English (sim-splat.js compares it); only the shown label is translated.
+const placeFrom = placement.from.startsWith('site ') ? t('site {id}', { id: placement.from.slice(5) }) : t(placement.from);
+$('placeInfo').textContent = `${t('data placed at {lat}, {lon}, {deg}° ({from})', { lat: placement.lat.toFixed(6), lon: placement.lon.toFixed(6), deg: placement.rot.toFixed(1), from: placeFrom })}${scenes.length ? t('. Move it in the splat editor.') : ''}`;
 // The splat editor and the AR table need a scan; they save placements for these results and this site.
 const editQ = scenes[0] ? new URLSearchParams({ scene: scenes[0].id, site: siteId, ...(params.get('results') ? { results: params.get('results') } : {}) }) : null;
 for (const id of ['arLink', 'editLink']) $(id).hidden = !editQ;
@@ -427,7 +430,7 @@ handler.setInputAction((ev) => {
   const pe = llToEnu(lat, lon, placement), th = placement.rot * D2R;
   const ge = pe.e * Math.cos(th) - pe.n * Math.sin(th), gn = pe.e * Math.sin(th) + pe.n * Math.cos(th);
   const v = doseAt(ge, gn);
-  $('readout').innerHTML = v == null ? `${lat.toFixed(6)}, ${lon.toFixed(6)} · outside survey` :
+  $('readout').innerHTML = v == null ? `${lat.toFixed(6)}, ${lon.toFixed(6)} · ${t('outside survey')}` :
     `<b>${fmtDose(v)}</b><br><span class="mut">${lat.toFixed(6)}, ${lon.toFixed(6)}</span>`;
 }, Cs.ScreenSpaceEventType.LEFT_CLICK);
 
@@ -452,8 +455,8 @@ for (const id of ['showMap', 'showSplat', 'showData']) if ($(id)) $(id).onchange
 $('panelToggle').onclick = () => $('panel').classList.toggle('collapsed');
 
 // ------------------------------------------------------------------ start
-say([`Site ${siteId}${m.name ? ` (${m.name})` : ''}`, siteNote, ...viewer.hsInfo.notes,
-  scenes.length ? `${scenes.length} 3D scan${scenes.length === 1 ? '' : 's'}` : 'No 3D scan of this site yet'].filter(Boolean).join(' · '));
+say([`${t('Site {id}', { id: siteId })}${m.name ? ` (${m.name})` : ''}`, siteNote, ...viewer.hsInfo.notes,
+  scenes.length ? tn(scenes.length, '{n} 3D scan', '{n} 3D scans') : t('No 3D scan of this site yet')].filter(Boolean).join(' · '));
 // Above the site (or the simulator's spot) at once: tiles stream there while the ground heights settle.
 { const t = atStart || placement; viewer.camera.setView({ destination: Cs.Cartesian3.fromDegrees(t.lon, t.lat, 700), orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 } }); }
 await settleHeights();

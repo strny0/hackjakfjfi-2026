@@ -1,6 +1,8 @@
 // Pure helpers for the AR ground overlay (overlay.js): dose colour ramp + alpha, dose-grid decoding, dig-pit
 // geometry and label text. No DOM / THREE, so node tests can import it.
 
+import { t } from './i18n.js';
+
 /** Dose ramp in sRGB over t = normalised log-dose (0 = legend min, 1 = legend max). Deep blue fades in
  *  from the background, turns mint, sun, ember, then a near-white core at the peak. Also used for the UI legend. */
 export const DOSE_RAMP = [
@@ -112,11 +114,11 @@ export const spectrumUnconfirmed = (hs) => hs?.spectrum_consistent === false;
 /** Display name of a hotspot: the pipeline's `label` when present, else the nuclide (old geojson), else
  *  `unknown`. A spectrum-unconfirmed hotspot gets a visible "⚠" and, unless the label already says so,
  *  "(not confirmed by spectrum)". */
-export function hotspotName(hs, unknown = 'unknown nuclide') {
+export function hotspotName(hs, unknown = t('unknown nuclide')) {
   const label = typeof hs?.label === 'string' ? hs.label.trim() : '';
   const base = label || (hs?.nuclide && hs.nuclide !== 'unknown' ? hs.nuclide : unknown);
   if (!spectrumUnconfirmed(hs)) return base;
-  return `⚠ ${base}${/not confirmed/i.test(base) ? '' : ' (not confirmed by spectrum)'}`;
+  return `⚠ ${base}${/not confirmed|nepotvrzen/i.test(base) ? '' : ` ${t('(not confirmed by spectrum)')}`}`;
 }
 
 /** Pit dimensions and label for one hotspot feature's properties. mapper: siteMapper (scale, markScale).

@@ -5,9 +5,10 @@
 // the survey-data frame (session.js, geo.js siteMapper), so map input goes back through toData.
 import { llToEnu, enuToLl, distanceM } from './geo.js';
 import { site3dHref, atParam } from './site3d-core.js';
+import { t } from './i18n.js';
 
 export const BUILTIN_ID = 'ntk';
-export const BUILTIN_NAME = 'NTK site';
+export const BUILTIN_NAME = t('NTK site');
 export const MAX_UPLOAD_BYTES = 300 * 1024 * 1024; // server limit (POST /api/sites)
 export const ADMIN_TOKEN_KEY = 'hotspots.siteAdminToken'; // sessionStorage only
 export const JOB_STATES = ['queued', 'running', 'done', 'failed'];
@@ -129,11 +130,11 @@ const NTK_FALLBACK = { lat: 50.1038874, lon: 14.3889236, rotation: -90.9 }; // c
 /** Where a new site can go. ntk: the built-in site's placement (and its landmarks); three: centred on the three
  *  points' centroid, not turned, the points kept as landmarks; own: the dataset's coordinates; custom: typed in. */
 export const PLACEMENT_PRESETS = [
-  { id: 'ntk', name: 'NTK (default)', hint: 'Where the built-in site is: the forecourt of the National Technical Library, Dejvice. Same placement and landmarks.' },
-  { id: 'stavarna', name: 'Dejvice: in front of Stavárna', hint: 'FSv ČVUT, Thákurova 7: 50.10412, 14.38811. Centre of the data there, not turned.', lat: 50.10412, lon: 14.38811 },
-  { id: 'three', name: 'Three points', hint: 'Centre of the data on the middle of the three points, not turned. The points are kept as landmarks on the map.', points: THREE_POINTS },
-  { id: 'own', name: 'The dataset\'s own coordinates', hint: 'Where the survey was measured (the hackathon data: Letná).' },
-  { id: 'custom', name: 'Custom', hint: 'Type the centre and rotation on the Placement step, or pick it on the map.' },
+  { id: 'ntk', name: t('NTK (default)'), hint: t('Where the built-in site is: the forecourt of the National Technical Library, Dejvice. Same placement and landmarks.') },
+  { id: 'stavarna', name: t('Dejvice: in front of Stavárna'), hint: t('FSv ČVUT, Thákurova 7: 50.10412, 14.38811. Centre of the data there, not turned.'), lat: 50.10412, lon: 14.38811 },
+  { id: 'three', name: t('Three points'), hint: t('Centre of the data on the middle of the three points, not turned. The points are kept as landmarks on the map.'), points: THREE_POINTS },
+  { id: 'own', name: t('The dataset\'s own coordinates'), hint: t('Where the survey was measured (the hackathon data: Letná).') },
+  { id: 'custom', name: t('Custom'), hint: t('Type the centre and rotation on the Placement step, or pick it on the map.') },
 ];
 
 /** Mean {lat, lon} of points. */
@@ -226,20 +227,20 @@ export function planReport(res) {
   const p = res?.plan && typeof res.plan === 'object' ? res.plan : res;
   const files = Array.isArray(p?.files) ? p.files.filter((f) => f && typeof f === 'object' && f.name) : [];
   if (!files.length) return null;
-  const kind = p.kind === 'results' ? 'Finished results' : p.kind === 'dataset' ? 'Survey data' : '';
-  const mode = p.mode === 'pipeline' ? 'pipeline run' : p.mode === 'convert' ? 'converted, no pipeline run' : '';
+  const kind = p.kind === 'results' ? t('Finished results') : p.kind === 'dataset' ? t('Survey data') : '';
+  const mode = p.mode === 'pipeline' ? t('pipeline run') : p.mode === 'convert' ? t('converted, no pipeline run') : '';
   return {
     kind: [kind, mode].filter(Boolean).join(': '), crs: p.crs ? String(p.crs) : '',
-    files: files.map((f) => ({ name: String(f.name), text: String(f.recognised || f.format || 'not recognised') })),
+    files: files.map((f) => ({ name: String(f.name), text: String(f.recognised || f.format || t('not recognised')) })),
   };
 }
 
 // ---------- New site wizard ----------
 export const WIZARD_STEPS = [
-  { id: 'data', title: 'Dataset' },
-  { id: 'name', title: 'Name' },
-  { id: 'place', title: 'Placement' },
-  { id: 'run', title: 'Run' },
+  { id: 'data', title: t('Dataset') },
+  { id: 'name', title: t('Name') },
+  { id: 'place', title: t('Placement') },
+  { id: 'run', title: t('Run') },
 ];
 
 const ext = (name) => (String(name).toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || '';
@@ -254,27 +255,27 @@ const UPLOAD_EXTS = ['zip', 'tif', 'tiff', 'csv', 'txt', ...RESULT_ONLY];
 export function checkDatasetFiles(files, kind = 'auto') {
   const fs = [...(files || [])];
   const no = (error, k = null, form = null) => ({ ok: false, kind: k, form, error });
-  if (!fs.length) return no(kind === 'results' ? 'Choose the results files (GeoJSON, KML / KMZ, GeoTIFF).' : 'Choose Dataset.zip, or the GeoTIFF and / or the CSV.');
+  if (!fs.length) return no(kind === 'results' ? t('Choose the results files (GeoJSON, KML / KMZ, GeoTIFF).') : t('Choose Dataset.zip, or the GeoTIFF and / or the CSV.'));
   const total = fs.reduce((a, f) => a + (f.size || 0), 0);
-  if (total > MAX_UPLOAD_BYTES) return no(`Too large: ${Math.round(total / 1048576)} MB (at most 300 MB).`);
+  if (total > MAX_UPLOAD_BYTES) return no(t('Too large: {n} MB (at most 300 MB).', { n: Math.round(total / 1048576) }));
   const by = (...xs) => fs.filter((f) => xs.includes(ext(f.name)));
   const zips = by('zip'), tifs = by('tif', 'tiff'), csvs = by('csv'), res = by(...RESULT_ONLY);
   const other = fs.find((f) => !UPLOAD_EXTS.includes(ext(f.name)));
-  if (other) return no(`Not a file this takes: ${other.name}. Use .zip, .tif, .csv, .geojson, .kml or .kmz.`);
+  if (other) return no(t('Not a file this takes: {name}. Use .zip, .tif, .csv, .geojson, .kml or .kmz.', { name: other.name }));
   if (zips.length) {
-    if (fs.length > 1) return no('Upload the zip on its own (it already holds the files).', null, 'zip');
+    if (fs.length > 1) return no(t('Upload the zip on its own (it already holds the files).'), null, 'zip');
     return { ok: true, kind: kind === 'results' ? 'results' : 'dataset', form: 'zip', error: null };
   }
   const k = kind !== 'auto' ? kind : res.length || (tifs.length > 1 && !csvs.length) ? 'results' : 'dataset';
   if (k === 'results') {
-    if (csvs.length) return no('A spectra CSV is survey data, not results: choose “Survey data”, or leave the CSV out.', 'results', 'files');
-    if (!res.length && !tifs.length) return no('No results file: GeoJSON, KML / KMZ or GeoTIFF.', 'results', 'files');
+    if (csvs.length) return no(t('A spectra CSV is survey data, not results: choose “Survey data”, or leave the CSV out.'), 'results', 'files');
+    if (!res.length && !tifs.length) return no(t('No results file: GeoJSON, KML / KMZ or GeoTIFF.'), 'results', 'files');
     return { ok: true, kind: 'results', form: 'files', error: null };
   }
-  if (res.length) return no(`${res[0].name} is a results file: choose “Finished results”.`, 'dataset');
-  if (tifs.length > 1) return no('Only one GeoTIFF with survey data (several rasters: choose “Finished results”).', 'dataset');
-  if (csvs.length > 1) return no('Only one CSV, please.', 'dataset');
-  if (!tifs.length && !csvs.length) return no('The GeoTIFF dose-rate map (.tif) or the spectra CSV (.csv) is missing.', 'dataset');
+  if (res.length) return no(t('{name} is a results file: choose “Finished results”.', { name: res[0].name }), 'dataset');
+  if (tifs.length > 1) return no(t('Only one GeoTIFF with survey data (several rasters: choose “Finished results”).'), 'dataset');
+  if (csvs.length > 1) return no(t('Only one CSV, please.'), 'dataset');
+  if (!tifs.length && !csvs.length) return no(t('The GeoTIFF dose-rate map (.tif) or the spectra CSV (.csv) is missing.'), 'dataset');
   return { ok: true, kind: 'dataset', form: tifs.length && csvs.length ? 'pair' : tifs.length ? 'tif' : 'csv', error: null };
 }
 
@@ -310,19 +311,19 @@ export function validateWizard(step, v) {
     if (!d.ok) errors.files = d.error;
   } else if (step === 'name') {
     const n = String(v.name || '').trim();
-    if (!n) errors.name = 'Give the site a name.';
-    else if (n.length > 60) errors.name = 'At most 60 characters.';
+    if (!n) errors.name = t('Give the site a name.');
+    else if (n.length > 60) errors.name = t('At most 60 characters.');
   } else if (step === 'place') {
     const blank = (x) => x === '' || x == null;
     if (!(blank(v.lat) && blank(v.lon))) {
-      if (!isLat(num(v.lat))) errors.lat = 'Latitude: a number from -90 to 90 (or leave both blank).';
-      if (!isLon(num(v.lon))) errors.lon = 'Longitude: a number from -180 to 180 (or leave both blank).';
+      if (!isLat(num(v.lat))) errors.lat = t('Latitude: a number from -90 to 90 (or leave both blank).');
+      if (!isLon(num(v.lon))) errors.lon = t('Longitude: a number from -180 to 180 (or leave both blank).');
     }
-    if (!blank(v.rotation) && !(Number.isFinite(num(v.rotation)) && Math.abs(num(v.rotation)) <= 360)) errors.rotation = 'Rotation: degrees, -360 to 360.';
-    if (parseCrs(v.crs) === null) errors.crs = 'Coordinate system: an EPSG code like 3045 or EPSG:5514 (or blank).';
-    if (parseNuclides(v.nuclides) === null) errors.nuclides = 'Nuclides like Cs-137, Co-60, Am-241, separated by commas.';
+    if (!blank(v.rotation) && !(Number.isFinite(num(v.rotation)) && Math.abs(num(v.rotation)) <= 360)) errors.rotation = t('Rotation: degrees, -360 to 360.');
+    if (parseCrs(v.crs) === null) errors.crs = t('Coordinate system: an EPSG code like 3045 or EPSG:5514 (or blank).');
+    if (parseNuclides(v.nuclides) === null) errors.nuclides = t('Nuclides like Cs-137, Co-60, Am-241, separated by commas.');
   } else if (step === 'run') {
-    if (!String(v.token || '').trim()) errors.token = 'The admin token is needed to start the pipeline.';
+    if (!String(v.token || '').trim()) errors.token = t('The admin token is needed to start the pipeline.');
   }
   return { ok: !Object.keys(errors).length, errors };
 }
@@ -353,9 +354,9 @@ export function wizardFields(v) {
 export function jobView(job) {
   const state = JOB_STATES.includes(job?.state) ? job.state : 'unknown';
   const label = {
-    queued: 'Queued: waiting for its turn (one site at a time)…', running: 'Processing: the hotspot pipeline or the conversion runs…',
-    done: 'Done: the site is ready.', failed: `Failed${job?.error ? `: ${job.error}` : '.'}`,
-  }[state] || 'Unknown state';
+    queued: t('Queued: waiting for its turn (one site at a time)…'), running: t('Processing: the hotspot pipeline or the conversion runs…'),
+    done: t('Done: the site is ready.'), failed: job?.error ? t('Failed: {err}', { err: job.error }) : t('Failed.'),
+  }[state] || t('Unknown state');
   return { state, label, finished: state === 'done' || state === 'failed', failed: state === 'failed', log: String(job?.log_tail || '') };
 }
 
@@ -439,4 +440,21 @@ export function framedMap(raw, getFrame) {
     setView(v) { const p = getFrame().toView(v.lat, v.lon); return raw.setView({ ...v, lat: p.lat, lon: p.lon }); },
   };
   return new Proxy(raw, { get: (t, k) => (k in over ? over[k] : t[k]) });
+}
+
+// ---------- export deliverables ----------
+/** The site's assignment deliverables as one zip (hotspots/deliverables.py): results/..., results/maps/..., README.txt. */
+export const deliverablesZipUrl = (site) => `/api/sites/${encodeURIComponent(site.id)}/deliverables.zip`;
+
+const fmtBytes = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} kB` : `${n} B`);
+
+/** GET /api/sites/{id}/deliverables body -> {files: [{path, level, text}], missing: [{path, level, text}], crs}. */
+export function deliverablesView(j) {
+  const rows = (a, text) => (Array.isArray(a) ? a.filter((x) => x && typeof x.path === 'string') : [])
+    .map((x) => ({ path: x.path, level: String(x.level || ''), text: text(x) }));
+  return {
+    files: rows(j?.files, (f) => `${f.what || ''}${Number.isFinite(f.bytes) ? ` (${fmtBytes(f.bytes)})` : ''}`),
+    missing: rows(j?.missing, (m) => String(m.reason || '')),
+    crs: String(j?.crs || ''),
+  };
 }

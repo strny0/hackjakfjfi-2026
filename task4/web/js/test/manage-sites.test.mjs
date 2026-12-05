@@ -4,6 +4,7 @@ import {
   BUILTIN_ID, shapeSites, siteOfSession, sessionsOfSite, siteStateText, siteArLink, checkDatasetFiles, parseCrs,
   parseNuclides, validateWizard, firstInvalidStep, wizardFields, jobView, siteViewLinks, siteViewReason, planReport, makeFrame, framedMap, manifestSite,
   siteShareUrl, PLACEMENT_PRESETS, presetPlacement, centroid, siteFootprint, inRing, siteAt, sitesBounds, sceneNear,
+  deliverablesZipUrl, deliverablesView,
 } from '../manage-sites.js';
 import { siteMapper } from '../geo.js';
 
@@ -320,4 +321,15 @@ test('planReport: what the server recognised per file', () => {
     files: [{ name: 'Hackathon_data.csv', text: 'survey CSV (X, Y, H10, 1024 spectrum channels)' }, { name: 'map.tif', text: 'GeoTIFF' }],
   });
   assert.equal(planReport({ ...p, kind: 'results', mode: 'convert' }).kind, 'Finished results: converted, no pipeline run', 'a top-level report');
+});
+
+test('deliverablesView: the export dialog lists the zip and what is missing', () => {
+  assert.equal(deliverablesZipUrl({ id: 'a b' }), '/api/sites/a%20b/deliverables.zip');
+  assert.deepEqual(deliverablesView(null), { files: [], missing: [], crs: '' });
+  const v = deliverablesView({ crs: 'EPSG:3045', files: [
+    { path: 'results/rough.png', level: 'L0', what: 'overview', bytes: 702270 }, { path: 'results/nuclides.md', level: 'L2', what: 'verdicts', bytes: 900 }, { level: 'L1' }],
+  missing: [{ path: 'results/tabletop.mp4', level: 'L4', reason: 'not recorded' }] });
+  assert.deepEqual(v.files.map((f) => f.text), ['overview (685.8 kB)'.replace('685.8 kB', '686 kB'), 'verdicts (900 B)']);
+  assert.deepEqual(v.missing, [{ path: 'results/tabletop.mp4', level: 'L4', text: 'not recorded' }]);
+  assert.equal(v.crs, 'EPSG:3045');
 });

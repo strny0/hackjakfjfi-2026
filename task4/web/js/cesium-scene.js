@@ -3,6 +3,7 @@
 
 import { rasterPlacement } from './geo.js';
 import { doseT, hotspotName, rampColor } from './overlay-math.js';
+import { t } from './i18n.js';
 
 const C = () => {
   const c = globalThis.Cesium;
@@ -37,9 +38,9 @@ async function openImagery(viewer, info) {
       url: CUZK_URL, minimumLevel: 7, maximumLevel: 20, rectangle: Cs.Rectangle.fromDegrees(12.0, 48.5, 18.9, 51.1),
       credit: new Cs.Credit('Ortofoto © ČÚZK', true),
     }))));
-    info.notes.push('Imagery: ČÚZK orthophoto');
+    info.notes.push(t('Imagery: ČÚZK orthophoto'));
   } else {
-    info.notes.push('Imagery: OpenStreetMap (ČÚZK unreachable)');
+    info.notes.push(t('Imagery: OpenStreetMap (ČÚZK unreachable)'));
   }
 }
 
@@ -57,17 +58,17 @@ async function useOpenData(viewer, info) {
       viewer.scene.primitives.add(await osm);
       await imagery;
       info.mode = 'ion';
-      info.notes.push('Terrain + OSM buildings: Cesium ion');
+      info.notes.push(t('Terrain + OSM buildings: Cesium ion'));
       return;
     } catch (e) {
       await imagery;
-      info.notes.push(`ion failed (${e.message || e}); flat terrain`);
+      info.notes.push(t('ion failed ({err}); flat terrain', { err: e.message || e }));
     }
   }
   await imagery;
   viewer.terrainProvider = new Cs.EllipsoidTerrainProvider();
   info.mode = 'open';
-  info.notes.push('Terrain: flat (ellipsoid), no 3D buildings');
+  info.notes.push(t('Terrain: flat (ellipsoid), no 3D buildings'));
 }
 
 /** createViewer(container, {googleKey, minimal, ionToken, msaa}) -> Promise<Cesium.Viewer>.
@@ -133,14 +134,14 @@ export async function createViewer(container, { googleKey = null, minimal = fals
           viewer.scene.primitives.remove(tileset);
           info.tileset = null;
           info.notes.length = 0;
-          info.notes.push(`Google tiles failed (${info.stats.lastErr.slice(0, 80)})`);
+          info.notes.push(t('Google tiles failed ({err})', { err: info.stats.lastErr.slice(0, 80) }));
           await useOpenData(viewer, info);
           info.onChange?.(info);
         }
       });
       return viewer;
     } catch (e) {
-      info.notes.push(`Google tiles failed (${e.message || e})`);
+      info.notes.push(t('Google tiles failed ({err})', { err: e.message || e }));
     }
   }
   await useOpenData(viewer, info);

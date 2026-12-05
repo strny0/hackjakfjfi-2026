@@ -3,6 +3,7 @@
 // session (Brave Android asks for motion sensors there and the prompt cannot be answered). Denied steps
 // show how to undo the denial on this platform; returning from the settings re-checks.
 import { el, haptic, icon } from './glass.js';
+import { t } from './i18n.js';
 
 const MOTION_OK_KEY = 'hotspots.motionOk'; // Safari cannot query the motion permission: remember a grant
 
@@ -25,36 +26,37 @@ export const STEPS = [
 
 /** How to undo a denied permission, for this platform: string[] of steps. */
 export function deniedHelp(id, p) {
-  const name = { location: 'Location', motion: 'Motion sensors', camera: 'Camera' }[id];
+  const name = t({ location: 'Location', motion: 'Motion sensors', camera: 'Camera' }[id]);
   if (p.ios) {
     const app = p.browser === 'Safari' ? 'Safari' : p.browser;
     if (id === 'motion') {
       return [
-        'iOS remembers "Cancel" until the browser is closed: swipe it away in the app switcher, open this page again and tap Allow.',
-        p.browser === 'Safari' ? 'Still blocked: Settings → Apps → Safari → Advanced → Website Data → remove this site, then reload.' : null,
+        t('iOS remembers "Cancel" until the browser is closed: swipe it away in the app switcher, open this page again and tap Allow.'),
+        p.browser === 'Safari' ? t('Still blocked: Settings → Apps → Safari → Advanced → Website Data → remove this site, then reload.') : null,
       ].filter(Boolean);
     }
     if (id === 'location') {
       return [
-        p.browser === 'Safari' ? 'Tap aA in the address bar → Website Settings → Location → Allow.' : null,
-        `Settings → Privacy & Security → Location Services: on, and ${p.browser === 'Safari' ? 'Safari Websites' : app} → While Using the App, Precise Location on.`,
-        'Then reload this page.',
+        p.browser === 'Safari' ? t('Tap aA in the address bar → Website Settings → Location → Allow.') : null,
+        t('Settings → Privacy & Security → Location Services: on, and {app} → While Using the App, Precise Location on.', { app: p.browser === 'Safari' ? t('Safari Websites') : app }),
+        t('Then reload this page.'),
       ].filter(Boolean);
     }
     return [
-      p.browser === 'Safari' ? 'Tap aA in the address bar → Website Settings → Camera → Allow.' : `Settings → Apps → ${app} → Camera: on.`,
-      'Then reload this page.',
+      p.browser === 'Safari' ? t('Tap aA in the address bar → Website Settings → Camera → Allow.') : t('Settings → Apps → {app} → Camera: on.', { app }),
+      t('Then reload this page.'),
     ];
   }
   const where = p.standalone
-    ? `Installed app: open ${p.browser} → ⋮ → Settings → Site settings → All sites → this site → ${name} → Allow.`
-    : `Tap the icon left of the address → Permissions (or Site settings) → ${name} → Allow.`;
+    ? t('Installed app: open {browser} → ⋮ → Settings → Site settings → All sites → this site → {name} → Allow.', { browser: p.browser, name })
+    : t('Tap the icon left of the address → Permissions (or Site settings) → {name} → Allow.', { name });
   const steps = [where];
-  if (p.brave && id === 'motion') steps.push('Or: Brave ⋮ → Settings → Site settings → Motion sensors → Allow.');
+  if (p.brave && id === 'motion') steps.push(t('Or: Brave ⋮ → Settings → Site settings → Motion sensors → Allow.'));
   if (p.android && id !== 'motion') {
-    steps.push(`Android Settings → Apps → ${p.browser} → Permissions → ${name} → Allow${id === 'location' ? ', "Use precise location" on, and Location itself on' : ''}.`);
+    steps.push(t(id === 'location' ? 'Android Settings → Apps → {browser} → Permissions → {name} → Allow, "Use precise location" on, and Location itself on.'
+      : 'Android Settings → Apps → {browser} → Permissions → {name} → Allow.', { browser: p.browser, name }));
   }
-  steps.push('Then come back here (it re-checks) or reload.');
+  steps.push(t('Then come back here (it re-checks) or reload.'));
   return steps;
 }
 
@@ -112,13 +114,13 @@ export function showPermissionGuide({ states, onStart, onCancel = () => {} }) {
   const st = Object.fromEntries(STEPS.map((s) => [s.id, states?.[s.id] ?? 'prompt']));
   const rows = new Map();
   const startBtn = el('button', { type: 'button', className: 'btn btn-primary' });
-  const cancel = el('button', { type: 'button', className: 'btn btn-quiet', textContent: 'Cancel' });
+  const cancel = el('button', { type: 'button', className: 'btn btn-quiet', textContent: t('Cancel') });
   const list = el('ol', { className: 'perm-steps' });
-  const box = el('div', { className: 'perm-guide glass', role: 'dialog', 'aria-label': 'Permissions for AR' },
-    el('h2', { textContent: 'Before AR starts' }),
-    el('p', { className: 'muted', textContent: 'Allow each one here. Answer every browser prompt: once AR starts, a new prompt can end up hidden behind the camera view.' }),
+  const box = el('div', { className: 'perm-guide glass', role: 'dialog', 'aria-label': t('Permissions for AR') },
+    el('h2', { textContent: t('Before AR starts') }),
+    el('p', { className: 'muted', textContent: t('Allow each one here. Answer every browser prompt: once AR starts, a new prompt can end up hidden behind the camera view.') }),
     list,
-    p.ios ? el('p', { className: 'muted', textContent: 'iPhone / iPad: AR uses the camera with GPS and the compass (no WebXR on iOS). Hold the phone upright.' }) : null,
+    p.ios ? el('p', { className: 'muted', textContent: t('iPhone / iPad: AR uses the camera with GPS and the compass (no WebXR on iOS). Hold the phone upright.') }) : null,
     el('div', { className: 'btn-row' }, cancel, startBtn));
   const back = el('div', { className: 'perm-backdrop' }, box);
 
@@ -127,31 +129,31 @@ export function showPermissionGuide({ states, onStart, onCancel = () => {} }) {
       const state = st[s.id];
       let row = rows.get(s.id);
       if (!row) {
-        row = { li: el('li'), btn: el('button', { type: 'button', className: 'btn', textContent: s.button }) };
+        row = { li: el('li'), btn: el('button', { type: 'button', className: 'btn', textContent: t(s.button) }) };
         row.btn.addEventListener('click', () => {
           haptic(8);
           row.btn.disabled = true;
-          row.btn.textContent = 'Waiting for your answer…';
+          row.btn.textContent = t('Waiting for your answer…');
           askPermission(s.id).then((r) => { st[s.id] = r; row.btn.disabled = false; render(); });
         });
         rows.set(s.id, row);
         list.append(row.li);
       }
       const mark = state === 'granted' ? '✓' : state === 'denied' ? '✕' : state === 'unsupported' ? '–' : String(STEPS.indexOf(s) + 1);
-      const status = state === 'granted' ? 'Allowed' : state === 'denied' ? 'Blocked' : state === 'unsupported' ? 'Not available on this device' : s.why;
-      row.btn.textContent = state === 'denied' ? 'Try again' : s.button;
+      const status = t(state === 'granted' ? 'Allowed' : state === 'denied' ? 'Blocked' : state === 'unsupported' ? 'Not available on this device' : s.why);
+      row.btn.textContent = t(state === 'denied' ? 'Try again' : s.button);
       row.li.className = `perm-step ${state}`;
       row.li.replaceChildren(
         el('span', { className: 'perm-mark', textContent: mark }),
         el('div', { className: 'perm-body' },
-          el('strong', { textContent: s.title }),
+          el('strong', { textContent: t(s.title) }),
           el('div', { className: 'muted', textContent: status }),
           state === 'denied' ? el('ul', { className: 'perm-help' }, ...deniedHelp(s.id, p).map((t) => el('li', { textContent: t }))) : null,
           state === 'prompt' || state === 'denied' ? row.btn : null));
     }
     const ready = allSettled(st);
     const next = STEPS.find((s) => st[s.id] === 'prompt');
-    startBtn.replaceChildren(icon('next'), document.createTextNode(ready ? 'Start AR' : 'Start AR anyway'));
+    startBtn.replaceChildren(icon('next'), document.createTextNode(t(ready ? 'Start AR' : 'Start AR anyway')));
     startBtn.classList.toggle('btn-primary', ready);
     if (next) rows.get(next.id).btn.classList.add('btn-primary');
     for (const s of STEPS) if (s !== next) rows.get(s.id)?.btn.classList.remove('btn-primary');

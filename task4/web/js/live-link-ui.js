@@ -4,6 +4,7 @@
 // the button, off hides it. ?live=1 / ?live=0 override on this phone. No token needed to append.
 
 import { el, haptic, section } from './glass.js';
+import { t } from './i18n.js';
 import { startLiveLink } from './recorder.js';
 
 /** 'start' | 'optin' | 'hide' from ?live= (param) and the server's liveLink setting (undefined: no server config). */
@@ -31,17 +32,17 @@ export function createLiveLinkUi({ rec, runName, params, addSection, toast = nul
   let live = null, liveText = '';
   const status = el('div', { className: 'skyline-status' });
   const liveBtn = el('button', { type: 'button', className: 'chip-btn' });
-  const flagBtn = el('button', { type: 'button', className: 'chip-btn', hidden: true }, 'Flag this moment');
+  const flagBtn = el('button', { type: 'button', className: 'chip-btn', hidden: true }, t('Flag this moment'));
   const render = () => {
-    liveBtn.textContent = live ? 'Stop live link' : 'Start live link';
+    liveBtn.textContent = live ? t('Stop live link') : t('Start live link');
     liveBtn.classList.toggle('chip-primary', !!live);
     flagBtn.hidden = !live;
-    status.textContent = live ? `Live: ${live.name} · ${liveText || 'connecting…'}` : 'Live link: stream this run to the developer while you test.';
+    status.textContent = live ? t('Live: {name} · {state}', { name: live.name, state: liveText || t('connecting…') }) : t('Live link: stream this run to the developer while you test.');
   };
   const startLive = () => {
     const name = liveStreamName(runName());
     // from: 0 sends the run so far too (start, device-tier, ... come before an auto start's config fetch).
-    live = start(rec, { name, from: 0, onState: (st) => { liveText = st.ok ? `${st.sent} events sent` : `retrying (${st.error})`; render(); } });
+    live = start(rec, { name, from: 0, onState: (st) => { liveText = st.ok ? t('{n} events sent', { n: st.sent }) : t('retrying ({err})', { err: st.error }); render(); } });
     rec.push({ k: 'event', name: 'live-start', stream: name });
     live.flush();
     render();
@@ -55,10 +56,10 @@ export function createLiveLinkUi({ rec, runName, params, addSection, toast = nul
     haptic(20);
     rec.push({ k: 'flag', wall: Date.now() });
     live?.flush();
-    if (toast) toast('Flagged: tell the developer what you saw');
-    else { liveText = 'flagged: tell the developer what you saw'; render(); }
+    if (toast) toast(t('Flagged: tell the developer what you saw'));
+    else { liveText = t('flagged: tell the developer what you saw'); render(); }
   });
-  const sec = section('Live link', status, el('div', { className: 'btn-row' }, liveBtn, flagBtn));
+  const sec = section(t('Live link'), status, el('div', { className: 'btn-row' }, liveBtn, flagBtn));
   addSection(sec);
   render();
   const apply = (mode) => {

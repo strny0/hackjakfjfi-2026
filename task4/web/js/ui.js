@@ -4,6 +4,7 @@ import { SOUND_HINT, SOUND_LABEL, createMapClicks, loadSoundPref, saveSoundPref 
 import { digCue, digSigmaEff, offLimitsAlarm, offLimitsNote, safetyLines } from './guidance.js';
 import { haptic } from './glass.js';
 import { VOICE_HINT, VOICE_LABEL, createVoice, loadVoicePref, saveVoicePref } from './voice.js';
+import { t } from './i18n.js';
 
 const h = (tag, attrs = {}, ...kids) => {
   const el = document.createElement(tag);
@@ -66,11 +67,11 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
   const gName = h('div', { class: 'guide-name' });
   const gRoute = h('div', { class: 'guide-name', hidden: true });
   const guide = h('div', { class: 'hud-guide', hidden: true }, arrow, h('div', {}, gDist, gName, gRoute));
-  const offInside = `Inside off-limits zone (≥ ${results.manifest.off_limits_uSv_h ?? '?'} µSv/h, site plan). Step back`;
+  const offInside = t('Inside off-limits zone (≥ {v} µSv/h, site plan). Step back', { v: results.manifest.off_limits_uSv_h ?? '?' });
   const offText = h('span', {}, offInside);
   const offl = h('div', { class: 'hud-offlimits', hidden: true }, offText);
   const safety = h('div', { class: 'hud-safety-lines' });
-  const safetyBox = h('details', { class: 'hud-safety' }, h('summary', {}, 'Before digging'), safety);
+  const safetyBox = h('details', { class: 'hud-safety' }, h('summary', {}, t('Before digging')), safety);
   safetyBox.hidden = noData;
 
   const toggle = (layer, absent) => {
@@ -92,12 +93,12 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
   // Phones (portrait or landscape): start collapsed so the camera view stays visible (an iPhone always lands in this camera-AR HUD).
   const narrow = typeof matchMedia === 'function' && matchMedia('(max-width: 600px), (orientation: landscape) and (max-height: 500px)').matches;
   const layersBox = h('details', { class: 'hud-layers', open: !narrow },
-    h('summary', {}, 'Layers'),
+    h('summary', {}, t('Layers')),
     main.map((l) => toggle(l, false)),
-    noData ? null : toggle({ id: 'hotspots', title: 'Hotspots', kind: 'points' }, false),
-    pegs ? toggle({ id: 'pegs', title: 'Stake-out pegs (posts on the off-limits line)', kind: 'pegs' }, false) : null,
-    route ? toggle({ id: 'route', title: 'Low-dose route (ALARA path to the target)', kind: 'route' }, false) : null,
-    absent.length ? h('div', { class: 'absent-head' }, 'Not detected') : null,
+    noData ? null : toggle({ id: 'hotspots', title: t('Hotspots'), kind: 'points' }, false),
+    pegs ? toggle({ id: 'pegs', title: t('Stake-out pegs (posts on the off-limits line)'), kind: 'pegs' }, false) : null,
+    route ? toggle({ id: 'route', title: t('Low-dose route (ALARA path to the target)'), kind: 'route' }, false) : null,
+    absent.length ? h('div', { class: 'absent-head' }, t('Not detected')) : null,
     absent.map((l) => toggle(l, true)));
 
   // Optional Geiger clicks synthesised from the MAPPED dose at the user's position (not a detector). Off by default.
@@ -107,7 +108,7 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
     saveSoundPref(sndCb.checked);
     if (sndCb.checked) snd.start(); else snd.stop(); // start() runs inside this tap: the autoplay policy allows it
   });
-  layersBox.append(h('label', { for: 'lt-sound' }, sndCb, ` ${SOUND_LABEL} (${SOUND_HINT})`));
+  layersBox.append(h('label', { for: 'lt-sound' }, sndCb, ` ${t(SOUND_LABEL)} (${t(SOUND_HINT)})`));
   if (sndCb.checked) snd.start();
   const voice = createVoice();
   if (voice.supported) {
@@ -116,7 +117,7 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
       saveVoicePref(vCb.checked);
       if (vCb.checked) voice.start(); else voice.stop(); // inside the tap: iOS speech needs a gesture
     });
-    layersBox.append(h('label', { for: 'lt-voice' }, vCb, ` ${VOICE_LABEL} (${VOICE_HINT})`));
+    layersBox.append(h('label', { for: 'lt-voice' }, vCb, ` ${t(VOICE_LABEL)} (${t(VOICE_HINT)})`));
     if (vCb.checked) voice.start();
   }
 
@@ -129,7 +130,7 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
   renderLegend();
 
   const panel = h('div', { class: 'hud-panel' }, layersBox, legend,
-    h('details', { class: 'hud-list', open: !narrow, hidden: noData }, h('summary', {}, 'Hotspots'), list),
+    h('details', { class: 'hud-list', open: !narrow, hidden: noData }, h('summary', {}, t('Hotspots')), list),
     safetyBox, controls);
   // Status above the guidance card in one column on phones (no overlap); display: contents on desktop.
   const hud = h('div', { class: 'hud' }, h('div', { class: 'hud-bottom' }, status, guide), panel, offl);
@@ -145,12 +146,12 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
     const lines = hs ? [
       `#${hs.id} · ${hotspotName(hs)}`,
       ...safetyLines(hs),
-      Number.isFinite(hs.depth_m) ? `Depth ≈ ${fmtLen(hs.depth_m)}` : 'Depth not estimated',
-      'sigmaM' in g ? (Number.isFinite(g.sigmaM) ? `Position at the dig spot ±${fmtLen(digSigmaEff(g.sigmaM, g.rmsM))} (2σ)` : 'Position at the dig spot: unknown') : null,
-      g.controlled ? 'Controlled area: dig only with RP supervision + dosimeter'
-        : g.controlled === null ? 'Off-limits zone unknown: check with RP before digging' : null,
+      Number.isFinite(hs.depth_m) ? t('Depth ≈ {d}', { d: fmtLen(hs.depth_m) }) : t('Depth not estimated'),
+      'sigmaM' in g ? (Number.isFinite(g.sigmaM) ? t('Position at the dig spot ±{d} (2σ)', { d: fmtLen(digSigmaEff(g.sigmaM, g.rmsM)) }) : t('Position at the dig spot: unknown')) : null,
+      g.controlled ? t('Controlled area: dig only with RP supervision + dosimeter')
+        : g.controlled === null ? t('Off-limits zone unknown: check with RP before digging') : null,
       offLimitsNote(Number(results.manifest.off_limits_uSv_h)),
-    ].filter(Boolean) : ['Pick a hotspot to see its dose budget and stop rule.'];
+    ].filter(Boolean) : [t('Pick a hotspot to see its dose budget and stop rule.')];
     const key = lines.join('\n');
     if (key === safetyKey) return;
     safetyKey = key;
@@ -160,7 +161,7 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
   safetyBox.addEventListener('toggle', () => { if (safetyBox.open) { safetyKey = ''; renderSafety(lastG); } });
   // Hotspot rows are kept and updated in place (keyed by id) so clicks are not lost to re-renders.
   const rows = new Map();
-  const emptyLi = h('li', { class: 'empty', hidden: true }, 'No hotspots above threshold');
+  const emptyLi = h('li', { class: 'empty', hidden: true }, t('No hotspots above threshold'));
   let listBusy = false; // pointer over / pressed on the list -> no reordering
   list.addEventListener('pointerenter', () => { listBusy = true; });
   list.addEventListener('pointerleave', () => { listBusy = false; });
@@ -176,9 +177,9 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
     /** notices: [{text, error}], each its own span (errors red, the rest amber); message/error: one plain line. */
     setStatus({ gpsAccuracyM, tracking, confidence, message, error, notices = [] } = {}) {
       const bits = [];
-      if (gpsAccuracyM != null) bits.push(h('span', {}, gpsAccuracyM > 0 ? `GPS ±${fmtValue(gpsAccuracyM)} m` : 'GPS exact'));
-      if (tracking) bits.push(h('span', {}, `Tracking: ${tracking}`));
-      if (confidence != null) bits.push(h('span', {}, `Confidence ${Math.round(confidence * 100)}%`));
+      if (gpsAccuracyM != null) bits.push(h('span', {}, gpsAccuracyM > 0 ? `GPS ±${fmtValue(gpsAccuracyM)} m` : t('GPS exact')));
+      if (tracking) bits.push(h('span', {}, t('Tracking: {v}', { v: tracking })));
+      if (confidence != null) bits.push(h('span', {}, t('Confidence {v}%', { v: Math.round(confidence * 100) })));
       for (const n of notices) bits.push(h('span', { class: n.error ? 'err' : 'warn' }, n.text));
       if (message) bits.push(h('span', { class: error ? 'err' : '' }, message));
       status.replaceChildren(...bits);
@@ -234,7 +235,7 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
       }
       const rot = `rotate(${Math.round(g.relativeDeg)}deg)`;
       if (rot !== shown.rot) arrow.style.transform = rot;
-      const dist = cue ? cue.title : g.arrived ? 'Arrived' : fmtDist(g.distanceM);
+      const dist = cue ? cue.title : g.arrived ? t('Arrived') : fmtDist(g.distanceM);
       if (dist !== shown.dist) gDist.textContent = dist;
       const name = g.target ? hotspotLabel({ ...g.target, distanceM: undefined }) : '';
       const ringM = digSigmaEff(g.sigmaM, g.rmsM); // above SIGMA_RING_MAX_M the ring is hidden: show it here
@@ -250,9 +251,9 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
     setOffLimits(on, bufferM = 0) {
       const was = offOn;
       offOn = !!on;
-      const text = on === 'buffer' ? `Within GPS ±${fmtLen(bufferM)} of the off-limits zone. Step back` : offInside;
+      const text = on === 'buffer' ? t('Within GPS ±{d} of the off-limits zone. Step back', { d: fmtLen(bufferM) }) : offInside;
       if (offText.textContent !== text) offText.textContent = text;
-      if (alarm(on, performance.now())) { haptic([200, 100, 200]); voice.say(on === 'buffer' ? 'Near the off-limits zone. Step back.' : 'Off-limits zone. Step back.'); }
+      if (alarm(on, performance.now())) { haptic([200, 100, 200]); voice.say(t(on === 'buffer' ? 'Near the off-limits zone. Step back.' : 'Off-limits zone. Step back.')); }
       if (offOn !== was && lastG) api.setGuidance(lastG); // re-gate the cue now: never "Dig here" + "step back"
       syncOffl();
     },

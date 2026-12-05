@@ -11,6 +11,7 @@ import { createHud } from './ui.js';
 import { DRAG_DEG_PER_PX, GPS_SIGMA_M, WALK_KEYS, makeGpsSimulator, stepWalk } from './walker.js';
 import { atParam, parseAt, simBackHref, site3dHref, wheelPx, zoomPast } from './site3d-core.js';
 import { initSimSplat } from './sim-splat.js';
+import { t } from './i18n.js';
 
 const ORBIT_DPS = 6;     // tabletop auto-orbit
 const MIN_RANGE = 15, MAX_RANGE = 2000;   // tabletop orbit range (m)
@@ -30,7 +31,7 @@ export async function start({ results, siteId, googleKey = null, root = null, vi
 function fatal(root, err) {
   const box = document.createElement('div');
   box.className = 'fatal';
-  box.textContent = `Simulator failed: ${err?.message || err}`;
+  box.textContent = t('Simulator failed: {err}', { err: err?.message || err });
   root.append(box);
 }
 
@@ -56,7 +57,7 @@ export async function startSimulator(root, results, siteId, opts = {}) {
   let listDirty = true;
   const errors = [];
   const status = (extra = {}) => hud.setStatus(extra);
-  status({ message: 'Loading 3D scene…' });
+  status({ message: t('Loading 3D scene…') });
 
   try {
     const Cs = globalThis.Cesium;
@@ -175,7 +176,7 @@ export async function startSimulator(root, results, siteId, opts = {}) {
     info.onChange = flatGround;
     let startLl = enuToLl(s.e, s.n, mapper.origin);
     if (info.mode !== 'open') {
-      status({ message: 'Sampling ground height…' });
+      status({ message: t('Sampling ground height…') });
       // The layers' ground lattice covers the grid and its surroundings; a point off it is picked on its own.
       await withTimeout(layers.ready, 20000).catch(() => null);
       // No ?at=: the fixed start south of the grid can be inside a building (ion OSM) or under a tree (Google).
@@ -190,7 +191,7 @@ export async function startSimulator(root, results, siteId, opts = {}) {
       const [g0, gc] = await Promise.all([lat0(s.e, s.n, startLl), lat0(0, 0, mapper.origin)]);
       if (info.mode === 'open') flatGround(); // fell back while sampling: tile heights are stale
       else {
-        if (Number.isFinite(g0)) s.groundM = s.groundTarget = g0; else errors.push('ground height unknown at start (using 0 m)');
+        if (Number.isFinite(g0)) s.groundM = s.groundTarget = g0; else errors.push(t('ground height unknown at start (using 0 m)'));
         s.centerGroundM = Number.isFinite(gc) ? gc : s.groundM;
       }
     }
@@ -295,7 +296,7 @@ export async function startSimulator(root, results, siteId, opts = {}) {
       if (!tabletop) viewer.camera.lookAtTransform(Cs.Matrix4.IDENTITY);
       else { orbit.headingDeg = s.headingDeg; orbitC.e = centre.e; orbitC.n = centre.n; }
       scene.requestRender();
-      ttBtn.textContent = tabletop ? 'First-person view (T)' : 'Tabletop view (T)';
+      ttBtn.textContent = tabletop ? t('First-person view (T)') : t('Tabletop view (T)');
       statusDirty = true;
     }
 
@@ -304,14 +305,14 @@ export async function startSimulator(root, results, siteId, opts = {}) {
     noiseCb.addEventListener('change', () => { noiseOn = noiseCb.checked; statusDirty = true; });
     const noiseLbl = document.createElement('label');
     noiseLbl.htmlFor = 'sim-noise';
-    noiseLbl.append(noiseCb, ` Simulated GPS noise (σ ${GPS_SIGMA_M} m)`);
-    const ttBtn = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Tabletop view (T)' });
+    noiseLbl.append(noiseCb, ` ${t('Simulated GPS noise (σ {m} m)', { m: GPS_SIGMA_M })}`);
+    const ttBtn = Object.assign(document.createElement('button'), { type: 'button', textContent: t('Tabletop view (T)') });
     ttBtn.addEventListener('click', () => { setTabletop(!tabletop); ttBtn.blur(); });
     // Walk in 3D: the same results and site on site3d.html (map -> photo scan), Back returns here.
     const zip = results.base?.protocol === 'zip:';
     const walk3d = Object.assign(document.createElement('button'), {
       type: 'button', disabled: zip,
-      textContent: zip ? 'Walk in 3D (needs results from a URL, not a zip)' : 'Walk in 3D',
+      textContent: zip ? t('Walk in 3D (needs results from a URL, not a zip)') : t('Walk in 3D'),
     });
     walk3d.addEventListener('click', () => {
       const resultsHref = results.base.href;
@@ -321,7 +322,7 @@ export async function startSimulator(root, results, siteId, opts = {}) {
     });
     const help = Object.assign(document.createElement('small'), {
       className: 'help',
-      textContent: 'W A S D walk · Shift ×3 · drag or arrow keys look · T tabletop · zoom in or out to switch · M / click minimap to enlarge',
+      textContent: t('W A S D walk · Shift ×3 · drag or arrow keys look · T tabletop · zoom in or out to switch · M / click minimap to enlarge'),
     });
     hud.controls.append(noiseLbl, ttBtn, walk3d, help);
 
@@ -412,7 +413,7 @@ export async function startSimulator(root, results, siteId, opts = {}) {
         hud.setOffLimits(Number.isFinite(offLevel) && offLimitsProximity(pose, offFeatures, offLevel, bufR), bufR);
         if (statusDirty) {
           const notes = [...info.notes, ...errors].join(' · ');
-          status({ gpsAccuracyM: pose.accuracyM, tracking: tabletop ? 'tabletop view' : 'simulated walk', message: notes, error: errors.length > 0 });
+          status({ gpsAccuracyM: pose.accuracyM, tracking: tabletop ? t('tabletop view') : t('simulated walk'), message: notes, error: errors.length > 0 });
           statusDirty = false;
         }
       }
@@ -490,7 +491,7 @@ export async function startSimulator(root, results, siteId, opts = {}) {
     return api;
   } catch (e) {
     console.error(e);
-    status({ message: `Simulator failed: ${e?.message || e}`, error: true });
+    status({ message: t('Simulator failed: {err}', { err: e?.message || e }), error: true });
     throw e;
   }
 }

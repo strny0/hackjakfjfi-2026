@@ -6,6 +6,7 @@
 // MapLibre. Coordinates are the session's survey-data lat/lon.
 import { doseColorExpr, DEFAULT_DOMAIN } from './manage-core.js';
 import { fmtValue } from './ui.js';
+import { t } from './i18n.js';
 
 const ML_URL = 'https://cdn.jsdelivr.net/npm/maplibre-gl@6.21.0/dist/maplibre-gl.mjs';
 let mlLoad = null;
@@ -228,9 +229,9 @@ export async function createFlatMap(container, handlers = {}) {
       if (!m) { m = spotMarker(p); markers.set(id, m); }
       m.el.dataset.id = id;
       m.el.style.setProperty('--c', SPOT_COLORS[p.kind] || SPOT_COLORS.pit);
-      const text = p.label || { source: 'Source', pit: 'Pit', note: 'Note' }[p.kind] || 'Spot';
+      const text = p.label || { source: t('Source'), pit: t('Pit'), note: t('Note') }[p.kind] || t('Spot');
       m.el.lastChild.textContent = Number.isFinite(p.uSv_h) ? `${text} · ${fmtValue(p.uSv_h)}` : text;
-      m.el.setAttribute('aria-label', `Spot ${text}`);
+      m.el.setAttribute('aria-label', t('Spot {name}', { name: text }));
       m.el.classList.toggle('sel', id === selected);
       m.marker.setLngLat([p.lon, p.lat]);
       m.marker.setDraggable(editable && mode === 'select');
@@ -299,7 +300,7 @@ export async function createFlatMap(container, handlers = {}) {
       el.type = 'button';
       el.className = `site-mk${s.on ? ' on' : ''}${s.pending ? ' pending' : ''}`;
       el.textContent = s.name;
-      el.title = s.pending ? 'Where the new site goes' : `Show ${s.name}`;
+      el.title = s.pending ? t('Where the new site goes') : t('Show {name}', { name: s.name });
       el.addEventListener('click', (e) => { e.stopPropagation(); markerClick = Date.now(); if (!s.pending) onSite?.(s.id); });
       const m = new ml.Marker({ element: el, anchor: 'bottom', offset: [0, -4] }).setLngLat([s.center.lon, s.center.lat]).addTo(map);
       m.on = s.on;
@@ -315,7 +316,7 @@ export async function createFlatMap(container, handlers = {}) {
       const el = document.createElement('div');
       el.className = 'lm-mk';
       el.innerHTML = '<i></i><span></span>';
-      el.lastChild.textContent = l.label || 'landmark';
+      el.lastChild.textContent = l.label || t('landmark');
       lmMarkers.push(new ml.Marker({ element: el, anchor: 'center' }).setLngLat([l.lon, l.lat]).addTo(map));
     }
   }

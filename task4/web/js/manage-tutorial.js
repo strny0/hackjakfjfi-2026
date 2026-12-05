@@ -1,22 +1,23 @@
 // Site management tutorial (manage.html "? Tutorial"): a few steps, each highlighting a part of the page (the first
 // visible element of its selector list; none: the card stands alone in the middle) with Back / Next / Skip.
-// Offered once on the first visit (localStorage). No dependencies; the step logic is DOM-free (node tests).
+// Offered once on the first visit (localStorage). Only i18n.js; the step logic is DOM-free (node tests).
+import { t } from './i18n.js';
 
 export const TUTORIAL_KEY = 'hotspots.manage.tutorialSeen';
 
 export const TUTORIAL_STEPS = [
-  { id: 'site', target: '[data-tut="sites"]', title: '1 · Pick a site',
-    text: 'A site is one dataset\'s results and where they are shown. “NTK site” is built in and always there; sites you upload appear below it. Click a site to centre the map on it.' },
-  { id: 'view', target: '[data-tut="site-view"], [data-tut="sites"]', title: '2 · View a site, then walk it in 3D',
-    text: '“View” opens the site in the simulator (a new tab): the hotspots and dose map as the phones show them. “Walk in 3D” flies to the site’s 3D scan and lets you walk it; its Back link returns here. Both work once the site is processed.' },
-  { id: 'session', target: '[data-tut="sessions"]', title: '3 · Open a session',
-    text: 'A session is a plan on the site: spots to dig, readings, the hotspot order. Click one to open it, or start a new one with “+ New session”. The site view row is the plain site without a plan.' },
-  { id: 'spots', target: '[data-tut="modebar"], [data-tut="import"], [data-tut="new-session"]', title: '4 · Add spots and readings',
-    text: 'In an open session, “Add spot” / “Add reading” at the top of the map place items with a click. “Import readings…” takes measured dose rates as CSV, GeoJSON, KML / KMZ points or a GeoTIFF; you can also drop the file on the map.' },
-  { id: 'share', target: '[data-tut="share"], [data-tut="sessions"]', title: '5 · Share the field link',
-    text: '“Share…” in a session gives the crew link (QR code for the phones) and the manager link. Phones opening it get the session\'s plan in AR and follow your edits live.' },
-  { id: 'new-site', target: '[data-tut="new-site"]', title: '6 · Create a new site',
-    text: '“+ New site” uploads survey data (Dataset.zip, or the GeoTIFF in Sv/h and / or the spectra CSV: the server runs the hotspot pipeline) or finished results (GeoJSON, KML / KMZ, GeoTIFF: shown as they are), and places the site on the map. When it is done, open it in AR or plan a session on it.' },
+  { id: 'site', target: '[data-tut="sites"]', title: t('1 · Pick a site'),
+    text: t('A site is one dataset\'s results and where they are shown. “NTK site” is built in and always there; sites you upload appear below it. Click a site to centre the map on it.') },
+  { id: 'view', target: '[data-tut="site-view"], [data-tut="sites"]', title: t('2 · View a site, then walk it in 3D'),
+    text: t('“View” opens the site in the simulator (a new tab): the hotspots and dose map as the phones show them. “Walk in 3D” flies to the site’s 3D scan and lets you walk it; its Back link returns here. Both work once the site is processed.') },
+  { id: 'session', target: '[data-tut="sessions"]', title: t('3 · Open a session'),
+    text: t('A session is a plan on the site: spots to dig, readings, the hotspot order. Click one to open it, or start a new one with “+ New session”. The site view row is the plain site without a plan.') },
+  { id: 'spots', target: '[data-tut="modebar"], [data-tut="import"], [data-tut="new-session"]', title: t('4 · Add spots and readings'),
+    text: t('In an open session, “Add spot” / “Add reading” at the top of the map place items with a click. “Import readings…” takes measured dose rates as CSV, GeoJSON, KML / KMZ points or a GeoTIFF; you can also drop the file on the map.') },
+  { id: 'share', target: '[data-tut="share"], [data-tut="sessions"]', title: t('5 · Share the field link'),
+    text: t('“Share…” in a session gives the crew link (QR code for the phones) and the manager link. Phones opening it get the session\'s plan in AR and follow your edits live.') },
+  { id: 'new-site', target: '[data-tut="new-site"]', title: t('6 · Create a new site'),
+    text: t('“+ New site” uploads survey data (Dataset.zip, or the GeoTIFF in Sv/h and / or the spectra CSV: the server runs the hotspot pipeline) or finished results (GeoJSON, KML / KMZ, GeoTIFF: shown as they are), and places the site on the map. When it is done, open it in AR or plan a session on it.') },
 ];
 
 /** Step state: {i, open}. action: 'start' | 'next' | 'back' | 'skip' | 'done'. Next on the last step closes. */
@@ -59,10 +60,10 @@ export function createTutorial({ steps = TUTORIAL_STEPS, onStep = () => {}, doc 
   card.setAttribute('aria-live', 'polite');
   const title = mk('h3', 'tut-title'), text = mk('p', 'tut-text'), count = mk('span', 'tut-count muted');
   const btn = (label, cls, action) => { const b = mk('button', cls, label); b.type = 'button'; b.addEventListener('click', () => go(action)); return b; };
-  const skip = btn('Skip', 'btn btn-s btn-quiet', 'skip'), back = btn('Back', 'btn btn-s', 'back'), next = btn('Next', 'btn btn-s btn-primary', 'next');
+  const skip = btn(t('Skip'), 'btn btn-s btn-quiet', 'skip'), back = btn(t('Back'), 'btn btn-s', 'back'), next = btn(t('Next'), 'btn btn-s btn-primary', 'next');
   const row = mk('div', 'tut-row');
   row.append(count, skip, back, next);
-  const tour = mk('a', 'tut-tour', 'App tour'); tour.href = './?tour=1'; tour.title = 'Replay the guided tour of the whole app'; tour.style.cssText = 'font-size:12.5px;color:var(--accent);align-self:flex-start;padding:6px 0';
+  const tour = mk('a', 'tut-tour', t('App tour')); tour.href = './?tour=1'; tour.title = t('Replay the guided tour of the whole app'); tour.style.cssText = 'font-size:12.5px;color:var(--accent);align-self:flex-start;padding:6px 0';
   card.append(title, text, row, tour);
 
   function place() {
@@ -90,7 +91,7 @@ export function createTutorial({ steps = TUTORIAL_STEPS, onStep = () => {}, doc 
     text.textContent = s.text;
     count.textContent = `${st.i + 1} / ${steps.length}`;
     back.disabled = st.i === 0;
-    next.textContent = st.i === steps.length - 1 ? 'Done' : 'Next';
+    next.textContent = st.i === steps.length - 1 ? t('Done') : t('Next');
     place();
     requestAnimationFrame(place); // after layout of the card's new text
     next.focus();

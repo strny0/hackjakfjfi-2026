@@ -4,6 +4,7 @@
 import { el, haptic, pressable, section } from './glass.js';
 import { fmtDist, fmtValue } from './ui.js';
 import { hotspotName } from './overlay-math.js';
+import { t } from './i18n.js';
 import {
   initState, reduce, progress, orderHotspots, buildStatus, HeartbeatQueue, deviceLabel, loadState, saveState, statusSender, siteToData,
   KIND_TEXT,
@@ -30,10 +31,10 @@ export function attachSession(o) {
   const noteOf = (id) => notes[id] || byId.get(id)?.note || '';
 
   // --- chip ---
-  const chipTitle = el('span', { className: 'sess-title', textContent: o.session.title || 'Session' });
+  const chipTitle = el('span', { className: 'sess-title', textContent: o.session.title || t('Session') });
   const chipProg = el('span', { className: 'sess-prog' });
   const chipDot = el('span', { className: 'sess-dot', 'aria-hidden': 'true' });
-  const chip = el('button', { type: 'button', className: 'sess-chip glass', 'aria-label': 'Session: tap for the list, hold to mark the current hotspot done' },
+  const chip = el('button', { type: 'button', className: 'sess-chip glass', 'aria-label': t('Session: tap for the list, hold to mark the current hotspot done') },
     chipDot, chipTitle, chipProg);
   pressable(chip, { onTap: () => o.openSheet(), onHold: () => act('done'), canHold: () => !!state.current });
   o.chipParent?.append(chip);
@@ -42,20 +43,20 @@ export function attachSession(o) {
   const bar = el('div', { className: 'sess-bar' }, el('span'));
   const curName = el('div', { className: 'sess-cur-name' });
   const curNote = el('div', { className: 'sess-note' });
-  const btnDone = el('button', { type: 'button', className: 'btn btn-primary', textContent: 'Done' });
-  const btnDig = el('button', { type: 'button', className: 'btn', textContent: 'Digging' });
-  const btnSkip = el('button', { type: 'button', className: 'btn btn-quiet', textContent: 'Skip' });
+  const btnDone = el('button', { type: 'button', className: 'btn btn-primary', textContent: t('Done') });
+  const btnDig = el('button', { type: 'button', className: 'btn', textContent: t('Digging') });
+  const btnSkip = el('button', { type: 'button', className: 'btn btn-quiet', textContent: t('Skip') });
   btnDone.addEventListener('click', () => act('done'));
   btnDig.addEventListener('click', () => act('dig'));
   btnSkip.addEventListener('click', () => act('skip'));
-  const val = el('input', { type: 'number', min: '0', step: 'any', inputMode: 'decimal', placeholder: 'µSv/h', className: 'sess-val', 'aria-label': 'Measured dose rate, µSv/h' });
-  const rnote = el('input', { type: 'text', maxLength: 200, placeholder: 'note (optional)', className: 'sess-rnote', 'aria-label': 'Reading note' });
-  const btnRead = el('button', { type: 'button', className: 'btn', textContent: 'Log reading' });
+  const val = el('input', { type: 'number', min: '0', step: 'any', inputMode: 'decimal', placeholder: 'µSv/h', className: 'sess-val', 'aria-label': t('Measured dose rate, µSv/h') });
+  const rnote = el('input', { type: 'text', maxLength: 200, placeholder: t('note (optional)'), className: 'sess-rnote', 'aria-label': t('Reading note') });
+  const btnRead = el('button', { type: 'button', className: 'btn', textContent: t('Log reading') });
   btnRead.addEventListener('click', logReading);
   val.addEventListener('keydown', (e) => { if (e.key === 'Enter') logReading(); });
   const list = el('ol', { className: 'list sess-list' });
   const sync = el('div', { className: 'sess-sync muted' });
-  o.addSection(section(`Session · ${o.session.title || 'Session'}`,
+  o.addSection(section(`${t('Session')} · ${o.session.title || t('Session')}`,
     bar, el('div', { className: 'sess-cur' }, curName, curNote),
     el('div', { className: 'btn-row' }, btnDone, btnDig, btnSkip),
     el('div', { className: 'row sess-read' }, val, rnote, btnRead),
@@ -63,11 +64,11 @@ export function attachSession(o) {
 
   function render() {
     const p = progress(state);
-    chipProg.textContent = `${p.done + p.skipped}/${p.total}${state.current ? ` · #${state.current}` : ' · all done'}`;
+    chipProg.textContent = `${p.done + p.skipped}/${p.total}${state.current ? ` · #${state.current}` : ` · ${t('all done')}`}`;
     bar.firstChild.style.width = `${p.total ? ((p.done + p.skipped) / p.total) * 100 : 0}%`;
     const cur = state.current;
     const curHs = cur && byId.get(cur);
-    curName.textContent = cur ? `Now: ${curHs?.custom ? curHs.label : `#${cur}`} · ${STATE_TEXT[state.hs[cur]]}` : 'All hotspots done or skipped';
+    curName.textContent = cur ? `${t('Now: {name}', { name: curHs?.custom ? curHs.label : `#${cur}` })} · ${t(STATE_TEXT[state.hs[cur]])}` : t('All hotspots done or skipped');
     curNote.textContent = cur ? noteOf(cur) : '';
     curNote.hidden = !curNote.textContent;
     btnDone.disabled = btnSkip.disabled = !cur;
@@ -77,10 +78,10 @@ export function attachSession(o) {
       const custom = hs?.custom;
       const li = el('li', { className: `${id === cur ? 'sel' : ''}${custom ? ' sess-custom' : ''}`, tabIndex: 0 },
         el('span', { className: custom ? `hs-num sess-kind k-${hs.kind}` : 'hs-num', textContent: custom ? '◆' : id }),
-        el('span', { className: 'li-main' }, hs ? (custom ? hs.label : hotspotName(hs, 'Unknown')) : 'not in results',
-          el('small', { textContent: !hs ? '' : custom ? ` · ${KIND_TEXT[hs.kind] || 'Spot'}${Number.isFinite(hs.peak_uSv_h) ? ` · ${fmtValue(hs.peak_uSv_h)} µSv/h` : ''}` : ` · ${fmtValue(hs.peak_uSv_h)} µSv/h` }),
+        el('span', { className: 'li-main' }, hs ? (custom ? hs.label : hotspotName(hs, t('Unknown'))) : t('not in results'),
+          el('small', { textContent: !hs ? '' : custom ? ` · ${t(KIND_TEXT[hs.kind] || 'Spot')}${Number.isFinite(hs.peak_uSv_h) ? ` · ${fmtValue(hs.peak_uSv_h)} µSv/h` : ''}` : ` · ${fmtValue(hs.peak_uSv_h)} µSv/h` }),
           noteOf(id) ? el('small', { className: 'sess-li-note', textContent: noteOf(id) }) : null),
-        el('span', { className: `sess-state s-${state.hs[id]}`, textContent: STATE_TEXT[state.hs[id]] }));
+        el('span', { className: `sess-state s-${state.hs[id]}`, textContent: t(STATE_TEXT[state.hs[id]]) }));
       const pick = () => (state.hs[id] === 'done' || state.hs[id] === 'skipped' ? act('reopen', id) : act('select', id));
       li.addEventListener('click', pick);
       li.addEventListener('keydown', (e) => { if (e.key === 'Enter') pick(); });
@@ -90,8 +91,8 @@ export function attachSession(o) {
   }
   function renderSync() {
     const n = queue.pending.length;
-    const ok = queue.lastOk ? `synced ${Math.max(0, Math.round((Date.now() - queue.lastOk) / 1000))} s ago` : 'not synced yet';
-    sync.textContent = `${device} · ${queue.failures ? `offline, ${n} queued` : n ? `${n} to send` : ok}`;
+    const ok = queue.lastOk ? t('synced {s} s ago', { s: Math.max(0, Math.round((Date.now() - queue.lastOk) / 1000)) }) : t('not synced yet');
+    sync.textContent = `${device} · ${queue.failures ? t('offline, {n} queued', { n }) : n ? t('{n} to send', { n }) : ok}`;
     chipDot.className = `sess-dot ${queue.failures ? 'off' : queue.lastOk ? 'on' : ''}`;
   }
 
@@ -102,7 +103,7 @@ export function attachSession(o) {
     state = next;
     saveState(storage, state);
     queue.push({ type, hotspot: id ?? undefined, ...(type === 'reading' ? { uSv_h: extra.uSv_h, note: extra.note } : {}) });
-    if (type === 'done' || type === 'skip') { haptic([10, 50, 10]); o.toast?.(`${byId.get(id)?.custom ? byId.get(id).label : `#${id}`} ${type === 'done' ? 'done' : 'skipped'}`); }
+    if (type === 'done' || type === 'skip') { haptic([10, 50, 10]); o.toast?.(t(type === 'done' ? '{name} done' : '{name} skipped', { name: byId.get(id)?.custom ? byId.get(id).label : `#${id}` })); }
     if (state.current !== prevCur && type !== 'select' && state.current) {
       const hs = byId.get(state.current);
       if (hs) o.selectTarget(hs);
@@ -114,12 +115,12 @@ export function attachSession(o) {
 
   function logReading() {
     const v = Number(val.value);
-    if (!(val.value !== '' && v >= 0 && Number.isFinite(v))) { o.toast?.('Enter the dose rate in µSv/h'); return; }
+    if (!(val.value !== '' && v >= 0 && Number.isFinite(v))) { o.toast?.(t('Enter the dose rate in µSv/h')); return; }
     const pose = o.getPose();
     const d = pose && siteToData(o.manifest, o.siteId, pose.lat, pose.lon);
     const where = pose ? { lat: pose.lat, lon: pose.lon, dlat: d.lat, dlon: d.lon } : {};
     if (act('reading', state.current, { uSv_h: v, note: rnote.value.trim(), t: Date.now(), ...where })) {
-      o.toast?.(`Logged ${fmtValue(v)} µSv/h${pose?.accuracyM ? ` (±${fmtDist(pose.accuracyM)})` : ''}`);
+      o.toast?.(`${t('Logged {v} µSv/h', { v: fmtValue(v) })}${pose?.accuracyM ? ` (±${fmtDist(pose.accuracyM)})` : ''}`);
       val.value = ''; rnote.value = '';
     }
   }
@@ -162,7 +163,7 @@ export function attachSession(o) {
     update(session, hotspots) {
       byId = new Map(hotspots.map((h) => [String(h.id), h]));
       notes = session.notes || {};
-      chipTitle.textContent = session.title || 'Session';
+      chipTitle.textContent = session.title || t('Session');
       const prevCur = state.current;
       state = initState(session, state);
       saveState(storage, state);
