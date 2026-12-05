@@ -11,6 +11,9 @@ import { createHud } from '../ui.js';
 import { DRAG_DEG_PER_PX, GPS_SIGMA_M, WALK_KEYS, makeGpsSimulator, stepWalk } from '../ar/walker.js';
 import { atParam, parseAt, simBackHref, site3dHref, wheelPx, zoomPast } from './site3d-core.js';
 import { initSimSplat } from './sim-splat.js';
+import { listScenes } from './splat-source.js';
+import { scanNearSite } from './site3d-core.js';
+import { siteTitle } from '../site-picker.js';
 import { t } from '../i18n/i18n.js';
 
 const ORBIT_DPS = 6;     // tabletop auto-orbit
@@ -46,7 +49,7 @@ export async function startSimulator(root, results, siteId, opts = {}) {
   app.append(viewEl, miniEl);
   root.append(app);
 
-  let layers = null, mini = null, target = null, hotspots = [];
+  let layers = null, mini = null, target = null, hotspots = [], places = null;
   let hud;
   try {
     hud = createHud(app, simLegendResults(results), {   // dose legend in the AR colours the ground shows
@@ -297,6 +300,8 @@ export async function startSimulator(root, results, siteId, opts = {}) {
       else { orbit.headingDeg = s.headingDeg; orbitC.e = centre.e; orbitC.n = centre.n; }
       scene.requestRender();
       ttBtn.textContent = tabletop ? t('First-person view (T)') : t('Tabletop view (T)');
+      if (places) places.hidden = !tabletop;
+      globalThis.simSplat?.setView?.(tabletop);   // the scan's haze: at eye level only
       statusDirty = true;
     }
 
@@ -325,6 +330,69 @@ export async function startSimulator(root, results, siteId, opts = {}) {
       textContent: t('W A S D walk · Shift ×3 · drag or arrow keys look · T tabletop · zoom in or out to switch · M / click minimap to enlarge'),
     });
     hud.controls.append(noiseLbl, ttBtn, walk3d, help);
+
+    // Tabletop bar (top centre, tabletop view only): one place to look at the results in 3D. The places of these
+    // results (where they were measured, and every site with a 3D photo scan, whose scan then fills the middle of
+    // the table), and the AR table (the same scan as a diorama on a real table) where this device has WebXR AR.
+    places = document.createElement('div');
+    places.className = 'tt-bar glass';
+    places.hidden = true;
+    const placeRow = Object.assign(document.createElement('div'), { className: 'tt-places' });
+    const ttHint = Object.assign(document.createElement('small'), { className: 'tt-hint',
+      textContent: t('Drag to turn · scroll or pinch to zoom · zoom in all the way to stand on the ground') });
+    const arTable = Object.assign(document.createElement('a'), { className: 'btn btn-s tt-ar', hidden: true, textContent: t('Put it on a real table (AR)') });
+    places.append(placeRow, ttHint, arTable);
+    // Phones: inside the HUD panel (the bottom of the screen has the status, guidance and minimap).
+    if (typeof matchMedia === 'function' && matchMedia('(max-width: 700px)').matches) { places.classList.add('tt-inline'); hud.controls.prepend(places); }
+    else app.append(places);
+    const goSite = (id) => {
+      const u = new URL(location.href);
+      u.searchParams.set('site', id); u.searchParams.delete('at'); u.searchParams.set('view', 'tabletop');
+      location.href = u.href;
+    };
+    (async () => {
+      const index = await listScenes().catch(() => []);
+      const scanAt = (id) => {
+        try {
+          const mp = siteMapper(m, id);
+          return scanNearSite(index, m.grid.corners_wgs84.map(([lo, la]) => mp.toSite(la, lo)));
+        } catch { return null; }
+      };
+      const seen = new Set(), opts = [];
+      const placeKey = (id) => { const x = m.sites?.[id] || {}; return JSON.stringify([x.lat, x.lon, x.rotation_deg, x.scale]); };
+      const add = (id, label) => {
+        if (!m.sites?.[id] && id !== siteId) return;
+        const k = placeKey(id);
+        if (seen.has(k) && id !== siteId) return;
+        seen.add(k);
+        opts.push({ id, label });
+      };
+      if (m.sites?.original) add('original', t('Where it was measured'));
+      for (const id of Object.keys(m.sites || {})) {
+        const sc = id === 'original' ? null : scanAt(id);
+        if (sc) add(id, t('{site} · with our 3D scan', { site: t(siteTitle(id) || m.sites[id].name || id) }));
+      }
+      if (!opts.some((o) => o.id === siteId)) {
+        const sc = scanAt(siteId);
+        opts.push({ id: siteId, label: sc ? t('{site} · with our 3D scan', { site: t(siteTitle(siteId) || m.sites?.[siteId]?.name || siteId) }) : t(siteTitle(siteId) || m.sites?.[siteId]?.name || siteId) });
+      }
+      for (const o of opts) {
+        const b = Object.assign(document.createElement('button'), { type: 'button', className: `btn btn-s${o.id === siteId ? ' on' : ''}`, textContent: o.label });
+        b.setAttribute('aria-pressed', String(o.id === siteId));
+        if (o.id !== siteId) b.addEventListener('click', () => goSite(o.id));
+        placeRow.append(b);
+      }
+      placeRow.hidden = opts.length < 2;
+      // AR table: needs a scan here and WebXR immersive-ar (Chrome on Android).
+      const here = scanAt(siteId);
+      const xrOk = here && navigator.xr?.isSessionSupported ? await navigator.xr.isSessionSupported('immersive-ar').catch(() => false) : false;
+      if (here && (xrOk || new URLSearchParams(location.search).get('xrsim') === '1')) {
+        const q = new URLSearchParams({ scene: here.id, site: siteId, ar: '1' });
+        if (!zip && results.base) q.set('results', new URL('./', results.base).href);
+        arTable.href = `splat.html?${q}`;
+        arTable.hidden = false;
+      }
+    })().catch((e) => console.warn('tabletop places', e));
 
     // Where the view is (walker, or the tabletop's orbit centre) as {lat, lon, headingDeg}: links and ?at=.
     function herePose() {
@@ -484,7 +552,7 @@ export async function startSimulator(root, results, siteId, opts = {}) {
     try { resultsBase = new URL('./', results.base).href; } catch { /* zip: */ }
     globalThis.hotspotsSim = {
       Cs, viewer, tiles: info.tileset || null, siteId, manifest: m, resultsBase, results, layers, mapper,
-      layersEl: app.querySelector('.hud-layers'), requestRender: () => viewer.scene.requestRender(),
+      layersEl: app.querySelector('.hud-layers'), requestRender: () => viewer.scene.requestRender(), isTabletop: () => tabletop,
     };
     initSimSplat(globalThis.hotspotsSim).catch((e) => console.warn('3D photo scan', e));
 

@@ -1074,4 +1074,11 @@ export const CS = {
   'Built-in site (FJFI statue)': 'Vestavěná lokalita (socha u FJFI)',
   "The forecourt of the National Technical Library, Dejvice, with the NTK site's placement and landmarks.": 'Předprostor Národní technické knihovny v Dejvicích, s umístěním a orientačními body lokality NTK.',
   'Language': 'Jazyk',
+  'Where it was measured': 'Kde se měřilo',
+  '{site} · with our 3D scan': '{site} · s naším 3D skenem',
+  'Drag to turn · scroll or pinch to zoom · zoom in all the way to stand on the ground': 'Tažením otáčíte · kolečkem nebo sevřením přibližujete · po úplném přiblížení stojíte na zemi',
+  'Put it on a real table (AR)': 'Položit na skutečný stůl (AR)',
+  'Tabletop 3D': 'Model na stole (3D)',
+  'The survey results as a 3D model over terrain and aerial imagery, where they were measured and on our 3D scan.': 'Výsledky průzkumu jako 3D model nad terénem a leteckým snímkem, na místě měření i na našem 3D skenu.',
+  'Tabletop 3D shows the results as a model on the table: where they were measured, or on our 3D photo scan with the dose painted on. Zoom in all the way to walk it; on Android you can put it on a real table in AR.': 'Model na stole ukazuje výsledky jako 3D model: na místě měření, nebo na našem 3D fotoskenu s vykreslenou dávkou. Po úplném přiblížení jím můžete projít; na Androidu ho můžete v AR položit na skutečný stůl.',
 };

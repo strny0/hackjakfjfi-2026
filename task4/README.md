@@ -180,7 +180,8 @@ The tabletop recording is `results/tabletop.mp4` (Level 4, 70 s, recorded from t
 
 The viewer is plain ES modules in `web/`. There is nothing to build. It loads three.js, JSZip and Cesium from the
 jsDelivr CDN, so the device needs internet access (ČÚZK and OpenStreetMap tiles are fetched too).
-The start screen opens AR on the default site, the FJFI statue (`?site=fjfi`; other cards: **Freeroam AR**, **Indoor test**; `?site=ntk` for NTK). The **Simulator**
+The start screen opens AR on the default site, the FJFI statue (`?site=fjfi`; other cards: **Freeroam AR**, **Indoor test**; `?site=ntk` for NTK). **Tabletop 3D**
+(the Level 4 view, see [L4](#l4-tabletop-3d)) opens the simulator's tabletop. The **Simulator**
 (desktop, walk with WASD, tabletop view with `T`) is `?mode=sim` or under **Developer options** (`?dev=1`).
 
 ### 1. Your own server (recommended for new results)
@@ -458,9 +459,20 @@ photopeak profile (`depth_m` with a 68 % interval); surface-like or extended sou
 
 ### L4. Tabletop 3D
 
-The **Simulator** mode shows the layers on a 3D globe over the ČÚZK orthophoto (Czechia) or OpenStreetMap, or over Google
-Photorealistic 3D Tiles if the server has a Google Maps API key (or you type one under **Developer options**, `?dev=1`). Press `T` (or **Tabletop view**) for
-the orbiting overview shown at the top. The recording is [`results/tabletop.mp4`](results/tabletop.mp4): dose map and isolines, then the Co-60 and Cs-137 maps, over Google Photorealistic 3D Tiles at the original position.
+One view for the tabletop: **Tabletop 3D** on the start page (`/web/?mode=sim&site=original&view=tabletop`). It opens
+the simulator's orbiting tabletop at the place the survey was measured: the layers on a 3D globe over Google
+Photorealistic 3D Tiles if the server has a Google Maps API key (or one typed under **Developer options**, `?dev=1`),
+else over the ČÚZK orthophoto (Czechia) or OpenStreetMap with terrain. The bar at the top:
+
+- **Where it was measured** / **NTK site · with our 3D scan**: the second place lays the same layers onto our
+  Gaussian-splat photo scan of the NTK forecourt (`splats/`), drawn in the same Cesium scene with the dose painted on
+  it. The scan layer is on wherever a site has a scan (`&splat=0` starts it off).
+- **Put it on a real table (AR)** (Chrome on Android, where the site has a scan): the same scan as a diorama on a real
+  table (`splat.html?ar=1`).
+- Drag to turn, scroll or pinch to zoom; zooming in all the way stands you on the ground (first person, `T` switches
+  back). **Walk in 3D** opens the scan walk-through (`site3d.html`).
+
+The recording is [`results/tabletop.mp4`](results/tabletop.mp4): dose map and isolines, then the Co-60 and Cs-137 maps, over Google Photorealistic 3D Tiles at the original position.
 
 ### L5. AR on the real site
 
