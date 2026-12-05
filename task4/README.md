@@ -146,7 +146,7 @@ The tabletop recording is `results/tabletop.mp4` (Level 4, 40 s, recorded from t
 
 The viewer is plain ES modules in `web/`. There is nothing to build. It loads three.js, JSZip and Cesium from the
 jsDelivr CDN, so the device needs internet access (ČÚZK and OpenStreetMap tiles are fetched too).
-The start screen opens AR on the NTK site (other cards: **Sandbox — free roam**, **Indoor test**). The **Simulator**
+The start screen opens AR on the NTK site (other cards: **Freeroam AR**, **Indoor test**). The **Simulator**
 (desktop, walk with WASD, tabletop view with `T`) is `?mode=sim` or under **Developer options** (`?dev=1`).
 
 ### 1. Your own server (recommended for new results)

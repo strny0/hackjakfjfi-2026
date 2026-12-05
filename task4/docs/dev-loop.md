@@ -13,7 +13,7 @@ The app is at `/web/`.
 
 ## Start screen
 
-- Three cards: **NTK site** (default), **Sandbox — free roam** (no data, drop test markers) and **Indoor test**
+- Three cards: **NTK site** (default), **Freeroam AR** (no data, drop test markers) and **Indoor test**
   (`room`, only if the manifest has it). `?site=<id>` and `?session=<id>` preselect.
 - `?dev=1` shows **Developer options**: mode (AR / Simulator), results URL or zip, a hand-typed Google key
   (stored in this browser; the server's key is never stored), and **Centre it on my GPS position**.

@@ -65,7 +65,7 @@ $('dev').hidden = !devOn;
 }
 const modeNow = () => document.querySelector('input[name=mode]:checked')?.value ?? 'ar';
 const START_TEXT = { ar: 'Start AR', sim: 'Start simulator', realmap: 'Open REALMAP' };
-const TITLES = { preset: PRESET_TITLE, none: 'Sandbox — free roam', room: 'Indoor test' };
+const TITLES = { preset: PRESET_TITLE, none: 'Freeroam AR', room: 'Indoor test' };
 
 /** What Start loads for the current pick: {siteId, res (results), session}. */
 function launchPlan() {
@@ -108,7 +108,7 @@ function fixGps() {
       gpsFix = f;
       for (const k of [GPS_SITE, HERE]) store(storageKey(k), null);
       gpsMsg = `GPS fix ±${Math.round(f.accuracyM)} m.`;
-    }, (e) => { gpsMsg = `Sandbox needs location: allow it and tap again (${e.message || e}).`; })
+    }, (e) => { gpsMsg = `Freeroam AR needs location: allow it and tap again (${e.message || e}).`; })
     .finally(() => { gpsFixing = null; drawNone(); syncSummary(); });
   drawNone(); syncSummary();
   return gpsFixing;
@@ -141,16 +141,15 @@ function pickCard({ ic, cls, title, meta, badge = null, on, onPick }) {
 function drawPick() {
   const m = results?.manifest;
   $('pick').hidden = pick.kind === 'session';
-  const size = Number(params.get('roomsize')) > 0 ? params.get('roomsize') : 3, ab = Number(params.get('roomab')) > 0 ? params.get('roomab') : 2;
   const none = pickCard({ ic: '⌖', cls: 'k-none', title: TITLES.none, on: pick.kind === 'none', onPick: () => choose({ kind: 'none' }),
-    meta: 'No data: AR at your GPS position. Drop test markers to see if they stay put.' });
+    meta: 'Enter AR mode and load site information later.' });
   noneExtra = none.querySelector('.pick-extra');
   $('pick-list').replaceChildren(
     pickCard({ ic: '◎', cls: 'k-preset', title: TITLES.preset, badge: 'default', on: pick.kind === 'preset', onPick: () => choose({ kind: 'preset' }),
-      meta: 'The hackathon hotspots and dose map, on site.' }),
+      meta: 'Dataset hotspots adapted to a location near where the hackathon takes place.' }),
     none,
     ...(!m || m.sites?.room ? [pickCard({ ic: '⌂', cls: 'k-room', title: TITLES.room, on: pick.kind === 'room', onPick: () => choose({ kind: 'room' }),
-      meta: `The NTK data shrunk to ${size} m, between two tape marks ${ab} m apart.` })] : []));
+      meta: 'Enter AR mode, calibrated to work indoors.' })] : []));
   $('pick-note').textContent = pickMsg;
   drawNone();
 }

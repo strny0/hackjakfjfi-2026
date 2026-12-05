@@ -1,4 +1,4 @@
-// Sandbox (start screen "Sandbox — free roam": no session, no data): test markers to check whether a measurement
+// Sandbox (start screen "Freeroam AR": no session, no data): test markers to check whether a measurement
 // placed in AR stays put. "Drop test marker" puts a fake reading (random 0.1–5 µSv/h, labelled TEST) on the
 // ground 2–4 m ahead of the user, slightly off the line of sight. Markers are fixed in the site's ENU frame, in
 // the overlay group like real session measurements: with good tracking and calibration they stay where they
@@ -117,7 +117,7 @@ export function markerEvent(m, pose, xr) {
  * markers in root (the overlay group, ENU frame). getPose() -> {e, n, headingDeg, accuracyM, ...} | null (the
  * HUD pose); getXrPose() -> {p, q, yaw} | null; rec: Recorder (a 'test-marker' event per drop); isShown(): whether
  * root is drawn yet (WebXR: after the first calibration). The panel stops updating once it leaves the page or on
- * dispose(). Only WebXR passes rec: camera-AR markers are not logged.
+ * dispose(). Both AR modes pass rec, so markers are logged (and streamed on the live link) in WebXR and camera AR.
  */
 export function createSandbox({ THREE, root, mount, getPose, getXrPose = () => null, rec = null, isShown = () => true }) {
   const markers = [];
