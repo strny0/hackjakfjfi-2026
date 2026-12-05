@@ -76,6 +76,23 @@ test('shapeSites: named placements of the built-in results are built-in sites of
   assert.ok(inRing(50.1028686, 14.4027801, f1));
 });
 
+test('shapeSites: built-in site at default_site fjfi, the NTK placement listed by its named alias', () => {
+  const ntk = { center_lat: 50.1038874, center_lon: 14.3889236, rotation_deg: -90.9 };
+  const m = { ...manifest, default_site: 'fjfi', sites: { ntk, ntk_site: { ...ntk, name: 'NTK site' }, fjfi: { center_lat: 50.10287, center_lon: 14.4029233, rotation_deg: 0 } } };
+  const s = shapeSites(null, m, '/results/');
+  assert.deepEqual(s.map((x) => x.id), [BUILTIN_ID, 'ntk_site']);
+  assert.deepEqual(s[0].center, { lat: 50.10287, lon: 14.4029233 }, 'the built-in card is at the default site');
+  assert.equal(s[0].startSite, 'fjfi');
+  assert.equal(s[1].name, 'NTK site');
+  assert.deepEqual(s[1].center, { lat: 50.1038874, lon: 14.3889236 });
+  assert.equal(new URL(siteArLink(s[1]), 'https://x/web/').searchParams.get('site'), 'ntk_site');
+  assert.equal(siteOfSession({ site: 'ntk_site' }, s), 'ntk_site');
+  const v0 = siteViewLinks(s[0], 'https://x/web/manage.html'), v1 = siteViewLinks(s[1], 'https://x/web/manage.html');
+  assert.equal(new URL(v0.view).searchParams.get('site'), 'fjfi', 'View of the built-in card: its default placement');
+  assert.equal(new URL(v1.view).searchParams.get('site'), 'ntk_site');
+  assert.equal(new URL(v0.walk, 'https://x/').searchParams.get('site'), 'fjfi');
+});
+
 test('siteOfSession / sessionsOfSite: uploaded id, else the built-in site', () => {
   const sites = shapeSites({ sites: [{ id: 'abc', state: 'done' }] }, manifest);
   const rows = [{ id: '1', site: 'ntk' }, { id: '2', site: 'abc' }, { id: '3', site: 'room' }, { id: '4' }, { id: '5', site: 'gone' }];

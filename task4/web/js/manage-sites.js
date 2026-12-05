@@ -60,7 +60,7 @@ export function shapeSites(api, manifest, builtinUrl = '../results/') {
   const placed = Object.keys(manifest?.sites || {}).filter((id) => id !== BUILTIN_ID && id !== manifest.default_site
     && typeof manifest.sites[id]?.name === 'string' && manifestSite(manifest, id)).map((id) => {
     const ms2 = manifestSite(manifest, id);
-    return { id, name: manifest.sites[id].name, builtin: true, placement: id, resultsUrl: builtinUrl,
+    return { id, name: t(manifest.sites[id].name), builtin: true, placement: id, resultsUrl: builtinUrl,
       center: ms2.center, rotationDeg: ms2.rotationDeg, created: null, state: 'done', ready: true, mine: false, shared: false };
   });
   const others = list.filter((s) => s !== b && !placed.some((p) => p.id === s.id)).map((s) => {
@@ -157,13 +157,14 @@ export function siteViewReason(site) {
 export function siteViewLinks(site, here, { at = null, splat = false } = {}) {
   const results = new URL(site.resultsUrl, here).href;
   const place = !site.builtin && site.center ? { center_lat: site.center.lat, center_lon: site.center.lon, rotation_deg: site.rotationDeg || 0 } : null;
-  const q = new URLSearchParams({ mode: 'sim', results, site: site.id });
+  const sid = site.startSite || site.id; // the built-in site names its default placement (startQuery)
+  const q = new URLSearchParams({ mode: 'sim', results, site: sid });
   const a = atParam(at);
   if (a) q.set('at', a);
   if (splat) q.set('splat', '1');
   return {
     view: new URL(`./?${q}`, here).href,
-    walk: new URL(site3dHref({ resultsHref: results, siteId: site.id, place, back: here, at }), here).href,
+    walk: new URL(site3dHref({ resultsHref: results, siteId: sid, place, back: here, at }), here).href,
   };
 }
 
