@@ -13,6 +13,23 @@ Date: 2026-12-05 · Builds on: `docs/specs/2026-12-04-hotspots-ar-design.md` (Ta
   walking path, visual landmark points), show a confidence indicator, recalibrate with one button.
 - **Test site:** configurable for the demo; default = pedestrian area in front of NTK (`ntk` site).
 
+## Inputs from earlier research (read 2026-12-05)
+
+- `knowledge-base/tema4_summary.md` (mentor interview): user = non-expert on site ("where it's red, dig
+  it out"); the open question is whether AR works in practice, and a properly tested negative result
+  counts; anchoring that stays put while walking is the key requirement; tablet preferred; NTK indoors
+  is fine for the model, outdoors is better for GPS.
+- `docs/report/task4.typ`: our edge is field work — a *measured* anchoring error with a method, from a
+  test with a non-expert, in Saturday daylight (sunset ≈ 16:00).
+- `docs/research/4/findings.md` §3 picked LocAR.js and rejected WebXR because iOS Safari has none. We
+  keep that reasoning: WebXR on Android, `ar-basic.js` (GPS + compass, same idea as LocAR) on the iPad.
+  Encoding advice kept: flat ground patches, "you are in the > 10 µSv/h zone", distance to the nearest
+  red edge.
+- `docs/research/4/variants.md` + `examples/prototype/t4_make_variants.py`: 6 synthetic datasets with
+  `truth.json` (Ir-192, Co-57, `high_dose` with a 100 µSv/h isoline, `north_up`, `edge_source`,
+  `weak_ir192`). Not generated on this machine yet (~170 MB, git-ignored). Use: run the pipeline on
+  them as hidden-dataset stand-ins, and use `high_dose` to check that the AR shows all three levels.
+
 ## State at the start (baseline on Windows)
 
 - Merged `origin/stepan-gsplat` (pipeline L0–L3, hotspots, server, simulator, camera AR, REALMAP) into a
@@ -88,11 +105,13 @@ the source (compass / walk / landmarks).
 
 - PWA: `manifest.webmanifest`, icons, a minimal service worker (cache the app shell only).
 - `docs/field-test.md`: checklist (charge, adb, open URL, calibrate, walk the A-B-C route, save log),
-  what to film for the Level 5 video.
+  what to film for the Level 5 video, the non-expert test protocol, and how the anchoring error is
+  measured (landmark residuals from the session log, before and after a 50 m walk).
 
 ### 5. If time allows
 
 - Fix the 3 failing pytest tests (Windows path, synth).
+- Generate the variants and run `hotspots run` on each; compare verdicts and isoline counts to `truth.json`.
 - README / AI_USE / `demo/` (Task 12), tabletop video (Task 13).
 
 ## Testing
