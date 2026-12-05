@@ -23,7 +23,8 @@ Handing the dig plan to an excavator crew (QR code, live ops view): `docs/handov
       Chrome on the phone, open the site, the start screen line `AR mode:` must read
       `WebXR AR (ARCore tracking)`. Otherwise see section 7.
 - [ ] Open https://kam-bagr.jastr.dev/ once on **mobile data** (Wi-Fi off) on every device. Confirm the
-      start screen loads, site list shows `ntk`, results load. This also warms the service worker cache.
+      start screen loads, site list shows `ntk`, results load. Then start AR once on the field site and
+      exit. This warms the offline cache (app, three.js, maps, hotspots), so AR still opens with no signal.
 - [ ] Install to the home screen (Chrome menu, Add to Home screen) on the S24.
 - [ ] Set the log token on each phone once: open the site with `?logtoken=<token>` appended (token from
       the repo-root `.env`, key `HOTSPOTS_LOG_TOKEN`; never paste it into notes, chat or this file).

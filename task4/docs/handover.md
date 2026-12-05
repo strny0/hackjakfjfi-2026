@@ -53,6 +53,9 @@ Without `?session=` the AR app behaves exactly as before.
 - **Events:** done, skip, reading and the others carry a client id, so the server ignores repeats.
 - **Offline:** events are queued in localStorage, then sent on the next heartbeat or when the browser
   reports `online`. The sheet shows `offline, N queued`.
+- **App offline:** the service worker keeps the app, the pinned three.js/JSZip and `/results/` from the
+  last visit (network first, cached copy after 4 s without an answer). Open AR once with signal before
+  going to the site. The Cesium desk map, Google tiles and the session API still need the network.
 - **Ops view:** updates over Server-Sent Events. If the stream breaks, the pill shows RECONNECTING
   and the view polls every 3 s until the stream comes back. Caddy streams `text/event-stream`
   unbuffered, so the deployed Caddyfile needs no change.
