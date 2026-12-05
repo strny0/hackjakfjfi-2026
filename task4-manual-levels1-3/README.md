@@ -4,9 +4,10 @@
 calculated in the cells: grid and counting statistics, the GeoTIFF on a map (L0), isolines and why they are not
 smoothed (L1), the summary spectrum and the nuclide verdict (L2), and the per-nuclide net count-rate maps (L3).
 
-The automatic pipeline in [`../task4/`](../task4/) (`python -m hotspots run`) implements the same method and
-produces the same results (identical verdicts, stripping ratios and map values; isoline polygons agree to
-sub-millimetre rounding), and adds hotspots, depth estimates, the off-limits uncertainty band and the AR viewer.
+**This notebook produces the graded deliverables** (`results/` below; `results/tabletop.mp4` is recorded by hand).
+The pipeline in [`../task4/`](../task4/) (`python -m hotspots run`) writes the data for the AR viewer in its own
+formats, with hotspots, depth estimates and the off-limits uncertainty band. It reaches the same nuclide verdicts,
+but its methods differ in detail, so its isolines and maps are close to the notebook's, not identical.
 
 ## Install and run
 
@@ -41,6 +42,7 @@ or `linear` interpolation for the isolines.
 | `maps/<nuclide>_cps.tif` | L3 | net count rate per point (cps), EPSG:3045, present nuclides |
 | `maps/<nuclide>_cps.geojson` | L3 | contours of the 3×3 mean at the Currie detection limit and every decade above, property `level_cps` |
 | `maps/nuclide_maps.png` | L3 | figure of the maps with contours |
+| `tabletop.mp4` | L4 | recording of the tabletop 3D demonstration, made by hand (not written by the notebook) |
 
 GeoJSON files are WGS 84 lon/lat (RFC 7946); GeoTIFFs are north-up EPSG:3045.
 
