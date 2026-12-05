@@ -137,7 +137,7 @@ and its GPS-error buffer. Field-test protocol: [task4/docs/field-test.md](../tas
   session id is a capability: whoever has it can read the session and post status. Only the creator's secret edit key
   can change or delete the session. Hand-over guide: [task4/docs/handover.md](../task4/docs/handover.md).
 - **Live link** (`web/js/live-link-ui.js`, `/api/live`): streams an AR run's sensor log to the server, so the team can
-  follow a field test as it happens. `HOTSPOTS_LIVE` sets it to `auto`, `optin` or `off`.
+  follow a field test as it happens. `HOTSPOTS_LIVE` sets it to `off` (default), `optin` or `auto`.
 - **Share chooser** (`web/open.html`, `web/js/open.js`, `open-core.js`): a scanned QR code opens a short preview with
   the choices AR on site, Tabletop and Cancel. A link carrying a site's share key also adds the device to the site's
   editors.

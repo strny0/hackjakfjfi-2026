@@ -100,7 +100,7 @@ Set them in the environment or in `task4/.env`. Never commit that file. Only the
 | `CESIUM_ION_TOKEN` | No Cesium world terrain or OSM buildings. |
 | `HOTSPOTS_ADMIN_TOKEN` | Creating and deleting uploaded sites answers 403. Listing and viewing still work. |
 | `HOTSPOTS_LOG_TOKEN` | With `--public-host` (a public server) the admin routes are closed: log upload and listing, the session list, live streams and stats. On a local server without `--public-host` they are open. |
-| `HOTSPOTS_LIVE` | Default `auto`: every AR run streams its GPS log to the server. The deployed unit and docker-compose set `optin` (the user starts the live link). `off` disables it. |
+| `HOTSPOTS_LIVE` | Default `off`: no live link. `optin`: an AR run streams its GPS log to the server only after the user starts the live link. `auto`: every AR run streams. |
 | `HOTSPOTS_UPLOAD_LIMIT_GB` | Default 10 GB. When an upload would go over the limit, the oldest uploaded sites are deleted first. |
 | `DISCORD_WEBHOOK` | Deploy script only: no deploy notification. |
 
