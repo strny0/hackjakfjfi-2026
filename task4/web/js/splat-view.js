@@ -16,6 +16,7 @@ import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { SparkRenderer, SplatMesh, SplatFileType } from '@sparkjsdev/spark';
 import { loadResults, resultsUrlFromLocation } from './data.js';
+import { sceneBase } from './splat-source.js';
 import { llToEnu, enuToLl } from './geo.js';
 import { DOSE_ALPHA_MAX, decodeDoseGrid, doseAlpha, doseT, makeDoseSampler, rampColor, rampCss, fmtDose } from './overlay-math.js';
 
@@ -28,7 +29,7 @@ const DEFAULT_SCENES = ['dlouhej-3-difix', 'dlouhej-3', 'ntk-walk-difix', 'ntk-w
 
 // ------------------------------------------------------------------ load scene + results
 const sceneId = params.get('scene') || DEFAULT_SCENES[0];
-const sceneUrl = new URL(sceneId.endsWith('.json') ? sceneId : `../realmap/${sceneId}/scene.json`, location.href).href;
+const sceneUrl = sceneId.endsWith('.json') ? new URL(sceneId, location.href).href : `${await sceneBase(sceneId)}scene.json`;
 const sc = await fetch(sceneUrl).then((r) => { if (!r.ok) throw new Error(`scene ${sceneUrl}: HTTP ${r.status}`); return r.json(); });
 if (sc.frame && sc.frame !== 'ENU') throw new Error(`scene frame ${sc.frame} not supported`);
 const results = await loadResults(resultsUrlFromLocation(location));
@@ -106,9 +107,39 @@ const route = sc.route || [[0, 0]];
 const cE = route.reduce((a, p) => a + p[0], 0) / route.length, cN = route.reduce((a, p) => a + p[1], 0) / route.length;
 pivot.position.set(-cE, -ground, cN);     // three coords of ENU (cE, cN, ground) are (cE, ground, -cN)
 // AR table: an opaque base plate under the round diorama, so the scan reads against the camera image.
-const disc = new THREE.Mesh(new THREE.CircleGeometry(1, 96), new THREE.MeshBasicMaterial({ color: 0x2b3138 }));
-disc.position.set(cE, cN, ground - 0.15); disc.visible = false; disc.renderOrder = -1;
+// AR table: the diorama follows the capture (a corridor of half-width w around the walked route), where the
+// splat is actually good, instead of a circle full of empty plate and streaks. A grid mask (0.25 m cells)
+// does the per-splat test; the same mask is the base plate's alpha.
+const CELL = 0.25;
+const corr = { w: 0, mask: null, x0: 0, y0: 0, nx: 0, ny: 0, size: 1 };
+const discMat = new THREE.MeshBasicMaterial({ color: 0x2b3138, alphaTest: 0.5, side: THREE.DoubleSide });
+const disc = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), discMat);
+disc.visible = false; disc.renderOrder = -1;
 world.add(disc);
+function buildCorridor(w) {
+  corr.w = w;
+  if (!w) { corr.mask = null; return; }
+  const xs = route.map((p) => p[0]), ys = route.map((p) => p[1]), m = w + 1;
+  corr.x0 = Math.min(...xs) - m; corr.y0 = Math.min(...ys) - m;
+  const W = Math.max(...xs) + m - corr.x0, H = Math.max(...ys) + m - corr.y0;
+  corr.nx = Math.ceil(W / CELL); corr.ny = Math.ceil(H / CELL); corr.size = Math.max(W, H);
+  const cv = Object.assign(document.createElement('canvas'), { width: corr.nx, height: corr.ny });
+  const g = cv.getContext('2d');
+  g.strokeStyle = '#fff'; g.lineWidth = (2 * w) / CELL; g.lineCap = g.lineJoin = 'round';
+  g.beginPath();
+  route.forEach(([e, n], i) => { const x = (e - corr.x0) / CELL, y = corr.ny - (n - corr.y0) / CELL; i ? g.lineTo(x, y) : g.moveTo(x, y); });
+  if (route.length === 1) g.lineTo((route[0][0] - corr.x0) / CELL + 0.01, corr.ny - (route[0][1] - corr.y0) / CELL);
+  g.stroke();
+  const d = g.getImageData(0, 0, corr.nx, corr.ny).data;
+  corr.mask = new Uint8Array(corr.nx * corr.ny);
+  for (let j = 0; j < corr.ny; j++) for (let i = 0; i < corr.nx; i++) corr.mask[(corr.ny - 1 - j) * corr.nx + i] = d[4 * (j * corr.nx + i) + 3] > 127 ? 1 : 0;  // row 0 = south
+  discMat.alphaMap?.dispose(); discMat.alphaMap = new THREE.CanvasTexture(cv); discMat.needsUpdate = true;
+  disc.scale.set(W, H, 1); disc.position.set(corr.x0 + W / 2, corr.y0 + H / 2, ground - 0.15);
+}
+function inCorridor(e, n) {
+  const i = Math.floor((e - corr.x0) / CELL), j = Math.floor((n - corr.y0) / CELL);
+  return i >= 0 && j >= 0 && i < corr.nx && j < corr.ny && corr.mask[j * corr.nx + i] === 1;
+}
 const ext = sc.bounds_enu ? Math.max(sc.bounds_enu.max[0] - sc.bounds_enu.min[0], sc.bounds_enu.max[1] - sc.bounds_enu.min[1]) : 60;
 
 const splat = new SplatMesh({
@@ -137,7 +168,7 @@ const lineObjs = [];
 function clipLines(r) {
   scene.updateMatrixWorld(true);
   const M = new THREE.Matrix4().copy(world.matrixWorld).invert().multiply(dataG.matrixWorld), a = new THREE.Vector3(), b = new THREE.Vector3();
-  const inside = (p) => (p.x - cE) ** 2 + (p.y - cN) ** 2 <= r * r;
+  const inside = (p) => inCorridor(p.x, p.y);
   for (const l of lineObjs) {
     const s = l.userData.src;
     let out = s;
@@ -151,6 +182,9 @@ function clipLines(r) {
     l.visible = out.length > 0;
     if (out.length) { l.geometry.dispose(); l.geometry = new LineSegmentsGeometry().setPositions(out); }
   }
+  // hotspot markers outside the scanned corridor would float in the air next to the diorama
+  const hp = new THREE.Vector3();
+  for (const h of hotspots) { hp.set(h.ge, h.gn, 0).applyMatrix4(M); h.g.visible = !(r > 0) || inCorridor(hp.x, hp.y); }
 }
 const segs = (pts) => pts.slice(1).flatMap((p, i) => [pts[i].e, pts[i].n, 0, p.e, p.n, 0]);
 
@@ -204,7 +238,7 @@ if (m.hotspots) {
     g.add(pole, arrow, ring, label);
     for (const o of [pole, arrow, ring, label]) o.renderOrder = 20;
     hsG.add(g);
-    hotspots.push({ ...pr, ge: p.e, gn: p.n, arrow, col });
+    hotspots.push({ ...pr, ge: p.e, gn: p.n, arrow, col, g });
   }
 }
 dataG.add(hsG);
@@ -274,7 +308,7 @@ for (const id of ['offE', 'offN']) $(id).onchange = () => {
 let paint = { id: doseL ? 'dose' : 'none', fn: doseL ? doseColour : null };
 const tint = { k: 0.85, h: 2.0, gain: 1.15, noHaze: true, crop: Number(params.get('crop') || 0), boost: Number(params.get('boost') || 1) };
 const AR_BOOSTS = [1, 2.5, 5];
-const AR_CROPS = [12, 20, 35];
+const AR_CROPS = [4, 7, 12];   // corridor half-width (m) around the walked route
 let base = null;     // original colours etc.
 for (const l of [{ id: 'none', title: 'Off (plain scene)' }, ...rasterLayers]) {
   const lab = document.createElement('label');
@@ -340,7 +374,7 @@ function runTint() {
   tintBusy = true;
   const t0 = performance.now();
   const { n, pos, col, fast, ps, haze, alpha } = base;
-  const noHaze = tint.noHaze, crop = tint.crop, cropTop = Math.max(6, crop * 0.5), boost = tint.boost;
+  const noHaze = tint.noHaze, crop = tint.crop, cropTop = 8, boost = tint.boost;
   // Opacity boost (AR): a' = 1 - (1 - a)^boost. Shrunk to table size, most splats are sub-pixel and the
   // renderer's anti-alias filter fades them, so the scan looks see-through over the camera image.
   const boostLut = new Uint8Array(256);
@@ -367,10 +401,7 @@ function runTint() {
     }
     if (fast) {
       let al = noHaze && haze[i] ? 0 : (boost > 1 ? boostLut[alpha[i]] : alpha[i]);
-      if (crop > 0) {                       // AR table: a round diorama around the capture, no sky / far background
-        const de = pos[3 * i] - cE, dn = pos[3 * i + 1] - cN;
-        if (de * de + dn * dn > crop * crop || pos[3 * i + 2] - ground > cropTop) al = 0;
-      }
+      if (crop > 0 && (!inCorridor(pos[3 * i], pos[3 * i + 1]) || pos[3 * i + 2] - ground > cropTop)) al = 0;   // AR diorama
       arr[4 * i] = ((al << 24) | (Math.round(b) << 16) | (Math.round(g) << 8) | Math.round(r)) >>> 0;
     } else {
       const sp = ps.getSplat(i);
@@ -438,7 +469,7 @@ function setMode(mo) {
 $('mOrbit').onclick = () => setMode('orbit');
 $('mWalk').onclick = () => setMode('walk');
 $('mAr').onclick = () => setMode('ar');
-if (tint.crop) { applyPlacement({ save: false }); disc.scale.setScalar(tint.crop); disc.visible = true; }   // ?crop= preview of the AR diorama
+if (tint.crop) { buildCorridor(tint.crop); applyPlacement({ save: false }); disc.visible = true; }   // ?crop= preview of the AR diorama
 if (params.get('ar') === '1') {            // from site3d: AR needs a tap (user gesture) to start
   const b = Object.assign(document.createElement('button'), { textContent: '📱 Start AR – put the scan on a table',
     style: 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:20;padding:14px 18px;font-size:16px;border-radius:12px;border:0;background:#0a84ff;color:#fff' });
@@ -515,15 +546,15 @@ async function startAr() {
   renderer.xr.setReferenceSpaceType('local');
   await renderer.xr.setSession(session);
   const viewer = await session.requestReferenceSpace('viewer');
-  tint.crop = tint.crop || 20; tint.boost = AR_BOOSTS[1]; scheduleTint(); clipLines(tint.crop);
-  disc.scale.setScalar(tint.crop); disc.visible = true;
-  xr = { session, src: await session.requestHitTestSource({ space: viewer }), placed: false, k: 0.9 / (2 * tint.crop) };   // ~90 cm across
-  $('arCrop').textContent = `⌀ ${2 * tint.crop} m`;
+  tint.crop = tint.crop || 12; tint.boost = AR_BOOSTS[1]; buildCorridor(tint.crop); scheduleTint(); clipLines(tint.crop);
+  disc.visible = true;
+  xr = { session, src: await session.requestHitTestSource({ space: viewer }), placed: false, k: 0.9 / corr.size };   // ~90 cm across
+  $('arCrop').textContent = `↔ ${2 * tint.crop} m`;
   scene.background = null;
   table.visible = false;
   $('panel').classList.add('collapsed'); $('arbar').style.display = 'flex'; $('hint').textContent = 'point at a table, tap Place here';
   session.addEventListener('end', () => {
-    xr = null; tint.crop = Number(params.get('crop') || 0); tint.boost = Number(params.get('boost') || 1); disc.visible = false; scheduleTint(); clipLines(tint.crop); scene.background = sky; table.visible = true; table.position.set(0, 0, 0); table.scale.setScalar(1);
+    xr = null; tint.crop = Number(params.get('crop') || 0); buildCorridor(tint.crop); tint.boost = Number(params.get('boost') || 1); disc.visible = false; scheduleTint(); clipLines(tint.crop); scene.background = sky; table.visible = true; table.position.set(0, 0, 0); table.scale.setScalar(1);
     reticle.visible = false; $('arbar').style.display = 'none'; setMode('orbit');
   });
 }
@@ -543,9 +574,9 @@ $('arSolid').onclick = () => {      // cycle opacity boost
 };
 $('arCrop').onclick = () => {        // cycle the diorama radius, keep its size on the table
   if (!xr) return;
-  const i = (AR_CROPS.indexOf(tint.crop) + 1) % AR_CROPS.length, k0 = xr.k * 2 * tint.crop;
-  tint.crop = AR_CROPS[i]; xr.k = k0 / (2 * tint.crop); table.scale.setScalar(xr.k); disc.scale.setScalar(tint.crop);
-  $('arCrop').textContent = `⌀ ${2 * tint.crop} m`; scheduleTint(); clipLines(tint.crop);
+  const i = (AR_CROPS.indexOf(tint.crop) + 1) % AR_CROPS.length, k0 = xr.k * corr.size;
+  tint.crop = AR_CROPS[i]; buildCorridor(tint.crop); xr.k = k0 / corr.size; table.scale.setScalar(xr.k);
+  $('arCrop').textContent = `↔ ${2 * tint.crop} m`; scheduleTint(); clipLines(tint.crop);
 };
 
 // ------------------------------------------------------------------ loop
