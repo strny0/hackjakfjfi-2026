@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createVoiceGate, guidancePhrase, spokenDirection, spokenMetres } from '../voice.js';
+import { createVoiceGate, guidancePhrase, speechMs, spokenDirection, spokenMetres } from '../voice.js';
 
 test('spokenDirection: ahead / slightly / turn / behind, positive = right', () => {
   assert.equal(spokenDirection(5), 'ahead');
@@ -28,12 +28,45 @@ test('guidancePhrase: nuclide spoken, unconfirmed spectrum not named, cues overr
   assert.equal(guidancePhrase(null, null), null);
 });
 
-test('voice gate: speaks on change only, 4 s apart, urgent cues skip the gap', () => {
-  const gate = createVoiceGate(4000);
+test('voice gate: speaks on change only, 4 s apart; urgent cues wait 1.5 s and may cut a direction phrase', () => {
+  const gate = createVoiceGate(4000, 1500);
   const p = (k) => ({ key: k, text: k });
   assert.equal(gate(p('go:2:ahead:10 metres'), 0), 'go:2:ahead:10 metres');
   assert.equal(gate(p('go:2:ahead:10 metres'), 100), null); // same phrase
   assert.equal(gate(p('go:2:ahead:9 metres'), 1000), null); // too soon
   assert.equal(gate(p('go:2:ahead:9 metres'), 4100), 'go:2:ahead:9 metres'); // pending phrase after the gap
-  assert.equal(gate(p('dig:2'), 4200), 'dig:2'); // urgent
+  assert.equal(gate(p('dig:2'), 4200), null); // urgent, but 1.5 s apart
+  assert.equal(gate({ key: 'dig:2', text: 'Dig here. Hotspot 2.' }, 5600), 'Dig here. Hotspot 2.'); // cuts the direction phrase
+  assert.equal(gate(p('ctl:2'), 7200), null); // never cuts another urgent phrase ("Dig here" ~ 1.7 s from 5.6 s)
+  assert.equal(gate(p('ctl:2'), 7400), 'ctl:2');
+});
+
+test('voice gate: an alert noted as urgent holds direction and cue phrases until it has been spoken', () => {
+  const gate = createVoiceGate(4000, 1500);
+  const alertText = 'Off-limits zone. Step back.';
+  gate.note(10000, alertText, true);
+  const done = 10000 + speechMs(alertText);
+  assert.equal(gate({ key: 'ctl:1', text: 'c' }, 11600), null); // past the 1.5 s gap but the alert is still talking
+  assert.equal(gate({ key: 'ctl:1', text: 'c' }, done + 1), 'c');
+  gate.reset();
+  assert.equal(gate({ key: 'ctl:1', text: 'c' }, done + 2), 'c'); // reset: the same phrase is spoken again
+});
+
+test('direction and distance words keep the last spoken word near a boundary (hysteresis)', () => {
+  assert.equal(spokenDirection(17, 'ahead'), 'ahead'); // 2° past 15°: keep
+  assert.equal(spokenDirection(21, 'ahead'), 'slightly right');
+  assert.equal(spokenDirection(17, 'behind you'), 'slightly right'); // prev is not a neighbour: no hold
+  assert.equal(spokenMetres(7.6, '7 metres'), '7 metres');
+  assert.equal(spokenMetres(7.9, '7 metres'), '8 metres');
+  assert.equal(spokenMetres(23, '20 metres'), '20 metres'); // 25 bucket starts at 22.5, h = 1.5 m
+  assert.equal(spokenMetres(24.5, '20 metres'), '25 metres');
+  assert.equal(spokenMetres(NaN), null);
+});
+
+test('guidancePhrase: no phrase without a distance, no direction word without a heading', () => {
+  const t = { id: 3, nuclide: 'Cs-137' };
+  assert.equal(guidancePhrase({ target: t, distanceM: NaN, relativeDeg: 0 }, null), null);
+  assert.equal(guidancePhrase({ target: t, distanceM: 4 }, null).text, 'Hotspot 3, caesium 137, 4 metres.');
+  const ph = guidancePhrase({ target: t, distanceM: 7.6, relativeDeg: 17 }, null, { dir: 'ahead', dist: '7 metres' });
+  assert.equal(ph.text, 'Hotspot 3, caesium 137, 7 metres, ahead.');
 });

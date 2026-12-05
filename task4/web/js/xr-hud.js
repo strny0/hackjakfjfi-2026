@@ -195,10 +195,10 @@ export function createXrHud(app, results, ui, opts) {
         controlled: g.controlled, inOffLimits: offOn }) : null;
       const kind = cue?.kind ?? null;
       if (kind !== cueKind) { cueKind = kind; syncOffl(); }
+      voice.update(g, cue, performance.now());
       if (!g) return;
       const hs = g.target;
       const dig = cue?.kind === 'dig';
-      voice.update(g, cue, performance.now());
       if (dig && !wasDig) haptic([20, 60, 20]);
       wasDig = dig;
       // Called every XR frame: touch the DOM only on change (each write re-rasterises the DOM overlay).
@@ -219,7 +219,7 @@ export function createXrHud(app, results, ui, opts) {
     setOffLimits(on) {
       const was = offOn;
       offOn = !!on;
-      if (alarm(offOn, performance.now())) { haptic([200, 100, 200]); voice.say('Entering the off-limits zone.'); }
+      if (alarm(offOn, performance.now())) { haptic([200, 100, 200]); voice.say('Off-limits zone. Step back.'); }
       if (offOn !== was && lastG) api.setGuidance(lastG); // re-gate the cue now: never "Dig here" + "step back"
       syncOffl();
     },

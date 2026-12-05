@@ -11,27 +11,41 @@ export const saveVoicePref = (on) => { try { globalThis.localStorage?.setItem(VO
 
 const SPOKEN_NUCLIDE = { 'Cs-137': 'caesium 137', 'Co-60': 'cobalt 60', 'Co-57': 'cobalt 57', 'Ir-192': 'iridium 192' };
 
-/** Turn instruction from relativeDeg (> 0 = turn right). */
-export function spokenDirection(relDeg) {
+const dirWord = (relDeg) => {
   const a = Math.abs(relDeg), side = relDeg > 0 ? 'right' : 'left';
   if (a <= 15) return 'ahead';
   if (a <= 45) return `slightly ${side}`;
   if (a <= 135) return `turn ${side}`;
   return 'behind you';
+};
+
+/** Turn instruction from relativeDeg (> 0 = turn right). prev: the word last spoken; it is kept until the angle
+ *  is 5° past the boundary, so compass noise at 15° / 45° / 135° does not re-trigger the phrase. */
+export function spokenDirection(relDeg, prev) {
+  const w = dirWord(relDeg);
+  return prev && prev !== w && (dirWord(relDeg - 5) === prev || dirWord(relDeg + 5) === prev) ? prev : w;
 }
 
-/** Distance rounded the way it is spoken: 1 m steps below 10 m, 5 m below 50 m, then 10 m. */
-export function spokenMetres(d) {
-  const step = d < 10 ? 1 : d < 50 ? 5 : 10;
-  const m = Math.max(1, Math.round(d / step) * step);
+const metresStep = (d) => (d < 10 ? 1 : d < 50 ? 5 : 10);
+const metresWord = (d) => {
+  const m = Math.max(1, Math.round(d / metresStep(d)) * metresStep(d));
   return `${m} ${m === 1 ? 'metre' : 'metres'}`;
+};
+
+/** Distance rounded the way it is spoken: 1 m steps below 10 m, 5 m below 50 m, then 10 m. prev: kept until the
+ *  distance is 30 % of a step past the bucket edge (GPS jitter). null for a missing distance. */
+export function spokenMetres(d, prev) {
+  if (!Number.isFinite(d)) return null;
+  const w = metresWord(d), h = 0.3 * metresStep(d);
+  return prev && prev !== w && (metresWord(Math.max(0, d - h)) === prev || metresWord(d + h) === prev) ? prev : w;
 }
 
 /**
- * {key, text} for a guidance state. key changes only when the spoken content would: a different target, cue,
- * direction word or distance bucket. g: guidance() result with target; cue: digCue() result or null.
+ * {key, text, dir, dist} for a guidance state, or null. key changes only when the spoken content would: a
+ * different target, cue, direction word or distance bucket. g: guidance() result with target; cue: digCue()
+ * result or null; prev: {dir, dist} last spoken (hysteresis).
  */
-export function guidancePhrase(g, cue) {
+export function guidancePhrase(g, cue, prev = {}) {
   if (!g?.target) return null;
   const id = g.target.id;
   if (cue?.kind === 'dig') return { key: `dig:${id}`, text: `Dig here. Hotspot ${id}.` };
@@ -41,52 +55,101 @@ export function guidancePhrase(g, cue) {
       ? { key: `unc:${id}`, text: 'Position not certain enough to dig here. Add a landmark.' }
       : { key: `unk:${id}`, text: 'Off-limits zone unknown. Check with radiation protection before digging.' };
   }
-  const dir = spokenDirection(g.relativeDeg ?? 0), dist = spokenMetres(g.distanceM);
+  const dist = spokenMetres(g.distanceM, prev.dist);
+  if (!dist) return null;
+  const dir = Number.isFinite(g.relativeDeg) ? spokenDirection(g.relativeDeg, prev.dir) : null;
   // Hotspot #1 style: H*(10) high but the spectrum does not back the nuclide tag, so do not name one.
   const nuc = g.target.spectrum_consistent === false ? 'dose anomaly' : SPOKEN_NUCLIDE[g.target.nuclide] ?? '';
-  return { key: `go:${id}:${dir}:${dist}`, text: `Hotspot ${id}${nuc ? `, ${nuc}` : ''}, ${dist}, ${dir}.` };
+  return { key: `go:${id}:${dir}:${dist}`, text: `Hotspot ${id}${nuc ? `, ${nuc}` : ''}, ${dist}${dir ? `, ${dir}` : ''}.`, dir, dist };
 }
+
+/** Rough speaking time of a phrase (ms) at rate ~1. */
+export const speechMs = (text) => 400 + 65 * text.length;
 
 /**
- * Rate limit: (phrase, tMs) => text to speak or null. Speaks when the key changes, no sooner than minGapMs after the
- * last utterance; the latest pending phrase is spoken once the gap has passed (call it every frame / fix).
- * A dig / controlled / uncertain cue is urgent and skips the gap.
+ * Rate limit: (phrase, tMs) => text to speak or null; call it every frame / fix. Speaks when the key changes.
+ * A direction phrase ("go:") waits minGapMs after the last utterance and until that utterance has been spoken.
+ * A dig / controlled / uncertain cue is urgent: it may cut a direction phrase, but waits urgentGapMs after the
+ * last utterance and never cuts another urgent one (an alert noted with gate.note(tMs, text, true)).
  */
-export function createVoiceGate(minGapMs = 4000) {
-  let spokenKey = null, lastT = -Infinity;
-  return (phrase, tMs) => {
+export function createVoiceGate(minGapMs = 4000, urgentGapMs = 1500) {
+  let spokenKey = null, lastT = -Infinity, busyUntil = -Infinity, busyUrgent = false;
+  const note = (tMs, text, urgent) => { lastT = tMs; busyUntil = tMs + speechMs(text); busyUrgent = !!urgent; };
+  const gate = (phrase, tMs) => {
     if (!phrase || phrase.key === spokenKey) return null;
     const urgent = !phrase.key.startsWith('go:');
-    if (!urgent && tMs - lastT < minGapMs) return null;
+    const busy = tMs < busyUntil && (busyUrgent || !urgent);
+    if (busy || tMs - lastT < (urgent ? urgentGapMs : minGapMs)) return null;
     spokenKey = phrase.key;
-    lastT = tMs;
+    note(tMs, phrase.text, urgent);
     return phrase.text;
   };
+  gate.note = note;
+  gate.reset = () => { spokenKey = null; lastT = -Infinity; busyUntil = -Infinity; busyUrgent = false; };
+  return gate;
 }
 
-/** speechSynthesis player. start() must run in a user gesture on iOS (it speaks a short confirmation). */
+/** speechSynthesis player. iOS speaks only after a speak() inside a user gesture: start() from the toggle tap is
+ *  one; a preference restored on load is unlocked on the next tap. */
 export function createVoice() {
   const synth = globalThis.speechSynthesis;
-  let active = false;
+  const now = () => globalThis.performance?.now() ?? Date.now();
+  let active = false, prev = {}, timer = 0;
   const gate = createVoiceGate();
-  const say = (text) => {
+  const speak = (text) => {
     if (!synth || !text) return;
+    const go = () => {
+      try {
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = 'en-GB';
+        u.rate = 1.05;
+        synth.resume?.();
+        synth.speak(u);
+      } catch { /* no voices */ }
+    };
+    clearTimeout(timer);
     try {
-      synth.cancel(); // never queue up stale directions
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = 'en-GB';
-      u.rate = 1.05;
-      synth.speak(u);
-    } catch { /* no voices */ }
+      if (synth.speaking || synth.pending) {
+        synth.cancel(); // never queue up stale directions
+        timer = setTimeout(go, 60); // Chrome Android can drop a speak() right after cancel()
+      } else go();
+    } catch { /* ignore */ }
   };
+  const unlock = () => {
+    if (!active) return;
+    try { synth.speak(new SpeechSynthesisUtterance('')); } catch { /* ignore */ }
+    gate.reset(); // the current phrase is spoken again now that speech works
+    prev = {};
+  };
+  const alert = (text) => { gate.note(now(), text, true); speak(text); };
   return {
     get active() { return active; },
     supported: !!synth,
-    start() { active = true; say('Voice guidance on.'); },
-    stop() { active = false; try { synth?.cancel(); } catch { /* ignore */ } },
-    /** Call on every guidance update; speaks only when the phrase changes (rate-limited). */
-    update(g, cue, tMs) { if (active) say(gate(guidancePhrase(g, cue), tMs)); },
-    /** One-off urgent message (off-limits entry). */
-    say(text) { if (active) say(text); },
+    start() {
+      active = true;
+      gate.reset();
+      prev = {};
+      globalThis.document?.addEventListener('pointerdown', unlock, { once: true, capture: true });
+      alert('Voice guidance on.');
+    },
+    stop() {
+      active = false;
+      gate.reset();
+      clearTimeout(timer);
+      globalThis.document?.removeEventListener('pointerdown', unlock, { capture: true });
+      try { synth?.cancel(); } catch { /* ignore */ }
+    },
+    /** Call on every guidance update (g null = no target); speaks only when the phrase changes (rate-limited). */
+    update(g, cue, tMs) {
+      if (!active) return;
+      if (!g) { gate.reset(); prev = {}; return; }
+      const phrase = guidancePhrase(g, cue, prev);
+      const text = gate(phrase, tMs);
+      if (!text) return;
+      if (phrase.dist) prev = { dir: phrase.dir, dist: phrase.dist };
+      speak(text);
+    },
+    /** One-off urgent message (off-limits entry): not cut by the next direction phrase. */
+    say(text) { if (active) alert(text); },
   };
 }

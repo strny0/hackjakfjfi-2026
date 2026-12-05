@@ -214,8 +214,8 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
       const cue = g ? digCue({ distanceM: g.distanceM, pitRadiusM: g.pitRadiusM, sigmaM: g.sigmaM, rmsM: g.rmsM,
         controlled: g.controlled !== undefined ? g.controlled : g.target?.controlled, inOffLimits: offOn, arrived: !!g.arrived }) : null;
       if ((cue?.kind ?? null) !== cueKind) { cueKind = cue?.kind ?? null; syncOffl(); }
-      if (!g) return;
       voice.update(g, cue, performance.now());
+      if (!g) return;
       const arrived = cue ? cue.kind === 'dig' : !!g.arrived;
       guide.classList.toggle('arrived', arrived);
       guide.classList.toggle('controlled', cue?.kind === 'controlled');
@@ -231,7 +231,7 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
     setOffLimits(on) {
       const was = offOn;
       offOn = !!on;
-      if (alarm(offOn, performance.now())) { haptic([200, 100, 200]); voice.say('Entering the off-limits zone.'); }
+      if (alarm(offOn, performance.now())) { haptic([200, 100, 200]); voice.say('Off-limits zone. Step back.'); }
       if (offOn !== was && lastG) api.setGuidance(lastG); // re-gate the cue now: never "Dig here" + "step back"
       syncOffl();
     },
