@@ -22,6 +22,7 @@ import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { siteMapper } from '../core/geo.js';
+import { t } from '../i18n/i18n.js';
 import { alaraRoute, bufferSegments } from '../core/alara.js';
 import { DOSE_RAMP, SIGMA_RING_MAX_M, decodeDoseGrid, doseT, makeDoseSampler, fmtLen, labelHeight, pitSpec, quantRingM, rampColor, rampCss, rampLut, stakeoutPegs } from './overlay-math.js';
 import { measKeys, nearestWithin } from '../core/meas-select.js';
@@ -904,7 +905,7 @@ export function setSigmaRing(root, target, radiusM, ok) {
 const SPOT_HEX = { source: '#ff375f', pit: '#bf5af2', note: '#e5e5ea' }; // = desk-map.js SPOT_COLORS
 const MEAS_DOMAIN = [0.1, 100]; // µSv/h, log scale = manage-core.js DEFAULT_DOMAIN (the manager's colours)
 const MEAS_LABELS = 30, MEAS_LABEL_M = 8, MEAS_LABEL_MS = 500; // value labels: nearest 30 within 8 m, 2 Hz
-const SPOT_KIND_TEXT = { source: 'SUSPECTED SOURCE', pit: 'PIT', note: 'NOTE' };
+const SPOT_KIND_TEXT = { source: 'Suspected source', pit: 'Pit', note: 'Note' }; // shown upper-case, translated
 const fmtDose = (v) => (v >= 10 ? `${Math.round(v)}` : v >= 1 ? v.toFixed(1) : v.toPrecision(2));
 const measHex = (v) => `#${rampColor(doseT(v, ...MEAS_DOMAIN)).map((c) => Math.round(c * 255).toString(16).padStart(2, '0')).join('')}`;
 
@@ -967,8 +968,8 @@ function buildSpots(g, spots, mapper, k) {
     const ring = new THREE.Mesh(dashedRingGeometry(r * k, Math.min(0.1, 0.04 * r * k)), new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.85, depthTest: false, depthWrite: false }));
     ring.position.y = 0.03;
     ring.renderOrder = 26;
-    const lines = [{ text: SPOT_KIND_TEXT[p.kind] || 'SPOT', size: 22, weight: 700, color, track: 2.5 },
-      { text: p.label || `Spot ${p.id}`, size: 40, weight: 600, color: '#ffffff' }];
+    const lines = [{ text: t(SPOT_KIND_TEXT[p.kind] || 'Spot').toLocaleUpperCase(), size: 22, weight: 700, color, track: 2.5 },
+      { text: p.label || `${t('Spot')} ${p.id}`, size: 40, weight: 600, color: '#ffffff' }];
     if (Number.isFinite(p.uSv_h)) lines.push({ text: `${fmtDose(p.uSv_h)} µSv/h`, size: 28, weight: 500, color: 'rgba(235,235,245,0.62)' });
     const label = labelSprite(lines, {}, { k: 0.05, min: 0.04, max: 1.2 });
     label.position.y = h + 0.3 * k;
