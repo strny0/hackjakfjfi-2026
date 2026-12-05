@@ -113,10 +113,12 @@ Spatial correlation is very strong (r = 0.9981, R² = 0.9962, peak offset 0.00 m
 
 ## Dose-vs-spectrum consistency
 
-Site-wide proportionality across 10201 valid cells: median H*(10) rate / total_cps = **5.982e-04 (µSv/h)/cps** (robust spread 1.4826 x MAD = 0.062 dex in log10 space). A hotspot is flagged as **`H*(10) anomaly, not confirmed by spectrum`** when its H*(10) rate / cps exceeds the site median by both > 8 MAD-sigma and >= 5x (one-sided high-dose excess; low-energy sources such as Co-57 naturally yield more counts per µSv/h and are not penalised) **and** no present nuclide has a significant L3 net signal there (>= 5 sigma above the local background ring). The median is dominated by background and Cs-137, so a confirmed high-energy source such as Co-60 can exceed it by far; it keeps its nuclide label and is not flagged.
+Site-wide proportionality across 10201 valid cells: median H*(10) rate / total_cps = **5.982e-04 (µSv/h)/cps** (robust spread 1.4826 x MAD = 0.062 dex in log10 space). A hotspot is flagged as **`H*(10) anomaly, not confirmed by spectrum`** when its H*(10) rate / cps exceeds the site median by both > 8 MAD-sigma and >= 5x (one-sided high-dose excess; low-energy sources such as Co-57 naturally yield more counts per µSv/h and are not penalised) **and** no present nuclide has a significant L3 net signal there (>= 5 sigma above the local background ring). The median is dominated by background and Cs-137, so a confirmed high-energy source such as Co-60 can exceed it; it keeps its nuclide label. Photon energy explains only a few-fold excess, so at >= 10x a confirmed hotspot gets a second note, *H*(10) not explained by the spectrum* (column *Dose explained*).
 
-| # | Label | Nuclide | Peak H*(10) rate [µSv/h] | Total cps | H*(10) rate / cps vs site | Deviation [MAD-sigma] | Consistent |
-|---|---|---|---:|---:|---:|---:|---|
-| #1 | Co-60 | Co-60 | 49.59 | 712.0 | 116.43x | +33.3 | yes |
-| #2 | Cs-137 | Cs-137 | 9.50 | 17514.1 | 0.91x | -0.7 | yes |
-| #3 | Cs-137 | Cs-137 | 9.94 | 17133.6 | 0.97x | -0.2 | yes |
+| # | Label | Nuclide | Peak H*(10) rate [µSv/h] | Total cps | H*(10) rate / cps vs site | Deviation [MAD-sigma] | Consistent | Dose explained |
+|---|---|---|---:|---:|---:|---:|---|---|
+| #1 | Co-60 | Co-60 | 49.59 | 712.0 | 116.43x | +33.3 | yes | **NO** |
+| #2 | Cs-137 | Cs-137 | 9.50 | 17514.1 | 0.91x | -0.7 | yes | yes |
+| #3 | Cs-137 | Cs-137 | 9.94 | 17133.6 | 0.97x | -0.2 | yes | yes |
+
+- **Note (#1, Co-60):** H*(10) not explained by the spectrum: 49.59 µSv/h on 712.0 cps total is 116x the site H*(10)/cps median, while photon energy explains at most ~10x for a confirmed nuclide (Co-60 ~2-3x Cs-137). The nuclide label stands; the off-limits zone follows H*(10) directly, so this spot stays off-limits. Verify with a handheld dosimeter before excavation.
