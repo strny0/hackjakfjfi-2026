@@ -53,6 +53,7 @@ export function shapeSites(api, manifest, builtinUrl = '../results/') {
   const center = (c) => (c && isLat(Number(c.lat)) && isLon(Number(c.lon)) ? { lat: Number(c.lat), lon: Number(c.lon) } : null);
   const builtin = {
     id: BUILTIN_ID, name: b?.name || BUILTIN_NAME, builtin: true, resultsUrl: builtinUrl,
+    startSite: manifest?.sites?.[manifest?.default_site] ? manifest.default_site : BUILTIN_ID, // ?site= of its links
     center: ms?.center ?? center(b?.center), rotationDeg: ms?.rotationDeg ?? (Number(b?.rotation_deg) || 0),
     created: null, state: 'done', ready: true,
   };
@@ -89,8 +90,10 @@ export function siteStateText(site) {
   return { queued: 'Waiting to process…', running: 'Processing…', done: 'Ready', failed: 'Processing failed' }[site.state] || 'Unknown state';
 }
 
-/** Start-page query of a site: ?site=<id> (built in: its results are the default) plus ?results= for an uploaded one. */
-const startQuery = (site) => new URLSearchParams(site.builtin ? { site: site.id } : { results: site.resultsUrl, site: site.id });
+/** Start-page query of a site: ?site=<id> (built in: its results are the default) plus ?results= for an uploaded one.
+ *  The start page reads ?site= as a manifest site, so the built-in site names its default placement (startSite,
+ *  e.g. fjfi), not its id ntk (= the NTK placement). */
+const startQuery = (site) => new URLSearchParams(site.builtin ? { site: site.startSite || site.id } : { results: site.resultsUrl, site: site.id });
 
 /** The field app (start screen) on this site's results, the site preselected (one tap from Start AR). base: the
  *  web/ folder URL ('./' from manage.html). */

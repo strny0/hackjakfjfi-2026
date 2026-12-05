@@ -98,6 +98,10 @@ test('siteStateText / siteArLink', () => {
 test('siteShareUrl: absolute start-page link, same as the server QR (sites.py site_start_url)', () => {
   const page = 'https://h.example/web/manage.html?site=x';
   assert.equal(siteShareUrl({ builtin: true, id: 'ntk' }, page), 'https://h.example/web/?site=ntk');
+  const [f] = shapeSites(null, { default_site: 'fjfi', sites: { ntk: { center_lat: 50.1, center_lon: 14.39 }, fjfi: { center_lat: 50.10287, center_lon: 14.4029233 } } });
+  assert.equal(f.id, BUILTIN_ID);
+  assert.equal(siteShareUrl(f, page), 'https://h.example/web/?site=fjfi', 'built in shown at fjfi: ?site=ntk would open the NTK placement');
+  assert.equal(siteArLink(f), './?site=fjfi');
   assert.equal(siteShareUrl({ builtin: false, id: 'abc', resultsUrl: '/results/sites/abc/' }, page),
     'https://h.example/web/?results=%2Fresults%2Fsites%2Fabc%2F&site=abc');
 });
