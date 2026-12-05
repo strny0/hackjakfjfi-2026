@@ -1,7 +1,8 @@
 // The share QR code's landing page (open.html, js/share/open.js) without the DOM (node tests): what the link carries and
 // where each choice goes. The QR codes (hotspots/sites.py, sessions.py chooser_url) carry the start page's link with
 // open.html in place of the folder, so the query is the start page's own: ?site=, ?results=, ?session=&role=.
-//   Open AR on site  the start page with that query and ?mode=ar: AR starts on the shared site (WebXR: one tap)
+//   On this device   the start page with that query and ?mode=ar: its launch screen starts AR on the shared site or
+//                    session (camera AR at once, WebXR from the Start AR tap the session request needs)
 //   Tabletop         the site's map on a table in AR, else the simulator's 3D view (tabletopPlan)
 //   Site management  manage.html with the site selected, once the link's share key (?key=) added this device to
 //                    the site's editors (POST /api/sites/<id>/join, joinOutcome); no key or a rejected one: view only
@@ -43,10 +44,12 @@ export function joinOutcome(status, body) {
 
 const qs = (q) => { const s = q.toString(); return s ? `./?${s}` : './'; };
 
-/** "Open AR on site": the start page with the link's query (the link the QR code carried before) and ?mode=ar, so
- *  AR starts on the shared site or session (camera AR at once, WebXR after the tap on Start AR it needs). */
-export function arHref(search) {
+/** "On this device, in AR": the start page with the link's query (the link the QR code carried before) and ?mode=ar,
+ *  so AR starts on the shared site or session (camera AR at once, WebXR after the tap on Start AR it needs).
+ *  results: the results URL when the link lacked it (resolved for an uploaded site), else null. */
+export function arHref(search, results = null) {
   const q = new URLSearchParams(search || '');
+  if (results && !q.get('results')) q.set('results', results);
   q.set('mode', 'ar');
   return qs(q);
 }

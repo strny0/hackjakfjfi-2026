@@ -4,7 +4,7 @@ import {
   BUILTIN_ID, shapeSites, siteOfSession, sessionsOfSite, siteStateText, siteArLink, checkDatasetFiles, parseCrs,
   parseNuclides, validateWizard, firstInvalidStep, wizardFields, jobView, siteViewLinks, siteViewReason, planReport, makeFrame, framedMap, manifestSite,
   siteShareUrl, PLACEMENT_PRESETS, presetPlacement, centroid, siteFootprint, inRing, siteAt, sitesBounds, sceneNear,
-  deliverablesZipUrl, deliverablesView, deliverablesRunUrl, exportRunView, filterSites, evictedNotice, startSiteRows,
+  siteOpenLink, siteScan, deliverablesZipUrl, deliverablesView, deliverablesRunUrl, exportRunView, filterSites, evictedNotice, startSiteRows,
 } from '../manage/manage-sites.js';
 import { siteMapper } from '../core/geo.js';
 
@@ -273,7 +273,7 @@ test('framedMap: draws in the view frame, answers in the data frame', () => {
   assert.equal(calls.analysis, null);
 });
 
-test('siteViewLinks: simulator and 3D walk links, both with ?site=', () => {
+test('siteViewLinks: simulator and 3D walk links, both with ?site=; View never loads the photo scan (no splats)', () => {
   const here = 'https://h.example/web/manage.html?site=up1';
   const b = siteViewLinks({ id: 'ntk', builtin: true, resultsUrl: '/results/', center: { lat: 50.1, lon: 14.4 } }, 'https://h.example/web/manage.html');
   const v = new URL(b.view), w = new URL(b.walk);
@@ -289,10 +289,29 @@ test('siteViewLinks: simulator and 3D walk links, both with ?site=', () => {
   const at = { lat: 50.1040121, lon: 14.3892426, headingDeg: -90 };
   const p = siteViewLinks({ id: 'ntk', builtin: true, resultsUrl: '/results/' }, here, { at, splat: true });
   assert.equal(new URL(p.view).searchParams.get('at'), '50.1040121,14.3892426,270', 'the map position as ?at= (heading 0..360)');
-  assert.equal(new URL(p.view).searchParams.get('splat'), '1');
+  assert.equal(new URL(p.view).searchParams.has('splat'), false, 'tiles / 3D map only');
   assert.equal(new URL(p.view).searchParams.get('site'), 'ntk');
   assert.equal(new URL(p.walk).searchParams.get('at'), '50.1040121,14.3892426,270');
-  assert.equal(new URL(siteViewLinks({ id: 'ntk', builtin: true, resultsUrl: '/results/' }, here, { at }).view).searchParams.has('splat'), false);
+  for (const x of [b, u]) assert.equal(new URL(x.view).searchParams.has('splat'), false);
+});
+
+test('siteOpenLink: Open in AR goes to the two-choice screen (open.html) with the site and its results', () => {
+  const here = 'https://h.example/web/manage.html?site=x';
+  assert.equal(siteOpenLink({ id: 'ntk', builtin: true, startSite: 'fjfi', resultsUrl: '/results/' }, here), 'https://h.example/web/open.html?site=fjfi');
+  const u = new URL(siteOpenLink({ id: 'up1', builtin: false, resultsUrl: '/results/sites/up1/' }, here));
+  assert.equal(u.pathname, '/web/open.html');
+  assert.deepEqual(Object.fromEntries(u.searchParams), { results: '/results/sites/up1/', site: 'up1' });
+  assert.equal(u.searchParams.has('mode'), false, 'the choice picks the mode');
+});
+
+test('siteScan: Walk in 3D only with a photo scan at the site (footprint, else its centre)', () => {
+  const scenes = [{ id: 'ntk-walk', origin: { lat: 50.1040121, lon: 14.3892426 } }];
+  const fp = [[14.3890, 50.1039], [14.3895, 50.1039], [14.3895, 50.1042], [14.3890, 50.1042]];
+  assert.equal(siteScan({ id: 'a' }, fp, scenes).id, 'ntk-walk', 'footprint around the scan');
+  assert.equal(siteScan({ id: 'b', center: { lat: 50.104, lon: 14.3892 } }, null, scenes).id, 'ntk-walk', 'no footprint: its centre');
+  assert.equal(siteScan({ id: 'c', center: { lat: 50.0966, lon: 14.4152 } }, null, scenes), null, 'Letna: no scan');
+  assert.equal(siteScan({ id: 'd' }, [[14.4152, 50.0966], [14.4153, 50.0966], [14.4153, 50.0967]], scenes), null);
+  assert.equal(siteScan({ id: 'e', center: { lat: 50.104, lon: 14.3892 } }, null, []), null, 'no scans listed');
 });
 
 test('placement presets: NTK from the built-in manifest, Stavárna, three points fitted + landmarks', () => {

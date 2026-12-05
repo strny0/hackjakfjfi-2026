@@ -1,5 +1,5 @@
-// Share QR landing page (open.html): the shared site or dig session with a short preview, and three choices: AR on
-// site (the start page, as the QR code opened before), Tabletop (open-core.js tabletopPlan: the site map fitted
+// Share QR landing page (open.html), also Site management's Open in AR: the shared site or dig session with a short
+// preview, and two choices: on this device in AR (the start page's launch screen, as the QR code opened before), Tabletop (open-core.js tabletopPlan: the site map fitted
 // between two marked table corners in AR, else the simulator's tabletop view), or Cancel. A link with
 // the site's share key (?key=) adds this device to the site's editors and offers a fourth choice: site management.
 import { t, tn } from '../i18n/i18n.js';
@@ -10,7 +10,7 @@ import { isAppleMobile } from '../ar/ios-xr.js';
 import { arHref, cancelHref, joinOutcome, manageHref, parseShare, previewOf, shownSite, tabletopPlan } from './open-core.js';
 import { fetchSession } from './session.js';
 import { scanNearSite } from '../sim/site3d-core.js';
-import { arModeText, uploadedSiteId } from '../site-picker.js';
+import { arModeText, uploadedResultsUrl, uploadedSiteId } from '../site-picker.js';
 import { listScenes } from '../sim/splat-source.js';
 import { chooseArMode } from '../ar/xr-math.js';
 
@@ -55,16 +55,16 @@ async function loadShared() {
   const wanted = session?.site || share.site;
   let resultsHref = share.results || '../results/', resolved = null;
   let results = await loadResults(resultsHref);
-  // A link without ?results= whose site is an uploaded one (an older session QR code): that site's results.
-  let api = null;
+  // A link without ?results= whose site is an uploaded one (an older session QR code, a session on another device's
+  // site): that site's results, not the built-in site's.
   if (!share.results && wanted && !results.manifest.sites?.[wanted] && !['room', 'my-location'].includes(wanted)) {
-    api = await apiSite(wanted);
-    if (api?.results_url && api.state === 'done') {
-      resolved = resultsHref = api.results_url;
+    const url = await uploadedResultsUrl(wanted);
+    if (url) {
+      resolved = resultsHref = url;
       results = await loadResults(resultsHref);
     }
   }
-  if (!api) api = await apiSite(uploadedSiteId(resultsHref));
+  const api = await apiSite(uploadedSiteId(resultsHref));
   const siteId = shownSite(results.manifest, wanted);
   let hotspotsTotal = null;
   if (results.manifest.hotspots) {
@@ -141,6 +141,7 @@ async function init() {
     $('open-msg').textContent = t('Could not load the site: {err}', { err: e?.message || e });
     $('open-msg').classList.add('err');
   }
+  if (shared?.resolved) $('go-ar').href = arHref(location.search, shared.resolved);
   const [xr, scene] = await Promise.all([xrP, shared ? sceneFor(shared.results, shared.siteId) : null]);
   showTable(tabletopPlan({ search: location.search, here: location.href, siteId: shared?.siteId ?? share.site, scene, xr,
     results: shared?.resolved ?? null }), xr);

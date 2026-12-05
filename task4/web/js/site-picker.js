@@ -43,6 +43,20 @@ export function uploadedSiteId(resultsHref) {
   return m ? decodeURIComponent(m[1]) : null;
 }
 
+const UPLOAD_ID_RE = /^[a-z0-9][a-z0-9-]{0,47}$/; // hotspots/server/sites.py ID_RE
+
+/** Results URL of the processed uploaded site id, or null. /api/sites lists this device's own and joined sites;
+ *  another device's site is not listed but stays readable by URL, so its /results/sites/<id>/manifest.json is asked
+ *  directly. A link naming such a site then opens it instead of the built-in site. */
+export async function uploadedResultsUrl(id, fetchFn = globalThis.fetch) {
+  if (!id || !UPLOAD_ID_RE.test(id)) return null;
+  const api = await fetchFn('/api/sites', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const s = (Array.isArray(api?.sites) ? api.sites : []).find((x) => x?.id === id && !x.builtin);
+  if (s) return s.state === 'done' && s.results_url ? s.results_url : null;
+  const url = `/results/sites/${encodeURIComponent(id)}/`;
+  return (await fetchFn(`${url}manifest.json`, { cache: 'no-store' }).then((r) => r.ok).catch(() => false)) ? url : null;
+}
+
 /** Site a session is shown on: {siteId, note}; its own site when the manifest has it, else the preset site (no note
  *  when the session's site is the uploaded site these results come from). */
 export function sessionSite(site, manifest, resultsHref = null) {

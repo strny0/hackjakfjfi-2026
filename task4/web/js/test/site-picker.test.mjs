@@ -1,6 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { arModeText, noDataResults, presetSite, presetTitle, searchWithoutSession, sessionSite, siteMeta, siteName, siteTitle, uploadedSiteId } from '../site-picker.js';
+import { arModeText, noDataResults, presetSite, presetTitle, searchWithoutSession, sessionSite, siteMeta, siteName, siteTitle, uploadedResultsUrl, uploadedSiteId } from '../site-picker.js';
+
+/** fetch stand-in: /api/sites answers {sites}; manifests listed in `have` exist. */
+const fakeFetch = (sites, have = []) => async (url) => {
+  if (url === '/api/sites') return { ok: true, json: async () => ({ sites }) };
+  return { ok: have.includes(url), json: async () => ({}) };
+};
+
+test('uploadedResultsUrl: listed sites from /api/sites, a site of another device by its manifest, else null', async () => {
+  const listed = [{ id: 'mine', state: 'done', results_url: '/results/sites/mine/' }, { id: 'busy', state: 'running', results_url: '/results/sites/busy/' }];
+  assert.equal(await uploadedResultsUrl('mine', fakeFetch(listed)), '/results/sites/mine/');
+  assert.equal(await uploadedResultsUrl('busy', fakeFetch(listed, ['/results/sites/busy/manifest.json'])), null, 'listed, not processed');
+  assert.equal(await uploadedResultsUrl('other-dev', fakeFetch(listed, ['/results/sites/other-dev/manifest.json'])), '/results/sites/other-dev/', 'unlisted: read by URL');
+  assert.equal(await uploadedResultsUrl('gone', fakeFetch(listed)), null);
+  assert.equal(await uploadedResultsUrl('x', async () => { throw new Error('offline'); }), null);
+  for (const bad of [null, '', 'room/../x', 'UPPER', '-x']) assert.equal(await uploadedResultsUrl(bad, fakeFetch([], ['/results/sites/x/manifest.json'])), null);
+});
 
 const manifest = { sites: { original: {}, field: {}, ntk: {}, street: {} }, default_site: 'ntk', layers: [{ id: 'dose' }], hotspots: 'hotspots.geojson', grid: { center_wgs84: [14, 50] } };
 

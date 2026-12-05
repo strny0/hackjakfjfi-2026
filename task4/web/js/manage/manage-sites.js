@@ -4,7 +4,8 @@
 // where the site is placed (manifest sites[id]: centre + rotation), while sessions keep their spots and readings in
 // the survey-data frame (session.js, geo.js siteMapper), so map input goes back through toData.
 import { llToEnu, enuToLl, distanceM } from '../core/geo.js';
-import { site3dHref, atParam } from '../sim/site3d-core.js';
+import { site3dHref, atParam, scanNearSite } from '../sim/site3d-core.js';
+import { chooserUrl } from '../share/open-core.js';
 import { t } from '../i18n/i18n.js';
 
 export const BUILTIN_ID = 'ntk';
@@ -152,23 +153,36 @@ export function siteViewReason(site) {
 }
 
 /**
- * "View" (the simulator, auto-started by the start page) and "Walk in 3D" (site3d.html, site3d-core site3dHref) for a
+ * "View" (the simulator, auto-started by the start page: map tiles and the data, no Gaussian splat since it has no
+ * ?splat=1) and "Walk in 3D" (site3d.html, site3d-core site3dHref: the map turning into the site's scan) for a
  * ready site, both with ?site=<id>. here: this page's URL (absolute; also where site3d's Back returns). An uploaded
  * site's manifest names its sites placed / original: the start page takes the id for its default site
  * (site-picker uploadedSiteId), site3d gets the site's placement as ?place=.
  */
-export function siteViewLinks(site, here, { at = null, splat = false } = {}) {
+export function siteViewLinks(site, here, { at = null } = {}) {
   const results = new URL(site.resultsUrl, here).href;
   const place = !site.builtin && site.center ? { center_lat: site.center.lat, center_lon: site.center.lon, rotation_deg: site.rotationDeg || 0 } : null;
   const sid = site.startSite || site.id; // the built-in site names its default placement (startQuery)
   const q = new URLSearchParams({ mode: 'sim', results, site: sid });
   const a = atParam(at);
   if (a) q.set('at', a);
-  if (splat) q.set('splat', '1');
   return {
     view: new URL(`./?${q}`, here).href,
     walk: new URL(site3dHref({ resultsHref: results, siteId: sid, place, back: here, at }), here).href,
   };
+}
+
+/** "Open in AR": the share link's landing page (open.html, js/share/open.js) for this site, absolute; it offers AR
+ *  on this device at the site or the tabletop. here: this page's URL. */
+export function siteOpenLink(site, here) {
+  return chooserUrl(siteArLink(site, './'), here);
+}
+
+/** The Gaussian splat scan (listScenes entry) of a site, or null: one captured near its data area (footprint, the
+ *  ring [[lon, lat]…] where the site shows its data; site3d-core scanNearSite), else near its centre. Walk in 3D needs it. */
+export function siteScan(site, footprint, scenes) {
+  if (footprint?.length) return scanNearSite(scenes, footprint.map(([lon, lat]) => ({ lat, lon })));
+  return site?.center ? sceneNear(site.center, scenes) : null;
 }
 
 // placement presets (New site wizard)

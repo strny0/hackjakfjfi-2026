@@ -10,7 +10,8 @@
 <meta name="theme-color" content="#0b0d10" media="(prefers-color-scheme: dark)">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <script>if ('serviceWorker' in navigator && !location.search.includes('nosw')) navigator.serviceWorker.register('sw.js');</script>
-<!-- The share QR code's landing page (js/share/open.js): AR on site, a tabletop view, or nothing. -->
+<!-- The share QR code's landing page and Site management's Open in AR (js/share/open.js): AR on this device at the
+     site, the tabletop, or nothing. -->
 <link rel="stylesheet" href="css/app.css">
 <link rel="stylesheet" href="css/site-picker.css">
 <link rel="stylesheet" href="css/open.css">
@@ -23,7 +24,7 @@
       <circle cx="32" cy="32" r="29" class="m-ring3"/><circle cx="32" cy="32" r="19.5" class="m-ring2"/>
       <circle cx="32" cy="32" r="10" class="m-ring1"/><circle cx="32" cy="32" r="3.6" class="m-core"/>
     </svg>
-    <p class="open-kicker">Shared with you · Hotspots AR</p>
+    <p class="open-kicker">Open in AR · Hotspots AR</p>
     <h1 id="open-name" translate="no">Loading…</h1>
     <p id="open-sub" class="open-sub" translate="no"></p>
     <p id="open-meta" class="open-meta" aria-live="polite"></p>
@@ -35,7 +36,7 @@
         <svg class="ico" viewBox="0 0 24 24"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><path d="M12 7.5v4.5m0 0-3.6 2.1M12 12l3.6 2.1"/><circle cx="12" cy="12" r="1.2"/></svg>
       </span>
       <span class="pick-txt">
-        <strong>Open AR on site</strong>
+        <strong>On this device, in AR</strong>
         <span class="pick-meta" id="ar-meta">At the site: the survey results on the ground where they were measured.</span>
       </span>
       <span class="pick-go" aria-hidden="true">›</span>
@@ -61,7 +62,7 @@
       </span>
       <span class="pick-go" aria-hidden="true">›</span>
     </a>
-    <a class="btn open-cancel" id="go-cancel" href="./">Cancel</a>
+    <a class="start-link open-cancel" id="go-cancel" href="./">Cancel</a>
   </nav>
 
   <p id="open-msg" class="msg open-msg" role="status"></p>

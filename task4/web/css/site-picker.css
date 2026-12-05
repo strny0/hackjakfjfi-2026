@@ -69,6 +69,11 @@ a.pick-card { text-decoration: none; }
 .clip-prompt .clip-note { margin: 8px 0 0; }
 .clip-alt { display: block; width: 100%; min-height: 44px; margin-top: 8px; border: 0; border-radius: var(--r-m); font: 500 15px var(--font); color: var(--fg); background: var(--glass); box-shadow: inset 0 0 0 1px var(--hair); }
 
+/* Launch screen (?mode=ar from open.html's choices, js/start.js): the site and Start AR only */
+.start.launch .tagline, .start.launch .col-h, .start.launch #pick, .start.launch .col-sites { display: none; }
+.start.launch { max-width: 440px; }
+.start.launch .start-cols { display: flex; }
+body:has(#start.launch) #tour-btn { display: none; }
 /* Two columns (index.html .start-cols): AR modes | Sites on a wide screen; one column on a phone, AR modes first */
 .start-cols { display: flex; flex-direction: column; gap: 28px; }
 .start-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }

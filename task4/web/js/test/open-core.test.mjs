@@ -39,6 +39,8 @@ test('arHref: the link query (old QR link) with mode=ar, AR starts on the site; 
   assert.equal(arHref(`?session=${SID}&role=operator`), `./?session=${SID}&role=operator&mode=ar`);
   assert.equal(arHref('?site=fjfi&mode=sim'), './?site=fjfi&mode=ar');
   assert.equal(arHref(''), './?mode=ar');
+  assert.equal(arHref(`?session=${SID}`, '/results/sites/a/'), `./?session=${SID}&results=%2Fresults%2Fsites%2Fa%2F&mode=ar`, 'resolved results of an uploaded site');
+  assert.equal(arHref('?results=%2Fr%2F&site=a', '/other/'), './?results=%2Fr%2F&site=a&mode=ar', "the link's own results win");
   assert.equal(cancelHref(), './');
 });
 

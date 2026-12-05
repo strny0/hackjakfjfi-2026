@@ -9,7 +9,8 @@ import { fmtBuild, loadedBuild, watchBuild } from './app-version.js';
 import { el, haptic, icon } from './glass.js';
 import { allSettled, permissionStates, showPermissionGuide } from './ar/permissions.js';
 import { roleFromSearch } from './share/identity.js';
-import { arModeText, noDataResults, presetSite, presetTitle, searchWithoutSession, sessionSite, siteMeta, siteName, siteTitle, uploadedSiteId } from './site-picker.js';
+import { arModeText, noDataResults, presetSite, presetTitle, searchWithoutSession, sessionSite, siteMeta, siteName, siteTitle, uploadedResultsUrl, uploadedSiteId } from './site-picker.js';
+import { chooserUrl } from './share/open-core.js';
 import { track } from './manage/analytics.js';
 import { site3dHref } from './sim/site3d-core.js';
 import { appClipHref, clipPageUrl, isAppleMobile } from './ar/ios-xr.js';
@@ -68,6 +69,16 @@ $('dev').hidden = !devOn;
   const m = params.get('mode') === 'basic' ? 'ar' : params.get('mode');
   const r = [...document.querySelectorAll('input[name=mode]')].find((x) => x.value === m);
   if (r) r.checked = true;
+}
+// ?mode=ar (open.html's two choices): the launch screen, only the site and Start AR (the WebXR tap, the permission
+// guide) and a way back to the choices, not the start page's site list. Back from the tabletop names its site again.
+if (params.get('mode') === 'ar' && !params.has('back')) {
+  $('start').classList.add('launch');
+  const back = new URL(chooserUrl(location.href));
+  if (back.searchParams.get('site') === 'room' && back.searchParams.get('table')) back.searchParams.set('site', back.searchParams.get('table'));
+  for (const k of ['mode', 'table']) back.searchParams.delete(k);
+  $('launch-back').href = back.href;
+  $('launch-back').hidden = false;
 }
 const modeNow = () => document.querySelector('input[name=mode]:checked')?.value ?? 'ar';
 const START_TEXT = { ar: 'Start AR', sim: 'Start simulator' };
@@ -458,13 +469,13 @@ for (const r of document.querySelectorAll('input[name=mode]')) {
 }
 drawPick(); syncSummary();
 
-/** A session on an uploaded site opened without ?results= (the QR code's link): load that site's results. */
+/** An uploaded site named without ?results= (a session's QR code, ?site=<id>): load that site's results, also when it
+ *  is another device's site (not in this device's /api/sites list), instead of the built-in site's. */
 async function loadUploadedSite(id) {
-  if (!id || !results || results.manifest.sites?.[id]) return;
-  const api = await fetch('/api/sites').then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  const s = Array.isArray(api?.sites) ? api.sites.find((x) => x?.id === id && !x.builtin && x.state === 'done') : null;
-  if (!s?.results_url) return;
-  $('results-url').value = s.results_url;
+  if (!id || !results || results.manifest.sites?.[id] || id === HERE) return;
+  const url = await uploadedResultsUrl(id);
+  if (!url) return;
+  $('results-url').value = url;
   await fromUrl();
 }
 
@@ -527,6 +538,7 @@ async function init() {
   if (c?.cesiumIonToken && !fetchStored('ionToken')) store('ionToken', c.cesiumIonToken);
   if (c?.resultsUrl && !params.get('results')) $('results-url').value = c.resultsUrl;
   await fromUrl();
+  if (!params.get('results') && !sessionId) await loadUploadedSite(params.get('site'));
   const siteOk = !results || applySiteParam(params.get('site'));
   const fixing = results && (pick.kind === 'none' || launchPlan().siteId === HERE) ? fixGps() : null;
   if (sessionId) await loadSession(sessionId);
