@@ -709,7 +709,7 @@ export async function startXrAr(app, results, siteId, opts) {
     b.addEventListener('click', () => { haptic(8); fn(); });
     return b;
   };
-  const bldBtn = table ? roundBtn(tr('3D buildings on / off'), 'home', () => {
+  const bldBtn = table ? roundBtn(tr('3D buildings on / off'), 'buildings', () => {
     if (!tableBld) return;
     tableBld.visible = !tableBld.visible;
     bldBtn.classList.toggle('on', tableBld.visible);

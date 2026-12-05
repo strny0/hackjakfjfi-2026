@@ -24,6 +24,7 @@ const P = {
   scope: '<circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"/>',
   next: '<path d="M12 3.5 19.5 20 12 15.8 4.5 20z" fill="currentColor" stroke-linejoin="round"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  buildings: '<path d="M4 20V9l5-3v14"/><path d="M9 20V4h7v16"/><path d="M16 20v-9h4v9"/><path d="M3 20h18"/><path d="M12 8h1M12 12h1M12 16h1"/>',
   home: '<path d="M3.5 11.5 12 4l8.5 7.5"/><path d="M6 9.8V20h4.5v-5.5h3V20H18V9.8"/>',
   map: '<path d="m3 6 6-2.5 6 2.5 6-2.5v14.5L15 20l-6-2.5L3 20z"/><path d="M9 3.5v14M15 6v14"/>',
   pin: '<path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
