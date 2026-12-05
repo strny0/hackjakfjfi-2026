@@ -1,6 +1,6 @@
 # Task 4 solution, level by level
 
-Team Chi tau upsilon. This document walks through [assignments/4/ASSIGNMENT.md](../assignments/4/ASSIGNMENT.md) level by
+Team dozimaxxers (Ondřej Baštař, Ondřej Jakub Strnad, Štěpán Pressl). This document walks through [assignments/4/ASSIGNMENT.md](../assignments/4/ASSIGNMENT.md) level by
 level and points to the code. Install and run instructions are in the [root README](../README.md). The full method
 reference is [task4/README.md](../task4/README.md), and the one-page result summary is
 [task4/results/REPORT.md](../task4/results/REPORT.md).

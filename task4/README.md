@@ -479,6 +479,10 @@ layers and dig pits at the hotspots. Field-test protocol:
 The original deployment's keys (Google, Cesium ion) and its VM are deleted after the hackathon: bring your own
 keys and server. Nothing in the repository needs them; the app runs without any of them, with fewer map layers.
 
+> **The Google Maps key and the Cesium ion token are optional.** Every feature works without them on free open data
+> (ČÚZK orthophotos, OpenStreetMap tiles and buildings). They only raise the visual quality: photorealistic 3D
+> tiles, world terrain, ion buildings and the AR skyline lock.
+
 What you need: a Linux VM (Ubuntu 24.04, 2 vCPU and 4 GB are enough), a DNS name pointing at it, and SSH access as
 root. Optional: a Google Maps Platform key with only the Map Tiles API enabled, restricted to your domain, and a
 Cesium ion token restricted to your domain.

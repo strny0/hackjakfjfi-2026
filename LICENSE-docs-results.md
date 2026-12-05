@@ -25,7 +25,7 @@ Under the following terms:
 - **No additional restrictions:** you may not apply legal terms or technological measures that legally restrict others
   from doing anything the licence permits.
 
-Attribution for this repository: "HackFJFI 2026 Task 4 submission by the team Chi tau upsilon **[TEAM: confirm]**,
+Attribution for this repository: "HackFJFI 2026 Task 4 submission by the team dozimaxxers (Ondřej Baštař, Ondřej Jakub Strnad, Štěpán Pressl),
 based on the HackFJFI 2026 Task 4 dataset (CC BY-SA 4.0)".
 
 ## Canonical texts

@@ -1,6 +1,6 @@
 # AI Use Declaration
 
-HackFJFI 2026, team Chi tau upsilon, Task 4 "Show Me the Hotspots!". This declaration follows the ČVUT rules for the
+HackFJFI 2026, team dozimaxxers (Ondřej Baštař, Ondřej Jakub Strnad, Štěpán Pressl), Task 4 "Show Me the Hotspots!". This declaration follows the ČVUT rules for the
 use of AI tools: which tools, what for, how they were used, how the output was checked, and who is responsible.
 
 ## 1. Tools

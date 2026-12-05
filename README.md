@@ -173,10 +173,16 @@ Open the printed URL on a phone on the same Wi-Fi network and accept the self-si
 
 All environment variables are optional and can be placed in `task4/.env` (never committed).
 
+> **Map keys are optional.** The Google Maps API key (Map Tiles API) and the Cesium ion token are **not needed**
+> for any part of the app: the pipeline, the results, the AR modes, the simulator, the tabletop and site management
+> all work without them, using free open data (ČÚZK orthophotos, OpenStreetMap tiles and OpenStreetMap buildings).
+> The keys only give higher-quality visuals: Google photorealistic 3D tiles, Cesium world terrain and ion buildings,
+> and the skyline lock in AR.
+
 | Variable | Behavior when unset |
 |---|---|
 | `GOOGLE_MAPS_API_KEY` | Disables Google Photorealistic 3D Tiles and Google skyline matching. The simulator, tabletop, and minimap fall back to ČÚZK orthophotos or flat OSM tiles. A key can also be entered manually under `?dev=1`. |
-| `CESIUM_ION_TOKEN` | Disables Cesium world terrain and OSM buildings. |
+| `CESIUM_ION_TOKEN` | Disables Cesium world terrain (the ground is flat) and Cesium ion buildings; buildings come from OpenStreetMap (OpenFreeMap vector tiles) instead. |
 | `HOTSPOTS_ADMIN_TOKEN` | Not needed to create sites: anyone may upload (no token, 10 uploads per hour per client address, each site owned by the uploading device). The token lets you delete or manage any site and list all of them; without it, deleting someone else's site answers `403`, with a wrong token `401`. |
 | `HOTSPOTS_LOG_TOKEN` | On public instances (`--public-host`), locks down admin routes (log upload/listing, session list, live streams, stats). Left open on local servers without `--public-host`. |
 | `HOTSPOTS_LIVE` | Defaults to `off` (no telemetry streaming). `optin` streams GPS logs only after the user enables the live link; `auto` streams every AR run. |
