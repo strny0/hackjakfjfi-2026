@@ -73,6 +73,21 @@ export function decodeDoseGrid(grid) {
   return { nx, ny, value, mask, min: lo, max: hi };
 }
 
+/** Dose sampler over a decodeDoseGrid() grid: (e, n) in site ENU -> uSv/h (nearest cell), or null outside the
+ *  grid / on a no-data cell. corners = grid.corners_wgs84 as site ENU [[e, n] x4], order SW SE NE NW. */
+export function makeDoseSampler(g, corners) {
+  const [sw, se, , nw] = corners;
+  const ux = se[0] - sw[0], uy = se[1] - sw[1], vx = nw[0] - sw[0], vy = nw[1] - sw[1];
+  const uu = ux * ux + uy * uy, vv = vx * vx + vy * vy;
+  return (e, n) => {
+    if (!(uu > 0 && vv > 0) || !Number.isFinite(e) || !Number.isFinite(n)) return null;
+    const u = ((e - sw[0]) * ux + (n - sw[1]) * uy) / uu, v = ((e - sw[0]) * vx + (n - sw[1]) * vy) / vv;
+    if (!(u >= 0 && u < 1 && v >= 0 && v < 1)) return null;
+    const i = Math.floor(v * g.ny) * g.nx + Math.floor(u * g.nx); // decoded rows: 0 = south
+    return g.mask[i] ? 10 ** g.value[i] : null;
+  };
+}
+
 /** Dig-pit depth profile: an upside-down gaussian truncated at the rim. rho = r / R; returns the depth
  *  fraction (1 at the centre, 0 at and beyond the rim), monotone decreasing. k sets the rim sharpness. */
 export function pitProfile(rho, k = 2.6) {

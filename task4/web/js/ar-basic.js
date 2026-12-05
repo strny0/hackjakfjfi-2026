@@ -361,6 +361,7 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
     if (now - lastSlow > 250 || listDirty || statusDirty) {
       lastSlow = now;
       hud.setHotspots(nearestFirst(hotspots, pose), target?.id ?? null);
+      hud.setDose(fp.e != null ? overlay?.userData.doseAt?.(pose.e, pose.n) ?? null : null);
       listDirty = false;
       hud.setOffLimits(Number.isFinite(offLevel) && fp.e != null && insideOffLimits(pose, offFeatures, offLevel));
       setSigmaRing(overlay, target, digSigmaEff(sigmaM), digSigmaEff(sigmaM) < pitR); // same gate as digCue
@@ -405,7 +406,7 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
     setTarget(hs) { target = hs; mini?.setTarget(hs); listDirty = true; },
     hotspots,
     session: () => sess,
-    stop() { sess?.destroy(); renderer.setAnimationLoop(null); sensors?.(); video.srcObject?.getTracks?.().forEach((t) => t.stop()); },
+    stop() { sess?.destroy(); hud.destroy(); renderer.setAnimationLoop(null); sensors?.(); video.srcObject?.getTracks?.().forEach((t) => t.stop()); },
   };
   globalThis.hsAr = api; // automation / debugging
   return api;

@@ -1,5 +1,6 @@
 // HUD shared by simulator and AR: layer toggles, legend, hotspot list, guidance arrow, status, off-limits.
 import { SIGMA_RING_MAX_M, fmtLen, hotspotName } from './overlay-math.js';
+import { SOUND_HINT, SOUND_LABEL, createMapClicks, loadSoundPref, saveSoundPref } from './sonify.js';
 import { digCue, digSigmaEff, offLimitsNote, safetyLines } from './guidance.js';
 
 const h = (tag, attrs = {}, ...kids) => {
@@ -87,6 +88,16 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
     absent.length ? h('div', { class: 'absent-head' }, 'Not detected') : null,
     absent.map((l) => toggle(l, true)));
 
+  // Optional Geiger clicks synthesised from the MAPPED dose at the user's position (not a detector). Off by default.
+  const snd = createMapClicks();
+  const sndCb = h('input', { type: 'checkbox', id: 'lt-sound', checked: loadSoundPref() });
+  sndCb.addEventListener('change', () => {
+    saveSoundPref(sndCb.checked);
+    if (sndCb.checked) snd.start(); else snd.stop(); // start() runs inside this tap: the autoplay policy allows it
+  });
+  layersBox.append(h('label', { for: 'lt-sound' }, sndCb, ` ${SOUND_LABEL} (${SOUND_HINT})`));
+  if (sndCb.checked) snd.start();
+
   function renderLegend() {
     legend.replaceChildren();
     const l = layers.find((x) => x.id === activeRaster);
@@ -135,6 +146,9 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
   const api = {
     el: hud,
     controls,
+    /** Mapped dose (uSv/h) at the user's position or null; drives the click rate (no-op while the sound is off). */
+    setDose(uSvH) { if (snd.active) snd.setDose(uSvH); },
+    destroy() { snd.stop(); },
     setStatus({ gpsAccuracyM, tracking, confidence, message, error } = {}) {
       const bits = [];
       if (gpsAccuracyM != null) bits.push(h('span', {}, gpsAccuracyM > 0 ? `GPS ±${fmtValue(gpsAccuracyM)} m` : 'GPS exact'));

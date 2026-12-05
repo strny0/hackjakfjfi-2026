@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DOSE_RAMP, DOSE_ALPHA_MAX, rampColor, rampLut, rampCss, doseT, doseAlpha, decodeDoseGrid,
+  DOSE_RAMP, DOSE_ALPHA_MAX, rampColor, rampLut, rampCss, doseT, doseAlpha, decodeDoseGrid, makeDoseSampler,
   pitProfile, pitSpec, pitRadius, fmtDose, fmtLen, labelHeight, hotspotName, spectrumUnconfirmed,
 } from '../overlay-math.js';
 
@@ -128,4 +128,16 @@ test('hotspotName: label first, nuclide fallback for old geojson, spectrum-uncon
   // the pit label uses it too
   assert.equal(pitSpec({ id: 1, nuclide: 'Co-60', label: 'H*(10) anomaly, not confirmed by spectrum', spectrum_consistent: false, peak_uSv_h: 49.59 }).label.title,
     '⚠ H*(10) anomaly, not confirmed by spectrum · 49.6 µSv/h');
+});
+
+test('makeDoseSampler maps site ENU to the grid cell (row 0 south), null outside / no-data', () => {
+  const g = decodeDoseGrid({ nx: 2, ny: 2, values: [1, null, 0, -1] }); // north row first: NW=1, NE=nodata, SW=0, SE=-1
+  const s = makeDoseSampler(g, [[0, 0], [10, 0], [10, 10], [0, 10]]);
+  close(s(2, 2), 1);     // SW 10^0
+  close(s(7, 2), 0.1);   // SE 10^-1
+  close(s(2, 7), 10);    // NW 10^1
+  assert.equal(s(7, 7), null);
+  assert.equal(s(-1, 2), null);
+  assert.equal(s(2, 10), null);
+  assert.equal(s(NaN, 2), null);
 });

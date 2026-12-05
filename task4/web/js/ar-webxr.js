@@ -566,6 +566,7 @@ export async function startXrAr(app, results, siteId, opts) {
       lastSlow = t;
       if (pose) {
         hud.setHotspots(nearestFirst(hotspots, pose), target?.id ?? null);
+        hud.setDose(overlay?.userData.doseAt?.(pose.e, pose.n) ?? null);
         hud.setOffLimits(Number.isFinite(offLevel) && insideOffLimits(pose, offFeatures, offLevel));
       }
       // Same radius and test as the "Dig here" gate (digCue): 2 sigma, or the fit RMS when larger.

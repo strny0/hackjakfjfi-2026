@@ -6,6 +6,7 @@
 import { el, haptic, icon, pressable, createPopover, section, switchRow } from './glass.js';
 import { fmtDist, fmtValue } from './ui.js';
 import { SIGMA_RING_MAX_M, fmtLen, hotspotName, rampCss } from './overlay-math.js';
+import { SOUND_HINT, SOUND_LABEL, createMapClicks, loadSoundPref, saveSoundPref } from './sonify.js';
 import { digCue, digSigmaEff, offLimitsNote, safetyLines } from './guidance.js';
 
 const LAYER_KEY = 'hotspots.layers.v1';
@@ -61,6 +62,13 @@ export function createXrHud(app, results, ui, opts) {
   slider.addEventListener('input', () => { prefs.opacity = Number(slider.value); setFill(); opts.onOpacity(prefs.opacity); });
   slider.addEventListener('change', () => savePrefs(prefs));
   setFill();
+  // Optional Geiger clicks synthesised from the MAPPED dose at the user's position (not a detector). Off by default.
+  const snd = createMapClicks();
+  const soundRow = switchRow(SOUND_LABEL, loadSoundPref(), (on) => {
+    saveSoundPref(on);
+    if (on) snd.start(); else snd.stop(); // start() runs inside this tap: the autoplay policy allows it
+  }, { sub: SOUND_HINT }).el;
+  if (loadSoundPref()) snd.start();
   const nuclides = (m.layers || []).filter((l) => l.kind === 'raster' && l.id !== 'dose' && l.present !== false);
   const nucRows = nuclides.map((l) => switchRow(l.title ?? l.id, l.visible === true, (on) => opts.onManifestLayer(l.id, on)).el);
   const doseLayer = (m.layers || []).find((l) => l.id === 'dose') ?? (m.layers || []).find((l) => l.kind === 'raster' && l.legend);
@@ -68,6 +76,7 @@ export function createXrHud(app, results, ui, opts) {
     el('div', { className: 'pop-title', textContent: 'Layers' }),
     el('div', { className: 'group' }, rows),
     el('div', { className: 'pop-slider' }, el('span', { className: 'pop-cap', textContent: 'Opacity' }), slider),
+    el('div', { className: 'group' }, [soundRow]),
     legendBar(doseLayer, !!opts.hdDose),
     nucRows.length ? el('details', { className: 'pop-more' }, el('summary', { textContent: 'Nuclide maps' }), el('div', { className: 'group' }, nucRows)) : null,
   ), 'layers-pop');
@@ -147,7 +156,9 @@ export function createXrHud(app, results, ui, opts) {
   const api = {
     prefs,
     /** Remove the popover's document listener (HUD teardown / session end). */
-    destroy() { pop.destroy(); },
+    destroy() { pop.destroy(); snd.stop(); },
+    /** Mapped dose (uSv/h) at the user's position or null; drives the click rate (no-op while the sound is off). */
+    setDose(uSvH) { if (snd.active) snd.setDose(uSvH); },
     /** notices: [{text, error}] shown under the pill; lines: extra detail strings for the sheet. */
     setStatus({ notices = [], lines = [] } = {}) {
       const top = notices.find((n) => n.error) ?? notices[0];

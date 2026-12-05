@@ -18,7 +18,7 @@ import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { siteMapper } from './geo.js';
-import { DOSE_RAMP, SIGMA_RING_MAX_M, decodeDoseGrid, doseT, fmtLen, labelHeight, pitSpec, quantRingM, rampCss, rampLut } from './overlay-math.js';
+import { DOSE_RAMP, SIGMA_RING_MAX_M, decodeDoseGrid, doseT, makeDoseSampler, fmtLen, labelHeight, pitSpec, quantRingM, rampCss, rampLut } from './overlay-math.js';
 
 export { DOSE_RAMP, rampCss };
 
@@ -598,6 +598,8 @@ export async function buildOverlay(results, siteId, { visible, hd: useHd = true 
   hs.group.visible = vis.has('hotspots');
   root.add(hs.group);
   if (grid) {
+    // Map dose at a site ENU point (Geiger clicks, sonify.js); the same grid the colour field is drawn from.
+    root.userData.doseAt = makeDoseSampler(grid, results.manifest.grid.corners_wgs84.map(([lon, lat]) => { const p = mapper.toEnu(lat, lon); return [p.e, p.n]; }));
     // In HD the dose wrap carries both the colour field and the contours; drive them by uniforms.
     if (doseL) { root.getObjectByName('dose').visible = true; setLayer(root, 'dose', vis.has('dose')); }
     if (isoL) { root.getObjectByName('isolines').visible = true; setLayer(root, 'contours', vis.has('isolines')); }
