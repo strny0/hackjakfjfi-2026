@@ -15,6 +15,7 @@ import { fmtRoute, routeTracker } from './alara.js';
 import { siteMapper, llToEnu, enuToLl } from './geo.js';
 import { basicSigmaAt, bufferRadiusM, digSigmaEff, digSpotControlled, guidance, nearestFirst, offLimitsProximity, featuresToSite, hotspotsFromGeojson } from './guidance.js';
 import { createXrHud } from './xr-hud.js';
+import { t as tr } from './i18n.js';
 import { haptic, idleDimmer, section } from './glass.js';
 import { createMinimap } from './minimap.js';
 import { quatHeadingDeg } from './fusion.js';
@@ -255,7 +256,7 @@ export async function start({ results, siteId, googleKey = null, root = null, io
   if (!app.isConnected) document.body.append(app);
   let session = null;
   if (!sim) {
-    try { session = await xrSession; } catch (e) { app.remove(); throw new Error(`WebXR AR could not start: ${e.message || e.name || e}`); }
+    try { session = await xrSession; } catch (e) { app.remove(); throw new Error(tr('WebXR AR could not start: {msg}', { msg: e.message || e.name || e })); }
   }
   if (root) root.hidden = true;
   try {
@@ -289,7 +290,7 @@ export async function startXrAr(app, results, siteId, opts) {
   const note = (code, text, error = true) => { messages.set(code, { text, error }); statusDirty = true; };
   const clear = (...codes) => { for (const c of codes) if (messages.delete(c)) statusDirty = true; };
   let target = null, hotspots = [], offFeatures = [], offLoaded = false, mini = null, overlay = null, hud = null;
-  note('starting', 'Starting AR…', false);
+  note('starting', tr('Starting AR…'), false);
 
   // View layers (xr-hud.js popover) -> overlay.js setLayer (works with and without the HD dose grid; it only
   // returns false for an unknown name). The minimap follows the matching manifest layers.
@@ -322,7 +323,7 @@ export async function startXrAr(app, results, siteId, opts) {
     // No surveyed points: use the grid corners so the landmark flow can be exercised.
     calibPoints = cornersEnu.map((c, i) => {
       const en = [c.e, c.n];
-      return { id: `sim${i}`, label: `Grid corner ${['SW', 'SE', 'NE', 'NW'][i] ?? i}`, en, ...enuToLl(en[0], en[1], mapper.origin) };
+      return { id: `sim${i}`, label: tr('Grid corner {c}', { c: ['SW', 'SE', 'NE', 'NW'][i] ?? i }), en, ...enuToLl(en[0], en[1], mapper.origin) };
     });
   }
   let saved = results.noData ? [] : loadSaved(globalThis.localStorage, siteId); // the sandbox may sit on a real site's id
@@ -475,7 +476,7 @@ export async function startXrAr(app, results, siteId, opts) {
     if (overlay) overlay.visible = false;
     syncPins();
     if (n) ui.promptRemark(n);
-    note('reset', `XR tracking was reset (${reason})`, false);
+    note('reset', tr('XR tracking was reset ({reason})', { reason }), false);
   }
 
   const ui = createCalibUi(app, {
@@ -484,7 +485,7 @@ export async function startXrAr(app, results, siteId, opts) {
     toEn: toEnArr,
     userEn: () => (pose ? [pose.e, pose.n] : null),
     runName,
-    idleText: room ? 'Mark 2 spots' : undefined,
+    idleText: room ? tr('Mark 2 spots') : undefined,
     steps: room ? roomSteps(calibPoints, site.room_ab_m) : undefined, // indoor test: spot 1, then spot 2, no map
     noMark: !!results.noData,
     onLandmark({ id, xrPoint, en, sigma, label }) {
@@ -539,7 +540,7 @@ export async function startXrAr(app, results, siteId, opts) {
       runName = name || runName;
       rec.push({ k: 'event', name: 'final', T: cal.shown, est: cal.last && { ...cal.last, compass: undefined } });
       const r = await rec.save({ label: label() });
-      return r.via === 'server' ? `Saved on the server${r.response?.name ? ` (${r.response.name})` : ''}` : `Downloaded (${r.error})`;
+      return r.via === 'server' ? `${tr('Saved on the server')}${r.response?.name ? ` (${r.response.name})` : ''}` : tr('Downloaded ({err})', { err: r.error });
     },
     onMarkMode() { reticle.visible = false; },
     nextHotspot: () => hud?.nextHotspot() ?? false,
@@ -574,7 +575,7 @@ export async function startXrAr(app, results, siteId, opts) {
           rec.push({ k: 'event', name: 'skyline', deg, sigmaDeg, how, ...extra });
           snapNext = true;
           const est = estimateNow(performance.now());
-          return est?.skyline?.ignored ? `Skyline lock ignored: ${Math.round(Math.abs(est.skyline.conflictDeg))}° off the walk / landmark fit` : null;
+          return est?.skyline?.ignored ? tr('Skyline lock ignored: {d}° off the walk / landmark fit', { d: Math.round(Math.abs(est.skyline.conflictDeg)) }) : null;
         },
         addSection: (node) => ui.addSection(node), topRight: ui.topRight, toast: ui.toast, onAlign: () => ui.sheet.close(),
         log: (name, data) => rec.push({ k: 'event', name, ...data }),
@@ -588,11 +589,11 @@ export async function startXrAr(app, results, siteId, opts) {
   const holdBtn = el('button', { type: 'button', className: 'chip-btn' });
   const renderHold = () => {
     const d = cal.held ? cal.drift() : null;
-    holdBtn.textContent = cal.held ? 'Release' : 'Hold overlay here';
+    holdBtn.textContent = cal.held ? tr('Release') : tr('Hold overlay here');
     holdBtn.classList.toggle('chip-primary', cal.held);
     holdStatus.textContent = cal.held
-      ? `Held: GPS and compass no longer move it${d ? ` · the estimate is ${d.dM.toFixed(1)} m / ${d.dDeg.toFixed(1)}° away` : ''}`
-      : 'It follows GPS and compass only past their noise. Once it lines up, hold it.';
+      ? `${tr('Held: GPS and compass no longer move it')}${d ? ` · ${tr('the estimate is {m} m / {deg}° away', { m: d.dM.toFixed(1), deg: d.dDeg.toFixed(1) })}` : ''}`
+      : tr('It follows GPS and compass only past their noise. Once it lines up, hold it.');
   };
   holdBtn.addEventListener('click', () => {
     haptic(8);
@@ -600,9 +601,9 @@ export async function startXrAr(app, results, siteId, opts) {
     rec.push({ k: 'event', name: cal.held ? 'hold' : 'release' });
     renderHold();
     ui.update(cal.last, cal);
-    ui.toast(cal.held ? 'Overlay held: only the phone tracking moves it' : 'Overlay follows the calibration again');
+    ui.toast(cal.held ? tr('Overlay held: only the phone tracking moves it') : tr('Overlay follows the calibration again'));
   });
-  ui.addSection(section('Stability', holdStatus, el('div', { className: 'btn-row' }, holdBtn)));
+  ui.addSection(section(tr('Stability'), holdStatus, el('div', { className: 'btn-row' }, holdBtn)));
   renderHold();
   // Live link (live-link-ui.js): stream this run's log to the server; HOTSPOTS_LIVE / ?live= decide auto / opt-in / off.
   const liveUi = createLiveLinkUi({ rec, runName: () => runName, params, addSection: (node) => ui.addSection(node), toast: ui.toast, isEnded: () => ended });
@@ -654,12 +655,12 @@ export async function startXrAr(app, results, siteId, opts) {
   };
   const onError = (code, message) => {
     if (code === 'no-compass') {
-      if (!lastHeading) note(code, 'No compass: walk a few steps in a straight line, or mark landmarks', false);
+      if (!lastHeading) note(code, tr('No compass: walk a few steps in a straight line, or mark landmarks'), false);
       return;
     }
     note(code, message);
   };
-  if (!room) note('gps-wait', 'Waiting for GPS…', false);
+  if (!room) note('gps-wait', tr('Waiting for GPS…'), false);
   const stopSensors = room ? null
     : provider.startSensors({ onGps, onCameraHeading, onError, permission: opts.orientationPermission, origin: mapper.origin });
   navigator.wakeLock?.request?.('screen').catch(() => {});
@@ -705,11 +706,11 @@ export async function startXrAr(app, results, siteId, opts) {
         mm.onRebuilt = (r) => {
           logMiniDiag(r?.ok ? 'rebuilt' : 'rebuild-failed');
           if (r?.ok) clear('minimap');
-          else if (r?.gaveUp) note('minimap', 'Minimap unavailable (graphics busy). Reopen AR to restore it', false);
+          else if (r?.gaveUp) note('minimap', tr('Minimap unavailable (graphics busy). Reopen AR to restore it'), false);
         };
         logMiniDiag();
         if (mm.viewer.hsInfo) {
-          mm.viewer.hsInfo.onContextLost = () => { logMiniDiag('context-lost'); note('minimap', 'Minimap lost its graphics context (GPU busy), restoring…', false); };
+          mm.viewer.hsInfo.onContextLost = () => { logMiniDiag('context-lost'); note('minimap', tr('Minimap lost its graphics context (GPU busy), restoring…'), false); };
           const prev = mm.viewer.hsInfo.onChange;
           mm.viewer.hsInfo.onChange = (i) => { prev?.(i); logMiniDiag('fallback'); };
         }
@@ -826,8 +827,8 @@ export async function startXrAr(app, results, siteId, opts) {
   function updateStatus(t) {
     if (ui.sheet.isOpen()) renderHold();
     const msgs = [...messages.values()];
-    const tracking = `Tracking: ${provider.kind === 'xrsim' ? 'simulated XR' : 'WebXR'}${trackingState === 'ok' ? '' : ` (${trackingState})`}`;
-    const stale = lastFix && t - lastFix.t > 5000 ? `GPS fix ${Math.round((t - lastFix.t) / 1000)} s old` : null;
+    const tracking = tr('Tracking: {v}', { v: `${provider.kind === 'xrsim' ? 'simulated XR' : 'WebXR'}${trackingState === 'ok' ? '' : ` (${trackingState})`}` });
+    const stale = lastFix && t - lastFix.t > 5000 ? tr('GPS fix {s} s old', { s: Math.round((t - lastFix.t) / 1000) }) : null;
     let simErr = null;
     if (provider.truthT && cal.shown && lastPose) {
       const uv = [lastPose.p[0], -lastPose.p[2]];
@@ -867,10 +868,10 @@ export async function startXrAr(app, results, siteId, opts) {
           .catch(() => rec.autosave());
         // A new XR session needs a fresh page (the scene, sensors and HUD are torn down): offer one tap to
         // reload. The URL keeps site/session, so the start screen comes back with the same choices.
-        const restart = el('button', { type: 'button', className: 'btn btn-primary', textContent: 'Restart AR' });
+        const restart = el('button', { type: 'button', className: 'btn btn-primary', textContent: tr('Restart AR') });
         restart.addEventListener('click', () => location.reload());
         document.body.append(el('div', { className: 'ar-ended glass', role: 'alertdialog' },
-          el('div', { className: 'ar-ended-text', textContent: 'AR session ended' }), restart));
+          el('div', { className: 'ar-ended-text', textContent: tr('AR session ended') }), restart));
         restart.focus();
         updateStatus(performance.now());
       },
@@ -880,8 +881,8 @@ export async function startXrAr(app, results, siteId, opts) {
     throw e;
   }
   clear('starting');
-  if (!info.hitTest) note('hit-test', 'No hit-test on this device: landmarks cannot be marked', false);
-  if (!opts.sim && info.domOverlay == null) note('dom-overlay', 'No DOM overlay: controls are hidden during AR', true);
+  if (!info.hitTest) note('hit-test', tr('No hit-test on this device: landmarks cannot be marked'), false);
+  if (!opts.sim && info.domOverlay == null) note('dom-overlay', tr('No DOM overlay: controls are hidden during AR'), true);
   rec.push({ k: 'event', name: 'start', provider: provider.kind, ...info, truthT: undefined });
   // Warm-up: compile every material in the scene now (hidden layers too), not on the frame a layer first comes into
   // view - that frame took 0.4-1.4 s at 4x CPU throttle. compileAsync only starts the links; without

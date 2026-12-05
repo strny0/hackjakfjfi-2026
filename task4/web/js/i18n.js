@@ -24,6 +24,15 @@ export function detectLang({ search = '', stored = null, languages = [] } = {}) 
   return 'en';
 }
 
+/** The page to reload after an EN | CS switch (js/lang-toggle.js): the same URL without ?lang= (the choice is
+ *  stored), or with ?lang=<l> when storage is off. */
+export function langSwitchUrl(href, l, stored = true) {
+  const u = new URL(href);
+  if (stored) u.searchParams.delete('lang');
+  else u.searchParams.set('lang', l);
+  return u.href;
+}
+
 /** Fill {name} placeholders; unknown names stay as they are. */
 export function format(str, vars) {
   if (!vars) return str;

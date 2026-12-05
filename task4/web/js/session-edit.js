@@ -56,9 +56,10 @@ export function applyLocal(session, patch) {
 const origin = (loc) => loc?.origin || '';
 const webBase = (loc) => `${origin(loc)}${(loc?.pathname || '/web/').replace(/[^/]*$/, '')}`;
 
-/** Operator link (view-only plan, dig progress). */
-export function operatorLink(id, loc = globalThis.location) {
-  return `${webBase(loc)}?session=${encodeURIComponent(id)}&role=operator`;
+/** Operator link (view-only plan, dig progress); with the session's operator key (opKey) the phone may report
+ *  progress (POST status), without it it only views. */
+export function operatorLink(id, loc = globalThis.location, opKey = null) {
+  return `${webBase(loc)}?session=${encodeURIComponent(id)}&role=operator${opKey ? `&op=${encodeURIComponent(opKey)}` : ''}`;
 }
 
 /** Manager link: carries the edit key; whoever opens it can change the plan. */
@@ -128,6 +129,11 @@ export async function patchSession(id, editKey, patch, { fetch: f = globalThis.f
 export async function deleteSession(id, editKey, { fetch: f = globalThis.fetch, storage = globalThis.localStorage } = {}) {
   await call(f, `/api/sessions/${encodeURIComponent(id)}`, { method: 'DELETE', headers: apiHeaders(editKey) });
   forgetSession(id, storage);
+}
+
+/** GET /api/sessions/{id}/operator -> the operator key (for the crew's link), or null without the edit key. */
+export async function fetchOperatorKey(id, editKey, { fetch: f = globalThis.fetch } = {}) {
+  try { return (await call(f, `/api/sessions/${encodeURIComponent(id)}/operator`, { headers: apiHeaders(editKey), cache: 'no-store' })).operator_key || null; } catch { return null; }
 }
 
 /** GET /api/my/sessions: summaries of the sessions this uid created (no keys). */

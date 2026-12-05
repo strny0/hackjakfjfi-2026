@@ -1,12 +1,15 @@
 // ops.html: live dig-session dashboard (jury / supervisor view). ?session=ID watches one session with the
 // capability id alone; without it the session list needs the server token (GET /api/sessions). Updates come
-// over Server-Sent Events (/api/sessions/{id}/events), with polling as the fallback.
+// over Server-Sent Events (/api/sessions/{id}/events), with polling as the fallback. The phones' positions come
+// only to the session's managers: this browser's edit key (?key= on the stream), the creator's uid cookie or the
+// server token (a header, so a token-only view polls).
 import { loadResults, resultsUrlFromLocation } from './data.js';
 import { initLogToken } from './recorder.js';
 import { el } from './glass.js';
 import { fmtValue } from './ui.js';
 import { hotspotName } from './overlay-math.js';
 import { createDeskMap, aggregateStates, STATE_COLORS } from './desk-map.js';
+import { editKeyFor } from './identity.js';
 
 const LS_TOKEN = 'hotspots.logToken';
 const STALE_S = 20;
@@ -77,7 +80,9 @@ function setSession(s) {
 
 async function poll() {
   try {
-    const r = await fetch(`/api/sessions/${encodeURIComponent(sid)}`, { cache: 'no-store' });
+    const key = editKeyFor(sid), tok = localStorage.getItem(LS_TOKEN);
+    const headers = { ...(key ? { 'X-Edit-Key': key } : {}), ...(tok ? { 'X-Log-Token': tok } : {}) };
+    const r = await fetch(`/api/sessions/${encodeURIComponent(sid)}`, { headers, cache: 'no-store' });
     if (r.ok) setSession(await r.json());
   } catch { /* offline: keep the last view */ }
 }
@@ -87,8 +92,9 @@ function watch(id) {
   es?.close(); clearInterval(pollTimer); pollTimer = 0;
   history.replaceState(null, '', `?session=${encodeURIComponent(id)}`);
   live.hidden = false; live.className = 'live'; live.textContent = 'CONNECTING';
-  if (typeof EventSource !== 'function') { poll(); pollTimer = setInterval(poll, 3000); live.className = 'live poll'; live.textContent = 'POLLING'; return; }
-  es = new EventSource(`/api/sessions/${encodeURIComponent(id)}/events`);
+  const key = editKeyFor(id), tokenOnly = !key && !!localStorage.getItem(LS_TOKEN);
+  if (typeof EventSource !== 'function' || tokenOnly) { poll(); pollTimer = setInterval(poll, 3000); live.className = 'live poll'; live.textContent = 'POLLING'; return; }
+  es = new EventSource(`/api/sessions/${encodeURIComponent(id)}/events${key ? `?key=${encodeURIComponent(key)}` : ''}`);
   es.addEventListener('session', (ev) => {
     clearInterval(pollTimer); pollTimer = 0;
     live.className = 'live on'; live.textContent = 'LIVE';

@@ -23,8 +23,9 @@ https://kam-bagr.jastr.dev/web/ (results of the provided dataset, nothing to ins
 2. **Outdoors, anywhere:** open https://kam-bagr.jastr.dev/web/?site=my-location while standing where the data should appear
    (the data is centred on your GPS fix, rotation 0), press **Start AR**, walk, and mark two or more landmarks at least 5 m apart.
 3. **At the FJFI statue, Prague (default site):** open https://kam-bagr.jastr.dev/web/?site=fjfi and press **Start AR**.
-   Hotspot #1 (the maximum H\*(10), Co-60) is placed on the statue. Stand at the statue and anchor on it in one tap
-   (camera AR: Align, "I'm standing on" #1), or mark the statue and the alternative anchor 8.8 m away as two landmarks.
+   Hotspot #1 (the maximum H\*(10), Co-60) is placed on the statue. Camera AR: **Align**, "I'm standing at" the statue,
+   then aim the cross at the alternative anchor 8.8 m away to fix the heading. WebXR: **Mark point** walks you through
+   the statue and the alternative anchor; the two points lock position and heading.
    **At NTK:** `?site=ntk` places the data in front of the building, with 8 predefined landmarks
    (`task4/config.yaml`, map in [../docs/img/ntk-landmarks.png](../docs/img/ntk-landmarks.png)).
 4. **On a computer:** open `?mode=sim` (the Simulator), walk with WASD, `T` for the tabletop view.

@@ -9,6 +9,7 @@ import {
   PLACEMENT_PRESETS, presetPlacement,
 } from './manage-sites.js';
 import { t, tn } from './i18n.js';
+import { apiHeaders } from './identity.js';
 
 const button = (text, onclick, cls = 'btn') => el('button', { type: 'button', className: cls, textContent: text, onclick });
 const field = (label, input, hint) => el('label', { className: 'field' }, el('span', { textContent: label }), input, hint ? el('small', { className: 'muted', textContent: hint }) : null);
@@ -31,15 +32,15 @@ function postWithProgress(url, body, headers, onProgress) {
  * o: {show(box), close(), pickOnMap(): Promise<{lat, lon} | null>, defaults: {lat, lon} (map centre, a hint only),
  *     server: GET /api/sites body or null ({creation_enabled, nuclides}), jobId (show this site's job only),
  *     plan: that site's GET /api/sites entry ({kind, files}: the recognised-files report),
- *     onCreated(id), onOpenSite(id), onPlanSession(id), onShare(id), onPreview({lat, lon, landmarks} | null): show where
- *     the new site goes on the map, builtin: the built-in results manifest (the NTK preset), fetch?, storage? (sessionStorage)}
+ *     onCreated(id, upload reply | undefined), onOpenSite(id), onPlanSession(id), onShare(id), onPreview({lat, lon, landmarks} | null): show where
+ *     the new site goes on the map, builtin: the built-in results manifest (its ntk placement preset), fetch?, storage? (sessionStorage)}
  */
 export function openSiteWizard(o) {
   const doFetch = o.fetch || ((...a) => globalThis.fetch(...a));
   const store = o.storage || globalThis.sessionStorage;
   let token = '';
   try { token = store.getItem(ADMIN_TOKEN_KEY) || ''; } catch { /* storage off */ }
-  const start = presetPlacement('ntk', o.builtin); // NTK is the default placement
+  const start = presetPlacement('ntk', o.builtin); // the wizard starts on the NTK forecourt placement
   const v = { files: [], kind: 'auto', name: '', lat: start.lat, lon: start.lon, rotation: start.rotation, crs: '', nuclides: '', token,
     preset: 'ntk', landmarks: start.landmarks };
   let splatNote = false;
@@ -196,7 +197,7 @@ export function openSiteWizard(o) {
     progress({ label: t('Uploading {size}…', { size: mb(total) }), log: '' });
     let res;
     try {
-      const headers = { 'X-Hotspots-Admin': v.token.trim() };
+      const headers = { ...apiHeaders(), 'X-Hotspots-Admin': v.token.trim() }; // the uid: this device owns the upload
       const onProgress = (done, all) => progress({ label: `${t('Uploading: {p} % of {size}', { p: Math.round((100 * done) / all), size: mb(all) })}${done >= all ? t('. Checking the files…') : ''}`, log: '', pct: done / all });
       const r = o.fetch || typeof XMLHttpRequest === 'undefined'
         ? await doFetch('/api/sites', { method: 'POST', body: fd, headers })
@@ -215,7 +216,7 @@ export function openSiteWizard(o) {
       render({ token: t('Could not start: {msg}', { msg: e.message }) });
       return;
     }
-    o.onCreated?.(res.id);
+    o.onCreated?.(res.id, res);
     poll(res.id);
   }
   function progress(view, id = null) {

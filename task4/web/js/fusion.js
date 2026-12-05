@@ -152,6 +152,17 @@ export class GpsCompassFusion {
   }
 }
 
+// ---- One-tap anchor on known points (camera AR manual offset {de, dn, dyawDeg}) ------------------------
+
+/** Bearing (deg, 0 = north, clockwise) from ENU point a {e, n} to b. */
+export const enBearingDeg = (a, b) => wrap360(Math.atan2(b.e - a.e, b.n - a.n) / D2R);
+
+/** Standing at a, the view centre aimed at b: the manual offset whose yaw turns the shown heading (offset
+ *  included) into the a-to-b bearing; the yaw is wrapped to +-180. Position is kept. */
+export function aimAtOffset(off, shownHeadingDeg, a, b) {
+  return { de: off.de || 0, dn: off.dn || 0, dyawDeg: wrap180((off.dyawDeg || 0) + enBearingDeg(a, b) - shownHeadingDeg) };
+}
+
 // ---- Orientation quaternions ([x, y, z, w], three.js world frame) ------------------------------------
 
 export function quatMul(a, b) {

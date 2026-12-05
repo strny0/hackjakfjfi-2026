@@ -30,6 +30,7 @@
 <body>
 <button id="tour-btn" class="tour-btn" type="button" title="Replay the guided tour" aria-label="Replay the guided tour">Tour</button>
 <main id="start" class="start">
+  <div class="lang-tog lang-fixed" translate="no"></div>
   <div class="hero">
     <svg class="app-mark" viewBox="0 0 64 64" aria-hidden="true">
       <circle cx="32" cy="32" r="29" class="m-ring3"/><circle cx="32" cy="32" r="19.5" class="m-ring2"/>
@@ -39,39 +40,56 @@
     <p class="tagline">Walk the site and see the survey results on the ground: hotspots, isolines and radionuclides.</p>
   </div>
 
-  <section id="pick" class="pick" aria-label="Where to go">
-    <div id="pick-list" class="pick-list" role="radiogroup" aria-label="Where to go"></div>
-    <div id="pick-note" class="pick-note" role="status"></div>
-  </section>
+  <!-- Two columns on a wide screen (AR modes | Sites), one on a phone with AR modes first (css/app.css .start-cols). -->
+  <div class="start-cols">
+    <section class="start-col col-ar" aria-labelledby="col-ar-h">
+      <h2 id="col-ar-h" class="col-h">AR modes</h2>
+      <section id="pick" class="pick" aria-label="Where to go">
+        <div id="pick-list" class="pick-list" role="radiogroup" aria-label="Where to go"></div>
+        <div id="pick-note" class="pick-note" role="status"></div>
+      </section>
 
-  <div class="cta">
-    <button id="start-btn" class="primary" type="button" disabled><span id="start-label">Start AR</span><small id="start-sub" class="start-sub"></small></button>
-    <div id="clip" class="clip" hidden>
-      <a id="clip-btn" class="clip-btn" href="#" target="_blank" rel="noopener">Full AR with the App Clip</a>
-      <p class="clip-note">Opens Needle's free App Clip (no install) for world-tracked AR like on Android. Safari alone gets camera AR.</p>
-    </div>
-    <div id="start-msg" class="msg" role="status"></div>
-    <p id="ar-mode" class="ar-mode">Checking AR support…</p>
-    <p id="app-version" class="ar-mode app-version" role="status"></p>
+      <div class="cta">
+        <button id="start-btn" class="primary" type="button" disabled><span id="start-label">Start AR</span><small id="start-sub" class="start-sub"></small></button>
+        <div id="clip" class="clip" hidden>
+          <a id="clip-btn" class="clip-btn" href="#" target="_blank" rel="noopener">Full AR with the App Clip</a>
+          <p class="clip-note">Opens Needle's free App Clip (no install) for world-tracked AR like on Android. Safari alone gets camera AR.</p>
+        </div>
+        <div id="start-msg" class="msg" role="status"></div>
+        <p id="ar-mode" class="ar-mode">Checking AR support…</p>
+        <p id="app-version" class="ar-mode app-version" role="status"></p>
+      </div>
+    </section>
+
+    <!-- Site management: import a dataset, then manage, edit, view and share the sites (js/start-sites.js lists this
+         device's own and joined sites; js/start.js sets the 3D link for the loaded results and site). -->
+    <section class="start-col col-sites" aria-labelledby="col-sites-h">
+      <h2 id="col-sites-h" class="col-h">Sites</h2>
+      <nav class="pick more" aria-label="Site management">
+        <div class="pick-list">
+          <a class="pick-card k-import" href="manage.html?new=1">
+            <span class="pick-ic" aria-hidden="true">＋</span>
+            <span class="pick-txt"><strong><span>Import dataset</span></strong>
+              <span class="pick-meta">Turn survey files into a site: hotspots, isolines and the dose map, ready for AR.</span></span>
+            <span class="pick-go" aria-hidden="true">›</span>
+          </a>
+          <a class="pick-card k-manage" href="manage.html">
+            <span class="pick-ic" aria-hidden="true">▦</span>
+            <span class="pick-txt"><strong><span>Site management</span><span class="pick-badge">computer</span></strong>
+              <span class="pick-meta">Manage, edit and view your sites on the map, in the simulator or in 3D, and share them.</span></span>
+            <span class="pick-go" aria-hidden="true">›</span>
+          </a>
+          <a class="pick-card k-3d" id="site3d-link" href="site3d.html" hidden>
+            <span class="pick-ic" aria-hidden="true">◭</span>
+            <span class="pick-txt"><strong><span>Explore the site in 3D</span></strong>
+              <span class="pick-meta">Zoom in from the map and walk the photo scan, with the dose painted on.</span></span>
+            <span class="pick-go" aria-hidden="true">›</span>
+          </a>
+        </div>
+      </nav>
+      <div id="my-sites" class="my-sites" hidden></div>
+    </section>
   </div>
-
-  <!-- Other pages, as big as the choices above (js/start.js sets the 3D link for the loaded results and site). -->
-  <nav class="pick more" aria-label="More">
-    <div class="pick-list">
-      <a class="pick-card k-manage" href="manage.html">
-        <span class="pick-ic" aria-hidden="true">▦</span>
-        <span class="pick-txt"><strong><span>Site management</span><span class="pick-badge">computer</span></strong>
-          <span class="pick-meta">Add sites from survey files, plan dig sessions, open a site in the simulator or in 3D.</span></span>
-        <span class="pick-go" aria-hidden="true">›</span>
-      </a>
-      <a class="pick-card k-3d" id="site3d-link" href="site3d.html" hidden>
-        <span class="pick-ic" aria-hidden="true">◭</span>
-        <span class="pick-txt"><strong><span>Explore the site in 3D</span></strong>
-          <span class="pick-meta">Zoom in from the map and walk the photo scan, with the dose painted on.</span></span>
-        <span class="pick-go" aria-hidden="true">›</span>
-      </a>
-    </div>
-  </nav>
 
   <!-- Developer options, only with ?dev=1 (js/start.js): mode, results source, a hand-entered Google key. -->
   <details id="dev" class="disclosure" hidden>
@@ -108,11 +126,13 @@
         <button id="here-btn" class="btn" type="button">Centre it on my GPS position</button>
         <button id="here-copy" class="btn" type="button" hidden>Copy here: line</button>
       </div>
-      <small id="here-line">Same as ?site=my-location: the NTK data centred on one GPS fix, grid north = true north (rotation 0).</small>
+      <small id="here-line">Same as ?site=my-location: the survey data centred on one GPS fix, grid north = true north (rotation 0).</small>
     </div>
   </details>
 </main>
 <script type="module" src="js/start.js"></script>
+<script type="module" src="js/start-sites.js"></script>
+<script type="module" src="js/lang-toggle.js"></script>
 <script type="module" src="js/tour-start.js"></script>
 </body>
 </html>

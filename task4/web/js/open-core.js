@@ -9,7 +9,7 @@
 import { t } from './i18n.js';
 import { appClipHref } from './ios-xr.js';
 import { sessionIdFromSearch } from './session.js';
-import { PRESET_TITLE, presetSite, uploadedSiteId } from './site-picker.js';
+import { presetSite, siteTitle, uploadedSiteId } from './site-picker.js';
 
 /** The chooser's URL for a start page link (same query): /web/?q or /web/index.html?q -> /web/open.html?q. */
 export function chooserUrl(startHref, base = globalThis.location?.href) {
@@ -105,7 +105,7 @@ export function stampDate(v) {
  */
 export function previewOf({ manifest, siteId, hotspotsTotal = null, apiSite = null, session = null, resultsHref = null }) {
   const uploaded = uploadedSiteId(resultsHref);
-  const siteName = apiSite?.name || (!uploaded && siteId === presetSite(manifest) ? t(PRESET_TITLE) : manifest?.name || siteId || '');
+  const siteName = apiSite?.name || (!uploaded && siteTitle(siteId) ? t(siteTitle(siteId)) : manifest?.name || siteId || '');
   const dig = Array.isArray(session?.hotspots) ? new Set(session.hotspots.map(String)).size : 0;
   return {
     name: session?.title || siteName,
