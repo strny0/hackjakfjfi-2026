@@ -9,7 +9,8 @@ import { followSession } from '../manage/manager-bar.js';
 import { createMinimap } from './minimap.js';
 import { createHud } from '../ui.js';
 import { DRAG_DEG_PER_PX, GPS_SIGMA_M, WALK_KEYS, makeGpsSimulator, stepWalk } from '../ar/walker.js';
-import { atParam, parseAt, simBackHref, site3dHref, wheelPx, zoomPast } from './site3d-core.js';
+import { atParam, parseAt, scanForSite, simBackHref, site3dHref, wheelPx, zoomPast } from './site3d-core.js';
+import { listScenes } from './splat-source.js';
 import { initSimSplat } from './sim-splat.js';
 import { t } from '../i18n/i18n.js';
 
@@ -322,12 +323,18 @@ export async function startSimulator(root, results, siteId, opts = {}) {
     };
     const zoomRow = Object.assign(document.createElement('div'), { className: 'hud-zoom', hidden: true });
     zoomRow.append(zoomBtn('−', 1.5), zoomBtn('+', 1 / 1.5));
-    // Walk in 3D: the same results and site on site3d.html (map -> photo scan), Back returns here.
+    // View Photoscan: the same results and site on site3d.html (map -> photo scan), Back returns here; greyed out
+    // without a scan at this site (or for results from a zip, which site3d.html cannot load).
     const zip = results.base?.protocol === 'zip:';
     const walk3d = Object.assign(document.createElement('button'), {
-      type: 'button', disabled: zip,
-      textContent: zip ? t('Walk in 3D (needs results from a URL, not a zip)') : t('Walk in 3D'),
+      type: 'button', disabled: true, textContent: t('View Photoscan'),
+      title: zip ? t('Needs results from a URL, not a zip') : t('Looking for a photo scan…'),
     });
+    if (!zip) listScenes().then((index) => {
+      const on = !!scanForSite(index, m, siteId);
+      walk3d.disabled = !on;
+      walk3d.title = on ? t('View the photo scan of the site') : t('No photo scan at this site');
+    }).catch(() => { walk3d.title = t('No photo scan at this site'); });
     walk3d.addEventListener('click', () => {
       const resultsHref = results.base.href;
       const here = herePose();   // site3d starts walking here

@@ -36,7 +36,8 @@ a.pick-card { text-decoration: none; }
 /* A PC (js/start.js pcOnly): the AR picks shown off under "Open on a mobile phone" */
 .pick-phone { display: flex; flex-direction: column; gap: 2px; margin: 4px 0 0; padding: 0 4px; font-size: 13px; color: var(--fg2); line-height: 1.35; }
 .pick-phone strong { font-size: 15px; font-weight: 600; color: var(--fg); }
-.pick-card:disabled { opacity: .5; cursor: not-allowed; }
+.pick-card:disabled, .pick-card[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
+.pick-card[aria-disabled="true"] { pointer-events: none; }
 .pick-card:disabled:active { transform: none; }
 .pick-card:disabled .pick-check { visibility: hidden; }
 .pick-note:empty { display: none; }

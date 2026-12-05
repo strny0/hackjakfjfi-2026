@@ -6,11 +6,15 @@ HackFJFI 2026, Task 4 ([assignment](assignments/4/ASSIGNMENT.md)). A Python pipe
 >
 > The hosted instance will remain online during evaluation. For local deployment, see [Installation and usage](#installation-and-usage).
 
+**Judges' walkthrough (3:32): how to check every level in the app.** [![Judges' walkthrough (20 s preview, click for the full 3:32 video): one-command run, Level 0-3 results, import a dataset, layers, export deliverables, share to a phone, Level 5 AR, Level 4 tabletop](media/videos/judges-walkthrough-preview.webp)](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/judges-walkthrough.mp4)
+
+*Click to watch the full 3:32 video ([1080p](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/judges-walkthrough-1080p.mp4)). Each step has a caption saying where to click or which URL to open.*
+
 [![App walkthrough (20 s preview, click for the full 1:53 video): upload a survey, zones on the map, zoom into the 3D scan, walk it, share a session with the crew](media/videos/app-demo-preview.webp)](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/app-demo.mp4)
 
 *20 s inline preview; click to watch the full 1:53 walkthrough.*
 
-**Videos:** [Level 5 AR on-site](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/ar-on-site.mp4) (0:40, 9.1 MB) | [App walkthrough](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/app-demo.mp4) (1:53, 6.5 MB) | [Level 4 tabletop](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/tabletop.mp4) (1:30, 7.4 MB). The links play in the browser (hosted on Hugging Face; copies are in the repo under `media/videos/` and `task4/results/`). Full-resolution exports and raw phone recordings are available at <https://cloud.jastr.dev/s/hackjakfjfi-upload>.
+**Videos:** [Judges' walkthrough](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/judges-walkthrough.mp4) (3:32, 9.2 MB) | [Level 5 AR on-site](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/ar-on-site.mp4) (0:40, 9.1 MB) | [App walkthrough](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/app-demo.mp4) (1:53, 6.5 MB) | [Level 4 tabletop](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/tabletop.mp4) (1:30, 7.4 MB). The links play in the browser (hosted on Hugging Face; copies are in the repo under `media/videos/` and `task4/results/`). Full-resolution exports and raw phone recordings are available at <https://cloud.jastr.dev/s/hackjakfjfi-upload>.
 
 ## Where the submission files are
 
