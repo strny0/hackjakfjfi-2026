@@ -357,7 +357,7 @@ export async function addSessionMarks(viewer, mapper) {
         id: `spot-${p.id}`,
         position: Cs.Cartesian3.fromDegrees(s.lon, s.lat, 1.2),
         billboard: { image: diamondImage(color), width: 20, height: 28, heightReference: Cs.HeightReference.RELATIVE_TO_GROUND, verticalOrigin: Cs.VerticalOrigin.BOTTOM, disableDepthTestDistance: Number.POSITIVE_INFINITY },
-        label: label(`${p.label || KIND_CAP[p.kind] || 'Spot'}${value}`, color),
+        label: label(`${p.label || t(KIND_CAP[p.kind] || 'Spot')}${value}`, color),
       });
     }
     const meas = session?.measurements || [];
