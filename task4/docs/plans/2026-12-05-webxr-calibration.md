@@ -1,0 +1,112 @@
+# WebXR AR with precise calibration — plan (branch `jakub-t4-ar`)
+
+Date: 2026-12-05 · Builds on: `docs/specs/2026-12-04-hotspots-ar-design.md` (Task 11 of
+`docs/plans/2026-12-04-hotspots-ar.md`, not done until now) · Target: working on-site AR by the morning.
+
+## Decisions (with Jakub)
+
+- **Platform:** WebXR `immersive-ar` in Chrome on Android + PWA manifest (installable to the home screen).
+  No native app. The existing `ar-basic.js` (camera + GPS + compass) stays as the fallback (iPad, no ARCore).
+- **Devices:** Samsung Galaxy S24 Ultra (primary, ARCore), Nothing Phone (1) (ARCore, checked at start),
+  iPad 2025 (Safari, no WebXR → fallback).
+- **Calibration:** must be precise *and* easy, Google-Maps-style: use every source (compass, GPS,
+  walking path, visual landmark points), show a confidence indicator, recalibrate with one button.
+- **Test site:** configurable for the demo; default = pedestrian area in front of NTK (`ntk` site).
+
+## State at the start (baseline on Windows)
+
+- Merged `origin/stepan-gsplat` (pipeline L0–L3, hotspots, server, simulator, camera AR, REALMAP) into a
+  branch off `jakub-develop`; only `.gitignore` conflicted.
+- `node --test`: 39/39. `pytest`: 66 pass, 3 fail — 2 known `test_synth.py` failures, 1 Windows-only path
+  assertion in `test_config.py`.
+
+## Frames
+
+ENU metres at the (relocated) grid centre, three.js world `x = e, y = up, z = −n` (as in `overlay.js`).
+XR reference space `local-floor`: arbitrary yaw/origin, y up, floor at y = 0.
+Calibration = 2D rigid transform `T = (θ, tx, tz)` XR → ENU (plus ground height from hit-test).
+The overlay group is placed in XR space with `T⁻¹`; nothing else changes in the overlay code.
+
+## Phases
+
+### 0. Dev loop (do first; everything later is tuned with it)
+
+- **Phone ↔ PC:** `adb reverse tcp:8443 tcp:8443` → phone opens `https://localhost:8443` (secure
+  context without a cert prompt), `chrome://inspect` for console. LAN URL + QR from `hotspots serve` as
+  fallback. Needs Android platform-tools on the PC.
+- **Session recorder** (`web/js/recorder.js`): every AR session records XR viewer pose (10 Hz), hit-test
+  floor samples, GPS fixes, compass/orientation, calibration events, tracking-state changes, and the
+  final transform. "Save log" → `POST /api/logs` (server writes `task4/logs/<ts>.json`, gitignored);
+  download fallback when served statically.
+- **Replay:** `node` harness feeds a log through `calib.js` / fusion and prints metrics (overlay jitter
+  per second, drift vs. landmark marks, convergence time); browser `?replay=<log>` drives the same
+  session without sensors. Synthetic logs (known truth + GPS/compass noise) for unit tests.
+- **Desktop:** Immersive Web Emulator extension for WebXR; existing `?fakegps=` stays.
+- **Debug overlay** (`?debug=1`): XR path, GPS fixes, current transform, residuals on the minimap.
+
+### 1. WebXR session (`web/js/ar-webxr.js`)
+
+- `requestSession('immersive-ar', {requiredFeatures: ['local-floor'], optionalFeatures: ['hit-test',
+  'dom-overlay', 'anchors', 'light-estimation'], domOverlay: {root}})`; HUD, guidance, legend, layer
+  toggles and minimap are the existing ones (DOM overlay).
+- Ground height: median of hit-test hits under the reticle; overlay at that height.
+- Tracking loss (`viewerPose` null / `emulatedPosition`): freeze the overlay, show "Move slowly, point
+  at the ground", resume and re-check against GPS.
+- `start.js`: `navigator.xr.isSessionSupported('immersive-ar')` → WebXR, else `ar-basic.js`. The start
+  screen shows which mode and why (no ARCore, not https, iOS).
+
+### 2. Calibration (`web/js/calib.js`, pure, Node-testable + `web/js/calib-ui.js`)
+
+Layered; each layer only tightens the estimate. A chip shows the current accuracy (`± 0.4 m · ± 1°`) and
+the source (compass / walk / landmarks).
+
+1. **Compass check** — like Google Maps: if heading is jittery or disagrees with the walk direction,
+   show the figure-8 prompt. Heading confidence drawn as a cone on the minimap.
+2. **Instant start** — θ from compass − XR yaw (circular mean over ~2 s), t from the GPS fix. Overlay
+   appears immediately, chip says "rough".
+3. **Walk to refine** — automatic: pairs (XR position, GPS ENU) weighted 1/σ², weighted 2D Procrustes
+   once the path spans > 10 m, blended with the compass prior; outlier fixes rejected. Smoothed so the
+   overlay moves ≤ 0.3 m / 1° per update. No user action.
+4. **Pin to map (precise)** — split view: camera on top, orthophoto map (ČÚZK) below. "Put the crosshair
+   on something you can see on the map (kerb corner, manhole, lamp-post base) → Mark → tap the same spot
+   on the map." Two marks ≥ 5 m apart fix θ and t exactly (closed form); more marks → least squares with
+   residuals shown. Sites may list predefined landmarks in config (`calibration_points`: lat, lon,
+   description, optional photo) shown as pins to tap.
+5. **Lock** — after landmarks, the transform is held by XR tracking only; GPS just monitors (suggest
+   recalibration if it disagrees > 3σ for 30 s). Manual nudge (existing drag rotate/shift) stays as the
+   last resort. "Recalibrate" button always visible. Calibration saved per site in localStorage.
+
+### 3. Demo site configuration
+
+- Start screen site list from the manifest (`original`, `ntk`, …) plus **"Place the data here"**: the
+  grid centre is put at the current position (or a point tapped on the map) with a chosen rotation;
+  stored in localStorage and shown as a YAML snippet for `config.yaml` (the brief wants the transform
+  in config). Results files stay in original coordinates.
+- NTK landmarks: a few `calibration_points` around the NTK forecourt, picked from the orthophoto.
+
+### 4. Field kit
+
+- PWA: `manifest.webmanifest`, icons, a minimal service worker (cache the app shell only).
+- `docs/field-test.md`: checklist (charge, adb, open URL, calibrate, walk the A-B-C route, save log),
+  what to film for the Level 5 video.
+
+### 5. If time allows
+
+- Fix the 3 failing pytest tests (Windows path, synth).
+- README / AI_USE / `demo/` (Task 12), tabletop video (Task 13).
+
+## Testing
+
+- `node --test`: `solveRigid2D` (exact, noisy), landmark solve (2 points exact, 3+ least squares,
+  residuals), compass-prior blend, smoothing bounds (≤ 0.3 m / 1° per update), replay of synthetic walks
+  with known truth (final error < 0.5 m with landmarks, < 2 m walk-only at σ_GPS = 3 m).
+- Emulator smoke test of the WebXR page (session starts, HUD renders, calibration flow runs).
+- Field: a recorded log from the S24 at NTK replays to the same transform; overlay error at the
+  landmarks after walking 50 m < 0.5 m.
+
+## Open risks
+
+- Compass near NTK (steel, cars) may be off by 10–30° → the walk and landmark layers must dominate.
+- ARCore drift on long walks (~1 % of distance) → landmarks + GPS monitoring.
+- DOM overlay + Cesium minimap performance on the Nothing Phone (1) → fall back to a 2D minimap if slow.
+- Self-signed cert on LAN: Chrome Android may refuse WebXR → adb reverse to `localhost` is the default.
