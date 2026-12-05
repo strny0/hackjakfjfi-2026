@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { noDataResults, presetSite, searchWithoutSession, sessionSite, uploadedSiteId } from '../site-picker.js';
+import { arModeText, noDataResults, presetMeta, presetSite, presetTitle, searchWithoutSession, sessionSite, siteTitle, uploadedSiteId } from '../site-picker.js';
 
 const manifest = { sites: { original: {}, field: {}, ntk: {}, realmap: {} }, default_site: 'ntk', layers: [{ id: 'dose' }], hotspots: 'hotspots.geojson', grid: { center_wgs84: [14, 50] } };
 
@@ -52,4 +52,22 @@ test('sessionSite: a session on the uploaded site these results come from: the d
   const m = { default_site: 'placed', sites: { placed: { center_lat: 50, center_lon: 14 }, original: { center_lat: 50, center_lon: 14 } } };
   assert.deepEqual(sessionSite('up-1', m, 'https://h.example/results/sites/up-1/manifest.json'), { siteId: 'placed', note: '' });
   assert.match(sessionSite('up-2', m, 'https://h.example/results/sites/up-1/manifest.json').note, /not in these results/);
+});
+
+test('siteTitle / presetTitle / presetMeta: known sites by id, else the generic survey site', () => {
+  assert.equal(siteTitle('fjfi'), 'FJFI statue site');
+  assert.equal(siteTitle('ntk'), 'NTK site');
+  assert.equal(siteTitle('placed'), null);
+  assert.equal(presetTitle({ sites: { ntk: {}, fjfi: {} }, default_site: 'fjfi' }), 'FJFI statue site');
+  assert.equal(presetTitle(manifest), 'NTK site');
+  assert.equal(presetTitle({ sites: { placed: {} }, default_site: 'placed' }), 'Survey site');
+  assert.match(presetMeta({ sites: { fjfi: {} }, default_site: 'fjfi' }), /statue/);
+  assert.match(presetMeta({ sites: { placed: {} } }), /survey dataset/);
+});
+
+test('arModeText: plain words, the technical reason only with dev', () => {
+  const basic = { mode: 'basic', reason: 'camera AR: this browser has no WebXR' };
+  assert.equal(arModeText(basic), 'Uses the camera view on this device');
+  assert.equal(arModeText({ mode: 'webxr', reason: 'WebXR AR (ARCore tracking)' }), 'Uses full AR tracking (WebXR)');
+  assert.equal(arModeText(basic, true), 'Uses the camera view on this device (camera AR: this browser has no WebXR)');
 });

@@ -1,4 +1,4 @@
-// manage.html: Site management (desktop). Left sidebar: the sites (the built-in NTK site + uploaded ones, GET
+// manage.html: Site management (desktop). Left sidebar: the sites (the built-in site + uploaded ones, GET
 // /api/sites; "+ New site" wizard: manage-wizard.js) and the selected site's sessions (GET /api/sessions/all; this
 // browser's own when the server is older) or, with ?session=ID, one session's form, spots, readings and hotspot
 // plan. "? Tutorial": manage-tutorial.js. Right: a MapLibre flat map (manage-map.js) that draws the site's data
@@ -14,13 +14,15 @@ import { fetchSession, watchSession, KIND_TEXT } from './session.js';
 import { getName, setName, mySessions, rememberSession, forgetSession, editKeyFor, roleFromSearch, apiHeaders } from './identity.js';
 import {
   SPOT_KINDS, makeSpot, makeMeasurement, applyLocal, operatorLink, managerLink, fieldLink, duplicateBody,
-  createSession, patchSession, deleteSession, fetchMine,
+  createSession, patchSession, deleteSession, fetchMine, fetchOperatorKey,
 } from './session-edit.js';
 import { track } from './analytics.js';
 import {
   BUILTIN_ID, FORMATS, ADMIN_TOKEN_KEY, shapeSites, siteViewLinks, siteViewReason, siteOfSession, sessionsOfSite, siteStateText, siteArLink, makeFrame, framedMap,
-  siteShareUrl, siteFootprint, siteAt, sitesBounds, sceneNear, ZOOM_3D_OFFER, deliverablesZipUrl, deliverablesView,
+  siteShareUrl, siteFootprint, siteAt, sitesBounds, sceneNear, ZOOM_3D_OFFER, deliverablesZipUrl, deliverablesView, filterSites, evictedNotice,
 } from './manage-sites.js';
+import { copyLink, downloadFile, emailLink, makeQrFile, shareQr, shareSupport } from './share-qr.js';
+import { chooserUrl } from './open-core.js';
 import { t, tn } from './i18n.js';
 import { listScenes } from './splat-source.js';
 import { openSiteWizard } from './manage-wizard.js';
@@ -113,10 +115,10 @@ function loadSite(url) {
   return siteCache.get(url);
 }
 
-/** GET /api/sites (404 / offline: the built-in NTK site only). */
+/** GET /api/sites (404 / offline: the built-in site only). */
 async function fetchSites() {
   try {
-    const r = await fetch('/api/sites', { cache: 'no-store' });
+    const r = await fetch('/api/sites', { cache: 'no-store', headers: apiHeaders() }); // the uid: own and joined sites
     sitesApi = r.ok ? await r.json() : null;
   } catch { sitesApi = null; }
   builtinM = (await loadSite(BUILTIN_URL))?.m ?? null;
@@ -210,7 +212,7 @@ function leaveSession() {
 }
 
 // ---------- sites + sessions list ----------
-const listState = { q: '', mine: false };
+const listState = { q: '', mine: false, sites: 'all' }; // sites: 'all' | 'mine' | 'shared' (filterSites)
 let overviewFitted = false;
 let fittedSite = null; // the list centres the map on a site once, not on every return to the list
 async function showList() {
@@ -231,16 +233,25 @@ async function showList() {
   name.addEventListener('change', () => { name.value = setName(name.value); });
   const newBtn = button(t('+ New session'), () => newSession(newBtn), 'btn btn-primary big', { 'data-tut': 'new-session', disabled: !site.ready,
     title: site.ready ? t('Plan a new session on {name}', { name: site.name }) : t('The site is not ready yet') });
-  const newSiteBtn = button(t('+ New site'), () => newSite(), 'btn big', { 'data-tut': 'new-site', title: t('Upload survey data or finished results and make a site from them') });
+  const newSiteBtn = button(t('+ Import dataset'), () => newSite(), 'btn btn-primary big', { 'data-tut': 'new-site', title: t('Upload survey data or finished results and make a site from them') });
+  // Which sites: every one listed, this device's uploads, or the ones shared with it (joined with a share key)
+  const siteFilter = el('div', { className: 'seg site-filter', role: 'radiogroup', 'aria-label': t('Which sites') },
+    ...[['all', t('All')], ['mine', t('My uploads')], ['shared', t('Shared with you')]].map(([v, label]) => el('label', {},
+      el('input', { type: 'radio', name: 'site-filter', value: v, checked: listState.sites === v,
+        onchange: () => { listState.sites = v; drawSites(); } }),
+      el('span', { textContent: label }))));
   const formats = el('details', { className: 'disclosure sm-formats' }, el('summary', { textContent: t('Which file goes where?') }),
     el('dl', { className: 'small' },
-      el('dt', { textContent: t('+ New site') }), el('dd', { textContent: t(FORMATS.dataset) }), el('dd', { textContent: t(FORMATS.results) }),
+      el('dt', { textContent: t('+ Import dataset') }), el('dd', { textContent: t(FORMATS.dataset) }), el('dd', { textContent: t(FORMATS.results) }),
       el('dt', { textContent: t('Import readings… (in a session)') }), el('dd', { textContent: t(FORMATS.readings) }),
       el('dt', { textContent: t('Import session file…') }), el('dd', { textContent: t(FORMATS.session) })));
   sideBody.replaceChildren(
     el('section', { className: 'sm-sec', 'data-tut': 'sites' },
       el('div', { className: 'sm-head' }, el('h2', { textContent: t('Sites') }), el('span', { className: 'muted small', textContent: t('a dataset and where it is shown') })),
-      siteList, newSiteBtn),
+      el('p', { className: 'muted small sm-intro', textContent: t('Import a dataset to add a site. Then manage, edit and view your sites, and share them.') }),
+      newSiteBtn,
+      sites.some((x) => x.mine || x.shared) ? siteFilter : null,
+      siteList),
     el('section', { className: 'sm-sec', 'data-tut': 'sessions' },
       el('div', { className: 'sm-head' }, el('h2', { textContent: t('Sessions') }), el('span', { className: 'muted small', textContent: t('on {name}', { name: site.name }) })),
       el('div', { className: 'row2' }, newBtn, button(t('Import session file…'), () => fileIn.click(), 'btn', { title: t(FORMATS.session) }), fileIn),
@@ -251,7 +262,12 @@ async function showList() {
     el('div', { className: 'side-foot' }, field(t('Your name'), name, 'field inline')));
 
   let rows = [], scope = 'all';
-  const drawSites = () => siteList.replaceChildren(...sites.map((x) => siteCard(x, x.id === site.id, sessionsOfSite(rows, sites, x.id).length, scope)));
+  const drawSites = () => {
+    const shown = filterSites(sites, listState.sites);
+    siteList.replaceChildren(...shown.map((x) => siteCard(x, x.id === site.id, sessionsOfSite(rows, sites, x.id).length, scope)),
+      ...(shown.length ? [] : [el('li', { className: 'muted pad', textContent: listState.sites === 'shared'
+        ? t('No site is shared with you yet. Scan a site\'s share QR code to add it here.') : t('You have not uploaded a site yet: “+ Import dataset” adds one.') })]));
+  };
   drawSites();
   watchSites(token);
   (async () => { // the site's results on the map
@@ -382,48 +398,85 @@ function onMapView() {
   if (s && s.id !== siteSel) { fittedSite = s.id; selectSite(s.id); } // the camera stays
 }
 
-// ---------- share a site (no login, no install: the start page with the site picked) ----------
-function shareSite(x) {
-  const url = siteShareUrl(x, location.href);
-  const title = `Hotspots AR: ${x.name}`;
-  if (navigator.share && matchMedia('(pointer: coarse)').matches) { // phone: the system share sheet
-    navigator.share({ title, text: t('{name} in Hotspots AR', { name: x.name }), url }).catch((e) => { if (e?.name !== 'AbortError') shareDialog(x); });
-    return;
-  }
-  shareDialog(x, true);
+// ---------- share a site (no login, no install: the QR code's chooser page, open.html, on the site) ----------
+/**
+ * The share dialogs' actions on the QR code (share-qr.js): Copy link, Share… (the device's share sheet, with the QR
+ * image where it takes files), Download QR (PNG), Email. set(url, svgUrl) renders the PNG right away, when the dialog
+ * opens: making it on the tap would await a fetch and spend the tap's user activation that the share sheet needs
+ * (iOS Safari).
+ */
+function qrActions(name) {
+  let url = '', svgUrl = '', file = null, made = null;
+  const flash = (btn, text, label) => { btn.textContent = text; setTimeout(() => { btn.textContent = label; }, 1600); };
+  const copyBtn = button(t('Copy link'), async () => flash(copyBtn, (await copyLink(url)) ? t('Copied') : t('Select and copy the text'), t('Copy link')), 'btn btn-primary');
+  const shareBtn = button(t('Share…'), async () => {
+    const r = await shareQr({ url, name, file });
+    if (r === 'copied') flash(shareBtn, t('Link copied'), t('Share…'));
+    else if (r === 'failed') flash(shareBtn, t('Could not share'), t('Share…'));
+  }, 'btn', { hidden: !shareSupport().share, title: t('The device\'s share sheet: the QR image and the link') });
+  const dlBtn = button(t('Download QR (PNG)'), async () => {
+    try { downloadFile(file || await made); } catch { flash(dlBtn, t('No QR image from this server'), t('Download QR (PNG)')); }
+  });
+  const mailBtn = button(t('Email'), () => emailLink({ url, name }), 'btn', { title: t('An email draft with the link') });
+  return {
+    row: el('div', { className: 'btn-row share-acts' }, copyBtn, shareBtn, dlBtn, mailBtn),
+    focus: () => copyBtn.focus(),
+    set(u, qr) {
+      url = u;
+      if (qr === svgUrl) return;
+      svgUrl = qr; file = null;
+      made = makeQrFile({ svgUrl: qr, name, format: 'png' });
+      made.then((f) => { if (svgUrl === qr) file = f; }, () => {});
+    },
+  };
 }
-function shareDialog(x, copyNow = false) {
+
+/** The share dialog of a site: the QR code of its chooser link (open.html). The uploader's device gets the link with
+ *  the site's share key (GET /api/sites/{id}/share): a device that opens it can view and edit the site. Others share
+ *  the plain link (view only). */
+function shareSite(x) {
   hideDialog();
   const originIn = el('input', { type: 'text', value: location.origin, 'aria-label': t('Address the phone uses') });
   const img = el('img', { alt: t('QR code: {name} in Hotspots AR', { name: x.name }), width: 240, height: 240 });
   const link = el('code', { className: 'share-link' });
-  const copyBtn = button(t('Copy link'), null, 'btn btn-primary');
-  const page = () => `${originIn.value.trim().replace(/\/+$/, '')}${location.pathname}`;
-  const refresh = () => {
-    link.textContent = siteShareUrl(x, page());
-    img.src = `/api/sites/${encodeURIComponent(x.id)}/qr.svg?origin=${encodeURIComponent(originIn.value.trim().replace(/\/+$/, ''))}`;
+  const note = el('p', { className: 'muted small share-note' });
+  const acts = qrActions(x.name);
+  const id = encodeURIComponent(x.id);
+  let token = 0;
+  const refresh = async () => {
+    const my = ++token, o = originIn.value.trim().replace(/\/+$/, '');
+    let url = chooserUrl(siteShareUrl(x, `${o}${location.pathname}`)), qr = `/api/sites/${id}/qr.svg`;
+    if (!x.builtin) {
+      try {
+        const r = await fetch(`/api/sites/${id}/share?origin=${encodeURIComponent(o)}`, { headers: apiHeaders(), cache: 'no-store' });
+        if (r.ok) { const j = await r.json(); url = j.url || url; qr = j.qr || qr; }
+      } catch { /* offline: the plain link */ }
+    }
+    if (my !== token) return;
+    const src = `${qr}${qr.includes('?') ? '&' : '?'}origin=${encodeURIComponent(o)}`;
+    link.textContent = url;
+    img.src = src;
+    acts.set(url, src);
+    const key = /[?&]key=/.test(url);
+    note.textContent = x.builtin ? '' : key
+      ? t('The link carries the site\'s share key: a device that opens it gets the site in its list and can view and edit it.')
+      : t('This link lets others view the site. Only the device that uploaded it can share it for editing.');
   };
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(link.textContent); copyBtn.textContent = t('Copied'); } catch { copyBtn.textContent = t('Select and copy the text'); }
-    setTimeout(() => { copyBtn.textContent = t('Copy link'); }, 1500);
-  };
-  copyBtn.addEventListener('click', copy);
   originIn.addEventListener('change', refresh);
   img.addEventListener('error', () => { img.replaceWith(el('p', { className: 'muted small', textContent: t('No QR code from this server: copy the link instead.') })); }, { once: true });
   refresh();
   const box = el('div', { className: 'dlg glass share-site', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('Share {name}', { name: x.name }) },
     el('h2', { textContent: t('Share “{name}”', { name: x.name }) }),
-    el('p', { className: 'muted', textContent: t('Scan with another phone, or send the link. It opens the start page with this site picked: tap Start AR. No login, no install.') }),
+    el('p', { className: 'muted', textContent: t('Scan with another phone, or send the link or the QR image. It opens the site: AR on site, a tabletop view, or site management. No login, no install.') }),
     el('div', { className: 'qr' }, img, link),
-    el('div', { className: 'btn-row' }, copyBtn,
-      navigator.share ? button(t('Share…'), () => navigator.share({ title: `Hotspots AR: ${x.name}`, url: link.textContent }).catch(() => {})) : null,
-      button(t('Close'), hideDialog)),
+    note,
+    acts.row,
+    el('div', { className: 'btn-row' }, button(t('Close'), hideDialog)),
     field(t('Phone opens (change to the LAN or public address)'), originIn));
   dialog.onclick = (e) => { if (e.target === dialog) hideDialog(); };
   dialog.replaceChildren(box);
   dialog.hidden = false;
-  copyBtn.focus();
-  if (copyNow) copy();
+  acts.focus();
 }
 
 // ---------- export a site's assignment deliverables (hotspots/deliverables.py) ----------
@@ -484,10 +537,12 @@ function siteCard(x, on, nSessions, scope) {
     x.ready ? button(t('Share'), (e) => { stop(e); shareSite(x); }, 'btn btn-s sc-sel', { title: t('A link and QR code that open this site on another phone') }) : null,
     x.ready ? button(t('Export deliverables'), (e) => { stop(e); exportSite(x); }, 'btn btn-s sc-sel', { title: t('Download the files the assignment asks for (zip)') }) : null,
     !x.builtin && !x.ready ? button(x.state === 'failed' ? t('Log…') : t('Progress…'), (e) => { stop(e); newSite(x.id); }, 'btn btn-s sc-sel') : null,
-    x.builtin ? null : button(t('Delete'), (e) => { stop(e); deleteSite(x); }, 'btn btn-s btn-quiet btn-danger sc-sel'));
+    x.builtin || x.shared ? null : button(t('Delete'), (e) => { stop(e); deleteSite(x); }, 'btn btn-s btn-quiet btn-danger sc-sel'));
   const li = el('li', { className: `site-card${on ? ' on' : ''}`, tabIndex: 0, 'aria-current': on ? 'true' : 'false', title: on ? t('Centre the map on the site') : t('Show {name} and its sessions', { name: x.name }) },
     el('div', { className: 'sc-top' },
       el('span', { className: 'sc-name', textContent: x.name }),
+      x.shared ? el('span', { className: 'badge st-shared', textContent: t('Shared with you'), title: t('Added to this device with its share link: you can view and edit it') }) : null,
+      x.mine ? el('span', { className: 'badge st-mine', textContent: t('My upload') }) : null,
       el('span', { className: `badge st-${x.builtin ? 'builtin' : x.state}`, textContent: t(siteStateText(x)) })),
     el('div', { className: 'sc-meta muted', textContent: [where, count].filter(Boolean).join(' · ') }),
     acts);
@@ -537,7 +592,13 @@ function newSite(jobId = null) {
       flat.map.once('click', onClick);
       toast(t('Click the map where the centre of the data area should be.'), { ms: 0, actions: [[t('Cancel'), () => done(null)]] });
     }),
-    onCreated: async () => { await fetchSites(); if (!cur) showList(); },
+    onCreated: async (id, res) => {
+      const before = sites; // names of the evicted sites, gone from the list after the upload
+      await fetchSites();
+      if (!cur) showList();
+      const msg = evictedNotice(res?.evicted, before, sitesApi?.upload_limit_bytes);
+      if (msg) toast(msg, { ms: 15000 });
+    },
     onOpenSite: (id) => { fittedSite = null; selectSite(id); },
     onPlanSession: async (id) => { await fetchSites(); fittedSite = null; selectSite(id); },
     onShare: (id) => shareSite(sites.find((x) => x.id === id) || { id, builtin: false, name: t('the new site'), resultsUrl: `/results/sites/${encodeURIComponent(id)}/` }),
@@ -554,10 +615,10 @@ async function deleteSite(x) {
   if (!confirm(t('Delete the site “{name}” and its results? Its sessions stay and are listed under {builtin}.', { name: x.name, builtin: sites[0].name }))) return;
   let token = '';
   try { token = sessionStorage.getItem(ADMIN_TOKEN_KEY) || ''; } catch { /* storage off */ }
-  token = token || (prompt(t('Admin token (the server\'s HOTSPOTS_ADMIN_TOKEN):')) || '').trim();
-  if (!token) return;
+  if (!x.mine) token = token || (prompt(t('Admin token (the server\'s HOTSPOTS_ADMIN_TOKEN):')) || '').trim(); // the uploader's device needs none
+  if (!token && !x.mine) return;
   try {
-    const r = await fetch(`/api/sites/${encodeURIComponent(x.id)}`, { method: 'DELETE', headers: { 'X-Hotspots-Admin': token } });
+    const r = await fetch(`/api/sites/${encodeURIComponent(x.id)}`, { method: 'DELETE', headers: { ...apiHeaders(), ...(token ? { 'X-Hotspots-Admin': token } : {}) } });
     if (!r.ok) {
       if (r.status === 401 || r.status === 403) { try { sessionStorage.removeItem(ADMIN_TOKEN_KEY); } catch { /* storage off */ } }
       throw new Error((await r.json().catch(() => ({}))).detail || `HTTP ${r.status}`);
@@ -686,14 +747,14 @@ function arLink(c, o) {
   const u = fieldLink(c.id, { ...o, site: up ? analysis?.m.default_site : c.s.site });
   return up ? `${u}&results=${encodeURIComponent(up.resultsUrl)}` : u;
 }
-const PLACEMENT_TEXT = { ntk: 'NTK site', room: 'Room test (indoor)', original: 'Survey coordinates (original)' };
+const PLACEMENT_TEXT = { fjfi: 'FJFI statue site', ntk: 'NTK site', room: 'Room test (indoor)', original: 'Survey coordinates (original)' };
 
 function buildEditor(c) {
   const s = c.s, ro = !c.editable;
   const status = el('span', { className: 'save-state muted', textContent: ro ? t('View only') : t('All changes saved') });
   const title = el('input', { type: 'text', maxLength: 120, value: s.title || '', className: 'title-in', disabled: ro, 'aria-label': t('Session title'), placeholder: t('Session title') });
   const up = uploadedSite(s);
-  const site = el('select', { disabled: ro || !!up, title: up ? t('A session stays on its site') : t('Where the phones show the NTK data') });
+  const site = el('select', { disabled: ro || !!up, title: up ? t('A session stays on its site') : t('Where the phones show the survey data') });
   if (up) site.add(new Option(up.name, up.id));
   else for (const sid of new Set([...siteIds(), ...(s.site ? [s.site] : [])])) site.add(new Option(PLACEMENT_TEXT[sid] ? t(PLACEMENT_TEXT[sid]) : sid, sid));
   site.value = s.site || siteIds()[0];
@@ -1642,34 +1703,40 @@ function ask(title, text, choices) {
 }
 function openShare(c) {
   const { id, key, s } = c;
+  const name = s.title || t('Session');
   const originIn = el('input', { type: 'text', value: location.origin, 'aria-label': t('Address the phone uses') });
   const img = el('img', { alt: t('QR code: operator link'), width: 260, height: 260 });
   const link = el('code', { className: 'share-link' });
-  const copyBtn = button(t('Copy operator link'), null, 'btn btn-primary');
+  const acts = qrActions(name);
   const mlink = el('code', { className: 'share-link' });
   const mcopy = button(t('Copy manager link'), null);
   const loc = () => ({ origin: originIn.value.trim().replace(/\/+$/, ''), pathname: location.pathname });
+  let opKey = null;   // the operator key (lets the crew's phones report progress), fetched below
   const refresh = () => {
     const o = loc();
-    img.src = `/api/sessions/${id}/qr.svg?origin=${encodeURIComponent(o.origin)}`;
+    // the edit key (?key=) makes the server put the operator key in the QR code
+    const src = `/api/sessions/${id}/qr.svg?origin=${encodeURIComponent(o.origin)}${key ? `&key=${encodeURIComponent(key)}` : ''}`;
+    img.src = src;
     const up = uploadedSite(s);
-    link.textContent = operatorLink(id, o) + (up ? `&results=${encodeURIComponent(up.resultsUrl)}` : '');
+    // the QR code's link: the chooser page (open.html) with the operator link's query
+    link.textContent = chooserUrl(operatorLink(id, o, opKey) + (up ? `&results=${encodeURIComponent(up.resultsUrl)}` : ''));
+    acts.set(link.textContent, src);
     mlink.textContent = managerLink(id, key, o);
   };
-  const copy = async (btn, text, label) => {
-    try { await navigator.clipboard.writeText(text); btn.textContent = t('Copied'); } catch { btn.textContent = t('Select and copy the text'); }
-    setTimeout(() => { btn.textContent = label; }, 1500);
-  };
-  copyBtn.addEventListener('click', () => copy(copyBtn, link.textContent, t('Copy operator link')));
-  mcopy.addEventListener('click', () => copy(mcopy, mlink.textContent, t('Copy manager link')));
+  mcopy.addEventListener('click', async () => {
+    mcopy.textContent = (await copyLink(mlink.textContent)) ? t('Copied') : t('Select and copy the text');
+    setTimeout(() => { mcopy.textContent = t('Copy manager link'); }, 1500);
+  });
   originIn.addEventListener('change', refresh);
   refresh();
+  fetchOperatorKey(id, key).then((k) => { if (k) { opKey = k; refresh(); } });
   track('share_open', { session: id });
-  const box = el('div', { className: 'dlg glass', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('Share session') },
-    el('h2', { textContent: t('Share “{name}”', { name: s.title || t('Session') }) }),
+  const box = el('div', { className: 'dlg glass share-site', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('Share session') },
+    el('h2', { textContent: t('Share “{name}”', { name }) }),
     el('p', { className: 'muted', textContent: t('The crew scans this with the phone camera. Operators see the plan and report progress; they cannot change it.') }),
     el('div', { className: 'qr' }, img, link),
-    el('div', { className: 'btn-row' }, copyBtn, button(t('Close'), hideDialog)),
+    acts.row,
+    el('div', { className: 'btn-row' }, button(t('Close'), hideDialog)),
     field(t('Phone opens (change to the LAN or public address)'), originIn),
     el('details', { className: 'disclosure inner mgr' }, el('summary', { textContent: t('Manager link (can edit)') }),
       el('div', { className: 'group' },
@@ -1678,7 +1745,7 @@ function openShare(c) {
   dialog.onclick = (e) => { if (e.target === dialog) hideDialog(); };
   dialog.replaceChildren(box);
   dialog.hidden = false;
-  copyBtn.focus();
+  acts.focus();
 }
 
 // ---------- go ----------
@@ -1688,6 +1755,13 @@ renderLegend();
 if (!prefs.side) setSide(false);
 track('page_view', { session: roleFromSearch(location.search).sessionId });
 route();
+{ // from the start page: ?new=1 opens "Import dataset", ?site=<id>&share=1 that site's share dialog
+  const q = new URLSearchParams(location.search), wantsNew = q.get('new') === '1';
+  const shareFor = q.get('share') === '1' ? sites.find((x) => x.id === urlSite) : null;
+  if (q.has('new') || q.has('share')) { q.delete('new'); q.delete('share'); history.replaceState(null, '', `manage.html${q.size ? `?${q}` : ''}`); }
+  if (wantsNew) newSite();
+  else if (shareFor) shareSite(shareFor);
+}
 
 // ---------- tutorial ----------
 const tutorial = createTutorial({

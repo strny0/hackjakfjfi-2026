@@ -1,13 +1,24 @@
-// What the on-site worker loads (start screen, js/start.js): the NTK site (all pipeline hotspots and layers, no
+// What the on-site worker loads (start screen, js/start.js): the default site (all pipeline hotspots and layers, no
 // server session), the sandbox (AR at the GPS fix without data, js/sandbox.js test markers), the indoor room test,
 // or the dig session of a ?session= link. DOM-free (node tests).
 
 import { t } from './i18n.js';
 
 export const PRESET_SITE = 'ntk';
-export const PRESET_TITLE = 'NTK site';
+/** Display names (English keys, t() them) and start-card descriptions of the built-in results' known sites. */
+export const SITE_TITLES = { fjfi: 'FJFI statue site', ntk: 'NTK site' };
+const SITE_META = {
+  fjfi: "Dataset hotspots around the statue near FJFI, the organizer's demo site.",
+  ntk: 'Dataset hotspots on the forecourt of the National Technical Library, Dejvice.',
+};
+/** English title of a site id, or null for sites without one (callers show the id). */
+export const siteTitle = (id) => SITE_TITLES[id] || null;
+/** English title of the preset (the manifest's default site), else 'Survey site'. */
+export const presetTitle = (manifest) => siteTitle(presetSite(manifest)) || 'Survey site';
+/** English description of the preset card. */
+export const presetMeta = (manifest) => SITE_META[presetSite(manifest)] || "The survey dataset's hotspots and layers.";
 
-/** Site of the NTK preset: the manifest's default site (ntk in the deployed results), else ntk, else its first site. */
+/** Site of the preset: the manifest's default site (ntk in the deployed results), else ntk, else its first site. */
 export function presetSite(manifest) {
   const sites = manifest?.sites || {};
   if (manifest?.default_site && sites[manifest.default_site]) return manifest.default_site;
@@ -42,4 +53,10 @@ export function searchWithoutSession(search) {
   for (const k of ['session', 'edit', 'role']) q.delete(k);
   const s = q.toString();
   return s ? `?${s}` : '';
+}
+
+/** The AR mode line (start page, open.html): plain words; with ?dev=1 also chooseArMode's technical reason. */
+export function arModeText(choice, dev = false) {
+  const plain = choice?.mode === 'basic' ? t('Uses the camera view on this device') : t('Uses full AR tracking (WebXR)');
+  return dev && choice?.reason ? `${plain} (${choice.reason})` : plain;
 }

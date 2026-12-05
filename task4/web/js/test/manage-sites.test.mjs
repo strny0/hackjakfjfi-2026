@@ -4,7 +4,7 @@ import {
   BUILTIN_ID, shapeSites, siteOfSession, sessionsOfSite, siteStateText, siteArLink, checkDatasetFiles, parseCrs,
   parseNuclides, validateWizard, firstInvalidStep, wizardFields, jobView, siteViewLinks, siteViewReason, planReport, makeFrame, framedMap, manifestSite,
   siteShareUrl, PLACEMENT_PRESETS, presetPlacement, centroid, siteFootprint, inRing, siteAt, sitesBounds, sceneNear,
-  deliverablesZipUrl, deliverablesView,
+  deliverablesZipUrl, deliverablesView, filterSites, evictedNotice, startSiteRows,
 } from '../manage-sites.js';
 import { siteMapper } from '../geo.js';
 
@@ -18,11 +18,11 @@ const manifest = {
 };
 const f = (name, size = 10) => ({ name, size });
 
-test('shapeSites: no API (404 / offline) gives the built-in NTK site from the manifest', () => {
+test('shapeSites: no API (404 / offline) gives the built-in site from the manifest', () => {
   const s = shapeSites(null, manifest, '../results/');
   assert.equal(s.length, 1);
   assert.equal(s[0].id, BUILTIN_ID);
-  assert.equal(s[0].name, 'NTK site');
+  assert.equal(s[0].name, 'Built-in site (FJFI statue)');
   assert.deepEqual(s[0].center, { lat: 50.1038874, lon: 14.3889236 });
   assert.equal(s[0].rotationDeg, -90.9);
   assert.equal(s[0].ready, true);
@@ -43,6 +43,7 @@ test('shapeSites: API sites after the built-in one, newest first, states normali
   assert.deepEqual(s.map((x) => x.id), ['ntk', 'new', 'old', 'odd']);
   assert.equal(s[0].builtin, true);
   assert.deepEqual(s[0].center, { lat: 50.1038874, lon: 14.3889236 }, 'the manifest placement wins for the built-in site');
+  assert.equal(s[0].name, 'Built-in site (FJFI statue)', 'the display name is the client one (translated), not the API one');
   const nw = s[1];
   assert.equal(nw.ready, false);
   assert.equal(nw.state, 'running');
@@ -356,4 +357,39 @@ test('deliverablesView: the export dialog lists the zip and what is missing', ()
   assert.deepEqual(v.files.map((f) => f.text), ['overview (685.8 kB)'.replace('685.8 kB', '686 kB'), 'verdicts (900 B)']);
   assert.deepEqual(v.missing, [{ path: 'results/tabletop.mp4', level: 'L4', text: 'not recorded' }]);
   assert.equal(v.crs, 'EPSG:3045');
+});
+
+test('shapeSites: mine / shared flags of uploaded sites; filterSites by them', () => {
+  const s = shapeSites({ sites: [{ id: 'ntk', builtin: true }, { id: 'a', name: 'A', state: 'done', created: 2, mine: true },
+    { id: 'b', name: 'B', state: 'done', created: 1, shared: true }, { id: 'c', state: 'done', created: 0 }] }, manifest);
+  assert.deepEqual(s.map((x) => [x.id, x.mine, x.shared]), [['ntk', false, false], ['a', true, false], ['b', false, true], ['c', false, false]]);
+  assert.deepEqual(filterSites(s, 'mine').map((x) => x.id), ['a']);
+  assert.deepEqual(filterSites(s, 'shared').map((x) => x.id), ['b']);
+  assert.equal(filterSites(s, 'all').length, 4);
+  assert.equal(filterSites(s).length, 4);
+});
+
+test('evictedNotice: names from the list before the upload, else ids; the limit in GB; empty when none', () => {
+  const s = [{ id: 'a', name: 'Field A' }];
+  assert.equal(evictedNotice([], s), '');
+  assert.equal(evictedNotice(null, s), '');
+  assert.equal(evictedNotice(['a', 'zz'], s, 10 * 1024 ** 3), 'Upload limit 10 GB reached: removed the oldest uploads Field A, zz.');
+  assert.equal(evictedNotice(['a'], s), 'Upload limit 10 GB reached: removed the oldest uploads Field A.');
+  assert.match(evictedNotice(['a'], s, 2.5 * 1024 ** 3), /limit 2\.5 GB/);
+});
+
+test('startSiteRows: built in + own + joined sites with their links, none without a site of its own', () => {
+  const sites = shapeSites({ sites: [
+    { id: 'ntk', builtin: true, name: 'NTK' },
+    { id: 'a b', name: 'Mine', state: 'done', mine: true, results_url: '/results/sites/a%20b/', created: 2 },
+    { id: 'j', name: 'Joined', state: 'running', shared: true, created: 1 },
+  ] }, null);
+  assert.deepEqual(startSiteRows(sites.slice(0, 1)), []);
+  const rows = startSiteRows(sites, 'a b');
+  assert.deepEqual(rows.map((r) => [r.id, r.kind, r.current, r.ready]), [['ntk', '', false, true], ['a b', 'mine', true, true], ['j', 'shared', false, false]]);
+  assert.equal(rows[0].ar, './');
+  assert.equal(rows[1].ar, './?results=%2Fresults%2Fsites%2Fa%2520b%2F&site=a+b');
+  assert.equal(rows[1].manage, 'manage.html?site=a%20b');
+  assert.equal(rows[2].share, 'manage.html?site=j&share=1');
+  assert.equal(startSiteRows(sites)[0].current, true);
 });

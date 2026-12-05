@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { CS } from '../i18n-cs.js';
-import { csPlural, detectLang, format, lang, setLang, t, tn } from '../i18n.js';
+import { csPlural, detectLang, format, lang, langSwitchUrl, setLang, t, tn } from '../i18n.js';
 
 test('detectLang: ?lang= first, then the stored choice, then the browser languages, else English', () => {
   assert.equal(detectLang({ search: '?lang=cs', languages: ['en-US'] }), 'cs');
@@ -17,6 +17,12 @@ test('detectLang: ?lang= first, then the stored choice, then the browser languag
   assert.equal(detectLang({ languages: ['de-DE', 'fr'] }), 'en', 'unknown: English');
   assert.equal(detectLang({ languages: ['CS_cz'] }), 'cs');
   assert.equal(detectLang(), 'en');
+});
+
+test('langSwitchUrl: drops ?lang= and keeps the rest; sets it when storage is off', () => {
+  assert.equal(langSwitchUrl('https://x/web/?site=ntk&lang=en#a', 'cs'), 'https://x/web/?site=ntk#a');
+  assert.equal(langSwitchUrl('https://x/web/manage.html?session=s1', 'en'), 'https://x/web/manage.html?session=s1');
+  assert.equal(langSwitchUrl('https://x/web/?site=ntk&lang=en', 'cs', false), 'https://x/web/?site=ntk&lang=cs');
 });
 
 test('format: {name} placeholders', () => {
