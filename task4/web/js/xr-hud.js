@@ -36,7 +36,8 @@ function legendBar(layer, hd = false) {
 
 /**
  * createXrHud(app, results, ui, {onLayer(name, on), onOpacity(v), onManifestLayer(id, on), onTarget(hs),
- *   pitRadiusM(hs), hdDose (the overlay draws the HD dose ramp, so the legend uses it)}) ->
+ *   pitRadiusM(hs), hdDose (the overlay draws the HD dose ramp, so the legend uses it), order(list) (optional
+ *   next-hotspot order)}) ->
  *   {setStatus, setHotspots, setGuidance, setOffLimits, nextHotspot(), hasHotspots(), destroy(), prefs}
  * ui: the calib-ui instance (its top-right slot and sheet are used).
  */
@@ -90,7 +91,8 @@ export function createXrHud(app, results, ui, opts) {
   ui.addSection(section('Status', statusBox));
 
   let hotspots = [], selectedId = null, wasDig = false, shownGuide = {};
-  const byId = () => [...hotspots].sort((a, b) => (a.id > b.id ? 1 : a.id < b.id ? -1 : 0));
+  // opts.order(list): dig-session order (session-ui.js); default by id.
+  const byId = () => opts.order?.(hotspots) ?? [...hotspots].sort((a, b) => (a.id > b.id ? 1 : a.id < b.id ? -1 : 0));
   const pickTarget = (hs) => { selectedId = hs.id; opts.onTarget(hs); renderList(); };
   pressable(card, {
     onTap: () => { ui.sheet.open(); },

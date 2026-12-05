@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hotspots · Plan a dig session</title>
+<meta name="color-scheme" content="dark">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/desk.css">
+</head>
+<body class="desk">
+<header class="desk-head">
+  <h1>Plan a dig session</h1><span id="sub" class="sub"></span><span class="spacer"></span>
+  <span id="live" class="live" hidden>LIVE</span>
+  <a href="plan.html">Plan</a><a href="ops.html">Ops</a><a href="./">AR app</a>
+</header>
+<aside id="side" class="desk-side"></aside>
+<main class="desk-map"><canvas id="map" aria-label="Survey map"></canvas>
+  <div class="desk-legend"><span><i style="background:#8e8e93"></i>pending</span><span><i style="background:#64d2ff"></i>arrived</span><span><i style="background:#ff9f0a"></i>digging</span><span><i style="background:#30d158"></i>done</span><span><i style="background:#ffd60a"></i>reading</span><span><i style="background:#ff453a"></i>off-limits line</span></div>
+</main>
+<script type="module" src="js/plan.js"></script>
+</body>
+</html>

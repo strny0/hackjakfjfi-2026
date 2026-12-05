@@ -26,6 +26,8 @@ import {
   GroundEstimator, cameraHeadingFromOrientation, floorHit, gauss, isFloorHit, makeAr1, simXrPose, userPoseFromT,
 } from './xr-math.js';
 import { buildPins, createCalibUi, loadSaved, logLabel, nextRunName, persistSaved } from './calib-ui.js';
+import { orderHotspots } from './session.js';
+import { attachSession } from './session-ui.js';
 
 const ESTIMATE_MS = 500;          // calibrator.estimate() at 2 Hz
 const POSE_MS = 50;               // addPose at ~20 Hz
@@ -203,7 +205,7 @@ export function createSimProvider({ startEn, params, pins = [], declinationDeg =
  * overlayRoot: the element passed as domOverlay.root; becomes the app container (HUD + minimap + calib UI).
  */
 export async function start({ results, siteId, googleKey = null, root = null, ionToken = null, orientationPermission = null,
-  xrSession = null, overlayRoot = null, sim = false, search = location.search }) {
+  xrSession = null, overlayRoot = null, sim = false, search = location.search, digSession = null }) {
   const app = overlayRoot ?? el('div');
   app.classList.add('app', 'ar', 'xr');
   if (!app.isConnected) document.body.append(app);
@@ -213,7 +215,7 @@ export async function start({ results, siteId, googleKey = null, root = null, io
   }
   if (root) root.hidden = true;
   try {
-    return await startXrAr(app, results, siteId, { googleKey, ionToken, orientationPermission, session, sim, search });
+    return await startXrAr(app, results, siteId, { googleKey, ionToken, orientationPermission, session, sim, search, digSession });
   } catch (e) {
     session?.end().catch(() => {});
     app.remove(); // back to the start screen (start.js offers camera AR)
@@ -255,7 +257,8 @@ export async function startXrAr(app, results, siteId, opts) {
   };
   const applyOpacity = (v) => { if (overlay) ov.setOpacity(overlay, v); };
   const focusTarget = () => { if (overlay) ov.focus(overlay, target?.id ?? null); };
-  const selectTarget = (hs) => { target = hs; mini?.setTarget(hs); focusTarget(); listDirty = true; };
+  let sess = null; // dig session (?session=, session-ui.js)
+  const selectTarget = (hs) => { target = hs; mini?.setTarget(hs); focusTarget(); listDirty = true; sess?.selected(hs); };
 
   // --- Known points: the site's calibration_points (+ simulated ones in the sim) and saved landmarks ---
   const toEnArr = ({ lat, lon }) => { const p = llToEnu(lat, lon, mapper.origin); return [p.e, p.n]; };
@@ -321,6 +324,7 @@ export async function startXrAr(app, results, siteId, opts) {
     try { hotspots = hotspotsFromGeojson(await results.json(m.hotspots), mapper); } catch (e) { note('hotspots', `hotspots: ${e.message}`); }
   }
   for (const hs of hotspots) Object.assign(hs, llToEnu(hs.lat, hs.lon, mapper.origin));
+  if (opts.digSession?.hotspots?.length) hotspots = orderHotspots(hotspots, opts.digSession.hotspots); // only the session's, in dig order
   target = hotspots[0] || null;
   const offLevel = Number(m.off_limits_uSv_h);
   const isoLayer = m.layers.find((l) => l.id === 'isolines') || m.layers.find((l) => l.kind === 'lines' && l.property === 'level_uSv_h');
@@ -434,11 +438,22 @@ export async function startXrAr(app, results, siteId, opts) {
     onTarget: selectTarget,
     pitRadiusM: (hs) => pitRadius(hs, mapper), // same as the drawn pit (overlay.js pitSpec)
     hdDose: !!overlay?.userData.hd?.dose,
+    order: opts.digSession ? (list) => sess?.order(list) ?? list : null,
   });
   for (const [name, on] of Object.entries(hud.prefs)) if (name in LAYER_IDS) applyLayer(name, on);
   applyOpacity(hud.prefs.opacity);
   focusTarget();
   const dimmer = idleDimmer(app);
+  if (opts.digSession) {
+    sess = attachSession({
+      session: opts.digSession, manifest: m, siteId, hotspots, search: opts.search,
+      addSection: (node) => ui.sheet.body.prepend(node), chipParent: app.querySelector('.calib-ui'),
+      openSheet: () => ui.sheet.open(), toast: ui.toast,
+      getPose: () => pose,
+      getCalib: () => (cal.last ? { acc_m: cal.last.sigmaPosM, acc_deg: cal.last.sigmaThetaDeg, source: cal.last.source, quality: cal.last.quality } : null),
+      selectTarget, pitRadiusM: (hs) => pitRadius(hs, mapper),
+    });
+  }
 
   // --- Sensors ---
   const onGps = ({ lat, lon, accuracyM, t }) => {
@@ -584,6 +599,7 @@ export async function startXrAr(app, results, siteId, opts) {
         removeEventListener('resize', resize);
         stopAutosave();
         hud?.destroy();
+        sess?.destroy();
         rec.push({ k: 'event', name: 'final', T: cal.shown });
         // Upload; when that fails keep it as a pending log (no file download after the session).
         rec.save({ label: label(), download: () => {} })
@@ -605,9 +621,10 @@ export async function startXrAr(app, results, siteId, opts) {
 
   const api = {
     provider, cal, rec, scene, camera, overlay, renderer, hotspots,
+    session: () => sess,
     getPose: () => pose,
     setTarget: selectTarget,
-    stop() { provider.stop(); stopSensors?.(); stopAutosave(); dimmer.dispose(); hud?.destroy(); removeEventListener('resize', resize); },
+    stop() { provider.stop(); stopSensors?.(); stopAutosave(); dimmer.dispose(); hud?.destroy(); sess?.destroy(); removeEventListener('resize', resize); },
   };
   globalThis.hsAr = api; // automation / debugging
   return api;

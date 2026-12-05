@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import Config
+from .sessions import add_session_routes
 
 TASK_DIR = Path(__file__).resolve().parent.parent
 _RUN_LOCK = threading.Lock()  # pyproj transformers are shared: one run at a time
@@ -69,7 +70,8 @@ def maps_api_key(dotenv_path: Path | None = None) -> str | None:
 
 def create_app(cfg: Config, results_dir: Path, web_dir: Path,
                dotenv_path: Path | None = None, realmap_dir: Path | None = None,
-               logs_dir: Path | None = None, allow_run: bool = True) -> FastAPI:
+               logs_dir: Path | None = None, allow_run: bool = True,
+               sessions_dir: Path | None = None) -> FastAPI:
     # Native OpenTelemetry is unused here and breaks with some opentelemetry-api versions.
     app = FastAPI(title="hotspots",
                   telemetry={"tracing": False, "metrics": False, "logs": False})
@@ -147,6 +149,9 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
         items = [{"name": f.name, "size": f.stat().st_size, "mtime": f.stat().st_mtime}
                  for f in logs_dir.glob("*.json")]
         return sorted(items, key=lambda i: i["mtime"], reverse=True)
+
+    # Dig sessions (sessions.py): next to the logs unless given.
+    add_session_routes(app, Path(sessions_dir) if sessions_dir else logs_dir.parent / "sessions", check_token)
 
     Path(results_dir).mkdir(parents=True, exist_ok=True)
     app.mount("/results", _NoStoreStatic(directory=str(results_dir)), name="results")

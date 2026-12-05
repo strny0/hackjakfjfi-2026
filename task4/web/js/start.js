@@ -4,6 +4,7 @@ import { initLogToken, uploadPendingLogs } from './recorder.js';
 import { hereSite, hereYaml, bestFix } from './here.js';
 import { roomSite } from './room.js';
 import { storageKey } from './calib-ui.js';
+import { fetchSession, sessionIdFromSearch } from './session.js';
 
 /** Ask for location now (from a tap), so the permission prompt cannot appear inside the AR session. */
 function primeLocation() {
@@ -17,6 +18,9 @@ function startToast(text, ms = 4000) {
 }
 
 const $ = (id) => document.getElementById(id);
+// Dig session (?session=ID from the planner's QR code, docs/handover.md): its site and hotspot order.
+const sessionId = sessionIdFromSearch(location.search);
+let digSession = null;
 const say = (el, text, err) => { el.textContent = text; el.classList.toggle('err', !!err); };
 let results = null;
 
@@ -176,6 +180,7 @@ async function startApp() {
   const opts = {
     results, siteId: $('site').value, googleKey: $('gkey').value.trim() || null, root: $('start'),
     view: params.get('view'), ionToken: params.get('ion') || fetchStored('ionToken') || null, orientationPermission,
+    digSession,
   };
   // WebXR: the session request needs the click's user activation, so it happens here, before any await.
   // Its DOM-overlay root becomes the AR app container (HUD, minimap, calibration UI).
@@ -229,6 +234,27 @@ for (const r of document.querySelectorAll('input[name=mode]')) {
 if (globalThis.matchMedia?.('(pointer: coarse)').matches) document.querySelector('input[name=mode][value=ar]').checked = true;
 syncSummary();
 
+/** Fetch the dig session, show it on the start screen and preselect its site (an explicit ?site= wins). */
+async function loadSession() {
+  const card = Object.assign(document.createElement('section'), { className: 'sess-card glass' });
+  document.querySelector('#start .hero')?.after(card);
+  card.textContent = 'Loading dig session…';
+  try {
+    digSession = await fetchSession(sessionId);
+    const n = digSession.hotspots?.length;
+    card.replaceChildren(
+      Object.assign(document.createElement('div'), { className: 'sess-card-cap', textContent: 'Dig session' }),
+      Object.assign(document.createElement('strong'), { textContent: digSession.title || 'Dig session' }),
+      Object.assign(document.createElement('div'), { className: 'sess-card-sub',
+        textContent: `${n ? `${n} hotspot${n > 1 ? 's' : ''}: #${digSession.hotspots.join(', #')}` : 'all hotspots'}${digSession.site ? ` · site ${digSession.site}` : ''}` }));
+    const site = digSession.site;
+    if (site && !params.get('site') && [...$('site').options].some((o) => o.value === site)) { $('site').value = site; showHere(); }
+  } catch (e) {
+    card.classList.add('err');
+    card.textContent = `Dig session not loaded: ${e.message || e}`;
+  }
+}
+
 async function init() {
   const detected = detectAr();
   // ?logtoken= is stored once and dropped from the URL; with a token, upload logs left from earlier runs.
@@ -243,6 +269,7 @@ async function init() {
   if (c?.cesiumIonToken && !fetchStored('ionToken')) store('ionToken', c.cesiumIonToken);
   if (c?.resultsUrl && !params.get('results')) $('results-url').value = c.resultsUrl;
   await fromUrl();
+  if (sessionId) await loadSession();
   await detected;
   // Automation: ?mode=sim&site=<id>&view=tabletop auto-starts; ?xrsim=1 / ?mode=basic imply AR mode.
   let mode = params.get('mode');

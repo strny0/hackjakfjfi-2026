@@ -231,3 +231,5 @@ examples/prototype/out/
 
 # Session logs uploaded from devices
 task4/logs/
+# Dig sessions (task4/hotspots/sessions.py)
+task4/sessions/

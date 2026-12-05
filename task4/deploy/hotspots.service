@@ -7,7 +7,7 @@ User=hotspots
 Group=hotspots
 WorkingDirectory=/srv/hotspots/app/task4
 EnvironmentFile=/etc/hotspots.env
-ExecStart=/srv/hotspots/app/task4/.venv/bin/python -m hotspots serve --http --no-run --host 127.0.0.1 --port 8000 --public-host kam-bagr.jastr.dev --logs /srv/hotspots/logs
+ExecStart=/srv/hotspots/app/task4/.venv/bin/python -m hotspots serve --http --no-run --host 127.0.0.1 --port 8000 --public-host kam-bagr.jastr.dev --logs /srv/hotspots/logs --sessions /srv/hotspots/sessions
 Restart=on-failure
 RestartSec=3
 

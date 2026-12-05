@@ -7,6 +7,8 @@ import { buildOverlay, setLayerVisible, setLineResolution } from './overlay.js';
 import { siteMapper, llToEnu, enuToLl } from './geo.js';
 import { guidance, nearestFirst, insideOffLimits, featuresToSite, hotspotsFromGeojson } from './guidance.js';
 import { createHud, fmtDist } from './ui.js';
+import { orderHotspots } from './session.js';
+import { attachSession } from './session-ui.js';
 import { createMinimap } from './minimap.js';
 import {
   GpsCompassFusion, orientationQuaternion, poseQuaternion, quatMul, yawQuaternion, quatHeadingDeg, wrap360,
@@ -26,9 +28,9 @@ const store = { get(k) { try { return localStorage.getItem(k); } catch { return 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 
 /** Entry point used by start.js. */
-export async function start({ results, siteId, googleKey = null, root = null, ionToken = null, orientationPermission = null }) {
+export async function start({ results, siteId, googleKey = null, root = null, ionToken = null, orientationPermission = null, digSession = null }) {
   if (root) root.hidden = true;
-  return startBasicAr(document.body, results, siteId, { googleKey, ionToken, orientationPermission });
+  return startBasicAr(document.body, results, siteId, { googleKey, ionToken, orientationPermission, digSession });
 }
 
 /** Parses ?fakegps=lat,lon&fakeheading=deg[&fakenoise=m&fakepitch=deg&fakeeye=m] (desktop testing). */
@@ -125,8 +127,9 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
 
   const hud = createHud(app, results, {
     onLayerToggle: (id, on) => { if (overlay) setLayerVisible(overlay, id, on); mini?.setVisible(id, on); },
-    onTargetSelect: (hs) => { target = hs; mini?.setTarget(hs); listDirty = true; },
+    onTargetSelect: (hs) => { target = hs; mini?.setTarget(hs); listDirty = true; sess?.selected(hs); },
   });
+  let sess = null; // dig session (?session=, session-ui.js)
   hud.setStatus({ message: 'Starting camera and sensors…' });
 
   // --- three.js ---
@@ -162,6 +165,7 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
     try { hotspots = hotspotsFromGeojson(await results.json(m.hotspots), mapper); } catch (e) { note('hotspots', `hotspots: ${e.message}`); }
   }
   for (const hs of hotspots) Object.assign(hs, llToEnu(hs.lat, hs.lon, mapper.origin));
+  if (opts.digSession?.hotspots?.length) hotspots = orderHotspots(hotspots, opts.digSession.hotspots); // only the session's, in dig order
   target = hotspots[0] || null;
   const isoLayer = m.layers.find((l) => l.id === 'isolines') || m.layers.find((l) => l.kind === 'lines' && l.property === 'level_uSv_h');
   if (isoLayer) {
@@ -374,13 +378,26 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
     renderer.render(scene, camera);
   }
   renderer.setAnimationLoop(frame);
+  if (opts.digSession) {
+    let secEl = null;
+    sess = attachSession({
+      session: opts.digSession, manifest: m, siteId, hotspots, search: location.search,
+      addSection: (node) => { secEl = node; hud.controls.append(node); }, chipParent: app,
+      openSheet: () => secEl?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }),
+      toast: null, getPose: () => pose,
+      getCalib: () => (lastFix ? { acc_m: lastFix.accuracyM, source: fake ? 'fake' : 'gps' } : null),
+      selectTarget: (hs) => { target = hs; mini?.setTarget(hs); listDirty = true; },
+      pitRadiusM: null,
+    });
+  }
 
   const api = {
     fusion, camera, scene, overlay, renderer,
     getPose: () => pose,
     setTarget(hs) { target = hs; mini?.setTarget(hs); listDirty = true; },
     hotspots,
-    stop() { renderer.setAnimationLoop(null); sensors?.(); video.srcObject?.getTracks?.().forEach((t) => t.stop()); },
+    session: () => sess,
+    stop() { sess?.destroy(); renderer.setAnimationLoop(null); sensors?.(); video.srcObject?.getTracks?.().forEach((t) => t.stop()); },
   };
   globalThis.hsAr = api; // automation / debugging
   return api;

@@ -39,11 +39,11 @@ fi
 $UV --version"
 
 echo "== ship $(git rev-parse --short "$REF") into app.new"
-rssh "rm -rf $R/app.new && mkdir -p $R/app.new $R/logs"
+rssh "rm -rf $R/app.new && mkdir -p $R/app.new $R/logs $R/sessions"
 # realmap data (CC BY-NC) is gitignored; the realmap tooling dir is excluded too. No .env is tracked.
 git archive "$REF" assignments/4 task4 -- ':!task4/realmap' ':!task4/docs/img' \
   | rssh "tar -x -C $R/app.new"
-rssh "chown -R hotspots:hotspots $R/app.new $R/logs"
+rssh "chown -R hotspots:hotspots $R/app.new $R/logs $R/sessions"
 
 echo "== dependencies (fresh venv in app.new)"
 # pyproject has no dependency list; requirements.txt is the source of truth. Relocatable, because
