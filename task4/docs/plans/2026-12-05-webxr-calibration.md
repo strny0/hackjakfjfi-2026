@@ -72,6 +72,18 @@ The overlay group is placed in XR space with `T⁻¹`; nothing else changes in t
 - `start.js`: `navigator.xr.isSessionSupported('immersive-ar')` → WebXR, else `ar-basic.js`. The start
   screen shows which mode and why (no ARCore, not https, iOS).
 
+**iOS native bridge (future, not built).** Safari has no WebXR. A thin native shell (WKWebView + ARKit)
+could feed the same app through a third tracking provider, next to `createWebXrProvider` and
+`createSimProvider` in `ar-webxr.js`. A provider is `{kind, start({renderer, scene, camera, view, app,
+onEnd}) -> {hitTest, domOverlay}, onFrame(cb), startSensors({onGps, onCameraHeading, onError, origin}) ->
+stop, stop()}`, and calls `cb({t, pose: {p, q, emulated} | null, hit: {p, q} | null, reset})` once per
+frame. `t` is in ms on the `performance.now()` clock, and `p`/`q` are in XR conventions (metres, y up, -z
+forward). Native to page: `window.hsNativeFrame({t, p, q, tracking: 'normal'|'limited'|'none', hit,
+reset})` once per ARFrame, with `tracking: 'none'` mapped to `pose: null`. Page to native:
+`window.webkit.messageHandlers.hsAr.postMessage({cmd: 'start'|'stop'})`. The shell draws the camera
+image, so the page renders the overlay on a transparent canvas with the camera set from `p`/`q`, as the
+sim provider does. Detect it with `globalThis.webkit?.messageHandlers?.hsAr`.
+
 ### 2. Calibration (`web/js/calib.js`, pure, Node-testable + `web/js/calib-ui.js`)
 
 Layered; each layer only tightens the estimate. A chip shows the current accuracy (`± 0.4 m · ± 1°`) and

@@ -162,7 +162,8 @@ def test_logs_write_list_and_serve(env, tmp_path, monkeypatch):
     assert r.json()["url"] == f"/logs/{name}"
     got = c.get(r.json()["url"])
     assert got.json()["x"] == 1 and got.headers["cache-control"] == "no-store"
-    c.post("/api/logs", json={})
+    r = c.post("/api/logs", json={"meta": {"label": "webxr-ntk-R3-android"}})
+    assert r.json()["name"].endswith("-webxr-ntk-r3-android.json")
     items = c.get("/api/logs").json()
     assert len(items) == 2 and {"name", "size", "mtime"} <= set(items[0])
     assert items[0]["mtime"] >= items[1]["mtime"]

@@ -1,0 +1,120 @@
+// Pure helpers for WebXR AR (Node-importable, no DOM / three.js): AR mode choice, session init, ground
+// height from hit tests, the simulated XR tracking used by ?xrsim=1, and the user's site pose from T.
+// Frames as in calib.js: XR local-floor (y up), uv = (x, -z), ENU about the site origin.
+import { R2D, applyT, enuHeadingDeg, invApplyT, xrToUv } from './calib.js';
+import { enuToLl } from './geo.js';
+import { orientationQuaternion, poseQuaternion, quatHeadingDeg, quatPitchDeg } from './fusion.js';
+
+export const XR_REQUIRED = ['local-floor'];
+export const XR_OPTIONAL = ['hit-test', 'dom-overlay'];
+
+/** Must be called synchronously inside a user gesture (click): immersive sessions need transient activation. */
+export function requestArSession(overlayRoot) {
+  return navigator.xr.requestSession('immersive-ar', {
+    requiredFeatures: XR_REQUIRED, optionalFeatures: XR_OPTIONAL, domOverlay: { root: overlayRoot },
+  });
+}
+
+/**
+ * Which AR implementation to use, and why (shown on the start screen).
+ * @param {{params: URLSearchParams, hasXr: boolean, xrSupported: boolean, secure: boolean, ios: boolean}} env
+ * @returns {{mode: 'webxr'|'xrsim'|'basic', reason: string}}
+ */
+export function chooseArMode({ params, hasXr, xrSupported, secure, ios }) {
+  if (params.get('mode') === 'basic') return { mode: 'basic', reason: 'camera AR forced by ?mode=basic' };
+  const sim = params.get('xrsim');
+  if (sim != null && sim !== '0') return { mode: 'xrsim', reason: 'WebXR flow with simulated tracking (?xrsim=1)' };
+  if (!secure) return { mode: 'basic', reason: 'camera AR: not https, WebXR needs a secure context' };
+  if (ios) return { mode: 'basic', reason: 'camera AR: iOS Safari has no WebXR' };
+  if (!hasXr) return { mode: 'basic', reason: 'camera AR: this browser has no WebXR' };
+  if (!xrSupported) return { mode: 'basic', reason: 'camera AR: WebXR AR not supported here (no ARCore?)' };
+  return { mode: 'webxr', reason: 'WebXR AR (ARCore tracking)' };
+}
+
+export function median(xs) {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b), k = s.length >> 1;
+  return s.length % 2 ? s[k] : (s[k - 1] + s[k]) / 2;
+}
+
+/** Ground height (XR y) = median of the recent floor hits. */
+export class GroundEstimator {
+  constructor({ maxN = 60, maxAgeMs = 10000 } = {}) { this.maxN = maxN; this.maxAgeMs = maxAgeMs; this.hits = []; }
+  add(t, y) {
+    if (!Number.isFinite(y)) return;
+    this.hits.push({ t, y });
+    if (this.hits.length > this.maxN) this.hits.shift();
+  }
+  /** Median of hits younger than maxAgeMs; falls back to all kept hits (the ground does not move), else null. */
+  value(t) {
+    const recent = this.hits.filter((h) => t - h.t <= this.maxAgeMs);
+    return median((recent.length ? recent : this.hits).map((h) => h.y));
+  }
+}
+
+/** Local +y axis of quaternion q [x, y, z, w] (a hit pose's surface normal). */
+export function quatUp(q) {
+  const [x, y, z, w] = q;
+  return [2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x)];
+}
+
+/** A hit counts as ground when its surface faces up and lies clearly below the viewer. */
+export function isFloorHit(hit, viewerY, { minUp = 0.85, minDropM = 0.4 } = {}) {
+  return !!hit && quatUp(hit.q ?? [0, 0, 0, 1])[1] >= minUp && hit.p[1] < viewerY - minDropM;
+}
+
+/** Ray from the camera (position p, orientation q, looking along -z) to the plane y = floorY. */
+export function floorHit(p, q, floorY = 0, maxM = 40) {
+  const [x, y, z, w] = q;
+  const fx = -2 * (x * z + w * y), fy = -2 * (y * z - w * x), fz = -(1 - 2 * (x * x + y * y));
+  if (fy > -1e-6) return null;
+  const s = (floorY - p[1]) / fy;
+  if (s < 0 || s > maxM) return null;
+  return [p[0] + s * fx, floorY, p[2] + s * fz];
+}
+
+/**
+ * Simulated XR viewer pose for a walker at true site ENU (e, n), heading/pitch in deg, under the hidden
+ * truth transform truthT (uv -> ENU). XR yaw = ENU heading + theta (calib.js convention).
+ */
+export function simXrPose({ e, n, headingDeg, pitchDeg = 0 }, truthT, eyeM = 1.6) {
+  const [u, v] = invApplyT(truthT, [e, n]);
+  return { p: [u, eyeM, -v], q: poseQuaternion(headingDeg + truthT.theta * R2D, pitchDeg) };
+}
+
+/** AR(1) (exponentially correlated) noise, one axis: sigma (m), time constant tauS; rng() ~ N(0, 1). */
+export function makeAr1(sigma, tauS, rng) {
+  let x = sigma * rng();
+  return (dtS) => {
+    const phi = Math.exp(-dtS / tauS);
+    x = phi * x + Math.sqrt(1 - phi * phi) * sigma * rng();
+    return x;
+  };
+}
+
+export const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
+
+/** Compass heading of the camera's view from an absolute DeviceOrientation sample; null when not absolute
+ *  or when the camera points nearly straight up/down (heading undefined). */
+export function cameraHeadingFromOrientation(o, maxPitchDeg = 75) {
+  if (!o?.absolute) return null;
+  const q = orientationQuaternion(o.alpha, o.beta, o.gamma, o.screenAngle ?? 0);
+  if (Math.abs(quatPitchDeg(q)) > maxPitchDeg) return null;
+  return quatHeadingDeg(q);
+}
+
+/** User pose on the site for XR position p and XR yaw under transform T. */
+export function userPoseFromT(T, p, yawDeg, origin) {
+  const [e, n] = applyT(T, xrToUv(p));
+  return { e, n, headingDeg: enuHeadingDeg(T, yawDeg), ...enuToLl(e, n, origin) };
+}
+
+/** Nearest pin {en: [e, n], ...} within maxM of point en, else null. */
+export function snapToPin(en, pins, maxM = 2.5) {
+  let best = null, bd = maxM;
+  for (const p of pins) {
+    const d = Math.hypot(p.en[0] - en[0], p.en[1] - en[1]);
+    if (d <= bd) { best = p; bd = d; }
+  }
+  return best;
+}

@@ -127,7 +127,10 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
             data = json.loads(body)
         except ValueError:
             raise HTTPException(400, "body must be JSON")
-        label = data.get("label") if isinstance(data, dict) else None
+        label = None
+        if isinstance(data, dict):
+            meta = data.get("meta")
+            label = data.get("label") or (meta.get("label") if isinstance(meta, dict) else None)
         slug = re.sub(r"[^a-z0-9-]+", "-", str(label or "").lower()).strip("-")[:40].strip("-")
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         name = f"{stamp}-{slug}.json" if slug else f"{stamp}.json"

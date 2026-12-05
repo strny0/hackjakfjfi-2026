@@ -1,4 +1,17 @@
 import { loadResults, loadResultsZip, resultsUrlFromLocation } from './data.js';
+import { chooseArMode, requestArSession } from './xr-math.js';
+import { initLogToken, uploadPendingLogs } from './recorder.js';
+
+/** Ask for location now (from a tap), so the permission prompt cannot appear inside the AR session. */
+function primeLocation() {
+  try { navigator.geolocation?.getCurrentPosition(() => {}, () => {}, { maximumAge: 60000, timeout: 30000 }); } catch { /* no gesture */ }
+}
+
+function startToast(text, ms = 4000) {
+  const t = Object.assign(document.createElement('div'), { className: 'start-toast', textContent: text });
+  document.body.append(t);
+  setTimeout(() => t.remove(), ms);
+}
 
 const $ = (id) => document.getElementById(id);
 const say = (el, text, err) => { el.textContent = text; el.classList.toggle('err', !!err); };
@@ -41,6 +54,26 @@ $('gkey').value = fetchStored('googleKey') || '';
 $('gkey').onchange = () => store('googleKey', $('gkey').value.trim() || null);
 const params = new URLSearchParams(location.search);
 
+// AR flavour: WebXR (ARCore) when available, else camera AR (ar-basic.js). Decided before Start is
+// pressed, because the WebXR session must be requested synchronously inside the click.
+let arChoice = { mode: 'basic', reason: 'camera AR (still checking WebXR support)' };
+let forceBasic = false; // set after a WebXR start failed
+const isIosUa = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+async function detectAr() {
+  let xrSupported = false;
+  if (navigator.xr?.isSessionSupported) {
+    xrSupported = await Promise.race([
+      navigator.xr.isSessionSupported('immersive-ar').catch(() => false),
+      new Promise((r) => setTimeout(() => r(false), 2000)),
+    ]);
+  }
+  arChoice = chooseArMode({ params, hasXr: !!navigator.xr, xrSupported, secure: globalThis.isSecureContext !== false, ios: isIosUa() });
+  showArMode();
+}
+function showArMode() {
+  $('ar-mode').textContent = `AR mode: ${forceBasic ? 'camera AR (WebXR failed to start)' : arChoice.reason}`;
+}
+
 async function startApp() {
   const mode = document.querySelector('input[name=mode]:checked').value;
   if (mode === 'realmap') {
@@ -58,16 +91,31 @@ async function startApp() {
   if (mode === 'ar' && typeof globalThis.DeviceOrientationEvent?.requestPermission === 'function') {
     try { orientationPermission = DeviceOrientationEvent.requestPermission(); orientationPermission.catch(() => {}); } catch { /* no gesture */ }
   }
+  const ar = mode === 'ar' ? (forceBasic ? 'basic' : arChoice.mode) : null;
   const opts = {
     results, siteId: $('site').value, googleKey: $('gkey').value.trim() || null, root: $('start'),
     view: params.get('view'), ionToken: params.get('ion') || fetchStored('ionToken') || null, orientationPermission,
   };
+  // WebXR: the session request needs the click's user activation, so it happens here, before any await.
+  // Its DOM-overlay root becomes the AR app container (HUD, minimap, calibration UI).
+  let overlayRoot = null;
+  if (ar === 'webxr') {
+    overlayRoot = document.createElement('div');
+    overlayRoot.className = 'app ar xr';
+    document.body.append(overlayRoot);
+    try { opts.xrSession = requestArSession(overlayRoot); } catch (e) { opts.xrSession = Promise.reject(e); }
+    opts.xrSession.catch(() => {});
+    primeLocation(); // after the session request, which needs the click's activation first
+    opts.overlayRoot = overlayRoot;
+  } else if (ar === 'xrsim') opts.sim = true;
   let mod;
   try {
-    // AR: camera + GPS/compass (ar-basic.js); Task 11 picks WebXR here when supported.
-    mod = await import(mode === 'sim' ? './simulator.js' : './ar-basic.js');
+    // AR: WebXR (ar-webxr.js, also ?xrsim=1) or camera + GPS/compass (ar-basic.js).
+    mod = await import(mode === 'sim' ? './simulator.js' : ar === 'basic' ? './ar-basic.js' : './ar-webxr.js');
   } catch (e) {
     // Only a missing/unloadable module means "not available"; runtime errors are reported as such below.
+    overlayRoot?.remove();
+    opts.xrSession?.then((s) => s.end()).catch(() => {});
     say($('start-msg'), `${mode === 'sim' ? 'Simulator' : 'AR'} not available (${e.message || e}).`, true);
     console.warn(e);
     return;
@@ -79,27 +127,49 @@ async function startApp() {
     say($('start-msg'), '');
   } catch (e) {
     // If the app view is already up, its HUD shows the error; otherwise go back to the start screen.
+    if (overlayRoot && !overlayRoot.childElementCount) overlayRoot.remove();
     if (!document.querySelector('.app')) $('start').hidden = false;
     $('start-btn').disabled = false;
-    say($('start-msg'), String(e.message || e), true);
+    if (ar === 'webxr' && !document.querySelector('.app')) {
+      forceBasic = true; // next Start uses camera AR
+      showArMode();
+      say($('start-msg'), `${e.message || e}. Press Start for camera AR.`, true);
+    } else say($('start-msg'), String(e.message || e), true);
     console.error(e);
   }
 }
 $('start-btn').onclick = startApp;
 
+// Choosing AR mode asks for location early (WebXR: before the immersive session hides browser prompts).
+for (const r of document.querySelectorAll('input[name=mode]')) {
+  r.addEventListener('change', () => { if (r.checked && r.value === 'ar' && arChoice.mode === 'webxr') primeLocation(); });
+}
+
 async function init() {
-  // /api/config: {googleMapsApiKey, resultsUrl}; absent when the app is served statically.
+  const detected = detectAr();
+  // ?logtoken= is stored once and dropped from the URL; with a token, upload logs left from earlier runs.
+  if (initLogToken()) {
+    uploadPendingLogs()
+      .then((rs) => { const n = rs.filter((r) => r.ok).length; if (n) startToast(`${n} log${n > 1 ? 's' : ''} uploaded`); })
+      .catch(() => {});
+  }
+  // /api/config: {googleMapsApiKey, cesiumIonToken, resultsUrl}; absent when the app is served statically.
   const c = await fetch('/api/config').then((r) => (r.ok ? r.json() : null)).catch(() => null);
   if (c?.googleMapsApiKey && !$('gkey').value) { $('gkey').value = c.googleMapsApiKey; store('googleKey', c.googleMapsApiKey); }
+  if (c?.cesiumIonToken && !fetchStored('ionToken')) store('ionToken', c.cesiumIonToken);
   if (c?.resultsUrl && !params.get('results')) $('results-url').value = c.resultsUrl;
   await fromUrl();
-  // Automation: ?mode=sim&site=<id>&view=tabletop auto-starts.
-  const mode = params.get('mode');
+  await detected;
+  // Automation: ?mode=sim&site=<id>&view=tabletop auto-starts; ?xrsim=1 / ?mode=basic imply AR mode.
+  let mode = params.get('mode');
+  if (mode === 'basic' || (arChoice.mode === 'xrsim' && !mode)) mode = 'ar';
   if (results && (mode === 'sim' || mode === 'ar' || mode === 'realmap')) {
     document.querySelector(`input[name=mode][value=${mode}]`).checked = true;
     const site = params.get('site');
     if (site && [...$('site').options].some((o) => o.value === site)) $('site').value = site;
     else if (site) { say($('start-msg'), `unknown site "${site}"`, true); return; }
+    // A WebXR session needs a tap: no auto-start.
+    if (mode === 'ar' && arChoice.mode === 'webxr') { say($('start-msg'), 'Press Start to enter WebXR AR.'); return; }
     startApp();
   }
 }

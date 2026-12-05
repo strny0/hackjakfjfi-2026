@@ -1,0 +1,584 @@
+// WebXR AR (Android Chrome + ARCore): the phone's visual-inertial tracking holds the overlay still while
+// calib.js estimates the XR -> site transform from compass, GPS-while-walking and marked landmarks.
+// The overlay group (three-ENU: x = e, y = up, z = -n) is placed each frame with enuToXrMatrix(shown T,
+// ground height). Tracking comes from a pluggable provider {kind, start(ctx), onFrame(cb), stop(),
+// startSensors(handlers)}:
+//   createWebXrProvider(session)  immersive-ar session (local-floor, hit-test, dom-overlay)
+//   createSimProvider(...)        ?xrsim=1: walker + simulated XR tracking, GPS and compass (desktop)
+// (an iOS native-shell provider is sketched in docs/plans/2026-12-05-webxr-calibration.md).
+// Frames passed to onFrame: {t (ms, frame time on the performance.now clock), pose: {p, q, emulated} | null, hit: {p, q} | null,
+// reset?: true when the XR reference space was reset}.
+import * as THREE from 'three';
+import { buildOverlay, setLayerVisible, setLineResolution } from './overlay.js';
+import { siteMapper, llToEnu, enuToLl } from './geo.js';
+import { guidance, nearestFirst, insideOffLimits, featuresToSite, hotspotsFromGeojson } from './guidance.js';
+import { createHud } from './ui.js';
+import { createMinimap } from './minimap.js';
+import { quatHeadingDeg } from './fusion.js';
+import { startSensors } from './sensors.js';
+import { Calibrator, R2D, applyT, enuToXrMatrix, invApplyT, wrap180, wrap360 } from './calib.js';
+import { Recorder } from './recorder.js';
+import { DRAG_DEG_PER_PX, WALK_KEYS, stepWalk } from './walker.js';
+import { createTouchControls, wantTouchControls } from './touchpad.js';
+import {
+  GroundEstimator, cameraHeadingFromOrientation, floorHit, gauss, isFloorHit, makeAr1, simXrPose, userPoseFromT,
+} from './xr-math.js';
+import { buildPins, createCalibUi, loadSaved, logLabel, nextRunName, persistSaved } from './calib-ui.js';
+
+const ESTIMATE_MS = 500;          // calibrator.estimate() at 2 Hz
+const POSE_MS = 50;               // addPose at ~20 Hz
+const HEADING_MS = 200;           // compass samples at 5 Hz
+const HIT_LOG_MS = 500;
+const TRACKING_RESET_MS = 8000;   // tracking lost this long -> the XR frame is not trusted any more
+const DEFAULT_DECLINATION_DEG = 5.0; // Czech Republic, magnetic east of true north
+
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const vec = (v) => [v.x, v.y, v.z];
+const quat = (q) => [q.x, q.y, q.z, q.w];
+
+// --- Providers -----------------------------------------------------------------------------------------
+
+/** WebXR immersive-ar. The session must already be granted (requested inside the Start click). */
+export function createWebXrProvider(session) {
+  let cb = null, renderer = null, hitSrc = null, ended = false, pendingReset = false;
+  return {
+    kind: 'webxr',
+    async start({ renderer: r, scene, camera, onEnd }) {
+      renderer = r;
+      renderer.xr.enabled = true;
+      renderer.xr.setReferenceSpaceType('local-floor');
+      session.addEventListener('end', () => { ended = true; renderer.setAnimationLoop(null); onEnd?.(); });
+      await renderer.xr.setSession(session);
+      const refSpace = renderer.xr.getReferenceSpace();
+      // The UA re-centred the space (tracking recovered elsewhere): the XR frame jumped.
+      refSpace.addEventListener('reset', () => { pendingReset = true; });
+      try {
+        const viewer = await session.requestReferenceSpace('viewer');
+        hitSrc = await session.requestHitTestSource({ space: viewer });
+      } catch (e) { console.warn('hit-test unavailable', e); }
+      renderer.setAnimationLoop((time, frame) => {
+        if (!frame) return;
+        const vp = frame.getViewerPose(refSpace);
+        const pose = vp ? { p: vec(vp.transform.position), q: quat(vp.transform.orientation), emulated: !!vp.emulatedPosition } : null;
+        let hit = null;
+        if (hitSrc && vp) {
+          const hp = frame.getHitTestResults(hitSrc)[0]?.getPose(refSpace);
+          if (hp) hit = { p: vec(hp.transform.position), q: quat(hp.transform.orientation) };
+        }
+        const reset = pendingReset;
+        pendingReset = false;
+        cb?.({ t: time, pose, hit, reset });
+        renderer.render(scene, camera);
+      });
+      return {
+        hitTest: !!hitSrc,
+        domOverlay: session.domOverlayState?.type ?? null,
+        features: session.enabledFeatures ?? null,
+      };
+    },
+    onFrame(f) { cb = f; },
+    startSensors({ onGps, onCameraHeading, onError, permission }) {
+      return startSensors({
+        onGps, onError, permission,
+        // The view direction of the camera, not the phone's top edge: from the full absolute orientation.
+        onOrientation: (o) => { const h = cameraHeadingFromOrientation(o); if (h != null) onCameraHeading(h, o.t, 'compass'); },
+      });
+    },
+    stop() {
+      renderer?.setAnimationLoop(null);
+      hitSrc?.cancel?.();
+      if (!ended) session.end().catch(() => {});
+    },
+  };
+}
+
+/**
+ * ?xrsim=1: desktop stand-in for WebXR. A walker (WASD/arrows/QE, touch stick, drag to look) moves through
+ * the true site; its XR pose is the true pose under a hidden transform truthT (XR origin at the start,
+ * rotated by ?xrsimtheta, default 35°). Floor hits come from the camera ray, GPS has correlated noise
+ * (?simgps=sigma_m, default 3) and the compass a bias + noise (?simcompass=bias,sigma, default 5,4).
+ * Keys: L toggles a tracking loss, R fires a reference-space reset.
+ */
+export function createSimProvider({ startEn, params, pins = [], declinationDeg = 0 }) {
+  const thetaDeg = Number(params.get('xrsimtheta') ?? 35);
+  const truthT = { theta: (Number.isFinite(thetaDeg) ? thetaDeg : 35) / R2D, te: startEn[0], tn: startEn[1] };
+  const gpsSigma = Math.max(0, Number(params.get('simgps') ?? 3) || 0);
+  const [cBias, cSigma] = (params.get('simcompass') ?? '5,4').split(',').map(Number);
+  const s = { e: startEn[0], n: startEn[1], headingDeg: 0, pitchDeg: -25 };
+  const keys = new Set();
+  let cb = null, renderer = null, running = false, lost = false, pendingReset = false, touch = null;
+  const stops = [];
+  const listen = (target, type, fn, o) => { target.addEventListener(type, fn, o); stops.push(() => target.removeEventListener(type, fn, o)); };
+  const pose = () => simXrPose(s, truthT);
+
+  return {
+    kind: 'xrsim',
+    truthT,
+    async start({ renderer: r, scene, camera, view, app }) {
+      renderer = r;
+      renderer.setClearColor(0x26303b, 1);
+      view.append(renderer.domElement);
+      // XR-frame scenery: floor grid and true positions of the known points (posts).
+      const grid = new THREE.GridHelper(400, 400, 0x4a5a6c, 0x34414f);
+      scene.add(grid);
+      const postMat = new THREE.MeshBasicMaterial({ color: 0xff4fd8 });
+      for (const p of pins) {
+        const [u, v] = invApplyT(truthT, p.en);
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.2, 12), postMat);
+        post.position.set(u, 0.6, -v);
+        scene.add(post);
+      }
+      listen(window, 'keydown', (e) => {
+        if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target?.tagName)) return;
+        if (WALK_KEYS.test(e.code)) { keys.add(e.code); e.preventDefault(); }
+        if (e.code === 'KeyL' && !e.repeat) lost = !lost;
+        if (e.code === 'KeyR' && !e.repeat) pendingReset = true;
+      });
+      listen(window, 'keyup', (e) => keys.delete(e.code));
+      listen(window, 'blur', () => keys.clear());
+      if (wantTouchControls(params)) { touch = createTouchControls(app); app.classList.add('touch'); }
+      const cv = renderer.domElement;
+      cv.style.touchAction = 'none';
+      let drag = null;
+      listen(cv, 'pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); });
+      listen(cv, 'pointermove', (e) => {
+        if (!drag) return;
+        s.headingDeg = (s.headingDeg - (e.clientX - drag.x) * DRAG_DEG_PER_PX + 360) % 360;
+        s.pitchDeg = Math.max(-89, Math.min(60, s.pitchDeg + (e.clientY - drag.y) * DRAG_DEG_PER_PX));
+        drag = { x: e.clientX, y: e.clientY };
+      });
+      listen(cv, 'pointerup', () => { drag = null; });
+      listen(cv, 'pointercancel', () => { drag = null; });
+
+      running = true;
+      let last = performance.now();
+      renderer.setAnimationLoop((t) => {
+        if (!running) return;
+        const dt = Math.min(0.1, Math.max(0, t - last) / 1000);
+        last = t;
+        stepWalk(s, keys, dt, touch?.stick);
+        const ps = pose();
+        camera.position.set(...ps.p);
+        camera.quaternion.set(...ps.q);
+        const h = floorHit(ps.p, ps.q, 0);
+        const reset = pendingReset;
+        pendingReset = false;
+        cb?.({ t, pose: lost ? null : { ...ps, emulated: false }, hit: !lost && h ? { p: h, q: [0, 0, 0, 1] } : null, reset });
+        renderer.render(scene, camera);
+      });
+      return { hitTest: true, domOverlay: 'sim', truthT };
+    },
+    onFrame(f) { cb = f; },
+    /** Simulated sensors with the real callbacks' contract; GPS in true site ENU -> lat/lon via origin. */
+    startSensors({ onGps, onCameraHeading, origin }) {
+      const ne = makeAr1(gpsSigma, 20, gauss), nn = makeAr1(gpsSigma, 20, gauss);
+      const fix = () => {
+        const { lat, lon } = enuToLl(s.e + ne(1), s.n + nn(1), origin);
+        onGps({ lat, lon, accuracyM: Math.max(1, gpsSigma * 1.3), t: performance.now() });
+      };
+      const comp = () => {
+        if (lost) return;
+        // Magnetic heading: true heading minus the declination calib.js adds back, plus bias and noise.
+        const h = s.headingDeg - declinationDeg + (cBias || 0) + (cSigma || 0) * gauss();
+        onCameraHeading(wrap360(h), performance.now(), 'sim');
+      };
+      const a = setInterval(fix, 1000), b = setInterval(comp, 200);
+      return () => { clearInterval(a); clearInterval(b); };
+    },
+    stop() {
+      running = false;
+      renderer?.setAnimationLoop(null);
+      for (const f of stops.splice(0)) f();
+    },
+  };
+}
+
+// --- App -----------------------------------------------------------------------------------------------
+
+/**
+ * Entry point used by start.js.
+ * xrSession: Promise<XRSession> requested in the Start click (WebXR), or null with sim = true.
+ * overlayRoot: the element passed as domOverlay.root; becomes the app container (HUD + minimap + calib UI).
+ */
+export async function start({ results, siteId, googleKey = null, root = null, ionToken = null, orientationPermission = null,
+  xrSession = null, overlayRoot = null, sim = false, search = location.search }) {
+  const app = overlayRoot ?? el('div');
+  app.classList.add('app', 'ar', 'xr');
+  if (!app.isConnected) document.body.append(app);
+  let session = null;
+  if (!sim) {
+    try { session = await xrSession; } catch (e) { app.remove(); throw new Error(`WebXR AR could not start: ${e.message || e.name || e}`); }
+  }
+  if (root) root.hidden = true;
+  try {
+    return await startXrAr(app, results, siteId, { googleKey, ionToken, orientationPermission, session, sim, search });
+  } catch (e) {
+    session?.end().catch(() => {});
+    app.remove(); // back to the start screen (start.js offers camera AR)
+    throw e;
+  }
+}
+
+export async function startXrAr(app, results, siteId, opts) {
+  const m = results.manifest;
+  const site = m.sites[siteId];
+  const mapper = siteMapper(m, siteId);
+  const params = new URLSearchParams(opts.search ?? '');
+  const declinationDeg = Number.isFinite(site.declination_deg) ? site.declination_deg : DEFAULT_DECLINATION_DEG;
+
+  // --- DOM ---
+  const view = el('div', { className: 'view' });
+  const miniEl = el('div', { className: 'minimap' });
+  app.append(view, miniEl);
+  // The overlay root covers the screen, so this turns off XR "select" input from screen taps altogether;
+  // nothing here uses select events (landmarks are marked with the DOM buttons).
+  app.addEventListener('beforexrselect', (e) => e.preventDefault());
+
+  const messages = new Map();
+  let statusDirty = true, listDirty = true;
+  const note = (code, text, error = true) => { messages.set(code, { text, error }); statusDirty = true; };
+  const clear = (...codes) => { for (const c of codes) if (messages.delete(c)) statusDirty = true; };
+  let target = null, hotspots = [], offFeatures = [], mini = null, overlay = null;
+
+  const hud = createHud(app, results, {
+    onLayerToggle: (id, on) => { if (overlay) setLayerVisible(overlay, id, on); mini?.setVisible(id, on); },
+    onTargetSelect: (hs) => { target = hs; mini?.setTarget(hs); listDirty = true; },
+  });
+  hud.setStatus({ message: 'Starting AR…' });
+
+  // --- Known points: the site's calibration_points (+ simulated ones in the sim) and saved landmarks ---
+  const toEnArr = ({ lat, lon }) => { const p = llToEnu(lat, lon, mapper.origin); return [p.e, p.n]; };
+  let calibPoints = (site.calibration_points || []).map((c, i) => ({ id: `cp${i}`, label: c.label, lat: c.lat, lon: c.lon, en: toEnArr(c) }));
+  const cornersEnu = m.grid.corners_wgs84.map(([lon, lat]) => mapper.toEnu(lat, lon));
+  const startEn = (() => {
+    const g = params.get('fakegps')?.split(',').map(Number);
+    if (g?.length === 2 && g.every(Number.isFinite)) return toEnArr({ lat: g[0], lon: g[1] });
+    return [0, Math.min(...cornersEnu.map((c) => c.n)) - 6]; // 6 m south of the grid
+  })();
+  if (opts.sim && !calibPoints.length) {
+    // No surveyed points: use the grid corners so the landmark flow can be exercised.
+    calibPoints = cornersEnu.map((c, i) => {
+      const en = [c.e, c.n];
+      return { id: `sim${i}`, label: `Grid corner ${['SW', 'SE', 'NE', 'NW'][i] ?? i}`, en, ...enuToLl(en[0], en[1], mapper.origin) };
+    });
+  }
+  let saved = loadSaved(globalThis.localStorage, siteId);
+  const pinsNow = () => buildPins(calibPoints, saved).map((p) => ({ ...p, ...enuToLl(p.en[0], p.en[1], mapper.origin) }));
+
+  // --- three.js ---
+  const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  renderer.setClearColor(0x000000, 0);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 2000);
+  try {
+    overlay = await buildOverlay(results, siteId);
+    overlay.matrixAutoUpdate = false;
+    overlay.visible = false; // until the first transform
+    scene.add(overlay);
+    // Known points as cyan rings on the ground, in the overlay frame (they move with the calibration).
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x00e5ff, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.9 });
+    for (const p of calibPoints) {
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.22, 0.32, 40), ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(p.en[0], 0.03, -p.en[1]);
+      ring.renderOrder = 10;
+      overlay.add(ring);
+    }
+  } catch (e) { note('overlay', `Overlay failed: ${e.message || e}`); console.error(e); }
+  const reticle = new THREE.Mesh(new THREE.RingGeometry(0.12, 0.17, 40).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true }));
+  reticle.renderOrder = 20;
+  reticle.visible = false;
+  scene.add(reticle);
+
+  function resize() {
+    const w = app.clientWidth || innerWidth, h = app.clientHeight || innerHeight;
+    if (!renderer.xr.isPresenting) { // in a session the XR compositor owns the framebuffer and projection
+      renderer.setSize(w, h, false);
+      renderer.domElement.style.width = '100%'; renderer.domElement.style.height = '100%';
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    }
+    if (overlay) setLineResolution(overlay, w, h);
+  }
+  resize();
+  addEventListener('resize', resize);
+
+  // --- Guidance data ---
+  if (m.hotspots) {
+    try { hotspots = hotspotsFromGeojson(await results.json(m.hotspots), mapper); } catch (e) { note('hotspots', `hotspots: ${e.message}`); }
+  }
+  for (const hs of hotspots) Object.assign(hs, llToEnu(hs.lat, hs.lon, mapper.origin));
+  target = hotspots[0] || null;
+  const offLevel = Number(m.off_limits_uSv_h);
+  const isoLayer = m.layers.find((l) => l.id === 'isolines') || m.layers.find((l) => l.kind === 'lines' && l.property === 'level_uSv_h');
+  if (isoLayer) {
+    try { offFeatures = featuresToSite(await results.json(isoLayer.file), mapper); } catch (e) { note('isolines', `isolines: ${e.message}`); }
+  }
+
+  // --- Calibration state ---
+  const provider = opts.sim
+    ? createSimProvider({ startEn, params, pins: calibPoints, declinationDeg })
+    : createWebXrProvider(opts.session);
+  const cal = new Calibrator({ declinationDeg });
+  const rec = new Recorder({ site: siteId, mode: provider.kind, ...(provider.truthT ? { truth: provider.truthT } : {}) });
+  const stopAutosave = rec.enableAutosave(); // the browser may kill the tab without warning
+  let ground = new GroundEstimator();
+  let lastPose = null, lastFix = null, lastHeading = null, floor = null;
+  let lastPoseAdd = -Infinity, lastHeadingAdd = -Infinity, lastHitLog = -Infinity, lastEstT = -Infinity, lastFrameT = null;
+  let snapNext = true, trackingState = 'init', everOk = false, lostSince = null, lostReset = false, ended = false;
+  let runName = nextRunName(globalThis.localStorage);
+  const label = () => logLabel({ mode: provider.kind, siteId, runName, ua: navigator.userAgent });
+  let pose = null, lastMini = 0, lastSlow = 0;
+
+  const savedFromCal = () => {
+    const byId = new Map(saved.map((s) => [s.id, s]));
+    for (const l of cal.toJSON().landmarks) byId.set(l.id, l);
+    saved = [...byId.values()];
+    persistSaved(globalThis.localStorage, siteId, saved);
+  };
+  const syncPins = () => {
+    const pins = pinsNow();
+    ui.setPins(pins);
+    mini?.setPins(pins.map((p) => ({ ...p, kind: cal.landmarks.has(p.id) ? 'landmark' : p.kind })));
+  };
+  const estimateNow = (t) => {
+    lastEstT = t;
+    const est = cal.estimate(t);
+    if (est) {
+      rec.push({ k: 'calib', T: est.T, sigmaThetaDeg: est.sigmaThetaDeg, sigmaPosM: est.sigmaPosM, source: est.source, quality: est.quality });
+    }
+    ui.update(est, cal);
+    statusDirty = true;
+    return est;
+  };
+
+  function frameReset(reason) {
+    const n = cal.onFrameReset().length;
+    rec.push({ k: 'tracking', state: 'reset', reset: true, reason });
+    ground = new GroundEstimator();
+    snapNext = true;
+    if (overlay) overlay.visible = false;
+    syncPins();
+    if (n) ui.promptRemark(n);
+    note('reset', `XR tracking was reset (${reason})`, false);
+  }
+
+  const ui = createCalibUi(app, {
+    pins: pinsNow(),
+    getMini: () => mini,
+    toEn: toEnArr,
+    userEn: () => (pose ? [pose.e, pose.n] : null),
+    runName,
+    onLandmark({ id, xrPoint, en, sigma, label }) {
+      cal.setLandmark(id, xrPoint, en, { sigma, label });
+      const ll = enuToLl(en[0], en[1], mapper.origin);
+      rec.push({ k: 'landmark', id, p: xrPoint, e: en[0], n: en[1], lat: ll.lat, lon: ll.lon, sigma, label });
+      savedFromCal();
+      syncPins();
+      snapNext = true;
+      estimateNow(performance.now());
+    },
+    onRemoveLandmark(id) {
+      cal.removeLandmark(id);
+      rec.push({ k: 'landmark-remove', id });
+      saved = saved.filter((s) => s.id !== id);
+      persistSaved(globalThis.localStorage, siteId, saved);
+      syncPins();
+      estimateNow(performance.now());
+    },
+    onClearLandmarks() {
+      for (const id of cal.landmarks.keys()) rec.push({ k: 'landmark-remove', id });
+      cal.clearLandmarks();
+      saved = [];
+      persistSaved(globalThis.localStorage, siteId, saved);
+      syncPins();
+      estimateNow(performance.now());
+    },
+    onRecalibrate() {
+      cal.reset();
+      rec.push({ k: 'event', name: 'recalibrate' });
+      snapNext = true;
+      if (overlay) overlay.visible = false;
+      syncPins();
+      estimateNow(performance.now());
+    },
+    async onSaveLog(name) {
+      runName = name || runName;
+      rec.push({ k: 'event', name: 'final', T: cal.shown, est: cal.last && { ...cal.last, compass: undefined } });
+      const r = await rec.save({ label: label() });
+      return r.via === 'server' ? `Saved on the server${r.response?.name ? ` (${r.response.name})` : ''}` : `Downloaded (${r.error})`;
+    },
+    onMarkMode() { reticle.visible = false; },
+  });
+
+  // --- Sensors ---
+  const onGps = ({ lat, lon, accuracyM, t }) => {
+    const { e, n } = llToEnu(lat, lon, mapper.origin);
+    lastFix = { lat, lon, e, n, accuracyM, t };
+    rec.push({ k: 'gps', lat, lon, acc: accuracyM, e, n });
+    clear('gps-wait', 'permission-denied', 'position-unavailable');
+    if (trackingState === 'ok') cal.addGps(t, e, n, accuracyM);
+    statusDirty = true;
+  };
+  const onCameraHeading = (deg, t, src) => {
+    lastHeading = { deg, t };
+    clear('no-compass');
+    if (trackingState !== 'ok' || !lastPose || t - lastHeadingAdd < HEADING_MS || Math.abs(t - lastPose.t) > 250) return;
+    lastHeadingAdd = t;
+    cal.addHeading(t, deg, lastPose.yaw);
+    rec.push({ k: 'heading', deg, yaw: lastPose.yaw, src });
+  };
+  const onError = (code, message) => {
+    if (code === 'no-compass') {
+      if (!lastHeading) note(code, 'No compass: walk a few steps in a straight line, or mark landmarks', false);
+      return;
+    }
+    note(code, message);
+  };
+  note('gps-wait', 'Waiting for GPS…', false);
+  const stopSensors = provider.startSensors({ onGps, onCameraHeading, onError, permission: opts.orientationPermission, origin: mapper.origin });
+  navigator.wakeLock?.request?.('screen').catch(() => {});
+
+  // --- Minimap (failure must not stop AR) ---
+  if (globalThis.Cesium) {
+    createMinimap(miniEl, results, mapper, { googleKey: opts.googleKey, ionToken: opts.ionToken, hotspots })
+      .then((mm) => {
+        mini = mm;
+        for (const id of [...m.layers.map((l) => l.id), 'hotspots']) {
+          const cb = document.getElementById(`lt-${id}`);
+          if (cb) mm.setVisible(id, cb.checked);
+        }
+        mm.setTarget(target);
+        syncPins();
+      })
+      .catch((e) => { miniEl.hidden = true; note('minimap', `minimap: ${e.message || e}`); console.error(e); });
+  } else miniEl.hidden = true;
+
+  // --- Frame loop ---
+  const setTracking = (state, t) => {
+    if (state === trackingState) return;
+    trackingState = state;
+    rec.push({ k: 'tracking', state });
+    ui.setTracking(state === 'ok' ? 'ok' : 'lost');
+    statusDirty = true;
+    // The loss timer only runs once tracking has worked: a slow ARCore start is not a lost frame.
+    if (state === 'ok') { everOk = true; lostSince = null; lostReset = false; clear('reset'); } else if (everOk) lostSince ??= t;
+  };
+
+  function onFrame({ t, pose: xp, hit, reset }) {
+    const dtS = lastFrameT == null ? 0 : Math.min(0.5, (t - lastFrameT) / 1000);
+    lastFrameT = t;
+    if (reset) frameReset('reference space reset');
+    const ok = !!xp && !xp.emulated;
+    setTracking(ok ? 'ok' : xp ? 'limited' : 'lost', t);
+    if (!ok && lostSince != null && !lostReset && t - lostSince > TRACKING_RESET_MS) { lostReset = true; frameReset('tracking lost'); }
+
+    floor = null;
+    if (ok) {
+      const yaw = quatHeadingDeg(xp.q);
+      lastPose = { p: xp.p, q: xp.q, yaw, t };
+      if (t - lastPoseAdd >= POSE_MS) { lastPoseAdd = t; cal.addPose(t, xp.p); }
+      rec.push({ k: 'pose', p: xp.p, q: xp.q, yaw });
+      if (isFloorHit(hit, xp.p[1])) {
+        floor = hit;
+        ground.add(t, hit.p[1]);
+        if (t - lastHitLog >= HIT_LOG_MS) { lastHitLog = t; rec.push({ k: 'hit', p: hit.p }); }
+      }
+    }
+    ui.setHit(floor);
+    if (t - lastEstT >= ESTIMATE_MS) estimateNow(t);
+
+    // Overlay: frozen while tracking is lost (the last matrix stays), otherwise the rate-limited transform.
+    if (ok && overlay) {
+      const shown = cal.step(dtS, { snap: snapNext && !!cal.last });
+      if (cal.last) snapNext = false;
+      if (shown) {
+        overlay.matrix.fromArray(enuToXrMatrix(shown, ground.value(t) ?? 0));
+        overlay.matrixWorldNeedsUpdate = true;
+        overlay.visible = true;
+      }
+    }
+    reticle.visible = ui.markMode() === 'aim' && !!floor;
+    if (reticle.visible) reticle.position.set(...floor.p);
+
+    // HUD pose: calibrated XR pose, else GPS + compass until the first estimate.
+    if (cal.shown && lastPose) {
+      const up = userPoseFromT(cal.shown, lastPose.p, lastPose.yaw, mapper.origin);
+      pose = { ...up, groundM: 0, accuracyM: cal.last?.sigmaPosM, t };
+    } else if (lastFix) {
+      pose = { lat: lastFix.lat, lon: lastFix.lon, e: lastFix.e, n: lastFix.n, headingDeg: lastHeading?.deg ?? 0, groundM: 0, accuracyM: lastFix.accuracyM, t };
+    }
+    if (pose) {
+      hud.setGuidance(target ? { ...guidance(pose, target), target } : null);
+      if (mini && t - lastMini > 100) { lastMini = t; try { mini.update(pose); } catch (e) { console.error(e); } }
+    }
+    if (t - lastSlow > 250 || listDirty || statusDirty) {
+      lastSlow = t;
+      if (pose) {
+        hud.setHotspots(nearestFirst(hotspots, pose), target?.id ?? null);
+        hud.setOffLimits(Number.isFinite(offLevel) && insideOffLimits(pose, offFeatures, offLevel));
+      }
+      listDirty = false;
+      if (statusDirty || t - (lastFix?.t ?? t) > 5000) updateStatus(t);
+    }
+  }
+  provider.onFrame(onFrame);
+
+  function updateStatus(t) {
+    const msgs = [...messages.values()];
+    const tracking = `${provider.kind === 'xrsim' ? 'simulated XR' : 'WebXR'}${trackingState === 'ok' ? '' : ` (${trackingState})`}`;
+    const stale = lastFix && t - lastFix.t > 5000 ? `GPS fix ${Math.round((t - lastFix.t) / 1000)} s old` : null;
+    let simErr = null;
+    if (provider.truthT && cal.shown && lastPose) {
+      const uv = [lastPose.p[0], -lastPose.p[2]];
+      const a = applyT(cal.shown, uv), b = applyT(provider.truthT, uv);
+      const dth = Math.abs(wrap180((cal.shown.theta - provider.truthT.theta) * R2D));
+      simErr = `sim error ${Math.hypot(a[0] - b[0], a[1] - b[1]).toFixed(1)} m / ${dth.toFixed(1)}° (L: lose tracking, R: reset)`;
+    }
+    hud.setStatus({
+      gpsAccuracyM: lastFix?.accuracyM, tracking,
+      message: [...msgs.map((x) => x.text), stale, simErr].filter(Boolean).join(' · '),
+      error: msgs.some((x) => x.error),
+    });
+    statusDirty = false;
+  }
+
+  let info;
+  try {
+    info = await provider.start({
+      renderer, scene, camera, view, app,
+      onEnd: () => {
+        if (ended) return;
+        ended = true;
+        stopSensors?.();
+        removeEventListener('resize', resize);
+        stopAutosave();
+        rec.push({ k: 'event', name: 'final', T: cal.shown });
+        // Upload; when that fails keep it as a pending log (no file download after the session).
+        rec.save({ label: label(), download: () => {} })
+          .then((r) => { if (r.via !== 'server') rec.autosave(); })
+          .catch(() => rec.autosave());
+        note('ended', 'AR session ended — reload the page to start again');
+        updateStatus(performance.now());
+      },
+    });
+  } catch (e) {
+    stopSensors?.();
+    throw e;
+  }
+  if (!info.hitTest) note('hit-test', 'No hit-test on this device: landmarks cannot be marked', false);
+  if (!opts.sim && info.domOverlay == null) note('dom-overlay', 'No DOM overlay: controls are hidden during AR', true);
+  rec.push({ k: 'event', name: 'start', provider: provider.kind, ...info, truthT: undefined });
+  resize();
+
+  const api = {
+    provider, cal, rec, scene, camera, overlay, renderer, hotspots,
+    getPose: () => pose,
+    setTarget(hs) { target = hs; mini?.setTarget(hs); listDirty = true; },
+    stop() { provider.stop(); stopSensors?.(); stopAutosave(); removeEventListener('resize', resize); },
+  };
+  globalThis.hsAr = api; // automation / debugging
+  return api;
+}
