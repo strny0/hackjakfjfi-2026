@@ -2,7 +2,7 @@
 
 A walkable 3D Gaussian splat of one Prague street, trained from the Mosaic Prague REALMAP demo
 imagery. The Task 4 survey overlays and hotspot guidance are shown on top of it.
-Licence: CC BY-NC 4.0, see [`../LICENSE-DATA.md`](../LICENSE-DATA.md).
+The data is CC BY-NC 4.0 (Mosaic) and is not in this repository.
 
 ## Dataset
 

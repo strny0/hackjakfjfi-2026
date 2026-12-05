@@ -521,8 +521,7 @@ The repository root also holds other material (see `../README.md`).
 ## Licences, credits and AI use
 
 - **Code:** MIT, see `../LICENSE`.
-- **Documentation and results** (this README, `docs/`, `results/`): CC BY-SA 4.0, derived from the CC BY-SA 4.0 dataset,
+- **Documentation and results** (this README, `docs/`, `results/`): CC BY-SA 4.0, as the assignment requires (derived from the organizers' CC BY-SA 4.0 survey data),
   see `../LICENSE-docs-results.md`.
 - **Third-party libraries and data**, including the Esri, ČÚZK, OpenStreetMap, Cesium and Google attributions: [CREDITS.md](CREDITS.md).
-- REALMAP imagery (CC BY-NC 4.0) is used only by the optional walkthrough: [LICENSE-DATA.md](LICENSE-DATA.md).
 - **Use of AI tools:** [../AI_USE.md](../AI_USE.md).

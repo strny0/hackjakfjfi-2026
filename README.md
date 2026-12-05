@@ -159,8 +159,8 @@ task4/
   docs/                       dev loop, field test, hand-over, depth estimation, design specs and plans
   deploy/                     deploy.sh, systemd unit, Caddyfile
   tools/                      tabletop recorder, AR log replay
-  realmap/                    optional splat pipeline scripts (no data; the data is CC BY-NC)
-  CREDITS.md, LICENSE-DATA.md third-party notices, REALMAP licence note
+  realmap/                    optional splat pipeline scripts (no data)
+  CREDITS.md                  third-party notices
 task4-manual-levels1-3/       notebook that recomputes Levels 1 to 3 by hand, a sanity check of the pipeline
 ```
 
@@ -212,10 +212,10 @@ Details: [docs/task4-solution.md](docs/task4-solution.md).
 ### Licences and credits
 
 - Code: MIT ([LICENSE](LICENSE)).
-- Documentation and results: CC BY-SA 4.0 ([LICENSE-docs-results.md](LICENSE-docs-results.md)), because they are
-  derived from the CC BY-SA 4.0 dataset.
+- Documentation and results: CC BY-SA 4.0 ([LICENSE-docs-results.md](LICENSE-docs-results.md)), as the assignment
+  requires: they are derived from the organizers' Task 4 survey data, which is CC BY-SA 4.0
+  ([assignments/4/ASSIGNMENT.md](assignments/4/ASSIGNMENT.md), Rules).
 - Third-party material keeps its own terms: [task4/CREDITS.md](task4/CREDITS.md) (pointer: [THIRD_PARTY.md](THIRD_PARTY.md)). That covers CesiumJS, three.js and the
-  other CDN libraries, Google 3D Tiles terms, OpenStreetMap (ODbL), ČÚZK and Esri imagery, the organizers' survey
-  data, Basta's splat captures (CC BY-SA, not in this repository) and Prague REALMAP (CC BY-NC, not in this
-  repository).
+  other CDN libraries, Google 3D Tiles terms, OpenStreetMap (ODbL), ČÚZK and Esri imagery, and the organizers' survey
+  data.
 - Use of AI tools: [AI_USE.md](AI_USE.md).
