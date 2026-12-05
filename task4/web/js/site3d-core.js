@@ -43,13 +43,14 @@ export function placementFor({ manifest, siteId, resultsHref = null, stored = nu
 /** Scans near a point: index entries [{id, name, origin: {lat, lon}}] (splat-source.js listScenes; flat lat/lon
  *  and radius_m also work) whose capture comes within maxM of `centre`, with distM (centre to capture origin).
  *  Index order (the publisher lists the preferred variant first), one per place: an entry within sameM of an
- *  already picked one is a variant of the same scan and skipped. Also takes {scenes: [...]}. */
+ *  already picked one is a variant of the same scan and skipped; entries with tiles: false too (no 3D Tiles to
+ *  load). Also takes {scenes: [...]}. */
 export function pickScenes(index, centre, { maxM = NEAR_SCENE_M, max = MAX_SCENES, sameM = SAME_PLACE_M } = {}) {
   const list = Array.isArray(index) ? index : Array.isArray(index?.scenes) ? index.scenes : [];
   const picked = [];
   for (const s of list) {
     const lat = Number(s?.origin?.lat ?? s?.lat), lon = Number(s?.origin?.lon ?? s?.lon);
-    if (!s || typeof s.id !== 'string' || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    if (!s || typeof s.id !== 'string' || s.tiles === false || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;   // no 3D Tiles: splat.html only
     const p = llToEnu(lat, lon, centre), distM = Math.hypot(p.e, p.n);
     if (distM - (Number(s.radius_m) || 0) > maxM) continue;
     if (picked.some((q) => { const d = llToEnu(lat, lon, q); return Math.hypot(d.e, d.n) < sameM; })) continue;

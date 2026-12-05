@@ -6,15 +6,23 @@
 // Frames: the survey grid (ENU about manifest.grid.center_wgs84) is placed at `placement` {lat, lon, rot}:
 // scene ENU = R(-rot) · grid ENU + offset, the same convention as geo.siteMapper and splat.html, and the
 // placement is shared with splat.html through localStorage.
+//
+// Any site: ?results=<results URL>&site=<id> (default: the manifest's default site). Scans come from ?scenes=
+// or, without it, from the splat index (splat-source.js listScenes: ?splats= or the public Hugging Face
+// dataset): those within ~1 km of the site, one per place. Each scan loads from splat-source.js sceneBase
+// (?splats=, a local ../realmap/<id>/, else Hugging Face). With no scan the page is the map plus the survey
+// layers, and "Walk on site" walks the map.
 
 import { createViewer, addDataLayers, groundHeight } from './cesium-scene.js';
 import { loadResults, resultsUrlFromLocation } from './data.js';
-import { sceneBase } from './splat-source.js';
+import { listScenes, sceneBase } from './splat-source.js';
 import { llToEnu, siteMapper } from './geo.js';
 import { hotspotsFromGeojson } from './guidance.js';
 import { DOSE_ALPHA_MAX, decodeDoseGrid, doseAlpha, doseT, makeDoseSampler, rampColor, fmtDose } from './overlay-math.js';
+import { backHref, parseAt, parsePlace, pickScenes, pickSiteId, placementFor, simBackHref } from './site3d-core.js';
 
 const Cs = globalThis.Cesium;
+if (!Cs) throw new Error('CesiumJS did not load (offline or CDN blocked)');
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const on = (id) => document.getElementById(id)?.checked !== false;   // missing toggle (stale cached HTML) = on
@@ -25,35 +33,42 @@ const store = (k) => { try { return localStorage.getItem(k); } catch { return nu
 // Splat fade: fully shown below NEAR m from the scene, hidden beyond FAR m (camera distance).
 const NEAR = 90, FAR = 260;
 
-// ------------------------------------------------------------------ results + placement
+// Back: where the user came from (?back=, same server only), else the start page with these results.
+$('backLink').href = backHref(params.get('back'), location.href,
+  params.get('results') ? `index.html?${new URLSearchParams({ results: params.get('results') })}` : 'index.html');
+
+// ------------------------------------------------------------------ results + site + scenes + placement
 const results = await loadResults(resultsUrlFromLocation(location));
 const m = results.manifest;
+const resultsHref = results.base.href;
 const [gcLon, gcLat] = m.grid.center_wgs84;
 const gridC = { lat: gcLat, lon: gcLon };
 const cornersG = m.grid.corners_wgs84.map(([lo, la]) => llToEnu(la, lo, gridC));
-const sceneIds = (params.get('scenes') || params.get('scene') || 'dlouhej-3-difix').split(',').filter(Boolean);
 
-const sites = m.sites || {};
-function placementFor(sceneId) {
-  try {
-    const p = JSON.parse(store(`splatview-place:${sceneId}:${m.name}`) || 'null');
-    if (p && Number.isFinite(p.lat)) return { ...p, from: 'splat.html placement' };
-  } catch { /* ignore */ }
-  const id = params.get('site') || (sites.ntk ? 'ntk' : m.default_site);
-  const s = sites[id];
-  return { lat: s.center_lat, lon: s.center_lon, rot: s.rotation_deg || 0, from: `site ${id}` };
+// A site the manifest lacks (the simulator's GPS site) comes with ?place=lat,lon,rot; otherwise an unknown
+// ?site= falls back to the default site.
+const wantedSite = params.get('site');
+const place = wantedSite && !m.sites?.[wantedSite] ? parsePlace(params.get('place')) : null;
+const siteId = place ? wantedSite : pickSiteId(m, wantedSite);
+const siteNote = wantedSite && !place && siteId !== wantedSite ? `Site "${wantedSite}" is not in these results, showing ${siteId}.` : '';
+const siteCentre = placementFor({ manifest: m, siteId, place });
+
+let sceneIds = (params.get('scenes') || params.get('scene') || '').split(',').filter(Boolean);
+if (!sceneIds.length) {
+  sceneIds = pickScenes(await listScenes(), siteCentre).map((s) => s.id);
 }
-const placement = placementFor(sceneIds[0]);
+
+// The splat editor's placement (saved per scene) counts only when it was saved for these results and this site.
+let stored = null;
+try { stored = sceneIds[0] ? JSON.parse(store(`splatview-place:${sceneIds[0]}:${m.name}`) || 'null') : null; } catch { /* ignore */ }
+const placement = placementFor({ manifest: m, siteId, place, stored, resultsHref });
 const mapper = siteMapper({ ...m, sites: { __p: { center_lat: placement.lat, center_lon: placement.lon, rotation_deg: placement.rot, scale: 1 } } }, '__p');
 
 // ------------------------------------------------------------------ viewer + data layers
-let googleKey = params.get('gkey') || store('googleKey');
-const ionToken = store('ionToken');
-if (!googleKey && params.get('google') !== '0') {
-  const c = await fetch('/api/config').then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  googleKey = c?.googleMapsApiKey || null;
-}
-if (params.get('google') === '0') googleKey = null;
+// /api/config (absent on a static server): the Google key and the Cesium ion token. Without them: open data.
+const cfg = await fetch('/api/config').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+const googleKey = params.get('google') === '0' ? null : params.get('gkey') || store('googleKey') || cfg?.googleMapsApiKey || null;
+const ionToken = store('ionToken') || cfg?.cesiumIonToken || null;
 const viewer = await createViewer($('view'), { googleKey, ionToken });
 globalThis.CESIUM_VIEWER = viewer;
 viewer.scene.globe.depthTestAgainstTerrain = false;   // splats write no depth; let them draw over the globe
@@ -114,7 +129,7 @@ const scenes = [];
 for (const id of sceneIds) {
   try {
     const base = new URL(await sceneBase(id));
-    const sc = await fetch(new URL('scene.json', base)).then((r) => r.json());
+    const sc = await fetch(new URL('scene.json', base)).then((r) => { if (!r.ok) throw new Error(`no scene (HTTP ${r.status})`); return r.json(); });
     const ts = await Cs.Cesium3DTileset.fromUrl(new URL('tiles/tileset.json', base).href, { maximumScreenSpaceError: 16 });
     ts.customShader = shader;
     ts.show = false;
@@ -143,6 +158,11 @@ for (const id of sceneIds) {
     $('scenes').append(Object.assign(document.createElement('div'), { className: 'mut', textContent: `${id}: ${e.message || e}` }));
   }
 }
+if (!scenes.length) $('scenes').append(Object.assign(document.createElement('div'), { className: 'mut', textContent: 'No 3D scan of this site yet. Walk on site walks the map.' }));
+// The site centre as a walkable spot without a splat: "Walk on site" when there is no scan.
+const siteSpot = { id: siteId, sc: { name: `site ${siteId}`, origin: { lat: placement.lat, lon: placement.lon } }, ground: 0, centre: Cs.Cartesian3.fromDegrees(placement.lon, placement.lat, 0) };
+// Zooming in this close to the site centre (or anywhere over the data area) walks the map there.
+const dataR = Math.max(45, ...m.grid.corners_wgs84.map(([lo, la]) => { const p = mapper.toEnu(la, lo); return Math.hypot(p.e, p.n); }));
 
 function pinSvg() {
   return 'data:image/svg+xml;utf8,' + encodeURIComponent(
@@ -171,7 +191,7 @@ function hullOf(sc) {
 let dz = Number(params.get('dz') || 0);
 async function settleHeights() {
   let missing = 0;
-  for (const s of scenes) {
+  for (const s of [...scenes, siteSpot]) {
     const o = s.sc.origin;
     const excl = scenes.flatMap((x) => [x.ts, x.haze]).filter(Boolean);
     const h = await groundHeight(viewer, o.lat, o.lon, excl).catch(() => null);
@@ -179,14 +199,14 @@ async function settleHeights() {
     if (Number.isFinite(h)) s.groundSrc = viewer.hsInfo.mode;
     s.ground = Number.isFinite(h) ? h : (s.ground || 0);
     const up = Cs.Ellipsoid.WGS84.geodeticSurfaceNormal(Cs.Cartesian3.fromDegrees(o.lon, o.lat, 0), new Cs.Cartesian3());
-    s.ts.modelMatrix = Cs.Matrix4.fromTranslation(Cs.Cartesian3.multiplyByScalar(up, s.ground + dz, up));
+    if (s.ts) s.ts.modelMatrix = Cs.Matrix4.fromTranslation(Cs.Cartesian3.multiplyByScalar(up, s.ground + dz, up));
     if (s.haze) s.haze.modelMatrix = s.ts.modelMatrix;
     s.centre = Cs.Cartesian3.fromDegrees(o.lon, o.lat, s.ground);
   }
   const g = scenes[0]?.ground || 0;
   wcToPlace = Cs.Matrix4.inverseTransformation(Cs.Transforms.eastNorthUpToFixedFrame(Cs.Cartesian3.fromDegrees(placement.lon, placement.lat, g)), new Cs.Matrix4());
   shader.setUniform('u_wcToPlace', wcToPlace);
-  $('heightInfo').textContent = scenes.map((s) => `${s.sc.name}: ground ${s.ground.toFixed(1)} m${s.groundSrc ? ` (${s.groundSrc})` : ' (not sampled yet)'}`).join(' · ');
+  $('heightInfo').textContent = (scenes.length ? scenes : [siteSpot]).map((s) => `${s.sc.name}: ground ${s.ground.toFixed(1)} m${s.groundSrc ? ` (${s.groundSrc})` : ' (not sampled yet)'}`).join(' · ');
   return missing;
 }
 async function settleUntilKnown(tries = 30) {
@@ -246,7 +266,7 @@ function flyToScene(s, duration = 2.5, offset = null) {
 }
 function flyToMap(duration = 2.5) {
   unlockOrbit();
-  const c = Cs.Cartesian3.fromDegrees(placement.lon, placement.lat, scenes[0]?.ground || 0);
+  const c = Cs.Cartesian3.fromDegrees(placement.lon, placement.lat, siteSpot.ground);
   viewer.camera.flyToBoundingSphere(new Cs.BoundingSphere(c, 120), { offset: new Cs.HeadingPitchRange(0, Cs.Math.toRadians(-60), 900), duration });
 }
 
@@ -256,6 +276,7 @@ function flyToMap(duration = 2.5) {
 // Enter: "Walk" button, clicking a scene pin, or zooming below AUTO_WALK_H over a scene (auto-walk on).
 // Drag = look, WASD / arrows = move (Shift = run), wheel = step, Q/E = up/down, Esc = back up to the map.
 const EYE = 1.6, AUTO_WALK_H = 14, WALK_SPEED = 1.6, RUN = 3.5;
+const WALK_LABEL = '🚶 Walk on site';
 const walk = { on: false, scene: null, h: EYE, keys: new Set(), heading: 0, pitch: 0, flying: false, last: 0, drag: null };
 const ssc = viewer.scene.screenSpaceCameraController;
 globalThis.__walk = walk;
@@ -266,6 +287,7 @@ function toENU(s, p) { return Cs.Matrix4.multiplyByPoint(Cs.Matrix4.inverseTrans
 
 /** Start pose: the route point nearest to `near` (scene ENU) or the route start, looking along the route. */
 function startPose(s, near = null) {
+  if (!s.sc.route?.length && near) return { e: near.x, n: near.y, heading: 0 };   // no scan: right below the camera
   const r = s.sc.route?.length ? s.sc.route : [[0, 0], [0, 1]];
   let i = 0;
   if (near) { let best = Infinity; r.forEach(([e, n], k) => { const d = Math.hypot(e - near.x, n - near.y); if (d < best) { best = d; i = k; } }); }
@@ -274,13 +296,16 @@ function startPose(s, near = null) {
   return { e: r[i][0], n: r[i][1], heading };
 }
 
-function enterWalk(s, { from = 'auto' } = {}) {
+function enterWalk(s, { from = 'auto', at = null } = {}) {
   if (walk.on || walk.flying || !s) return;
   // Button / pin: the capture's own start pose (first camera, looking the way the phone looked) - the splat
   // is only sharp near the capture path. Auto (zoomed in): nearest route point, keep the current heading.
+  // at {lat, lon, headingDeg}: exactly there (the simulator's walker).
   const near = from === 'auto' ? toENU(s, viewer.camera.positionWC) : null;
   const st = s.sc.start;
-  const p = from !== 'auto' && st ? { e: st.x, n: st.y, heading: Cs.Math.toRadians(st.heading_deg || 0) } : startPose(s, near);
+  const atP = at && toENU(s, Cs.Cartesian3.fromDegrees(at.lon, at.lat, 0));
+  const p = atP ? { e: atP.x, n: atP.y, heading: Cs.Math.toRadians(at.headingDeg) }
+    : from !== 'auto' && st ? { e: st.x, n: st.y, heading: Cs.Math.toRadians(st.heading_deg || 0) } : startPose(s, near);
   const heading = from === 'auto' ? viewer.camera.heading : p.heading;
   const EYE = s.sc.eye_height_m || 1.6;
   unlockOrbit();
@@ -302,7 +327,7 @@ function exitWalk() {
   if (!walk.on && !walk.flying) return;
   const s = walk.scene;
   walk.on = false; walk.flying = false; walk.keys.clear();
-  $('walkBtn').textContent = '🚶 Walk the scene'; $('walkHelp').hidden = true;
+  $('walkBtn').textContent = WALK_LABEL; $('walkHelp').hidden = true;
   ssc.enableInputs = true;
   if (walk.fov0) viewer.camera.frustum.fov = walk.fov0;
   walk.cooldown = performance.now() + 4000;            // don't auto-enter again while flying out
@@ -329,14 +354,17 @@ function walkTick() {
 }
 viewer.scene.preRender.addEventListener(walkTick);
 
-// Auto-enter: zooming down close over a scene switches from orbit to walking.
+// Auto-enter: zooming down close over a scene switches from orbit to walking; elsewhere near the site (no
+// scan there, or scans hidden) it walks the map (Google 3D tiles / terrain) right below the camera.
 viewer.scene.postRender.addEventListener(() => {
   if (walk.on || walk.flying || !$('autoWalk')?.checked || (walk.cooldown && performance.now() < walk.cooldown)) return;
   if (!ssc.enableInputs) return;
-  for (const s of scenes) {
+  for (const s of on('showSplat') ? scenes : []) {
     const p = toENU(s, viewer.camera.positionWC);
-    if (p.z < AUTO_WALK_H && Math.hypot(p.x, p.y) < 45 && on('showSplat')) { enterWalk(s, { from: 'auto' }); break; }
+    if (p.z < AUTO_WALK_H && Math.hypot(p.x, p.y) < 45) { enterWalk(s, { from: 'auto' }); return; }
   }
+  const p = toENU(siteSpot, viewer.camera.positionWC);
+  if (p.z < AUTO_WALK_H && Math.hypot(p.x, p.y) < dataR) enterWalk(siteSpot, { from: 'auto' });
 });
 
 const canvas = viewer.scene.canvas;
@@ -386,15 +414,27 @@ for (const [id, key] of [['wFwd', 'fwd'], ['wBack', 'back']]) {
   b.addEventListener('pointerdown', (e) => { e.preventDefault(); walk.keys.add(key); });
   for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => walk.keys.delete(key));
 }
-$('walkBtn').onclick = () => (walk.on || walk.flying ? exitWalk() : enterWalk(nearestScene(), { from: 'button' }));
-function nearestScene() {
-  let best = scenes[0], d0 = Infinity;
-  for (const s of scenes) { const d = Cs.Cartesian3.distance(viewer.camera.positionWC, s.centre); if (d < d0) { d0 = d; best = s; } }
-  return best;
+// Walk on site: the scan nearest to the site (scenes come nearest first), else the site centre on the map.
+$('walkBtn').onclick = () => (walk.on || walk.flying ? exitWalk() : enterWalk(scenes[0] || siteSpot, { from: 'button' }));
+
+// Simulator <-> 3D site: the simulator's Walk in 3D brings ?at=lat,lon,heading (start walking there); Open in
+// simulator (and Back, when it goes to the simulator) starts the simulator's walker at the current walk position.
+const atStart = parseAt(params.get('at'));
+const backIsSim = (() => { try { return new URL($('backLink').href).searchParams.get('mode') === 'sim'; } catch { return false; } })();
+function walkAt() {
+  if (!walk.on) return null;
+  const c = Cs.Cartographic.fromCartesian(viewer.camera.positionWC);
+  return { lat: Cs.Math.toDegrees(c.latitude), lon: Cs.Math.toDegrees(c.longitude), headingDeg: Cs.Math.toDegrees(viewer.camera.heading) };
 }
+function simHref() {
+  const base = backIsSim ? $('backLink').href : new URL('index.html', location.href).href;
+  return simBackHref(base, { resultsHref, siteId, at: walkAt() });
+}
+if ($('simBtn')) $('simBtn').onclick = () => { location.href = simHref(); };
+if (backIsSim) $('backLink').onclick = (e) => { e.preventDefault(); location.href = simHref(); };
 
 // ------------------------------------------------------------------ UI
-$('back').onclick = () => { if (walk.on || walk.flying) { if (walk.fov0) viewer.camera.frustum.fov = walk.fov0; walk.on = false; walk.flying = false; ssc.enableInputs = true; $('walkHelp').hidden = true; $('walkBtn').textContent = '🚶 Walk the scene'; walk.cooldown = performance.now() + 4000; } flyToMap(); };
+$('back').onclick = () => { if (walk.on || walk.flying) { if (walk.fov0) viewer.camera.frustum.fov = walk.fov0; walk.on = false; walk.flying = false; ssc.enableInputs = true; $('walkHelp').hidden = true; $('walkBtn').textContent = WALK_LABEL; walk.cooldown = performance.now() + 4000; } flyToMap(); };
 $('strength').oninput = (e) => { paint.strength = Number(e.target.value); shader.setUniform('u_paint', new Cs.Cartesian2(on('showData') ? paint.strength : 0, paint.height)); };
 $('height').oninput = (e) => { paint.height = Number(e.target.value); $('heightV').textContent = paint.height.toFixed(1); shader.setUniform('u_paint', new Cs.Cartesian2(on('showData') ? paint.strength : 0, paint.height)); };
 for (const l of m.layers.filter((x) => layers.sources.has(x.id))) {
@@ -405,12 +445,15 @@ for (const l of m.layers.filter((x) => layers.sources.has(x.id))) {
 }
 for (const h of [...hotspots].sort((a, b) => (b.peak_uSv_h ?? 0) - (a.peak_uSv_h ?? 0))) {
   const b = Object.assign(document.createElement('button'), { textContent: `#${h.id} ${h.nuclide ?? '?'} · ${fmtDose(h.peak_uSv_h)}` });
-  b.onclick = () => viewer.camera.flyToBoundingSphere(new Cs.BoundingSphere(Cs.Cartesian3.fromDegrees(h.lon, h.lat, scenes[0]?.ground || 0), 4), { offset: new Cs.HeadingPitchRange(Cs.Math.toRadians(200), Cs.Math.toRadians(-35), 18), duration: 2 });
+  b.onclick = () => viewer.camera.flyToBoundingSphere(new Cs.BoundingSphere(Cs.Cartesian3.fromDegrees(h.lon, h.lat, siteSpot.ground), 4), { offset: new Cs.HeadingPitchRange(Cs.Math.toRadians(200), Cs.Math.toRadians(-35), 18), duration: 2 });
   $('hotspots').append(b);
 }
-$('placeInfo').textContent = `data placed at ${placement.lat.toFixed(6)}, ${placement.lon.toFixed(6)}, ${placement.rot.toFixed(1)}° (${placement.from}) — move it in the splat editor`;
-$('arLink').href = `splat.html?scene=${encodeURIComponent(sceneIds[0])}&ar=1${params.get('results') ? `&results=${encodeURIComponent(params.get('results'))}` : ''}`;
-$('editLink').href = `splat.html?scene=${encodeURIComponent(sceneIds[0])}${params.get('results') ? `&results=${encodeURIComponent(params.get('results'))}` : ''}`;
+$('placeInfo').textContent = `data placed at ${placement.lat.toFixed(6)}, ${placement.lon.toFixed(6)}, ${placement.rot.toFixed(1)}° (${placement.from})${scenes.length ? '. Move it in the splat editor.' : ''}`;
+// The splat editor and the AR table need a scan; they save placements for these results and this site.
+const editQ = scenes[0] ? new URLSearchParams({ scene: scenes[0].id, site: siteId, ...(params.get('results') ? { results: params.get('results') } : {}) }) : null;
+for (const id of ['arLink', 'editLink']) $(id).hidden = !editQ;
+for (const id of ['showSplat', 'showHaze']) $(id).parentElement.hidden = !scenes.length;
+if (editQ) { $('editLink').href = `splat.html?${editQ}`; $('arLink').href = `splat.html?${editQ}&ar=1`; }
 
 // Click: pin -> fly in; ground -> dose readout.
 const handler = new Cs.ScreenSpaceEventHandler(viewer.scene.canvas);
@@ -450,7 +493,8 @@ for (const id of ['showMap', 'showSplat', 'showData']) if ($(id)) $(id).onchange
 $('panelToggle').onclick = () => $('panel').classList.toggle('collapsed');
 
 // ------------------------------------------------------------------ start
-say(`${viewer.hsInfo.notes.join(' · ')} · ${scenes.length} scene${scenes.length === 1 ? '' : 's'}`);
+say([`Site ${siteId}${m.name ? ` (${m.name})` : ''}`, siteNote, ...viewer.hsInfo.notes,
+  scenes.length ? `${scenes.length} 3D scan${scenes.length === 1 ? '' : 's'}` : 'No 3D scan of this site yet'].filter(Boolean).join(' · '));
 await settleHeights();
 if (viewer.hsInfo.mode !== 'open') settleUntilKnown();
 // Google tiles can also fail over to open data later: re-sample then.
@@ -459,5 +503,11 @@ viewer.hsInfo.onChange = (info) => { prevOnChange?.(info); settleHeights(); };
 $('dz').oninput = (e) => { dz = Number(e.target.value); $('dzV').textContent = dz.toFixed(1); settleHeights(); };
 $('dz').value = dz; $('dzV').textContent = dz.toFixed(1);
 if (params.get('start') === 'scene' && scenes[0]) flyToScene(scenes[0], 0); else flyToMap(0);
-if (params.get('start') !== 'scene' && params.get('tour') !== '0' && scenes[0]) setTimeout(() => flyToScene(scenes[0], 5), 1800);
-globalThis.site3d = { viewer, scenes, shader, placement, flyToScene, flyToMap, settleHeights, hotspots, layers, walk, enterWalk, exitWalk };
+// ?at= (from the simulator): walk from there, on the scan it lies in, else on the map.
+const atScene = atStart && [...(on('showSplat') ? scenes : []), siteSpot].find((s) => {
+  const p = toENU(s, Cs.Cartesian3.fromDegrees(atStart.lon, atStart.lat, 0));
+  return Math.hypot(p.x, p.y) < (s === siteSpot ? 5000 : 45);
+});
+if (atScene) enterWalk(atScene, { from: 'at', at: atStart });
+else if (params.get('start') !== 'scene' && params.get('tour') !== '0' && scenes[0]) setTimeout(() => flyToScene(scenes[0], 5), 1800);
+globalThis.site3d = { viewer, scenes, shader, placement, flyToScene, flyToMap, settleHeights, hotspots, layers, walk, enterWalk, exitWalk, simHref };

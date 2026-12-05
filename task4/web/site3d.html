@@ -18,7 +18,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font: 
 h2 { font-size: 15px; margin: 0 0 6px; } h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: #9ab; margin: 12px 0 4px; }
 button { display: block; width: 100%; text-align: left; margin: 3px 0; padding: 6px 8px; border: 0; border-radius: 6px; background: #2a3340; color: #eee; cursor: pointer; font: inherit; }
 button:hover { background: #36475c; }
+button.primary { background: #0a84ff; font-weight: 600; text-align: center; padding: 9px 8px; margin-top: 8px; } button.primary:hover { background: #3a9cff; }
 label { display: block; margin: 2px 0; }
+[hidden] { display: none !important; }
 input[type=range] { width: 100%; }
 .mut { color: #9aa; font-size: 12px; }
 #mode { position: absolute; top: 10px; right: 10px; z-index: 5; background: rgba(18,22,28,.85); padding: 5px 10px; border-radius: 14px; font-weight: 600; }
@@ -40,12 +42,13 @@ a { color: #6cf; }
 </div>
 <div id="panel">
   <button id="panelToggle" title="collapse">☰</button>
-  <h2>3D site <a href="index.html" style="float:right;font-size:12px;font-weight:400;margin-right:26px">‹ app</a></h2>
+  <h2>3D site <a id="backLink" href="index.html" style="float:right;font-size:12px;font-weight:400;margin-right:26px">‹ Back</a></h2>
   <div class="mut" id="status">loading…</div>
+  <button id="walkBtn" class="primary">🚶 Walk on site</button>
+  <button id="simBtn" type="button">Open in simulator</button>
 
-  <h3>Captured scenes</h3>
+  <h3>3D scans</h3>
   <div id="scenes"></div>
-  <button id="walkBtn">🚶 Walk the scene</button>
   <label><input type="checkbox" id="autoWalk" checked> Walk automatically when zoomed in close</label>
   <button id="back">🗺 Back to the map</button>
   <a id="arLink" href="splat.html"><button type="button">📱 Scan on a table in AR (Android)</button></a>
@@ -78,7 +81,7 @@ a { color: #6cf; }
   <a id="editLink" href="splat.html">Open the splat editor (move / rotate data, walk mode, AR table)</a>
 </div>
 <script type="module">
-import('./js/site3d.js?v=11').catch((e) => {
+import('./js/site3d.js?v=13').catch((e) => {
   document.getElementById('status').textContent = `error: ${e.message || e}`;
   document.getElementById('mode').textContent = 'error';
   console.error(e);

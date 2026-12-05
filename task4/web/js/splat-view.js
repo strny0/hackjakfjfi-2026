@@ -17,6 +17,7 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { SparkRenderer, SplatMesh, SplatFileType } from '@sparkjsdev/spark';
 import { loadResults, resultsUrlFromLocation } from './data.js';
 import { sceneBase } from './splat-source.js';
+import { pickSiteId, savedFor } from './site3d-core.js';
 import { llToEnu, enuToLl } from './geo.js';
 import { DOSE_ALPHA_MAX, decodeDoseGrid, doseAlpha, doseT, makeDoseSampler, rampColor, rampCss, fmtDose } from './overlay-math.js';
 
@@ -289,7 +290,9 @@ for (const id of Object.keys(sites)) $('siteSel').append(new Option(`site: ${id}
 $('siteSel').append(new Option('custom (saved)', '__custom'));
 let saved = null;
 try { saved = JSON.parse(localStorage.getItem(lsKey) || 'null'); } catch (e) { /* ignore */ }
-const initSite = params.get('site') || (saved ? '__custom' : (sites.ntk ? 'ntk' : m.default_site));
+// A save counts for the results and site it was made for (site3d.html reads it under the same rule).
+const ctxSite = pickSiteId(m, params.get('site'));
+const initSite = saved && savedFor(saved, results.base.href, ctxSite) ? '__custom' : ctxSite;
 Object.assign(placement, initSite === '__custom' && saved ? saved : presetOf(initSite) || presetOf('__centre'));
 if (params.has('de') || params.has('dn') || params.has('rot')) {          // ?de=&dn= metres, ?rot= deg on top of the preset
   const off0 = llToEnu(placement.lat, placement.lon, sc.origin);
@@ -311,7 +314,7 @@ function applyPlacement({ save = true, retint = true } = {}) {
   $('offE').value = o.e.toFixed(1); $('offN').value = o.n.toFixed(1);
   $('placeInfo').textContent = `data centre ${placement.lat.toFixed(6)}, ${placement.lon.toFixed(6)} · ${Math.hypot(o.e - cE, o.n - cN).toFixed(0)} m from scene centre`;
   $('cfg').value = `sites:\n  splat_demo:   # survey data placed on the ${sc.name} capture\n    lat: ${placement.lat.toFixed(7)}\n    lon: ${placement.lon.toFixed(7)}\n    rotation_deg: ${placement.rot.toFixed(1)}`;
-  if (save) { localStorage.setItem(lsKey, JSON.stringify(placement)); if ($('siteSel').value !== '__custom' && !sites[$('siteSel').value]?.__) { /* keep */ } }
+  if (save) { localStorage.setItem(lsKey, JSON.stringify({ lat: placement.lat, lon: placement.lon, rot: placement.rot, results: results.base.href, site: ctxSite })); if ($('siteSel').value !== '__custom' && !sites[$('siteSel').value]?.__) { /* keep */ } }
   if (retint) scheduleTint();
   if (tint.crop) clipLines(tint.crop);
 }

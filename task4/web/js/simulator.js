@@ -8,8 +8,12 @@ import { followSession } from './manager-bar.js';
 import { createMinimap } from './minimap.js';
 import { createHud } from './ui.js';
 import { DRAG_DEG_PER_PX, GPS_SIGMA_M, WALK_KEYS, makeGpsSimulator, stepWalk } from './walker.js';
+import { parseAt, simBackHref, site3dHref, wheelPx, zoomPast } from './site3d-core.js';
 
 const ORBIT_DPS = 6;     // tabletop auto-orbit
+const MIN_RANGE = 15, MAX_RANGE = 2000;   // tabletop orbit range (m)
+const PINCH_PAST_PX = 80; // pinch on past the closest tabletop range (or in, in first person) to switch views
+const AT_MAX_M = 5000;   // ?at= further than this from the site is ignored
 const D2R = Math.PI / 180;
 
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
@@ -93,6 +97,13 @@ export async function startSimulator(root, results, siteId, opts = {}) {
 
     // Walker state (site ENU).
     const s = { e: 0, n: minN - 6, headingDeg: 0, pitchDeg: -12, groundM: 0, groundTarget: 0, centerGroundM: 0 };
+    // ?at=lat,lon[,heading] (WGS84, heading in degrees from true north) starts the walker there, e.g. from
+    // site3d.html's "Open in simulator". Read here because start.js passes no start position.
+    const at = parseAt(new URLSearchParams(location.search).get('at'));
+    if (at) {
+      const p = llToEnu(at.lat, at.lon, mapper.origin);
+      if (Math.hypot(p.e, p.n) < AT_MAX_M) Object.assign(s, { e: p.e, n: p.n, headingDeg: at.headingDeg });
+    }
     const exclude = () => [...layers.sources.values(), ...(marks ? [marks.source] : [])].flatMap((ds) => ds.entities.values).concat(person);
 
     const person = viewer.entities.add({
@@ -147,9 +158,18 @@ export async function startSimulator(root, results, siteId, opts = {}) {
 
     const canvas = viewer.canvas;
     canvas.style.touchAction = 'none';
-    let drag = null;
-    canvas.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); });
+    let drag = null, pinch = null;
+    const pointers = new Map();
+    const fingerGap = () => { const [a, b] = [...pointers.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+    canvas.addEventListener('pointerdown', (e) => {
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      canvas.setPointerCapture(e.pointerId);
+      if (pointers.size === 2) { drag = null; const d = fingerGap(); pinch = { d, edge: d }; }
+      else if (pointers.size === 1) drag = { x: e.clientX, y: e.clientY };
+    });
     canvas.addEventListener('pointermove', (e) => {
+      if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch && pointers.size >= 2) { pinchTo(fingerGap()); return; }
       if (!drag) return;
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       drag = { x: e.clientX, y: e.clientY };
@@ -162,14 +182,52 @@ export async function startSimulator(root, results, siteId, opts = {}) {
         s.pitchDeg = Math.max(-89, Math.min(60, s.pitchDeg + dy * DRAG_DEG_PER_PX));
       }
     });
-    const endDrag = () => { drag = null; };
+    const endDrag = (e) => {
+      pointers.delete(e.pointerId);
+      if (pointers.size < 2) pinch = null;
+      const [rest] = pointers.values();
+      drag = pointers.size === 1 ? { ...rest } : null;
+    };
     canvas.addEventListener('pointerup', endDrag);
     canvas.addEventListener('pointercancel', endDrag);
+
+    // Zoom: the tabletop range; zooming on past the closest range stands you at the orbit target in first
+    // person (same heading), zooming out in first person goes back to the tabletop. Two wheel notches past the
+    // limit (zoomPast) or PINCH_PAST_PX of pinch, so the notch or pinch that reaches the limit does not switch.
+    const past = { sum: 0, t: 0 };
+    function standAtTarget() {
+      Object.assign(s, { e: 0, n: 0, headingDeg: ((orbit.headingDeg % 360) + 360) % 360, pitchDeg: -12 });
+      s.groundM = s.groundTarget = s.centerGroundM;
+      lastSample.t = 0;   // sample the ground here on the next frame
+      setTabletop(false);
+    }
+    function backToTabletop() {
+      setTabletop(true);
+      orbit.range = Math.max(orbit.range, 40);
+    }
     canvas.addEventListener('wheel', (e) => {
-      if (!tabletop) return;
       e.preventDefault();
-      orbit.range = Math.max(15, Math.min(2000, orbit.range * Math.exp(e.deltaY * 0.001)));
+      const px = -wheelPx(e), now = performance.now();   // > 0: zoom in
+      if (!tabletop) { if (zoomPast(past, -px, now)) backToTabletop(); return; }
+      if (orbit.range <= MIN_RANGE) { if (zoomPast(past, px, now)) standAtTarget(); return; }
+      past.sum = 0;
+      orbit.range = Math.max(MIN_RANGE, Math.min(MAX_RANGE, orbit.range * Math.exp(-px * 0.001)));
     }, { passive: false });
+    function pinchTo(d) {
+      // pinch.edge: the finger gap where the limit was reached (tabletop) or the widest gap (first person).
+      if (!tabletop) {
+        pinch.edge = Math.max(pinch.edge, d);
+        if (pinch.edge - d > PINCH_PAST_PX) { pinch = null; backToTabletop(); }
+        return;
+      }
+      if (orbit.range <= MIN_RANGE && d > pinch.d) {
+        if (d - pinch.edge > PINCH_PAST_PX) { pinch = null; standAtTarget(); }
+        return;
+      }
+      orbit.range = Math.max(MIN_RANGE, Math.min(MAX_RANGE, orbit.range * pinch.d / Math.max(1, d)));
+      orbit.userUntil = performance.now() + 4000;
+      pinch.d = pinch.edge = d;
+    }
 
     function setTabletop(on) {
       tabletop = !!on;
@@ -188,11 +246,23 @@ export async function startSimulator(root, results, siteId, opts = {}) {
     noiseLbl.append(noiseCb, ` Simulated GPS noise (σ ${GPS_SIGMA_M} m)`);
     const ttBtn = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Tabletop view (T)' });
     ttBtn.addEventListener('click', () => { setTabletop(!tabletop); ttBtn.blur(); });
+    // Walk in 3D: the same results and site on site3d.html (map -> photo scan), Back returns here.
+    const zip = results.base?.protocol === 'zip:';
+    const walk3d = Object.assign(document.createElement('button'), {
+      type: 'button', disabled: zip,
+      textContent: zip ? 'Walk in 3D (needs results from a URL, not a zip)' : 'Walk in 3D',
+    });
+    walk3d.addEventListener('click', () => {
+      const resultsHref = results.base.href;
+      const here = { ...enuToLl(s.e, s.n, mapper.origin), headingDeg: s.headingDeg };   // site3d starts walking here
+      location.href = site3dHref({ resultsHref, siteId, place: m.sites?.[siteId], at: here,
+        back: simBackHref(location.href, { resultsHref, siteId, at: here }) });
+    });
     const help = Object.assign(document.createElement('small'), {
       className: 'help',
-      textContent: 'W A S D walk · Shift ×3 · drag or arrow keys look · T tabletop · M / click minimap to enlarge',
+      textContent: 'W A S D walk · Shift ×3 · drag or arrow keys look · T tabletop · zoom in or out to switch · M / click minimap to enlarge',
     });
-    hud.controls.append(noiseLbl, ttBtn, help);
+    hud.controls.append(noiseLbl, ttBtn, walk3d, help);
 
     // --- Frame loop ------------------------------------------------------------------------------------
     const gps = makeGpsSimulator();

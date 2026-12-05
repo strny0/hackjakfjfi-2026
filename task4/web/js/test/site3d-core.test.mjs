@@ -50,6 +50,7 @@ test('pickScenes: within 1 km of the site (capture radius counts), index order, 
   const at = (e, n) => enuToLl(e, n, NTK);
   const index = [
     { id: 'far', name: 'far', ...at(3000, 0), radius_m: 30 },
+    { id: 'no-tiles', name: 'splat only', origin: at(0, 600), tiles: false },
     { id: 'mid', name: 'mid', ...at(0, 600), radius_m: 30 },
     { id: 'near-difix', name: 'near', origin: at(15, 0) },          // splat-source index shape
     { id: 'near', name: 'near', origin: at(15, 0) },                // same capture: a variant, skipped
