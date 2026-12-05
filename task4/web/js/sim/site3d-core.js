@@ -1,6 +1,6 @@
 // site3d.html without Cesium or the DOM (node tests): which site, where its data sit, which 3D scans are near it,
 // and the links between the simulator and the 3D site page.
-import { llToEnu } from '../core/geo.js';
+import { llToEnu, siteMapper } from '../core/geo.js';
 import { presetSite } from '../site-picker.js';
 
 export const NEAR_SCENE_M = 1000;   // a scan counts for a site when its capture lies within this of the site centre
@@ -83,6 +83,16 @@ export function scanNearSite(index, corners, maxM = SCAN_NEAR_DATA_M) {
     if (distM <= maxM) return { ...s, lat, lon, distM };
   }
   return null;
+}
+
+/** The photo scan of a site of these results (the scan near its placed data area, scanNearSite), or null:
+ *  what "View Photoscan" opens; off without one. */
+export function scanForSite(index, manifest, siteId) {
+  const cs = manifest?.grid?.corners_wgs84;
+  if (!cs?.length) return null;
+  let mapper;
+  try { mapper = siteMapper(manifest, pickSiteId(manifest, siteId)); } catch { return null; }
+  return scanNearSite(index, cs.map(([lo, la]) => mapper.toSite(la, lo)));
 }
 
 /** Distance from (0, 0) to a polygon [{e, n}] (0 inside). */

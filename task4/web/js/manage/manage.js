@@ -353,7 +353,7 @@ function walkButton(x, label, cls) {
 }
 function setWalk(b, on) {
   b.disabled = !on;
-  b.title = on ? t('Walk the site in 3D (its Back link returns here)') : t('No 3D scan at this site');
+  b.title = on ? t('View the photo scan of the site (its Back link returns here)') : t('No photo scan at this site');
 }
 /** The scans or the sites' data areas arrived: the Walk in 3D buttons on or off. */
 function syncWalk() {
@@ -603,8 +603,8 @@ function siteCard(x, on, nSessions, scope) {
     el('span', { className: 'sc-go', 'data-tut': 'site-view', ...(why ? { title: t(why) } : {}) },
       go ? el('a', { className: 'btn btn-s btn-primary', href: go.view, target: '_blank', rel: 'noopener', textContent: t('Detailed view'), title: t('Open the site in the simulator (new tab), where the map looks if it looks at the site'), onclick: (e) => { stop(e); e.currentTarget.href = siteLinksHere(x).view; } })
         : el('button', { type: 'button', className: 'btn btn-s', disabled: true, textContent: t('Detailed view') }),
-      go ? walkButton(x, t('Walk in 3D'), 'btn btn-s')
-        : el('button', { type: 'button', className: 'btn btn-s', disabled: true, textContent: t('Walk in 3D') }),
+      go ? walkButton(x, t('View Photoscan'), 'btn btn-s')
+        : el('button', { type: 'button', className: 'btn btn-s', disabled: true, textContent: t('View Photoscan') }),
       x.ready ? el('a', { className: 'btn btn-s sc-sel', href: siteOpenLink(x, location.href), target: '_blank', rel: 'noopener', textContent: t('Open in AR'), title: t('On this device in AR, or on a table'), onclick: stop }) : null,
       why ? el('span', { className: 'sc-why muted', textContent: t(why) }) : null),
     el('span', { className: 'sc-more' },
