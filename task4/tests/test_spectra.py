@@ -494,3 +494,22 @@ def test_local_only_confirmation_does_not_cascade_to_templates(tmp_path, monkeyp
     # _make_template must have been called only for globally confirmed nuclides (Cs-137)
     g_count = sum(1 for r in res.values() if r["by_hot_set"]["global"]["passes"])
     assert template_calls == g_count
+
+
+def test_null_calibration_at_least_100_trials_and_reports_fp_rate(tmp_path):
+    """Null calibration runs >= 100 trials per nuclide and reports empirical FP rates."""
+    from hotspots.l2_nuclides import NULL_CALIBRATION_TRIALS
+
+    assert NULL_CALIBRATION_TRIALS >= 100
+    cfg = _cfg(tmp_path)
+    survey = _survey({(7, 7): (_cs137(), 50.0), (7, 8): (_cs137(20000), 25.0)})
+    res = run_l2(survey, cfg)
+    for name, r in res.items():
+        nc = r["null_calibration"]
+        assert nc is not None and nc["n_trials"] >= 100, name
+        assert 0.0 <= nc["fp_rate_nominal"] <= 1.0
+        assert 0.0 <= nc["fp_rate_calibrated"] <= 1.0
+        assert nc["p95_z"] <= nc["p99_z"] + 1e-9 <= nc["max_z"] + 1e-9
+    md = (cfg.out_dir / "nuclides.md").read_text(encoding="utf-8")
+    assert "Empirical false-positive rate" in md
+    assert "Empirical FP @" in md
