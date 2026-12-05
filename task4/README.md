@@ -218,16 +218,30 @@ Two kinds of site (field `kind`, `dataset` or `results`; without it the server p
   ones (`id`, `name`, `kind`, `files`, `results_url`, `center`, `rotation_deg`, `created`, `state`).
 - `POST /api/sites` (header `X-Hotspots-Admin: <secret>`, multipart): `files[]` (one zip or the separate files);
   fields `name`, `kind`, `crs`, optional `lat` + `lon` (where to place the data-area centre; without them the
-  data's own coordinates are used), `rotation_deg`, `nuclides` (comma list, a subset of the config's nuclides;
-  pipeline runs only). Answers 202 `{id, kind, mode, crs, files, plan, job, site}`: `mode` is `pipeline` or
+  data's own coordinates are used), `rotation_deg`, `landmarks` (JSON list of `{lat, lon, label}`, at most 20,
+  needs `lat` + `lon`; stored as the placed site's `calibration_points`), `nuclides` (comma list, a subset of the
+  config's nuclides; pipeline runs only). Answers 202 `{id, kind, mode, crs, files, plan, job, site}`: `mode` is `pipeline` or
   `convert`, `files` lists `{name, format, roles, recognised, crs?}` per file, `plan` is `{kind, mode, crs, files}`
   again in one object. `kind=auto` and a blank `crs` mean "detect". Files it cannot use answer 400 with the reason.
 - `GET /api/sites/<id>/job`: `state` (`queued`, `running`, `done`, `failed`), `log_tail`, `started`, `finished`,
   `error`, `plan`.
 - `DELETE /api/sites/<id>` (admin header) removes a site; the built-in one cannot be removed.
+- `GET /api/sites/<id>/qr.svg?origin=` is a QR code of the start page with the site picked
+  (`/web/?results=/results/sites/<id>/&site=<id>`, or `/web/?site=ntk`). `origin` must be this server or a LAN
+  address. Site management's **Share** shows it with the link (the phone's share sheet on a touch screen).
 - A finished site is at `/results/sites/<id>/` (same layout as `/results/`; `manifest.json` has an `import` block
-  with the notes); open it in AR with `/web/?results=/results/sites/<id>/`. A dig session on an uploaded site
+  with the notes); open it in AR with `/web/?results=/results/sites/<id>/&site=<id>`. A dig session on an uploaded site
   (session `site` = the site id) gets that `&results=` in its operator QR code (`/api/sessions/<id>/qr.svg`).
+
+The New site wizard offers placement presets next to the upload: **NTK** (default: the built-in site's placement,
+rotation -90.9° and its landmarks), **Dejvice, in front of Stavárna** (50.10412, 14.38811, not turned) and
+**Three points** (the data centre on the centroid of 50.10289, 14.40281 / 50.10296759, 14.40305029 /
+50.10308281, 14.40275666, i.e. about 50.10298, 14.40287, not turned; the three points are kept as landmarks
+"Point 1..3"). The overview map shows every site with its data area; selecting one or zooming in on it shows its
+detail, and from zoom 18 a chip offers the 3D simulator or the 3D walk at that spot (`site`, `at=lat,lon,heading`,
+`splat=1` when a scan is near). "Upload area video for splat" is a placeholder: not available yet. The map
+opens on the ČÚZK orthophoto with the isolines and pipeline hotspots on (when the results have them); a base map or
+overlay the user picks in Layers is remembered instead.
 - Limits: one job at a time (others queue), upload up to 300 MB, job timeout 15 min, at most 20 sites. Accepted
   files: `.tif`, `.tiff`, `.csv`, `.txt`, `.geojson`, `.json`, `.kml`, `.kmz` (also inside a zip; no paths outside
   the zip).

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   BUILTIN_ID, shapeSites, siteOfSession, sessionsOfSite, siteStateText, siteArLink, checkDatasetFiles, parseCrs,
   parseNuclides, validateWizard, firstInvalidStep, wizardFields, jobView, siteViewLinks, siteViewReason, planReport, makeFrame, framedMap, manifestSite,
+  siteShareUrl, PLACEMENT_PRESETS, presetPlacement, centroid, siteFootprint, inRing, siteAt, sitesBounds, sceneNear,
 } from '../manage-sites.js';
 import { siteMapper } from '../geo.js';
 
@@ -66,8 +67,16 @@ test('siteStateText / siteArLink', () => {
   assert.match(siteStateText(b), /Built in/);
   assert.equal(siteStateText(u), 'Processing failed');
   assert.equal(siteStateText({ state: 'queued' }), 'Waiting to process…');
-  assert.equal(siteArLink(b), './');
-  assert.equal(siteArLink(u), './?results=%2Fresults%2Fsites%2Fa%2520b%2F');
+  assert.equal(siteArLink(b), './?site=ntk', 'built in: the site picked, its results are the default');
+  assert.equal(siteArLink(u), './?results=%2Fresults%2Fsites%2Fa%2520b%2F&site=a+b', 'uploaded: its results and the site picked');
+  assert.equal(siteArLink({ builtin: true, id: 'original' }, '../web/'), '../web/?site=original');
+});
+
+test('siteShareUrl: absolute start-page link, same as the server QR (sites.py site_start_url)', () => {
+  const page = 'https://h.example/web/manage.html?site=x';
+  assert.equal(siteShareUrl({ builtin: true, id: 'ntk' }, page), 'https://h.example/web/?site=ntk');
+  assert.equal(siteShareUrl({ builtin: false, id: 'abc', resultsUrl: '/results/sites/abc/' }, page),
+    'https://h.example/web/?results=%2Fresults%2Fsites%2Fabc%2F&site=abc');
 });
 
 test('manifestSite: default site or null', () => {
@@ -231,6 +240,64 @@ test('siteViewLinks: simulator and 3D walk links, both with ?site=', () => {
   assert.deepEqual(Object.fromEntries(new URL(u.walk).searchParams),
     { results: 'https://h.example/results/sites/up1/', site: 'up1', place: '50.09659,14.41527,12', back: here }, 'uploaded: its placement as ?place=');
   assert.equal(new URL(siteViewLinks({ id: 'up2', builtin: false, resultsUrl: '/results/sites/up2/', center: null }, here).walk).searchParams.has('place'), false);
+  const at = { lat: 50.1040121, lon: 14.3892426, headingDeg: -90 };
+  const p = siteViewLinks({ id: 'ntk', builtin: true, resultsUrl: '/results/' }, here, { at, splat: true });
+  assert.equal(new URL(p.view).searchParams.get('at'), '50.1040121,14.3892426,270', 'the map position as ?at= (heading 0..360)');
+  assert.equal(new URL(p.view).searchParams.get('splat'), '1');
+  assert.equal(new URL(p.view).searchParams.get('site'), 'ntk');
+  assert.equal(new URL(p.walk).searchParams.get('at'), '50.1040121,14.3892426,270');
+  assert.equal(new URL(siteViewLinks({ id: 'ntk', builtin: true, resultsUrl: '/results/' }, here, { at }).view).searchParams.has('splat'), false);
+});
+
+test('placement presets: NTK from the built-in manifest, Stavárna, three points as centroid + landmarks', () => {
+  assert.deepEqual(PLACEMENT_PRESETS.map((p) => p.id), ['ntk', 'stavarna', 'three', 'own', 'custom']);
+  const withLm = { ...manifest, sites: { ...manifest.sites, ntk: { ...manifest.sites.ntk, calibration_points: [{ lat: 50.104, lon: 14.389, label: 'Lamp' }, { lat: 'x', lon: 1 }] } } };
+  const n = presetPlacement('ntk', withLm);
+  assert.deepEqual(n, { lat: '50.1038874', lon: '14.3889236', rotation: '-90.9', landmarks: [{ lat: 50.104, lon: 14.389, label: 'Lamp' }] });
+  assert.deepEqual(presetPlacement('ntk', null), { lat: '50.1038874', lon: '14.3889236', rotation: '-90.9', landmarks: [] }, 'no manifest: config.yaml values');
+  assert.deepEqual(presetPlacement('stavarna'), { lat: '50.10412', lon: '14.38811', rotation: '0', landmarks: [] });
+  const t = presetPlacement('three');
+  const c = centroid([{ lat: 50.10289, lon: 14.40281 }, { lat: 50.10296759071703, lon: 14.40305029104932 }, { lat: 50.10308281093881, lon: 14.402756662687136 }]);
+  assert.equal(t.lat, String(Math.round(c.lat * 1e7) / 1e7));
+  assert.equal(t.lon, String(Math.round(c.lon * 1e7) / 1e7));
+  assert.equal(t.rotation, '0');
+  assert.deepEqual(t.landmarks.map((p) => p.label), ['Point 1', 'Point 2', 'Point 3']);
+  assert.equal(t.landmarks[1].lat, 50.10296759071703);
+  assert.deepEqual(presetPlacement('own'), { lat: '', lon: '', rotation: '0', landmarks: [] });
+  assert.equal(presetPlacement('custom'), null);
+  assert.equal(presetPlacement('nope'), null);
+});
+
+test('wizardFields: landmarks only with a placement', () => {
+  const v = { files: [f('Dataset.zip')], kind: 'auto', name: 'T', lat: '50.1', lon: '14.4', rotation: '0', crs: '', nuclides: '', landmarks: [{ lat: 50.1, lon: 14.4, label: 'Point 1' }] };
+  assert.deepEqual(wizardFields(v).find(([k]) => k === 'landmarks'), ['landmarks', '[{"lat":50.1,"lon":14.4,"label":"Point 1"}]']);
+  assert.equal(wizardFields({ ...v, lat: '', lon: '' }).some(([k]) => k === 'landmarks'), false);
+  assert.equal(wizardFields({ ...v, landmarks: [] }).some(([k]) => k === 'landmarks'), false);
+});
+
+test('overview: footprints where the site shows the data, site under a point, bounds, nearby scan', () => {
+  const fp = siteFootprint(manifest);
+  assert.equal(fp.length, 5);
+  assert.deepEqual(fp[0], fp[4], 'closed ring');
+  const mid = { lat: fp.slice(0, 4).reduce((a, p) => a + p[1], 0) / 4, lon: fp.slice(0, 4).reduce((a, p) => a + p[0], 0) / 4 };
+  assert.ok(Math.abs(mid.lat - 50.1038874) < 5e-4 && Math.abs(mid.lon - 14.3889236) < 5e-4, 'at NTK, not at the data frame (Letná)');
+  assert.ok(inRing(mid.lat, mid.lon, fp));
+  assert.ok(!inRing(50.0966, 14.4152, fp), 'Letná is outside the NTK placement');
+  assert.equal(siteFootprint({ grid: {} }), null);
+  const sites = [{ id: 'ntk', ready: true, center: { lat: 50.1038874, lon: 14.3889236 } }, { id: 'up', ready: true, center: { lat: 50.10412, lon: 14.38811 } },
+    { id: 'q', ready: false, center: { lat: 50.103, lon: 14.4028 } }];
+  const fps = { ntk: fp };
+  assert.equal(siteAt(mid, sites, fps).id, 'ntk');
+  assert.equal(siteAt({ lat: 50.10412, lon: 14.38812 }, sites, fps).id, 'up', 'no footprint: near its centre');
+  assert.equal(siteAt({ lat: 50.103, lon: 14.4028 }, sites, fps), null, 'not ready');
+  assert.equal(siteAt(mid, [...sites, { id: 'dup', ready: true }], { ...fps, dup: fp }, 'dup').id, 'dup', 'overlapping: the selected one');
+  const b = sitesBounds(sites, fps);
+  assert.ok(b.west <= 14.38811 && b.east >= 14.4028 && b.south <= 50.103 && b.north >= 50.10412);
+  assert.equal(sitesBounds([]), null);
+  const scenes = [{ id: 'ntk-walk', origin: { lat: 50.1040121, lon: 14.3892426 } }, { id: 'bad' }];
+  assert.equal(sceneNear({ lat: 50.104, lon: 14.3892 }, scenes).id, 'ntk-walk');
+  assert.equal(sceneNear({ lat: 50.0966, lon: 14.4152 }, scenes), null, 'Letná: no scan');
+  assert.equal(sceneNear({ lat: 50.104, lon: 14.3892 }, null), null);
 });
 
 test('siteViewReason: empty when ready, else why View / Walk in 3D are off', () => {

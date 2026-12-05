@@ -209,6 +209,11 @@ def test_separate_files_and_original_placement(env, tiny_csv, monkeypatch):
     (["DATA"], {"lat": "50"}, "both lat and lon"),
     (["DATA"], {"lat": "95", "lon": "14"}, "lat must be between"),
     (["DATA"], {"name": " "}, "name is required"),
+    (["DATA"], {"lat": "50", "lon": "14", "landmarks": "{nope"}, "landmarks: a JSON list"),
+    (["DATA"], {"lat": "50", "lon": "14", "landmarks": '[{"lat": 95, "lon": 14}]'}, "landmark lat must be between"),
+    (["DATA"], {"lat": "50", "lon": "14", "landmarks": '[{"lat": 50}]'}, "each point needs lat and lon"),
+    (["DATA"], {"lat": "50", "lon": "14", "landmarks": "[" + ",".join(['{"lat":50,"lon":14}'] * 21) + "]"}, "at most 20"),
+    (["DATA"], {"landmarks": '[{"lat": 50, "lon": 14}]'}, "landmarks need a placement"),
 ])
 def test_upload_validation(env, tiny_csv, monkeypatch, files, fields, msg):
     monkeypatch.setenv("HOTSPOTS_ADMIN_TOKEN", TOKEN)
@@ -539,6 +544,41 @@ def test_session_qr_of_an_uploaded_site_carries_its_results(admin, monkeypatch):
     assert links[0].endswith(f"/web/?session={links[0].split('session=')[1].split('&')[0]}&role=operator"
                              f"&results=/results/sites/{r['id']}/")
     assert [u.endswith("&role=operator") for u in links[1:]] == [True, True]
+
+
+LANDMARKS = '[{"lat": 50.10289, "lon": 14.40281, "label": "Point 1"}, {"lat": 50.10297, "lon": 14.40305, "label": "  "}]'
+
+
+def test_landmarks_go_to_the_placement_as_calibration_points(admin, tiny_csv, env):
+    """The three-point preset: centre on the centroid, the points as the placed site's landmarks."""
+    r = post(admin, [("Dataset.zip", dataset_zip(tiny_csv))], lat="50.10298", lon="14.40287", landmarks=LANDMARKS)
+    assert r.status_code == 202, r.text
+    assert wait(admin, r.json()["id"])["state"] == "done"
+    conf = yaml.safe_load((env[1] / "sites" / r.json()["id"] / "config.yaml").read_text())
+    assert conf["sites"]["placed"]["calibration_points"] == [
+        {"lat": 50.10289, "lon": 14.40281, "label": "Point 1"}, {"lat": 50.10297, "lon": 14.40305, "label": "Point 2"}]
+    assert "calibration_points" not in conf["sites"]["original"]
+    load_config(env[1] / "sites" / r.json()["id"] / "config.yaml")  # the pipeline's own check (geo._calibration_points)
+    # finished results: the import writes them into the manifest (what the phones and the map show)
+    res, get, _ = run_site(admin, [("hotspots.geojson", POINT_GJ)], lat="50.10298", lon="14.40287", landmarks=LANDMARKS)
+    m = get("manifest.json")
+    assert m["default_site"] == "placed" and [p["label"] for p in m["sites"]["placed"]["calibration_points"]] == ["Point 1", "Point 2"]
+    assert "calibration_points" not in m["sites"]["original"]
+
+
+def test_site_qr_opens_the_start_page_on_the_site(admin, monkeypatch):
+    import qrcode
+    links = []
+    real = qrcode.make
+    monkeypatch.setattr(qrcode, "make", lambda data, **kw: links.append(data) or real(data, **kw))
+    res, _, _ = run_site(admin, [("hotspots.geojson", POINT_GJ)])
+    q = admin.get(f"/api/sites/{res['id']}/qr.svg?origin=http://192.168.1.5:8000")
+    assert q.status_code == 200 and q.headers["content-type"].startswith("image/svg+xml") and b"<svg" in q.content
+    assert links[-1] == f"http://192.168.1.5:8000/web/?results=%2Fresults%2Fsites%2F{res['id']}%2F&site={res['id']}"
+    assert admin.get("/api/sites/ntk/qr.svg?origin=http://192.168.1.5:8000").status_code == 200
+    assert links[-1] == "http://192.168.1.5:8000/web/?site=ntk"
+    assert admin.get("/api/sites/no-such/qr.svg").status_code == 404
+    assert sites.site_start_url("http://h", "a b") == "http://h/web/?results=%2Fresults%2Fsites%2Fa+b%2F&site=a+b"
 
 
 def test_site_json_survives_readers_during_updates(tmp_path):

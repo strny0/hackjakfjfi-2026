@@ -1,28 +1,47 @@
 // "+ New site" wizard (manage.html): files (survey data for the pipeline, or finished results) -> name -> placement
 // (+ CSV coordinate system, nuclides) -> admin token and Run, then the job's progress (GET /api/sites/{id}/job every
-// 2 s) and, when done, "Open in AR" / "Plan a session". Server: POST /api/sites (multipart files[] + fields, header
+// 2 s) and, when done, "Open in AR" / "Share" / "Plan a session". Next to the files: where the site goes (placement
+// presets, manage-sites.js PLACEMENT_PRESETS) and the area video for a splat (not available yet). Server: POST /api/sites (multipart files[] + fields, header
 // X-Hotspots-Admin), hotspots/sites.py. Checks: manage-sites.js.
 import { el } from './glass.js';
 import {
   WIZARD_STEPS, FORMATS, ADMIN_TOKEN_KEY, validateWizard, checkDatasetFiles, wizardFields, jobView, siteArLink, planReport,
+  PLACEMENT_PRESETS, presetPlacement,
 } from './manage-sites.js';
 
 const button = (text, onclick, cls = 'btn') => el('button', { type: 'button', className: cls, textContent: text, onclick });
 const field = (label, input, hint) => el('label', { className: 'field' }, el('span', { textContent: label }), input, hint ? el('small', { className: 'muted', textContent: hint }) : null);
 const mb = (n) => `${(n / 1048576).toFixed(n < 10 * 1048576 ? 1 : 0)} MB`;
 
+/** POST with upload progress (XMLHttpRequest: fetch has none). -> {status, ok, json()} like a fetch Response. */
+function postWithProgress(url, body, headers, onProgress) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', url);
+    for (const [k, h] of Object.entries(headers)) x.setRequestHeader(k, h);
+    x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded, e.total); };
+    x.onload = () => resolve({ status: x.status, ok: x.status >= 200 && x.status < 300, json: async () => JSON.parse(x.responseText) });
+    x.onerror = () => reject(new Error('the upload failed (network error)'));
+    x.send(body);
+  });
+}
+
 /**
  * o: {show(box), close(), pickOnMap(): Promise<{lat, lon} | null>, defaults: {lat, lon} (map centre, a hint only),
  *     server: GET /api/sites body or null ({creation_enabled, nuclides}), jobId (show this site's job only),
  *     plan: that site's GET /api/sites entry ({kind, files}: the recognised-files report),
- *     onCreated(id), onOpenSite(id), onPlanSession(id), fetch?, storage? (sessionStorage)}
+ *     onCreated(id), onOpenSite(id), onPlanSession(id), onShare(id), onPreview({lat, lon, landmarks} | null): show where
+ *     the new site goes on the map, builtin: the built-in results manifest (the NTK preset), fetch?, storage? (sessionStorage)}
  */
 export function openSiteWizard(o) {
   const doFetch = o.fetch || ((...a) => globalThis.fetch(...a));
   const store = o.storage || globalThis.sessionStorage;
   let token = '';
   try { token = store.getItem(ADMIN_TOKEN_KEY) || ''; } catch { /* storage off */ }
-  const v = { files: [], kind: 'auto', name: '', lat: '', lon: '', rotation: '0', crs: '', nuclides: '', token };
+  const start = presetPlacement('ntk', o.builtin); // NTK is the default placement
+  const v = { files: [], kind: 'auto', name: '', lat: start.lat, lon: start.lon, rotation: start.rotation, crs: '', nuclides: '', token,
+    preset: 'ntk', landmarks: start.landmarks };
+  let splatNote = false;
   let step = 0, pollTimer = null, closed = false, plan = planReport(o.plan); // what the server recognised per file
 
   // inputs (kept across steps)
@@ -30,9 +49,25 @@ export function openSiteWizard(o) {
   const fileList = el('ul', { className: 'wz-files muted small' });
   fileIn.addEventListener('change', () => { v.files = [...fileIn.files]; render(); });
   const name = el('input', { type: 'text', maxLength: 60, placeholder: 'e.g. Campus north field' });
-  const lat = el('input', { type: 'number', step: 'any', placeholder: 'dataset\'s own' });
-  const lon = el('input', { type: 'number', step: 'any', placeholder: 'dataset\'s own' });
-  const rot = el('input', { type: 'number', step: 'any', value: '0' });
+  const lat = el('input', { type: 'number', step: 'any', placeholder: 'dataset\'s own', value: v.lat });
+  const lon = el('input', { type: 'number', step: 'any', placeholder: 'dataset\'s own', value: v.lon });
+  const rot = el('input', { type: 'number', step: 'any', value: v.rotation });
+  const presetSel = el('select', { 'aria-label': 'Place the site at' }, ...PLACEMENT_PRESETS.map((p) => new Option(p.name, p.id)));
+  presetSel.value = v.preset;
+  const preview = () => o.onPreview?.(v.lat !== '' && v.lon !== '' && Number.isFinite(Number(v.lat)) && Number.isFinite(Number(v.lon))
+    ? { lat: Number(v.lat), lon: Number(v.lon), landmarks: v.landmarks } : null);
+  presetSel.addEventListener('change', () => {
+    v.preset = presetSel.value;
+    const p = presetPlacement(v.preset, o.builtin);
+    if (p) { lat.value = p.lat; lon.value = p.lon; rot.value = p.rotation; v.landmarks = p.landmarks; sync(); }
+    preview();
+    render();
+  });
+  const custom = () => { // typed or picked by hand: the preset (and its landmarks) no longer applies
+    if (v.preset === 'custom') return;
+    v.preset = 'custom'; presetSel.value = 'custom'; v.landmarks = [];
+  };
+  const presetHint = () => PLACEMENT_PRESETS.find((p) => p.id === v.preset)?.hint || '';
   const known = Array.isArray(o.server?.nuclides) ? o.server.nuclides : [];
   const nucl = el('input', { type: 'text', placeholder: known.length ? `blank: all (${known.join(', ')})` : 'optional, e.g. Cs-137, Co-60, Am-241' });
   const crs = el('input', { type: 'text', placeholder: 'EPSG:3045' });
@@ -44,9 +79,16 @@ export function openSiteWizard(o) {
     Object.assign(v, { name: name.value, lat: lat.value, lon: lon.value, rotation: rot.value, crs: crs.value, nuclides: nucl.value, token: tok.value });
   };
   for (const i of [name, lat, lon, rot, crs, nucl, tok]) i.addEventListener('input', () => { sync(); i.classList.remove('need'); });
+  for (const i of [lat, lon, rot]) i.addEventListener('change', () => { custom(); sync(); preview(); });
+  const placeBlock = () => el('div', { className: 'wz-place' },
+    field('Place it at', presetSel, presetHint()),
+    v.lat !== '' && v.lon !== '' ? el('p', { className: 'muted small', textContent: `Centre ${Number(v.lat).toFixed(5)}, ${Number(v.lon).toFixed(5)} · rotation ${Number(v.rotation) || 0}°${v.landmarks.length ? ` · ${v.landmarks.length} landmarks` : ''}. Shown in orange on the map.` }) : null);
+  const splatBlock = () => el('div', { className: 'wz-splat' },
+    button('Upload area video for splat', () => { splatNote = true; render(); }, 'btn btn-s'),
+    el('p', { className: splatNote ? 'warn small' : 'muted small', textContent: `${splatNote ? 'Not available yet. ' : 'Optional, not available yet. '}A walk-around video of the area becomes a 3D scan (splat). The video needs GPS and compass data embedded: a splat can be made without them, but they are needed to match the splat to GPS coordinates.` }));
 
   const box = el('div', { className: 'dlg wz glass', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'New site' });
-  const close = () => { closed = true; clearTimeout(pollTimer); o.close(); };
+  const close = () => { closed = true; clearTimeout(pollTimer); o.onPreview?.(null); o.close(); };
 
   function stepper() {
     return el('ol', { className: 'wz-steps' }, ...WIZARD_STEPS.map((s, i) => el('li', { className: i === step ? 'on' : i < step ? 'done' : '', textContent: s.title })));
@@ -74,11 +116,13 @@ export function openSiteWizard(o) {
             ' (Hackathon_data.csv: X, Y, H10, spectrum). One of the two alone also works.'),
           el('li', {}, el('strong', { textContent: 'Finished results' }), ' (no pipeline, shown as they are): GeoJSON (isolines, hotspots, per-nuclide maps), KML / KMZ, GeoTIFF rasters. Name a per-nuclide raster after its nuclide (Cs-137.tif). A lone GeoTIFF counts as survey data unless you pick “Finished results”.')),
         field('Files (at most 300 MB)', fileIn), fileList,
+        placeBlock(),
         field('Kind', kindSel),
         d?.ok ? el('p', { className: 'ok small', textContent: `${v.kind === 'auto' && d.form !== 'zip' ? (d.kind === 'results' ? 'Detected: finished results. ' : 'Detected: survey data. ') : ''}${okText[d.form]}` }) : null,
         errLine(errors, 'files'),
         o.server && o.server.creation_enabled === false ? el('p', { className: 'warn small', textContent: 'Site creation is off on this server (HOTSPOTS_ADMIN_TOKEN is not set): Run will be refused.' }) : null,
         el('p', { className: 'muted small', textContent: `Not here: ${FORMATS.readings}` }),
+        splatBlock(),
       ];
     }
     if (id === 'name') return [field('Site name', name, 'Shown in the site list and on the phones\' start screen.'), errLine(errors, 'name', name)];
@@ -88,14 +132,15 @@ export function openSiteWizard(o) {
       const pick = button('Pick the centre on the map', async () => {
         const p = await o.pickOnMap();
         if (closed) return;
-        if (p) { lat.value = p.lat.toFixed(7); lon.value = p.lon.toFixed(7); sync(); }
+        if (p) { lat.value = p.lat.toFixed(7); lon.value = p.lon.toFixed(7); custom(); sync(); preview(); }
         render();
       }, 'btn btn-s');
       return [
         el('p', { className: 'small', textContent: 'Where the site is shown in AR: the centre of the dataset goes to this point and the map turns by the rotation (clockwise, degrees). No scaling. Leave the position blank to keep the dataset\'s own coordinates.' }),
+        field('Place it at', presetSel, presetHint()),
         el('div', { className: 'grid2' }, field('Latitude', lat), field('Longitude', lon)),
         errLine(errors, 'lat', lat), errLine(errors, 'lon', lon),
-        el('div', { className: 'pf-row' }, pick, o.defaults ? button('Use the map centre', () => { lat.value = o.defaults.lat.toFixed(7); lon.value = o.defaults.lon.toFixed(7); sync(); render(); }, 'btn btn-s btn-quiet') : null),
+        el('div', { className: 'pf-row' }, pick, o.defaults ? button('Use the map centre', () => { lat.value = o.defaults.lat.toFixed(7); lon.value = o.defaults.lon.toFixed(7); custom(); sync(); preview(); render(); }, 'btn btn-s btn-quiet') : null),
         field('Rotation (°)', rot), errLine(errors, 'rotation', rot),
         hasCsv ? field('Coordinate system of the CSV', crs, 'EPSG code of its X / Y columns. Blank: EPSG:3045 (as in the hackathon data).') : null, hasCsv ? errLine(errors, 'crs', crs) : null,
         isResults ? null : field('Nuclides to look for', nucl, 'Optional, comma separated. Blank: all the pipeline knows.'), isResults ? null : errLine(errors, 'nuclides', nucl),
@@ -112,7 +157,7 @@ export function openSiteWizard(o) {
         el('dt', { textContent: 'Files' }), el('dd', { textContent: v.files.map((f) => f.name).join(', ') }),
         el('dt', { textContent: 'Kind' }), el('dd', { textContent: kindText() }),
         el('dt', { textContent: 'Name' }), el('dd', { textContent: v.name.trim() }),
-        el('dt', { textContent: 'Placement' }), el('dd', { textContent: `${pos} · rotation ${Number(v.rotation) || 0}°` }),
+        el('dt', { textContent: 'Placement' }), el('dd', { textContent: `${PLACEMENT_PRESETS.find((p) => p.id === v.preset)?.name || 'Custom'}: ${pos} · rotation ${Number(v.rotation) || 0}°${v.landmarks.length && v.lat !== '' ? ` · ${v.landmarks.length} landmarks` : ''}` }),
         el('dt', { textContent: 'Nuclides' }), el('dd', { textContent: v.nuclides.trim() || 'default' })),
       field('Admin token', tok, 'The server\'s HOTSPOTS_ADMIN_TOKEN. Kept in this tab only (sessionStorage).'), errLine(errors, 'token', tok),
       el('p', { className: 'muted small', textContent: 'A pipeline run takes a few minutes; one site is processed at a time.' }),
@@ -146,10 +191,15 @@ export function openSiteWizard(o) {
     const fd = new FormData();
     for (const f of v.files) fd.append('files[]', f, f.name);
     for (const [k, x] of wizardFields(v)) fd.append(k, x);
-    progress({ label: 'Uploading…', log: '' });
+    const total = v.files.reduce((a, f) => a + f.size, 0);
+    progress({ label: `Uploading ${mb(total)}…`, log: '' });
     let res;
     try {
-      const r = await doFetch('/api/sites', { method: 'POST', body: fd, headers: { 'X-Hotspots-Admin': v.token.trim() } });
+      const headers = { 'X-Hotspots-Admin': v.token.trim() };
+      const onProgress = (done, all) => progress({ label: `Uploading: ${Math.round((100 * done) / all)} % of ${mb(all)}${done >= all ? '. Checking the files…' : ''}`, log: '', pct: done / all });
+      const r = o.fetch || typeof XMLHttpRequest === 'undefined'
+        ? await doFetch('/api/sites', { method: 'POST', body: fd, headers })
+        : await postWithProgress('/api/sites', fd, headers, onProgress);
       const j = await r.json().catch(() => ({}));
       if (r.status === 404) throw new Error('this server cannot create sites (no /api/sites). Update the server.');
       if (r.status === 401 || r.status === 403) {
@@ -172,7 +222,8 @@ export function openSiteWizard(o) {
     const done = view.state === 'done', failed = view.failed;
     const acts = done
       ? [button('Close', close, 'btn btn-quiet'), el('span', { className: 'spacer' }),
-        el('a', { className: 'btn', href: siteArLink({ builtin: false, resultsUrl: `/results/sites/${encodeURIComponent(id)}/` }), target: '_blank', rel: 'noopener', textContent: 'Open in AR' }),
+        el('a', { className: 'btn', href: siteArLink({ builtin: false, id, resultsUrl: `/results/sites/${encodeURIComponent(id)}/` }), target: '_blank', rel: 'noopener', textContent: 'Open in AR' }),
+        o.onShare ? button('Share', () => o.onShare(id)) : null,
         button('Plan a session', () => { close(); o.onPlanSession?.(id); }, 'btn btn-primary')]
       : [button(failed ? 'Close' : id ? 'Close (keeps running)' : 'Cancel', close, 'btn btn-quiet'), el('span', { className: 'spacer' }),
         failed ? button('Back to the form', () => { step = 0; render(); }) : null,
@@ -182,7 +233,7 @@ export function openSiteWizard(o) {
       plan ? el('div', { className: 'wz-plan small' },
         el('p', { className: 'muted', textContent: `The server recognised${plan.kind ? ` (${plan.kind}${plan.crs ? `, ${plan.crs}` : ''})` : ''}:` }),
         el('ul', {}, ...plan.files.map((f) => el('li', {}, el('strong', { textContent: f.name }), `: ${f.text}`)))) : null,
-      done || failed ? null : el('div', { className: 'wz-bar' }, el('i')),
+      done || failed ? null : el('div', { className: `wz-bar${view.pct != null ? ' pct' : ''}` }, el('i', view.pct != null ? { style: `width:${(100 * view.pct).toFixed(1)}%` } : {})),
       view.log ? el('pre', { className: 'wz-log', textContent: view.log }) : null,
       el('div', { className: 'btn-row wz-nav' }, ...acts.filter(Boolean))].filter(Boolean));
   }
@@ -202,7 +253,7 @@ export function openSiteWizard(o) {
     pollTimer = setTimeout(() => poll(id), 2000);
   }
 
-  if (o.jobId) poll(o.jobId); else render();
+  if (o.jobId) poll(o.jobId); else { render(); preview(); }
   o.show(box);
   return { close };
 }

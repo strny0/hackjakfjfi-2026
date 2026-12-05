@@ -19,7 +19,9 @@ import {
 import { track } from './analytics.js';
 import {
   BUILTIN_ID, FORMATS, ADMIN_TOKEN_KEY, shapeSites, siteViewLinks, siteViewReason, siteOfSession, sessionsOfSite, siteStateText, siteArLink, makeFrame, framedMap,
+  siteShareUrl, siteFootprint, siteAt, sitesBounds, sceneNear, ZOOM_3D_OFFER,
 } from './manage-sites.js';
+import { listScenes } from './splat-source.js';
 import { openSiteWizard } from './manage-wizard.js';
 import { createTutorial, shouldOfferTutorial, markTutorialSeen } from './manage-tutorial.js';
 import { createFlatMap, SPOT_COLORS, BASEMAPS } from './manage-map.js';
@@ -46,9 +48,18 @@ const slug = (s) => String(s || 'session').toLowerCase().normalize('NFKD').repla
 const diamond = (kind) => el('i', { className: 'dia', style: `background:${SPOT_COLORS[kind] || SPOT_COLORS.pit}`, 'aria-hidden': 'true' });
 
 // ---------- preferences ----------
+// Orthophoto with isolines and pipeline hotspots by default. A stored basemap / overlay wins only when the user picked
+// it (prefs.chosen); older stores saved the whole object on any change, so their values there are not a choice.
 const prefs = (() => {
-  const d = { basemap: 'osm', overlays: { dose: false, iso: false, hotspots: true, landmarks: false }, side: true, site: null };
-  try { const p = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}'); return { ...d, ...p, overlays: { ...d.overlays, ...p.overlays } }; } catch { return d; }
+  const d = { basemap: 'ortho', overlays: { dose: false, iso: true, hotspots: true, landmarks: false }, side: true, site: null, chosen: {} };
+  try {
+    const p = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
+    const chosen = p.chosen && typeof p.chosen === 'object' ? p.chosen : {};
+    const r = { ...d, ...p, overlays: { ...d.overlays, ...p.overlays }, chosen };
+    if (!chosen.basemap || !BASEMAPS[r.basemap]) r.basemap = d.basemap;
+    for (const k of ['iso', 'hotspots']) if (!chosen[k]) r.overlays[k] = d.overlays[k];
+    return r;
+  } catch { return { ...d, overlays: { ...d.overlays }, chosen: {} }; }
 })();
 const savePrefs = () => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* storage off */ } };
 
@@ -68,7 +79,11 @@ function toast(msg, { err = false, ms = 4000, actions = [] } = {}) {
 const BUILTIN_URL = resultsUrlFromLocation(location);
 const NO_FRAME = makeFrame(null, null);
 let flat, analysis = null, frame = NO_FRAME, sitesApi = null, sites = shapeSites(null, null, BUILTIN_URL);
-let siteSel = new URLSearchParams(location.search).get('site') || prefs.site || BUILTIN_ID;
+let rawMap = null; // the flat map without the site frame: real-world positions (links, overview, 3D)
+let builtinM = null; // the built-in results manifest (the wizard's NTK preset)
+let overviewOn = false; // the overview code below has run (map events can come during the start-up awaits)
+const urlSite = new URLSearchParams(location.search).get('site');
+let siteSel = urlSite || prefs.site || BUILTIN_ID;
 const curSite = () => sites.find((x) => x.id === siteSel) || sites[0];
 const uploadedSite = (s) => sites.find((x) => !x.builtin && x.id === s?.site) || null;
 
@@ -103,7 +118,8 @@ async function fetchSites() {
     const r = await fetch('/api/sites', { cache: 'no-store' });
     sitesApi = r.ok ? await r.json() : null;
   } catch { sitesApi = null; }
-  sites = shapeSites(sitesApi, (await loadSite(BUILTIN_URL))?.m ?? null, BUILTIN_URL);
+  builtinM = (await loadSite(BUILTIN_URL))?.m ?? null;
+  sites = shapeSites(sitesApi, builtinM, BUILTIN_URL);
   return sites;
 }
 
@@ -134,12 +150,15 @@ try {
     onPick: (ref) => pick(ref), onHover, onHotspot, center: c0 ? [c0.lon, c0.lat] : undefined,
     onPlace: (p) => onPlace(frame.toData(p.lat, p.lon), p), // clicks are where the site is shown; sessions keep data coordinates
     onMove: (ref, p) => onMove(ref, frame.toData(p.lat, p.lon)),
+    onView: () => onMapView(),
   });
+  rawMap = raw;
   flat = framedMap(raw, () => frame);
 } catch (e) {
   mapEl.append(el('div', { className: 'map-fail', textContent: `The map could not load (${e.message}). Check the network connection and reload.` }));
   const noop = () => {};
   flat = new Proxy({ getView: () => null }, { get: (t, k) => (k in t ? t[k] : noop) });
+  rawMap = flat;
 }
 const siteIds = () => (analysis ? [...Object.keys(analysis.m.sites || {}), 'room'] : ['room']);
 const landmarksOf = (site, a = analysis) => (a?.m.sites?.[site]?.calibration_points ?? []).map((c) => ({ lat: c.lat, lon: c.lon, label: c.label ?? '' }));
@@ -191,6 +210,7 @@ function leaveSession() {
 
 // ---------- sites + sessions list ----------
 const listState = { q: '', mine: false };
+let overviewFitted = false;
 let fittedSite = null; // the list centres the map on a site once, not on every return to the list
 async function showList() {
   leaveSession();
@@ -238,7 +258,20 @@ async function showList() {
     if (token !== viewToken) return;
     showSite(a, null);
     flat.setLandmarks(landmarksOf(analysis?.m.default_site));
-    if (fittedSite !== site.id) { fittedSite = site.id; fitSite(site, a); }
+    drawOverview();
+    const first = !overviewFitted; // only the page's first list shows every site; a picked site is fitted after that
+    overviewFitted = true;
+    if (fittedSite !== site.id) fittedSite = site.id; else return loadFootprints().then(() => token === viewToken && drawOverview());
+    if (first && !urlSite && sites.length > 1) { // no site asked for: every site at once
+      await loadFootprints();
+      if (token !== viewToken) return;
+      drawOverview();
+      fitAll();
+    } else {
+      fitSite(site, a);
+      await loadFootprints();
+      if (token === viewToken) drawOverview();
+    }
   })();
 
   ({ rows, scope } = await loadSessionRows());
@@ -272,6 +305,126 @@ function fitSite(site, a) {
   } else if (site.center) flat.map?.jumpTo?.({ center: [site.center.lon, site.center.lat], zoom: 17 });
 }
 
+// ---------- overview: every site on the map, the site under the map centre, 3D at the map centre ----------
+const footprints = {}; // site id -> its data area where it is shown ([[lon, lat]…], real world) or null
+let pendingPlace = null; // the New site wizard's placement {lat, lon, landmarks}
+async function loadFootprints() {
+  await Promise.all(sites.filter((x) => x.ready && !(x.id in footprints)).map(async (x) => {
+    const a = await loadSite(x.resultsUrl);
+    footprints[x.id] = a ? siteFootprint(a.m) : null;
+  }));
+}
+const ringMid = (r) => { const n = r.length - 1; return { lat: r.slice(0, n).reduce((a, p) => a + p[1], 0) / n, lon: r.slice(0, n).reduce((a, p) => a + p[0], 0) / n }; };
+function drawOverview() {
+  const list = sites.map((x) => ({ id: x.id, name: x.name, footprint: footprints[x.id] || null, on: x.id === siteSel,
+    center: footprints[x.id] ? ringMid(footprints[x.id]) : x.center })).filter((x) => x.center);
+  if (pendingPlace) list.push({ id: '__new', name: 'New site', center: pendingPlace, footprint: null, pending: true, points: pendingPlace.landmarks || [] });
+  rawMap?.setSites?.(list, (id) => { fittedSite = null; selectSite(id); });
+}
+function fitAll() {
+  const b = sitesBounds(sites, footprints);
+  if (b) rawMap.fitBounds?.(b, { duration: 0, maxZoom: 18 });
+}
+
+let scenes = []; // splat scans (splat-source.js): the simulator offers one near its start (?splat=1)
+listScenes().then((x) => { scenes = Array.isArray(x) ? x : []; onMapView(); }).catch(() => {});
+queueMicrotask(() => { overviewOn = true; });
+
+/** The map position as a simulator start (real world, heading = the map's bearing), or null. */
+function mapAt() {
+  const v = rawMap?.getView?.();
+  return v && Number.isFinite(v.lat) ? { lat: v.lat, lon: v.lon, headingDeg: v.bearing || 0, zoom: v.zoom } : null;
+}
+/** View / Walk links of site x, starting where the map looks when it looks at x (else the site's default spot). */
+function siteLinksHere(x) {
+  const here = new URL(`manage.html?site=${encodeURIComponent(x.id)}`, location.href).href;
+  const at = mapAt();
+  const near = at && (siteAt(at, [{ ...x, ready: true }], footprints, x.id, 150) || (x.id === linkSite(at)?.id));
+  return siteViewLinks(x, here, near ? { at, splat: !!sceneNear(at, scenes) } : {});
+}
+/** The site links from the map should name: the open session's (its placement on the built-in site), else the
+ *  site under the map centre. */
+function linkSite(at) {
+  if (cur) {
+    const up = uploadedSite(cur.s);
+    if (up) return up;
+    const b = sites.find((x) => x.builtin), p = cur.s?.site;
+    return b && p && p !== 'room' && analysis?.m.sites?.[p] ? { ...b, id: p } : null;
+  }
+  return siteAt(at, sites, footprints, siteSel);
+}
+
+const offer = el('div', { className: 'zoom-offer glass', hidden: true, role: 'region', 'aria-label': '3D at this spot' });
+stage.append(offer);
+let offerOff = false; // closed: back when zoomed out and in again
+function drawOffer(at) {
+  if (!at || at.zoom < ZOOM_3D_OFFER) offerOff = false;
+  const s = at && !is3d && !offerOff && at.zoom >= ZOOM_3D_OFFER ? linkSite(at) : null;
+  if (!s?.ready) { offer.hidden = true; return; }
+  const scene = sceneNear(at, scenes);
+  const here = new URL(`manage.html?site=${encodeURIComponent(s.id)}`, location.href).href;
+  const go = siteViewLinks(s, here, { at, splat: !!scene });
+  offer.replaceChildren(
+    el('span', { className: 'zo-text', textContent: `Zoomed in on ${s.name}.${scene ? ' A 3D scan covers this spot.' : ''} See it in 3D from here:` }),
+    el('a', { className: 'btn btn-s btn-primary', href: go.view, target: '_blank', rel: 'noopener', textContent: 'Open 3D simulator here' }),
+    el('a', { className: 'btn btn-s', href: go.walk, textContent: 'Walk in 3D here' }),
+    button('×', () => { offerOff = true; offer.hidden = true; }, 'btn btn-s btn-quiet zo-x', { 'aria-label': 'Hide', title: 'Hide until the next zoom in' }));
+  offer.hidden = false;
+}
+/** Map moved: the 3D offer; zoomed in on another site (no session open): show that site's detail. */
+function onMapView() {
+  if (!overviewOn) return;
+  const at = mapAt();
+  drawOffer(at);
+  if (!at || cur || is3d || at.zoom < 16 || !dialog.hidden) return;
+  const s = siteAt(at, sites, footprints, siteSel);
+  if (s && s.id !== siteSel) { fittedSite = s.id; selectSite(s.id); } // the camera stays
+}
+
+// ---------- share a site (no login, no install: the start page with the site picked) ----------
+function shareSite(x) {
+  const url = siteShareUrl(x, location.href);
+  const title = `Hotspots AR: ${x.name}`;
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) { // phone: the system share sheet
+    navigator.share({ title, text: `${x.name} in Hotspots AR`, url }).catch((e) => { if (e?.name !== 'AbortError') shareDialog(x); });
+    return;
+  }
+  shareDialog(x, true);
+}
+function shareDialog(x, copyNow = false) {
+  hideDialog();
+  const originIn = el('input', { type: 'text', value: location.origin, 'aria-label': 'Address the phone uses' });
+  const img = el('img', { alt: `QR code: ${x.name} in Hotspots AR`, width: 240, height: 240 });
+  const link = el('code', { className: 'share-link' });
+  const copyBtn = button('Copy link', null, 'btn btn-primary');
+  const page = () => `${originIn.value.trim().replace(/\/+$/, '')}${location.pathname}`;
+  const refresh = () => {
+    link.textContent = siteShareUrl(x, page());
+    img.src = `/api/sites/${encodeURIComponent(x.id)}/qr.svg?origin=${encodeURIComponent(originIn.value.trim().replace(/\/+$/, ''))}`;
+  };
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(link.textContent); copyBtn.textContent = 'Copied'; } catch { copyBtn.textContent = 'Select and copy the text'; }
+    setTimeout(() => { copyBtn.textContent = 'Copy link'; }, 1500);
+  };
+  copyBtn.addEventListener('click', copy);
+  originIn.addEventListener('change', refresh);
+  img.addEventListener('error', () => { img.replaceWith(el('p', { className: 'muted small', textContent: 'No QR code from this server: copy the link instead.' })); }, { once: true });
+  refresh();
+  const box = el('div', { className: 'dlg glass share-site', role: 'dialog', 'aria-modal': 'true', 'aria-label': `Share ${x.name}` },
+    el('h2', { textContent: `Share “${x.name}”` }),
+    el('p', { className: 'muted', textContent: 'Scan with another phone, or send the link. It opens the start page with this site picked: tap Start AR. No login, no install.' }),
+    el('div', { className: 'qr' }, img, link),
+    el('div', { className: 'btn-row' }, copyBtn,
+      navigator.share ? button('Share…', () => navigator.share({ title: `Hotspots AR: ${x.name}`, url: link.textContent }).catch(() => {})) : null,
+      button('Close', hideDialog)),
+    field('Phone opens (change to the LAN or public address)', originIn));
+  dialog.onclick = (e) => { if (e.target === dialog) hideDialog(); };
+  dialog.replaceChildren(box);
+  dialog.hidden = false;
+  copyBtn.focus();
+  if (copyNow) copy();
+}
+
 /** While a site is queued / running, re-read the list every 5 s; a state change redraws the list. */
 function watchSites(token) {
   if (!sites.some((x) => x.state === 'queued' || x.state === 'running')) return;
@@ -292,12 +445,13 @@ function siteCard(x, on, nSessions, scope) {
   const go = x.ready ? siteViewLinks(x, new URL(`manage.html?site=${encodeURIComponent(x.id)}`, location.href).href) : null, why = siteViewReason(x);
   const acts = el('div', { className: 'sc-acts' },
     el('span', { className: 'sc-go', 'data-tut': 'site-view', ...(why ? { title: why } : {}) },
-      go ? el('a', { className: 'btn btn-s', href: go.view, target: '_blank', rel: 'noopener', textContent: 'View', title: 'Open the site in the simulator (new tab)', onclick: stop })
+      go ? el('a', { className: 'btn btn-s', href: go.view, target: '_blank', rel: 'noopener', textContent: 'View', title: 'Open the site in the simulator (new tab), where the map looks if it looks at the site', onclick: (e) => { stop(e); e.currentTarget.href = siteLinksHere(x).view; } })
         : el('button', { type: 'button', className: 'btn btn-s', disabled: true, textContent: 'View' }),
-      go ? el('a', { className: 'btn btn-s', href: go.walk, textContent: 'Walk in 3D', title: 'Walk the site in 3D (its Back link returns here)', onclick: stop })
+      go ? el('a', { className: 'btn btn-s', href: go.walk, textContent: 'Walk in 3D', title: 'Walk the site in 3D (its Back link returns here)', onclick: (e) => { stop(e); e.currentTarget.href = siteLinksHere(x).walk; } })
         : el('button', { type: 'button', className: 'btn btn-s', disabled: true, textContent: 'Walk in 3D' }),
       why ? el('span', { className: 'sc-why muted', textContent: why }) : null),
-    x.ready ? el('a', { className: 'btn btn-s sc-sel', href: siteArLink(x), target: '_blank', rel: 'noopener', textContent: 'Open in AR', onclick: stop }) : null,
+    x.ready ? el('a', { className: 'btn btn-s sc-sel', href: siteArLink(x), target: '_blank', rel: 'noopener', textContent: 'Open in AR', title: 'The phones\' start page with this site picked: one tap to Start AR', onclick: stop }) : null,
+    x.ready ? button('Share', (e) => { stop(e); shareSite(x); }, 'btn btn-s sc-sel', { title: 'A link and QR code that open this site on another phone' }) : null,
     !x.builtin && !x.ready ? button(x.state === 'failed' ? 'Log…' : 'Progress…', (e) => { stop(e); newSite(x.id); }, 'btn btn-s sc-sel') : null,
     x.builtin ? null : button('Delete', (e) => { stop(e); deleteSite(x); }, 'btn btn-s btn-quiet btn-danger sc-sel'));
   const li = el('li', { className: `site-card${on ? ' on' : ''}`, tabIndex: 0, 'aria-current': on ? 'true' : 'false', title: on ? 'Centre the map on the site' : `Show ${x.name} and its sessions` },
@@ -317,7 +471,8 @@ function siteViewRow(site) {
   const li = el('li', { className: 'sess-row site-view', tabIndex: 0, title: 'Centre the map on the site' },
     el('div', { className: 'sr-top' }, el('span', { className: 'sr-title', textContent: `${site.name} · site view` }), el('span', { className: 'badge ro', textContent: 'default' })),
     el('div', { className: 'sr-meta muted', textContent: 'The site without a plan: its hotspots and dose map, as the phones show it.' }),
-    site.ready ? el('div', { className: 'sr-acts show' }, el('a', { className: 'btn btn-quiet', href: siteArLink(site), target: '_blank', rel: 'noopener', textContent: 'Open in AR', onclick: (e) => e.stopPropagation() })) : null);
+    site.ready ? el('div', { className: 'sr-acts show' }, el('a', { className: 'btn btn-quiet', href: siteArLink(site), target: '_blank', rel: 'noopener', textContent: 'Open in AR', onclick: (e) => e.stopPropagation() }),
+      button('Share', (e) => { e.stopPropagation(); shareSite(site); }, 'btn btn-quiet')) : null);
   const open = () => fitSite(site, analysis);
   li.addEventListener('click', open);
   li.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === li) open(); });
@@ -325,6 +480,16 @@ function siteViewRow(site) {
 }
 
 // ---------- sites: new (wizard) / job progress / delete ----------
+// Pixel offset that puts a map point in the widest strip of map the open dialog leaves free (none on a phone).
+function clearOfDialog() {
+  const d = document.querySelector('.dlg.wz')?.getBoundingClientRect();
+  const m = mapEl.getBoundingClientRect();
+  if (!d || !m || d.width >= m.width * 0.8) return [0, 0];
+  const left = Math.max(0, d.left - m.left), right = Math.max(0, m.right - d.right);
+  const mid = left > right ? m.left + left / 2 : d.right + right / 2;
+  return [Math.round(mid - (m.left + m.width / 2)), 0];
+}
+
 function newSite(jobId = null) {
   const c = flat.map?.getCenter?.();
   let wiz = null;
@@ -342,8 +507,15 @@ function newSite(jobId = null) {
       toast('Click the map where the centre of the data area should be.', { ms: 0, actions: [['Cancel', () => done(null)]] });
     }),
     onCreated: async () => { await fetchSites(); if (!cur) showList(); },
-    onOpenSite: (id) => selectSite(id),
-    onPlanSession: async (id) => { await fetchSites(); selectSite(id); },
+    onOpenSite: (id) => { fittedSite = null; selectSite(id); },
+    onPlanSession: async (id) => { await fetchSites(); fittedSite = null; selectSite(id); },
+    onShare: (id) => shareSite(sites.find((x) => x.id === id) || { id, builtin: false, name: 'the new site', resultsUrl: `/results/sites/${encodeURIComponent(id)}/` }),
+    onPreview: (p) => {
+      pendingPlace = p;
+      drawOverview();
+      if (p) rawMap.flyTo?.(p.lat, p.lon, { zoom: 17, offset: clearOfDialog() });
+    },
+    builtin: builtinM,
   });
 }
 
@@ -607,7 +779,7 @@ function renderAll() {
   flat.setSelected(c.selected);
   flat.setPlan(s.hotspots || []);
   flat.setLandmarks(s.landmarks?.length ? s.landmarks : landmarksOf(s.site));
-  if (is3d) g3d?.update(s, c.selected, domain);
+  if (is3d) g3d?.update(viewSession(s), c.selected, domain);
   renderTabs(c);
   renderTab(c);
 }
@@ -842,7 +1014,7 @@ function pick(ref, { fly = false } = {}) {
   if (!c) return;
   c.selected = ref ? String(ref.id) : null;
   flat.setSelected(c.selected);
-  if (is3d) g3d?.update(c.s, c.selected, domain);
+  if (is3d) g3d?.update(viewSession(c.s), c.selected, domain);
   if (ref) {
     const tab = ref.type === 'spot' ? 'spots' : 'readings';
     if (c.tab !== tab) { c.tab = tab; renderTabs(c); renderTab(c, true); }
@@ -856,8 +1028,23 @@ function pick(ref, { fly = false } = {}) {
 }
 
 function flyTo(lat, lon) {
-  if (is3d && g3d) g3d.flyTo(lat, lon);
+  if (is3d && g3d) { const v = frame.toView(lat, lon); g3d.flyTo(v.lat, v.lon); } // 3D is real world, like the map
   else flat.flyTo(lat, lon);
+}
+
+/** A session as the 3D view draws it: spots and readings where the site shows them (cached per array + frame). */
+const viewArr = new WeakMap();
+function viewSession(s) {
+  if (!s || frame.identity) return s;
+  const map = (arr) => {
+    if (!Array.isArray(arr)) return arr;
+    const hit = viewArr.get(arr);
+    if (hit && hit.f === frame) return hit.out;
+    const out = arr.map((o) => { const v = frame.toView(o.lat, o.lon); return { ...o, lat: v.lat, lon: v.lon }; });
+    viewArr.set(arr, { f: frame, out });
+    return out;
+  };
+  return { ...s, spots: map(s.spots), measurements: map(s.measurements) };
 }
 
 function onHover(id) {
@@ -1006,10 +1193,10 @@ function applyOverlays() {
 function renderLayers() {
   const box = $('layers');
   const radio = (id) => el('label', { className: 'opt' }, el('input', { type: 'radio', name: 'basemap', checked: prefs.basemap === id,
-    onchange: () => { prefs.basemap = id; savePrefs(); flat.setBasemap(id); } }), el('span', { textContent: BASEMAPS[id].name }));
+    onchange: () => { prefs.basemap = id; prefs.chosen.basemap = true; savePrefs(); flat.setBasemap(id); } }), el('span', { textContent: BASEMAPS[id].name }));
   const check = (key, text, enabled = true, sub = '') => el('label', { className: `opt${enabled ? '' : ' off'}`, title: enabled ? '' : 'Not available on this server' },
     el('input', { type: 'checkbox', checked: prefs.overlays[key] && enabled, disabled: !enabled,
-      onchange: (e) => { prefs.overlays[key] = e.target.checked; savePrefs(); applyOverlays(); } }),
+      onchange: (e) => { prefs.overlays[key] = e.target.checked; prefs.chosen[key] = true; savePrefs(); applyOverlays(); } }),
     el('span', { textContent: text }), sub ? el('small', { textContent: sub }) : null);
   box.replaceChildren(
     el('h3', { textContent: 'Base map' }), ...Object.keys(BASEMAPS).map(radio),
@@ -1051,12 +1238,13 @@ async function set3d(on) {
       return set3d(false);
     }
     if (!is3d) return;
-    g3d.update(cur?.s ?? null, cur?.selected ?? null, domain);
-    g3d.show(flat.getView()).catch(() => {});
+    g3d.update(viewSession(cur?.s ?? null), cur?.selected ?? null, domain);
+    g3d.show(rawMap.getView()).catch(() => {}); // where the map looks (real world), not the survey-data frame
+    offer.hidden = true;
   } else {
     is3d = false;
     const v = g3d?.hide();
-    if (v && Number.isFinite(v.zoom)) flat.setView({ ...v, zoom: Math.min(22, Math.max(3, v.zoom)) });
+    if (v && Number.isFinite(v.zoom)) rawMap.setView({ ...v, zoom: Math.min(22, Math.max(3, v.zoom)) });
     globeEl.hidden = true;
     note3d.hidden = true;
     flat.resize();

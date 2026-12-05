@@ -93,7 +93,8 @@ run again.
 The import step alone, on a site folder (`input/`, `site.json`, `config.yaml`):
 `.venv/Scripts/python -m hotspots.site_import sites/<id>`.
 
-Open the result with `/web/?results=/results/sites/<id>/`.
+Open the result with `/web/?results=/results/sites/<id>/&site=<id>`. Add `&google=0` to `manage.html` while
+testing: its 3D view then uses open data instead of the Google tile quota.
 
 ## Hosting
 

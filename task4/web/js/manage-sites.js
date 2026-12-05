@@ -3,8 +3,8 @@
 // wizard's checks and request fields, the pipeline job view, and the map frame: the manager draws a site's data
 // where the site is placed (manifest sites[id]: centre + rotation), while sessions keep their spots and readings in
 // the survey-data frame (session.js, geo.js siteMapper), so map input goes back through toData.
-import { llToEnu, enuToLl } from './geo.js';
-import { site3dHref } from './site3d-core.js';
+import { llToEnu, enuToLl, distanceM } from './geo.js';
+import { site3dHref, atParam } from './site3d-core.js';
 
 export const BUILTIN_ID = 'ntk';
 export const BUILTIN_NAME = 'NTK site';
@@ -79,9 +79,19 @@ export function siteStateText(site) {
   return { queued: 'Waiting to process…', running: 'Processing…', done: 'Ready', failed: 'Processing failed' }[site.state] || 'Unknown state';
 }
 
-/** The field app (start screen) on this site's results. base: the web/ folder URL ('./' from manage.html). */
+/** Start-page query of a site: ?site=<id> (built in: its results are the default) plus ?results= for an uploaded one. */
+const startQuery = (site) => new URLSearchParams(site.builtin ? { site: site.id } : { results: site.resultsUrl, site: site.id });
+
+/** The field app (start screen) on this site's results, the site preselected (one tap from Start AR). base: the
+ *  web/ folder URL ('./' from manage.html). */
 export function siteArLink(site, base = './') {
-  return site.builtin ? base : `${base}?results=${encodeURIComponent(site.resultsUrl)}`;
+  return `${base}?${startQuery(site)}`;
+}
+
+/** Absolute link for another phone: the start page on this site (no login, no install). pageHref: manage.html's
+ *  URL (the web/ folder is its directory). Same link as hotspots/sites.py site_start_url (the QR code). */
+export function siteShareUrl(site, pageHref) {
+  return `${new URL('./', pageHref).href}?${startQuery(site)}`;
 }
 
 /** Why a site's View / Walk in 3D are off ('' when the site is ready). */
@@ -96,14 +106,116 @@ export function siteViewReason(site) {
  * site's manifest names its sites placed / original: the start page takes the id for its default site
  * (site-picker uploadedSiteId), site3d gets the site's placement as ?place=.
  */
-export function siteViewLinks(site, here) {
+export function siteViewLinks(site, here, { at = null, splat = false } = {}) {
   const results = new URL(site.resultsUrl, here).href;
   const place = !site.builtin && site.center ? { center_lat: site.center.lat, center_lon: site.center.lon, rotation_deg: site.rotationDeg || 0 } : null;
+  const q = new URLSearchParams({ mode: 'sim', results, site: site.id });
+  const a = atParam(at);
+  if (a) q.set('at', a);
+  if (splat) q.set('splat', '1');
   return {
-    view: new URL(`./?${new URLSearchParams({ mode: 'sim', results, site: site.id })}`, here).href,
-    walk: new URL(site3dHref({ resultsHref: results, siteId: site.id, place, back: here }), here).href,
+    view: new URL(`./?${q}`, here).href,
+    walk: new URL(site3dHref({ resultsHref: results, siteId: site.id, place, back: here, at }), here).href,
   };
 }
+
+// ---------- placement presets (New site wizard) ----------
+const THREE_POINTS = [
+  { lat: 50.10289, lon: 14.40281, label: 'Point 1' },
+  { lat: 50.10296759071703, lon: 14.40305029104932, label: 'Point 2' },
+  { lat: 50.10308281093881, lon: 14.402756662687136, label: 'Point 3' },
+];
+const NTK_FALLBACK = { lat: 50.1038874, lon: 14.3889236, rotation: -90.9 }; // config.yaml sites.ntk
+/** Where a new site can go. ntk: the built-in site's placement (and its landmarks); three: centred on the three
+ *  points' centroid, not turned, the points kept as landmarks; own: the dataset's coordinates; custom: typed in. */
+export const PLACEMENT_PRESETS = [
+  { id: 'ntk', name: 'NTK (default)', hint: 'Where the built-in site is: the forecourt of the National Technical Library, Dejvice. Same placement and landmarks.' },
+  { id: 'stavarna', name: 'Dejvice: in front of Stavárna', hint: 'FSv ČVUT, Thákurova 7: 50.10412, 14.38811. Centre of the data there, not turned.', lat: 50.10412, lon: 14.38811 },
+  { id: 'three', name: 'Three points', hint: 'Centre of the data on the middle of the three points, not turned. The points are kept as landmarks on the map.', points: THREE_POINTS },
+  { id: 'own', name: 'The dataset\'s own coordinates', hint: 'Where the survey was measured (the hackathon data: Letná).' },
+  { id: 'custom', name: 'Custom', hint: 'Type the centre and rotation on the Placement step, or pick it on the map.' },
+];
+
+/** Mean {lat, lon} of points. */
+export function centroid(points) {
+  const n = points.length;
+  return { lat: points.reduce((a, p) => a + p.lat, 0) / n, lon: points.reduce((a, p) => a + p.lon, 0) / n };
+}
+
+/**
+ * Form values of a preset: {lat, lon, rotation (strings for the inputs), landmarks: [{lat, lon, label}]}; own: blank
+ * position (the dataset's coordinates); custom: null (keep what is typed). builtin: the built-in results manifest.
+ */
+export function presetPlacement(id, builtin = null) {
+  const r7 = (v) => String(Math.round(v * 1e7) / 1e7);
+  if (id === 'ntk') {
+    const s = builtin?.sites?.ntk;
+    const ok = s && isLat(s.center_lat) && isLon(s.center_lon);
+    const lm = (ok && Array.isArray(s.calibration_points) ? s.calibration_points : [])
+      .filter((p) => isLat(p?.lat) && isLon(p?.lon)).slice(0, 20).map((p) => ({ lat: p.lat, lon: p.lon, label: String(p.label || '').slice(0, 60) }));
+    return { lat: r7(ok ? s.center_lat : NTK_FALLBACK.lat), lon: r7(ok ? s.center_lon : NTK_FALLBACK.lon), rotation: String(ok ? s.rotation_deg || 0 : NTK_FALLBACK.rotation), landmarks: lm };
+  }
+  const p = PLACEMENT_PRESETS.find((x) => x.id === id);
+  if (!p || id === 'custom') return null;
+  if (id === 'own') return { lat: '', lon: '', rotation: '0', landmarks: [] };
+  if (p.points) { const c = centroid(p.points); return { lat: r7(c.lat), lon: r7(c.lon), rotation: '0', landmarks: p.points.map((x) => ({ ...x })) }; }
+  return { lat: r7(p.lat), lon: r7(p.lon), rotation: '0', landmarks: [] };
+}
+
+// ---------- overview map ----------
+/** Outline of a site's data area where the site shows it: [[lon, lat] x5] (closed), or null. m: its manifest. */
+export function siteFootprint(m) {
+  const cs = m?.grid?.corners_wgs84;
+  if (!Array.isArray(cs) || cs.length < 3) return null;
+  const f = makeFrame(m, m.default_site);
+  const ring = cs.map(([lon, lat]) => { const v = f.toView(lat, lon); return [v.lon, v.lat]; });
+  return [...ring, ring[0]];
+}
+
+/** Point in a closed ring [[lon, lat]…] (ray casting). */
+export function inRing(lat, lon, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/** The ready site whose data area holds {lat, lon} (else whose centre is within nearM), the selected one first. */
+export function siteAt(p, sites, footprints, selectedId = null, nearM = 40) {
+  const order = [...sites].sort((a, b) => (b.id === selectedId) - (a.id === selectedId));
+  for (const s of order) if (s.ready && footprints[s.id] && inRing(p.lat, p.lon, footprints[s.id])) return s;
+  for (const s of order) if (s.ready && s.center && distanceM(p, s.center) <= nearM) return s;
+  return null;
+}
+
+/** {south, west, north, east} around every site (footprint, else centre), or null. */
+export function sitesBounds(sites, footprints = {}) {
+  const pts = [];
+  for (const s of sites) {
+    if (footprints[s.id]) for (const [lon, lat] of footprints[s.id]) pts.push({ lat, lon });
+    else if (s.center) pts.push(s.center);
+  }
+  if (!pts.length) return null;
+  return { south: Math.min(...pts.map((p) => p.lat)), north: Math.max(...pts.map((p) => p.lat)),
+    west: Math.min(...pts.map((p) => p.lon)), east: Math.max(...pts.map((p) => p.lon)) };
+}
+
+/** The splat scan (listScenes entry {id, origin}) nearest to {lat, lon} within maxM, or null. */
+export function sceneNear(p, scenes, maxM = 120) {
+  let best = null, bd = Infinity;
+  for (const s of Array.isArray(scenes) ? scenes : []) {
+    const o = s?.origin;
+    if (!o || !isLat(o.lat) || !isLon(o.lon)) continue;
+    const d = distanceM(p, o);
+    if (d <= maxM && d < bd) { bd = d; best = s; }
+  }
+  return best;
+}
+
+/** Zoom from which the map offers the 3D simulator at its centre. */
+export const ZOOM_3D_OFFER = 18;
 
 /**
  * What the server recognised in the uploaded files (site_import.plan_site; POST /api/sites returns its {kind, mode,
@@ -227,6 +339,9 @@ export function wizardFields(v) {
   if (kind && !(c.form === 'zip' && (v.kind || 'auto') === 'auto')) f.push(['kind', kind]); // a zip: the server looks inside
   if (String(v.lat ?? '') !== '' && String(v.lon ?? '') !== '') f.push(['lat', String(num(v.lat))], ['lon', String(num(v.lon))]);
   f.push(['rotation_deg', String(Number.isFinite(num(v.rotation)) ? num(v.rotation) : 0)]);
+  if (Array.isArray(v.landmarks) && v.landmarks.length && String(v.lat ?? '') !== '' && String(v.lon ?? '') !== '') {
+    f.push(['landmarks', JSON.stringify(v.landmarks.map((p) => ({ lat: p.lat, lon: p.lon, label: p.label })))]);
+  }
   const crs = parseCrs(v.crs);
   if (crs) f.push(['crs', crs]);
   const nucl = kind === 'results' ? [] : parseNuclides(v.nuclides) || [];

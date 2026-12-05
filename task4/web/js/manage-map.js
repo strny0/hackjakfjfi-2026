@@ -74,8 +74,22 @@ export async function createFlatMap(container, handlers = {}) {
   const markers = new Map(); // spot id -> {marker, el, p}
   const hsMarkers = new Map();
   const lmMarkers = [];
+  const siteMarkers = []; // name labels of the overview
+  let sites = [], onSite = null;
   const pop = new ml.Popup({ closeButton: false, closeOnClick: false, offset: 10, className: 'dig-pop', maxWidth: '260px' });
 
+  // every site's data area where it is shown (the overview), under everything else
+  map.addSource('sites', { type: 'geojson', data: EMPTY, promoteId: 'id' });
+  map.addSource('sites-pts', { type: 'geojson', data: EMPTY });
+  const siteOn = ['boolean', ['get', 'on'], false], sitePending = ['boolean', ['get', 'pending'], false];
+  map.addLayer({ id: 'sites-fill', type: 'fill', source: 'sites', paint: {
+    'fill-color': ['case', sitePending, '#ff9f0a', siteOn, '#0a84ff', '#64d2ff'], 'fill-opacity': ['case', siteOn, 0.06, 0.16] } });
+  map.addLayer({ id: 'sites-line', type: 'line', source: 'sites', filter: ['!', sitePending], paint: {
+    'line-color': ['case', siteOn, '#0a84ff', '#64d2ff'], 'line-width': ['case', siteOn, 2.5, 1.5] } });
+  map.addLayer({ id: 'sites-new', type: 'line', source: 'sites', filter: sitePending, paint: {
+    'line-color': '#ff9f0a', 'line-width': 2.5, 'line-dasharray': [3, 2] } });
+  map.addLayer({ id: 'sites-pts', type: 'circle', source: 'sites-pts', paint: {
+    'circle-radius': 5, 'circle-color': '#ff9f0a', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5 } });
   map.addSource('rings', { type: 'geojson', data: EMPTY });
   map.addSource('readings', { type: 'geojson', data: EMPTY, promoteId: 'id', buffer: 32, tolerance: 0 });
   map.addSource('preview', { type: 'geojson', data: EMPTY });
@@ -110,6 +124,13 @@ export async function createFlatMap(container, handlers = {}) {
     handlers.onView?.();
   };
   map.on('moveend', saveView);
+  map.on('zoom', () => labelZoom());
+  map.on('click', 'sites-fill', (e) => {
+    if (mode !== 'select' || Date.now() - markerClick < 300) return;
+    const id = e.features?.[0]?.properties?.id;
+    const s = sites.find((x) => x.id === id);
+    if (s && !s.on && !s.pending) onSite?.(id); // inside the selected site a click picks readings
+  });
 
   // ---- picking ----
   const readingAt = (point, pad = 4) => {
@@ -260,6 +281,32 @@ export async function createFlatMap(container, handlers = {}) {
       m.el.classList.toggle('on', i >= 0);
     }
   }
+  function labelZoom() { // the selected site's label would cover its readings up close
+    const z = map.getZoom();
+    for (const m of siteMarkers) m.getElement().classList.toggle('hide', !!m.on && z >= 17.5);
+  }
+  function renderSites() {
+    for (const m of siteMarkers) m.remove();
+    siteMarkers.length = 0;
+    const poly = (s) => s.footprint || circleRing(s.center.lat, s.center.lon, 12);
+    map.getSource('sites').setData({ type: 'FeatureCollection', features: sites.filter((s) => s.footprint || s.center).map((s) => ({
+      type: 'Feature', properties: { id: s.id, on: !!s.on, pending: !!s.pending }, geometry: { type: 'Polygon', coordinates: [poly(s)] } })) });
+    map.getSource('sites-pts').setData({ type: 'FeatureCollection', features: sites.flatMap((s) => (s.points || []).map((p) => ({
+      type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }))) });
+    for (const s of sites) {
+      if (!s.center) continue;
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.className = `site-mk${s.on ? ' on' : ''}${s.pending ? ' pending' : ''}`;
+      el.textContent = s.name;
+      el.title = s.pending ? 'Where the new site goes' : `Show ${s.name}`;
+      el.addEventListener('click', (e) => { e.stopPropagation(); markerClick = Date.now(); if (!s.pending) onSite?.(s.id); });
+      const m = new ml.Marker({ element: el, anchor: 'bottom', offset: [0, -4] }).setLngLat([s.center.lon, s.center.lat]).addTo(map);
+      m.on = s.on;
+      siteMarkers.push(m);
+    }
+    labelZoom();
+  }
   function renderLandmarks() {
     for (const m of lmMarkers) m.remove();
     lmMarkers.length = 0;
@@ -335,6 +382,9 @@ export async function createFlatMap(container, handlers = {}) {
     },
     setOverlays(o) { Object.assign(overlays, o); applyOverlays(); },
     setLandmarks(l) { landmarks = l || []; renderLandmarks(); },
+    /** Overview: [{id, name, center: {lat, lon}, footprint: [[lon, lat]…] | null, on (selected), pending (the new
+     *  site's placement), points: [{lat, lon}] (its landmarks)}] in real-world coordinates; pick(id) on a click. */
+    setSites(list, pick) { sites = list || []; onSite = pick || null; renderSites(); },
     setPlan(ids) { planIds = (ids || []).map(String); renderHotspots(); },
     /** Import preview: readings [{lat, lon, uSv_h}] and their bounds, or null to clear. */
     setPreview(readings, bounds) {
@@ -342,13 +392,13 @@ export async function createFlatMap(container, handlers = {}) {
       map.getSource('preview-box').setData(bounds ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [
         [bounds.west, bounds.south], [bounds.east, bounds.south], [bounds.east, bounds.north], [bounds.west, bounds.north], [bounds.west, bounds.south]] } } : EMPTY);
     },
-    flyTo(lat, lon, { zoom = null } = {}) {
+    flyTo(lat, lon, { zoom = null, offset = [0, 0] } = {}) { // offset: px from the canvas centre (keep clear of a dialog)
       const z = zoom ?? Math.max(map.getZoom(), 19);
       const far = map.project([lon, lat]);
       const c = map.getCanvas();
       const onScreen = far.x > 0 && far.y > 0 && far.x < c.clientWidth && far.y < c.clientHeight;
-      if (onScreen && Math.abs(map.getZoom() - z) < 0.5) map.easeTo({ center: [lon, lat], duration: 350 });
-      else map.flyTo({ center: [lon, lat], zoom: z, speed: 1.6, curve: 1.42, essential: true });
+      if (onScreen && Math.abs(map.getZoom() - z) < 0.5) map.easeTo({ center: [lon, lat], offset, duration: 350 });
+      else map.flyTo({ center: [lon, lat], zoom: z, offset, speed: 1.6, curve: 1.42, essential: true });
     },
     fitBounds(b, { maxZoom = 19.5, duration = 700 } = {}) {
       if (!b) return;

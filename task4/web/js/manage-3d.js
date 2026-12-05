@@ -7,7 +7,7 @@ import { doseColor, rangeForZoom, zoomForRange, toCesiumPitch, fromCesiumPitch }
 import { SPOT_COLORS } from './manage-map.js';
 import { fmtValue } from './ui.js';
 
-const CESIUM_BASE = 'https://cdn.jsdelivr.net/npm/cesium@1.123.0/Build/Cesium/';
+const CESIUM_BASE = 'https://cdn.jsdelivr.net/npm/cesium@1.148.1/Build/Cesium/';
 let cesiumLoad = null;
 
 function loadCesium() {
@@ -57,7 +57,8 @@ function diamondImage(color) {
 export async function open3d(container, { onPick = () => {}, onStatus = () => {} } = {}) {
   onStatus('Loading 3D…');
   const [Cs, cfg] = await Promise.all([loadCesium(), loadConfig()]);
-  const viewer = await createViewer(container, { googleKey: cfg?.googleMapsApiKey || null, ionToken: cfg?.cesiumIonToken || null });
+  const noGoogle = new URLSearchParams(location.search).get('google') === '0'; // ?google=0: open data (tests, no tile quota)
+  const viewer = await createViewer(container, { googleKey: noGoogle ? null : cfg?.googleMapsApiKey || null, ionToken: cfg?.cesiumIonToken || null });
   viewer.scene.screenSpaceCameraController.enableCollisionDetection = true;
   const points = viewer.scene.primitives.add(new Cs.PointPrimitiveCollection());
   const ds = new Cs.CustomDataSource('dig-spots');

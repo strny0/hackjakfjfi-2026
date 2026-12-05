@@ -39,10 +39,11 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
+from urllib.parse import urlencode
 
 import yaml
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from .config import Config
@@ -59,6 +60,7 @@ MAX_UNZIPPED_BYTES = 1024 * 1024 * 1024  # all extracted members together (zip b
 MAX_FILES = 20                  # uploaded files / zip members
 MAX_PARTS = 30                  # multipart parts
 MAX_FIELD_BYTES = 4096
+MAX_LANDMARKS = 20              # landmarks (calibration points) per upload
 MAX_SITES = 20                  # uploaded sites (the built-in one not counted)
 JOB_TIMEOUT_S = 15 * 60
 LOG_TAIL_BYTES = 4096
@@ -84,6 +86,29 @@ def _now() -> str:
 
 def _slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:24].strip("-") or "site"
+
+
+def _landmarks(v: str | None) -> list[dict]:
+    """The landmarks field: a JSON list of {lat, lon, label} (the placement's calibration points), or []."""
+    if not (v or "").strip():
+        return []
+    try:
+        pts = json.loads(v)
+    except ValueError:
+        raise HTTPException(400, "landmarks: a JSON list of {lat, lon, label}") from None
+    if not isinstance(pts, list) or len(pts) > MAX_LANDMARKS:
+        raise HTTPException(400, f"landmarks: a JSON list of at most {MAX_LANDMARKS} points")
+    out = []
+    for i, p in enumerate(pts):
+        if not isinstance(p, dict):
+            raise HTTPException(400, "landmarks: each point is {lat, lon, label}")
+        lat = _float(None if p.get("lat") is None else str(p["lat"]), "landmark lat", -90, 90)
+        lon = _float(None if p.get("lon") is None else str(p["lon"]), "landmark lon", -180, 180)
+        if lat is None or lon is None:
+            raise HTTPException(400, "landmarks: each point needs lat and lon")
+        label = re.sub(r"\s+", " ", str(p.get("label") or "")).strip()[:60] or f"Point {i + 1}"
+        out.append({"lat": lat, "lon": lon, "label": label})
+    return out
 
 
 def _float(v: str | None, what: str, lo: float, hi: float) -> float | None:
@@ -389,6 +414,9 @@ class SiteStore:
         if (lat is None) != (lon is None):
             raise HTTPException(400, "give both lat and lon, or neither (original coordinates)")
         rot = _float(fields.get("rotation_deg"), "rotation_deg", -360, 360)
+        landmarks = _landmarks(fields.get("landmarks"))
+        if landmarks and lat is None:
+            raise HTTPException(400, "landmarks need a placement (lat and lon)")
         kind = (fields.get("kind") or "").strip().lower() or None
         if kind not in (None, "auto", "dataset", "results"):
             raise HTTPException(400, "kind must be dataset or results (or empty: detected from the files)")
@@ -427,7 +455,8 @@ class SiteStore:
         if info["mode"] != "pipeline":
             nuclides = None  # no spectra: no nuclide analysis
 
-        placed = {**({"lat": lat, "lon": lon} if lat is not None else {}), **({"rotation_deg": rot} if rot else {})}
+        placed = {**({"lat": lat, "lon": lon} if lat is not None else {}), **({"rotation_deg": rot} if rot else {}),
+                  **({"calibration_points": landmarks} if landmarks else {})}
         with self.lock:
             if len(self.ids()) >= MAX_SITES:
                 raise HTTPException(409, f"at most {MAX_SITES} sites: delete one first")
@@ -439,7 +468,7 @@ class SiteStore:
             (d / "config.yaml").write_text(yaml.safe_dump(conf, sort_keys=False, allow_unicode=True), encoding="utf-8")
             self.write_meta(sid, {
                 "id": sid, "name": name, "created": _now(), "center": {"lat": lat, "lon": lon} if lat is not None
-                else None, "rotation_deg": rot or 0, "nuclides": nuclides, "kind": info["kind"], "mode": info["mode"],
+                else None, "rotation_deg": rot or 0, "landmarks": landmarks, "nuclides": nuclides, "kind": info["kind"], "mode": info["mode"],
                 "crs": info["crs"], "files": info["files"], "state": "queued", "started": None, "finished": None,
                 "error": None})
         self.enqueue(sid)
@@ -457,6 +486,13 @@ class SiteStore:
                 raise HTTPException(409, "the pipeline is running for this site; delete it when the run ends")
             # A queued id stays in the queue; the worker skips it (no site.json any more).
             shutil.rmtree(d)
+
+
+def site_start_url(origin: str, sid: str) -> str:
+    """The field app's start page with site sid preselected (manage-sites.js siteStartUrl builds the same link)."""
+    if sid == BUILTIN_ID:
+        return f"{origin}/web/?" + urlencode({"site": sid})
+    return f"{origin}/web/?" + urlencode({"results": f"/results/sites/{sid}/", "site": sid})
 
 
 def add_site_routes(app: FastAPI, cfg: Config, sites_dir: Path, results_dir: Path,
@@ -528,6 +564,19 @@ def add_site_routes(app: FastAPI, cfg: Config, sites_dir: Path, results_dir: Pat
         return {"id": sid, "kind": meta.get("kind"), "mode": meta.get("mode"), "crs": meta.get("crs"),
                 "files": meta.get("files"), "plan": plan_of(meta), "job": store.job(sid, meta),
                 "site": store.summary(sid, meta)}
+
+    @app.get("/api/sites/{sid}/qr.svg")
+    def sites_qr(sid: str, request: Request, origin: str | None = None):
+        """QR code of the field app's start page on this site (manage.html's Share): no login, no install."""
+        from .sessions import _origin
+        if sid != BUILTIN_ID and store.meta(sid) is None:
+            raise HTTPException(404, "no such site")
+        import qrcode
+        import qrcode.image.svg
+        img = qrcode.make(site_start_url(_origin(request, origin), sid), image_factory=qrcode.image.svg.SvgPathImage,
+                          border=2)
+        return Response(img.to_string(encoding="unicode"), media_type="image/svg+xml",
+                        headers={"Cache-Control": "no-store"})
 
     @app.get("/api/sites/{sid}/job")
     def sites_job(sid: str):

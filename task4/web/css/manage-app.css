@@ -163,6 +163,13 @@ body.dig .layers input { width: 16px; height: 16px; padding: 0; accent-color: va
   .modebar .seg { min-width: 280px; }
   .modebar .mb-note { display: none; }
 }
+/* Phones: the map on top, the sidebar under it (side by side left the map about 80 px wide) */
+@media (max-width: 700px) {
+  body.dig { height: 100dvh; grid-template-columns: 1fr; grid-template-rows: 46dvh 1fr; transition: grid-template-rows .22s var(--ease); }
+  body.dig.side-off { grid-template-columns: 1fr; grid-template-rows: 1fr 0; }
+  .dig-stage { grid-row: 1; }
+  .dig-side { grid-row: 2; border-right: 0; border-top: 1px solid var(--hair); }
+}
 
 /* ---- site management: sites + sessions sections ---- */
 .sm-sec { display: flex; flex-direction: column; gap: 8px; }
@@ -234,3 +241,24 @@ body.dig .layers input { width: 16px; height: 16px; padding: 0; accent-color: va
 .tut-row { display: flex; align-items: center; gap: 6px; }
 .tut-count { flex: 1; font-size: 12.5px; }
 #tut-btn { font-size: 17px; font-weight: 700; }
+
+/* ---- overview: every site on the map; the 3D offer when zoomed in (manage.js) ---- */
+.site-mk { max-width: 180px; padding: 3px 9px; border: 1.5px solid #64d2ff; border-radius: 999px; background: rgba(20, 23, 28, .85);
+  color: #fff; font: 600 12px var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; box-shadow: 0 1px 4px rgba(0, 0, 0, .5); }
+.site-mk:hover { background: rgba(10, 132, 255, .9); }
+.site-mk.on { border-color: #0a84ff; background: #0a84ff; }
+.site-mk.pending { border-color: #ff9f0a; background: rgba(255, 159, 10, .9); color: #000; cursor: default; }
+.site-mk.hide { display: none; }
+.zoom-offer { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); z-index: 4; display: flex; align-items: center; gap: 8px;
+  flex-wrap: wrap; justify-content: center; padding: 7px 8px 7px 12px; border-radius: 13px; width: max-content; max-width: calc(100% - 24px); font-size: 13px; }
+.zoom-offer[hidden] { display: none; }
+.zoom-offer .zo-text { color: var(--fg2); }
+.zoom-offer .zo-x { min-width: 30px; font-size: 16px; line-height: 1; }
+/* New site wizard: placement presets next to the files, the splat video placeholder, the upload percentage */
+.wz-place, .wz-splat { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; background: rgba(255, 255, 255, .04); }
+.wz-place p, .wz-splat p { margin: 0; line-height: 1.4; }
+.wz-splat .btn { align-self: flex-start; }
+.wz-bar.pct i { animation: none; left: 0; transition: width .2s; }
+/* Share a site */
+.share-site .qr img { background: #fff; border-radius: 10px; padding: 6px; }
+.sc-acts { flex-wrap: wrap; }

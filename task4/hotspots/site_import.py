@@ -748,6 +748,8 @@ def site_sites(cfg, center_wgs84) -> tuple[dict, str]:
     for sid, s in (cfg.sites or {"original": {}}).items():
         out[sid] = {"center_lat": s.get("lat", clat), "center_lon": s.get("lon", clon),
                     "rotation_deg": s.get("rotation_deg", 0)}
+        if s.get("calibration_points"):  # landmarks the upload gave (sites.py landmarks field)
+            out[sid]["calibration_points"] = s["calibration_points"]
     return out, cfg.default_site if cfg.default_site in out else next(iter(out))
 
 
