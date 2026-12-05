@@ -13,6 +13,7 @@ const HEADINGS = 8;
 const KEY = [255, 0, 255];
 const HEADING_TIMEOUT_MS = 6000;
 const TOTAL_TIMEOUT_MS = 40000;
+const GROUND_TIMEOUT_MS = 15000;
 const RECOMPUTE_M = 3;
 const RECOMPUTE_MIN_MS = 15000;
 
@@ -76,8 +77,22 @@ export async function cesiumSkyline({ lat, lon }, { googleKey = null, ionToken =
     viewer.resize();
     viewer.camera.frustum.fov = (FOV_DEG * Math.PI) / 180;
 
-    const g = await groundUnder(Cs, viewer, lat, lon);
+    // sampleHeightMostDetailed only advances inside scene.render(), and nothing renders this viewer: the
+    // default render loop is off and window rAF is paused in immersive WebXR anyway. Pump renders meanwhile.
+    onProgress(0, 'sampling the ground height');
+    let pumping = true;
+    const pump = () => { if (!pumping) return; try { sc.render(); } catch { /* next tick */ } setTimeout(pump, 60); };
+    pump();
+    let g;
+    try {
+      g = await Promise.race([
+        groundUnder(Cs, viewer, lat, lon),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('ground height timed out')), GROUND_TIMEOUT_MS)),
+        new Promise((_, rej) => { const c = () => { if (!pumping) return; if (isCancelled()) rej(new Error('cancelled')); else setTimeout(c, 200); }; c(); }),
+      ]);
+    } finally { pumping = false; }
     if (g == null) throw new Error('no ground height under the position');
+    onProgress(0, 'loading 3D tiles');
     const dest = Cs.Cartesian3.fromDegrees(lon, lat, g + eyeHeightM);
     const t0 = performance.now();
     const acc = new ProfileAcc(8);
