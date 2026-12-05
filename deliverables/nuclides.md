@@ -1,6 +1,6 @@
 # Nuclides present in the survey
 
-Dataset: `../assignments/4/Dataset.zip` (10201 points, 180 s each, grid 101 x 101, step 1 m).
+Dataset: `../../assignments/4/Dataset.zip` (10201 points, 180 s each, grid 101 x 101, step 1 m).
 
 | Nuclide | Verdict | max z (3x3, weakest window) | z per window | Where (m from SW corner) |
 |---|---|---|---|---|
