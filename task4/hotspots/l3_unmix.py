@@ -64,7 +64,7 @@ def map_lines(name: str, cfg: Config) -> list[float]:
     i0 = LINE_INTENSITY.get(lines[0], 100.0)
     return [lines[0]] + [e for e in lines[1:]
                          if LINE_INTENSITY.get(e, 0.0) >= SUM_LINE_FRACTION * i0
-                         and abs(e - lines[0]) >= 2 * fwhm_kev(lines[0], cfg.fwhm_rel_662)]
+                         and abs(e - lines[0]) >= 2 * fwhm_kev(lines[0], cfg.fwhm_rel_662, cfg.fwhm_power)]
 
 
 def _weights(name: str, cfg: Config, n_ch: int) -> np.ndarray:
@@ -96,7 +96,7 @@ def _line_in_template(diff: np.ndarray, var: np.ndarray, e: float, cfg: Config) 
     fit = fit_peak(diff, var, e, cfg)
     narrow = not (fit.width_ratio > WIDTH_MAX and fit.width_dchi2 > WIDTH_DCHI2)
     return bool(fit.z >= cfg.significance_sigma and narrow
-                and abs(fit.centroid_kev - e) <= 0.5 * fwhm_kev(e, cfg.fwhm_rel_662))
+                and abs(fit.centroid_kev - e) <= 0.5 * fwhm_kev(e, cfg.fwhm_rel_662, cfg.fwhm_power))
 
 
 def _net_var(spec: np.ndarray, name: str, cfg: Config, quantum: float) -> np.ndarray:
@@ -191,7 +191,7 @@ def _strip_coefficients(t: str, templates: dict, t_present: bool,
     templates cannot produce large or negative coefficients.
     """
     e_t = cfg.nuclides[t][0]
-    half = 0.5 * fwhm_kev(e_t, cfg.fwhm_rel_662)
+    half = 0.5 * fwhm_kev(e_t, cfg.fwhm_rel_662, cfg.fwhm_power)
     src = []
     for p, (diff, var) in templates.items():
         if p == t:

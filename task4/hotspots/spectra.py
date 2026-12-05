@@ -49,21 +49,21 @@ class Window:
     hi_kev: float
 
 
-def fwhm_kev(e_kev: float, rel_662: float) -> float:
-    """NaI(Tl) FWHM at energy e, scaling as sqrt(E) from rel_662 at 662 keV."""
-    return rel_662 * 662.0 * np.sqrt(e_kev / 662.0)
+def fwhm_kev(e_kev: float, rel_662: float, power: float = 0.5) -> float:
+    """NaI(Tl) FWHM at energy e: rel_662 * 662 * (e / 662)^power."""
+    return rel_662 * 662.0 * (e_kev / 662.0) ** power
 
 
 def peak_window(e_kev: float, cfg: Config) -> Window:
     """Photopeak window e +- k*FWHM."""
-    half = cfg.window_k * fwhm_kev(e_kev, cfg.fwhm_rel_662)
+    half = cfg.window_k * fwhm_kev(e_kev, cfg.fwhm_rel_662, cfg.fwhm_power)
     return Window(e_kev - half, e_kev + half)
 
 
 def side_windows(e_kev: float, cfg: Config) -> tuple[Window, Window]:
     """Continuum windows, 1 FWHM wide each, adjacent to the peak window."""
     w = peak_window(e_kev, cfg)
-    f = fwhm_kev(e_kev, cfg.fwhm_rel_662)
+    f = fwhm_kev(e_kev, cfg.fwhm_rel_662, cfg.fwhm_power)
     return Window(w.lo_kev - f, w.lo_kev), Window(w.hi_kev, w.hi_kev + f)
 
 
@@ -119,6 +119,7 @@ WIDTH_FIT_GRID = np.geomspace(0.7, 1.3, 11)
 WIDTH_REFIT_DCHI2 = 9.0
 WIDTH_GRAD_STEP = 1e-3
 FWHM_REL_BOUNDS = (0.04, 0.14)  # physical NaI(Tl) 662 keV relative FWHM bounds
+FWHM_POWER_BOUNDS = (0.45, 0.75)  # physical NaI(Tl) FWHM(E) ~ E^a exponent bounds
 ELECTRON_MASS_KEV = 511.0
 
 
@@ -159,7 +160,7 @@ def _fit_design(e_kev: float, centre_kev: float, cfg: Config, width: float = 1.0
     as `(energy_kev, rel_intensity)` pairs (relative to the main line = 1.0) combined
     into a single unit-area multi-Gaussian template shifted rigidly with `centre_kev`.
     """
-    f = fwhm_kev(e_kev, cfg.fwhm_rel_662)
+    f = fwhm_kev(e_kev, cfg.fwhm_rel_662, cfg.fwhm_power)
     sl = channel_slice(Window(e_kev - FIT_HALF_FWHM * f, e_kev + FIT_HALF_FWHM * f))
     e = E_MID[sl]
     shift = centre_kev - e_kev
@@ -167,24 +168,26 @@ def _fit_design(e_kev: float, centre_kev: float, cfg: Config, width: float = 1.0
     w_sum = 1.0
     for o, rel in multiplet:
         if rel > 0:
-            tmpl = tmpl + rel * _gauss_col(e, o + shift, width * fwhm_kev(o, cfg.fwhm_rel_662))
+            tmpl = tmpl + rel * _gauss_col(
+                e, o + shift, width * fwhm_kev(o, cfg.fwhm_rel_662, cfg.fwhm_power))
             w_sum += rel
     cols = [tmpl / w_sum]
-    cols += [_gauss_col(e, o, width * fwhm_kev(o, cfg.fwhm_rel_662)) for o in others]
+    cols += [_gauss_col(e, o, width * fwhm_kev(o, cfg.fwhm_rel_662, cfg.fwhm_power)) for o in others]
     x = (e - e_kev) / f
     return sl, np.stack(cols + [np.ones_like(x), x, x**2], axis=1)
 
 
 def resolved_neighbours(e_kev: float, lines, cfg: Config) -> tuple[float, ...]:
     """Lines in `lines` inside the fit region of e but more than 1 FWHM away from it."""
-    f = fwhm_kev(e_kev, cfg.fwhm_rel_662)
-    return tuple(o for o in lines if f < abs(o - e_kev) < FIT_HALF_FWHM * f + fwhm_kev(o, cfg.fwhm_rel_662))
+    f = fwhm_kev(e_kev, cfg.fwhm_rel_662, cfg.fwhm_power)
+    return tuple(o for o in lines
+                 if f < abs(o - e_kev) < FIT_HALF_FWHM * f + fwhm_kev(o, cfg.fwhm_rel_662, cfg.fwhm_power))
 
 
 def unresolved_neighbours(e_kev: float, lines, cfg: Config,
                           intensities: dict[float, float]) -> tuple[tuple[float, float], ...]:
     """Lines in `lines` within 1 FWHM of e_kev as `(energy, rel_intensity)` pairs."""
-    f = fwhm_kev(e_kev, cfg.fwhm_rel_662)
+    f = fwhm_kev(e_kev, cfg.fwhm_rel_662, cfg.fwhm_power)
     i0 = intensities.get(e_kev, 100.0)
     if i0 <= 0:
         return ()
@@ -244,7 +247,7 @@ def fit_peak(spec: np.ndarray, var: np.ndarray, e_kev: float, cfg: Config,
     """
     spec = np.asarray(spec, dtype=float)
     var = np.asarray(var, dtype=float)
-    f = fwhm_kev(e_kev, cfg.fwhm_rel_662)
+    f = fwhm_kev(e_kev, cfg.fwhm_rel_662, cfg.fwhm_power)
     centres = np.arange(e_kev - f, e_kev + f + 0.5, 1.0)
     sl = _fit_design(e_kev, e_kev, cfg, 1.0, others, multiplet)[0]
     y, v = spec[sl], var[sl]
@@ -281,24 +284,31 @@ def fit_peak(spec: np.ndarray, var: np.ndarray, e_kev: float, cfg: Config,
                    *_best_width(y, w_inv, e_kev, centroid, cfg, others, multiplet))
 
 
-def calibrate_fwhm_rel(cold_spec: np.ndarray, cold_var: np.ndarray,
-                       diff_spec: np.ndarray, diff_var: np.ndarray,
-                       cfg: Config) -> float:
-    """Fit NaI resolution rel_662 from strong K-40, Cs-137, and Co-60 peaks in the data.
+def calibrate_fwhm(cold_spec: np.ndarray, cold_var: np.ndarray,
+                   diff_spec: np.ndarray, diff_var: np.ndarray,
+                   cfg: Config) -> tuple[float, float]:
+    """Fit NaI resolution `(rel_662, power)` from strong natural and survey peaks.
 
-    Falls back to `cfg.fwhm_rel_662` if none of the calibration lines are strongly present.
+    Probes low- and high-energy natural lines (`Pb-212 239`, `Pb-214 352`, `K-40 1461`,
+    `Tl-208 2614`) in `cold_spec` plus `Cs-137` and `Co-60` in `diff_spec`. Fits a
+    power law `FWHM(E) = rel_662 * 662 * (E / 662)^power` when strong peaks span both
+    below 500 keV and above 600 keV; otherwise fits 1-parameter `rel_662` at `cfg.fwhm_power`.
     """
     probes = (
+        (238.6, cold_spec, cold_var, ()),
+        (351.9, cold_spec, cold_var, ()),
         (1460.8, cold_spec, cold_var, ()),
+        (2614.5, cold_spec, cold_var, ()),
         (661.7, diff_spec, diff_var, ()),
         (1173.2, diff_spec, diff_var, (1332.5,)),
         (1332.5, diff_spec, diff_var, (1173.2,)),
     )
     w_grid = np.geomspace(0.65, 1.45, 33)
-    rels: list[float] = []
+    pts: list[tuple[float, float, float]] = []  # (energy, measured_fwhm, w_ratio)
     for e0, sp, vr, oth in probes:
         pf = fit_peak(sp, vr, e0, cfg, oth)
-        if pf.z < 10.0 or abs(pf.centroid_kev - e0) > 0.5 * fwhm_kev(e0, cfg.fwhm_rel_662):
+        f_nom = fwhm_kev(e0, cfg.fwhm_rel_662, cfg.fwhm_power)
+        if pf.z < 10.0 or abs(pf.centroid_kev - e0) > 0.5 * f_nom:
             continue
         sl = _fit_design(e0, e0, cfg, 1.0, oth)[0]
         y, w_inv = np.asarray(sp, dtype=float)[sl], 1.0 / np.maximum(np.asarray(vr, dtype=float)[sl], 1e-30)
@@ -309,10 +319,25 @@ def calibrate_fwhm_rel(cold_spec: np.ndarray, cold_var: np.ndarray,
             if cf[0] > 0 and (best is None or cr < best[0]):
                 best = (cr, float(w))
         if best is not None:
-            rels.append(cfg.fwhm_rel_662 * best[1])
-    if not rels:
-        return cfg.fwhm_rel_662
-    return float(np.clip(np.median(rels), *FWHM_REL_BOUNDS))
+            pts.append((e0, best[1] * f_nom, best[1]))
+    if not pts:
+        return cfg.fwhm_rel_662, cfg.fwhm_power
+    es = np.array([p[0] for p in pts])
+    fws = np.array([p[1] for p in pts])
+    if es.min() < 500.0 and es.max() >= 600.0:
+        slope, intercept = np.polyfit(np.log(es / 662.0), np.log(fws), 1)
+        rel = float(np.clip(np.exp(intercept) / 662.0, *FWHM_REL_BOUNDS))
+        pwr = float(np.clip(slope, *FWHM_POWER_BOUNDS))
+        return rel, pwr
+    rels = [cfg.fwhm_rel_662 * p[2] for p in pts]
+    return float(np.clip(np.median(rels), *FWHM_REL_BOUNDS)), cfg.fwhm_power
+
+
+def calibrate_fwhm_rel(cold_spec: np.ndarray, cold_var: np.ndarray,
+                       diff_spec: np.ndarray, diff_var: np.ndarray,
+                       cfg: Config) -> float:
+    """Fit NaI resolution rel_662 from strong peaks in the data."""
+    return calibrate_fwhm(cold_spec, cold_var, diff_spec, diff_var, cfg)[0]
 
 
 def _best_width(y: np.ndarray, w_inv: np.ndarray, e_kev: float, centre: float, cfg: Config,

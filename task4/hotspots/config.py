@@ -26,6 +26,7 @@ class Config:
     isoline_levels_uSv_h: list[float] = field(default_factory=lambda: [1, 10, 100])
     smoothing_sigma_cells: float = 1.0
     fwhm_rel_662: float = 0.07
+    fwhm_power: float = 0.5
     window_k: float = 1.25
     significance_sigma: float = 5.0
     hot_percentile: float = 90.0   # L2 global hot set: H10 >= this percentile

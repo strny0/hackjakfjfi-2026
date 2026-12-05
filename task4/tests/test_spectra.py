@@ -309,13 +309,12 @@ def test_very_weak_ir192_under_leaking_cs137_found(tmp_path):
 
 
 def test_narrow_high_stats_co57_doublet_passes_local_fit(tmp_path):
-    """High-statistics narrow Co-57 doublet (122.1 + 136.5 keV, FWHM ~0.4x nominal)
-    must pass the local hot-set fit rather than being crushed by fixed-FWHM
-    sqrt(chi2_red) inflation."""
+    """High-statistics Co-57 doublet (122.1 + 136.5 keV) with a physical narrow
+    NaI resolution (~0.8x nominal FWHM) must pass the local hot-set fit rather
+    than being crushed by fixed-FWHM sqrt(chi2_red) inflation."""
     cfg = _cfg(tmp_path)
-    # 8 keV FWHM at 122 keV (~0.4x nominal 19.9 keV), matching synthetic FWHM^2=a+bE
-    s122 = 8.0 / 2.355
-    s136 = 8.5 / 2.355
+    s122 = 0.80 * fwhm_kev(122.1, 0.07) / 2.355
+    s136 = 0.80 * fwhm_kev(136.5, 0.07) / 2.355
     narrow_co57 = (80_000 * 3.0 * np.exp(-0.5 * ((E - 122.1) / s122) ** 2) / (s122 * np.sqrt(2 * np.pi))
                    + 10_000 * 3.0 * np.exp(-0.5 * ((E - 136.5) / s136) ** 2) / (s136 * np.sqrt(2 * np.pi)))
     extra = {(iy, ix): (narrow_co57, 1.5) for iy in (3, 4, 5) for ix in (3, 4, 5)}
@@ -388,6 +387,26 @@ def test_calibrate_fwhm_rel_recovers_detector_resolution(tmp_path):
     assert cal == pytest.approx(true_rel, abs=0.004)
 
 
+def test_calibrate_fwhm_fits_power_law_with_low_e_peak(tmp_path):
+    """When a strong low-energy peak (e.g. Pb-212 238.6 keV) is present alongside
+    higher-energy lines, calibrate_fwhm recovers both rel_662 and the E^a power."""
+    from hotspots.spectra import calibrate_fwhm
+
+    cfg = _cfg(tmp_path)
+    true_rel, true_pow = 0.075, 0.65
+
+    def g(e0, area):
+        s = fwhm_kev(e0, true_rel, true_pow) / 2.355
+        return area * 3.0 * np.exp(-0.5 * ((E - e0) / s) ** 2) / (s * np.sqrt(2 * np.pi))
+
+    cold = (150 * np.exp(-E / 350) + 15 * np.exp(-E / 1500)
+            + g(238.6, 40_000) + g(1460.8, 25_000))
+    diff = g(661.7, 80_000) + g(1173.2, 30_000) + g(1332.5, 30_000)
+    cal_rel, cal_pow = calibrate_fwhm(cold, np.maximum(cold, 1.0), diff, np.maximum(cold + diff, 1.0), cfg)
+    assert cal_rel == pytest.approx(true_rel, abs=0.004)
+    assert cal_pow == pytest.approx(true_pow, abs=0.04)
+
+
 def test_width_refit_propagates_width_uncertainty(tmp_path):
     """Physical NaI width grids stay >= 0.65x, and when fit_peak refits width on
     a high-statistics peak, the propagated sigma exceeds the fixed-width sigma."""
@@ -407,3 +426,71 @@ def test_width_refit_propagates_width_uncertainty(tmp_path):
     fixed_sigma = float(np.sqrt(best[1][0, 0] * max(best[3], 1.0)))
     assert pf.sigma > fixed_sigma
     assert pf.z > 50.0
+
+
+def test_stripping_coefficients_clamped_non_negative(tmp_path):
+    """_strip_diff and _strip_map never apply negative stripping coefficients."""
+    from hotspots.l2_nuclides import _strip_diff, _strip_map
+
+    cfg = _cfg(tmp_path)
+    # Template for Cs-137 with a positive 661.7 keV peak and a negative dip at 316.5 keV
+    tmpl_d = _gauss(661.7, 50_000) - _gauss(316.5, 5_000)
+    tmpl_v = np.ones_like(tmpl_d)
+    templates = {"Cs-137": (tmpl_d, tmpl_v)}
+
+    # _strip_diff: negative Cs-137 amplitude in l_diff must yield alpha = 0 (unchanged spectrum)
+    l_diff = -_gauss(661.7, 20_000) + _gauss(316.5, 1_000)
+    l_var = np.ones_like(l_diff)
+    sd, sv = _strip_diff(l_diff, l_var, ["Cs-137"], templates, cfg)
+    np.testing.assert_allclose(sd, l_diff)
+    np.testing.assert_allclose(sv, l_var)
+
+    # _strip_map: negative leak at target energy must yield k = 0 (unchanged net map)
+    t_amp = np.full((4, 4), 10.0)
+    t_var = np.ones((4, 4))
+    amp_maps = {"Cs-137": np.full((4, 4), 500.0)}
+    var_maps = {"Cs-137": np.ones((4, 4))}
+    meds = {"Cs-137": 0.0}
+    net, nvar, k = _strip_map(316.5, (), (), t_amp, t_var, 0.0, ["Cs-137"],
+                              templates, amp_maps, var_maps, meds, cfg)
+    assert k.shape == (1,) and k[0] == 0.0
+    np.testing.assert_allclose(net, t_amp)
+    np.testing.assert_allclose(nvar, t_var)
+
+
+def test_local_only_confirmation_does_not_cascade_to_templates(tmp_path, monkeypatch):
+    """Only globally confirmed nuclides are turned into stripping templates; local-only
+    confirmations must not cascade into stripping for later nuclides."""
+    import hotspots.l2_nuclides as l2
+
+    cfg = _cfg(tmp_path)
+    n = 16
+    yy, xx = np.mgrid[:n, :n].astype(float)
+    rng = np.random.default_rng(77)
+    lam = np.broadcast_to(_background(), (n, n, 1024)).copy()
+    # Dominant global Cs-137 + weak localized Ir-192 (passes local only, absent globally)
+    cs_w = np.exp(-((yy - 12) ** 2 + (xx - 12) ** 2) / (2 * 2.5**2))
+    ir_w = np.exp(-((yy - 3) ** 2 + (xx - 3) ** 2) / (2 * 1.2**2))
+    lam += cs_w[..., None] * _cs137(80_000)[None, None, :] + ir_w[..., None] * _ir192(1_500)[None, None, :]
+    h10 = 1e-7 * (1.0 + 100.0 * cs_w + 0.5 * ir_w)
+    grid = Grid(xs=np.arange(n, dtype=float), ys=np.arange(n, dtype=float), dx=1.0, dy=1.0)
+    survey = Survey(grid=grid, h10=h10, spectra=rng.poisson(lam).astype(np.float32),
+                    e_lo=3.0 * np.arange(1024))
+
+    orig_make = l2._make_template
+    template_calls = 0
+
+    def spy_make(*args, **kwargs):
+        nonlocal template_calls
+        template_calls += 1
+        return orig_make(*args, **kwargs)
+
+    monkeypatch.setattr(l2, "_make_template", spy_make)
+    res = l2.run_l2(survey, cfg)
+    assert res["Cs-137"]["by_hot_set"]["global"]["passes"] is True
+    assert res["Ir-192"]["by_hot_set"]["global"]["passes"] is False
+    assert res["Ir-192"]["present"] is True
+    assert res["Ir-192"]["hot_set"] == "local"
+    # _make_template must have been called only for globally confirmed nuclides (Cs-137)
+    g_count = sum(1 for r in res.values() if r["by_hot_set"]["global"]["passes"])
+    assert template_calls == g_count

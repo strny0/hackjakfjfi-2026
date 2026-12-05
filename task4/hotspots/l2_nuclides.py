@@ -12,11 +12,12 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 from matplotlib.transforms import blended_transform_factory  # noqa: E402
 from scipy import ndimage as ndi  # noqa: E402
+from scipy.optimize import nnls  # noqa: E402
 
 from .config import Config  # noqa: E402
 from .io import Survey  # noqa: E402
 from .io import N_CH, CH_WIDTH_KEV  # noqa: E402
-from .spectra import (E_MID, FIT_HALF_FWHM, NATURAL_LINES, _fit_design, calibrate_fwhm_rel,  # noqa: E402
+from .spectra import (E_MID, FIT_HALF_FWHM, NATURAL_LINES, _fit_design, calibrate_fwhm,  # noqa: E402
                       compton_features, count_quantum, fit_peak, fwhm_kev, net_counts,
                       peak_amplitude, peak_amplitude_and_var, peak_window, resolved_neighbours,
                       side_windows, unresolved_neighbours)
@@ -58,12 +59,12 @@ def control_energies(cfg: Config) -> np.ndarray:
     top = N_CH * CH_WIDTH_KEV
     out, e = [], 60.0
     while True:
-        f = fwhm_kev(e, cfg.fwhm_rel_662)
+        f = fwhm_kev(e, cfg.fwhm_rel_662, cfg.fwhm_power)
         if e + FIT_HALF_FWHM * f > top:
             break
-        far_cand = all(abs(e - x) > FIT_HALF_FWHM * f + fwhm_kev(x, cfg.fwhm_rel_662)
+        far_cand = all(abs(e - x) > FIT_HALF_FWHM * f + fwhm_kev(x, cfg.fwhm_rel_662, cfg.fwhm_power)
                        for x in cand)
-        far_other = all(abs(e - x) > CONTROL_EXCLUDE_FWHM * fwhm_kev(x, cfg.fwhm_rel_662)
+        far_other = all(abs(e - x) > CONTROL_EXCLUDE_FWHM * fwhm_kev(x, cfg.fwhm_rel_662, cfg.fwhm_power)
                         for x in other)
         if far_cand and far_other and e - FIT_HALF_FWHM * f > CONTROL_MIN_KEV:
             out.append(e)
@@ -124,7 +125,7 @@ def _evaluate(diff: np.ndarray, var: np.ndarray, lines: list[float], cfg: Config
         net, sig = net_counts(diff, e, cfg, var=var)
         out_lines.append({"e": e, "net": float(net), "sigma": float(sig)})
     fit = fit_peak(diff, var, main, cfg, others, mult)
-    half_fwhm = 0.5 * fwhm_kev(main, cfg.fwhm_rel_662)
+    half_fwhm = 0.5 * fwhm_kev(main, cfg.fwhm_rel_662, cfg.fwhm_power)
     sb_z = out_lines[0]["net"] / out_lines[0]["sigma"]
     second = _second_line(lines)
     if second is None:
@@ -191,7 +192,7 @@ def _leaking_sources(t_name: str | None, t_e: float, t_others: tuple[float, ...]
     """Confirmed nuclides P != t_name whose template significantly leaks (pos or neg) at `t_e`."""
     if not templates:
         return []
-    half = 0.5 * fwhm_kev(t_e, cfg.fwhm_rel_662)
+    half = 0.5 * fwhm_kev(t_e, cfg.fwhm_rel_662, cfg.fwhm_power)
     sl, X = _fit_design(t_e, t_e, cfg, 1.0, t_others, t_mult)
     w = np.linalg.pinv(X)[0]
     src: list[str] = []
@@ -216,16 +217,16 @@ def _strip_map(t_e: float, t_others: tuple[float, ...],
                t_var: np.ndarray, t_med: float, src: list[str], templates: dict,
                amp_maps: dict, var_maps: dict, meds: dict, cfg: Config
                ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Strip leaking confirmed nuclides `src` (signed) from target map `t_amp - t_med`."""
+    """Strip positively leaking confirmed nuclides `src` (`k >= 0`) from target map `t_amp - t_med`."""
     net = t_amp - t_med
     nvar = t_var.copy()
     if not src:
         return net, nvar, np.zeros(0)
     M = np.array([[_p_amp(templates[q][0], p, cfg) for q in src] for p in src])
     b = np.array([float(peak_amplitude(templates[p][0], t_e, cfg, t_others, t_mult)) for p in src])
-    k = np.clip(np.linalg.lstsq(M.T, b, rcond=None)[0], -1.0, 1.0)
+    k = np.clip(nnls(M.T, b)[0], 0.0, 1.0)
     for kp, p in zip(k, src):
-        if kp != 0.0:
+        if kp > 0.0:
             net = net - kp * (amp_maps[p] - meds[p])
             nvar = nvar + (kp**2) * var_maps[p]
     return net, nvar, k
@@ -233,15 +234,15 @@ def _strip_map(t_e: float, t_others: tuple[float, ...],
 
 def _strip_diff(l_diff: np.ndarray, l_var: np.ndarray, src: list[str],
                 templates: dict, cfg: Config) -> tuple[np.ndarray, np.ndarray]:
-    """Strip leaking confirmed nuclides `src` (signed) from 1-D difference spectrum `l_diff`."""
+    """Strip leaking confirmed nuclides `src` (`alpha >= 0`) from 1-D difference spectrum `l_diff`."""
     if not src:
         return l_diff, l_var
     M = np.array([[_p_amp(templates[q][0], p, cfg) for q in src] for p in src])
     b = np.array([_p_amp(l_diff, p, cfg) for p in src])
-    alpha = np.clip(np.linalg.lstsq(M, b, rcond=None)[0], -10.0, 10.0)
+    alpha = np.clip(nnls(M, b)[0], 0.0, 10.0)
     sd, sv = l_diff.copy(), l_var.copy()
     for a, p in zip(alpha, src):
-        if a != 0.0:
+        if a > 0.0:
             sd = sd - a * templates[p][0]
             sv = sv + (a**2) * templates[p][1]
     return sd, sv
@@ -257,13 +258,14 @@ def _null_candidate_z(spec: np.ndarray, cold: np.ndarray, valid: np.ndarray, gri
 
     Draws `NULL_CALIBRATION_TRIALS` Poisson realizations in the fit window of `t_e` whose
     expected spectrum preserves each cell's cold baseline (with natural lines), smooth linear
-    continuum excess estimated from side channels outside ±1.25 FWHM, and the exact non-quadratic
-    leak templates of `src` — with zero candidate photopeak — then runs the identical spatial
-    scan, disk extraction, signed template stripping, and `fit_peak`.
+    continuum excess estimated from side channels outside ±1.25 FWHM (slope-bounded so no
+    zero-clip kink is introduced), and the exact non-quadratic leak templates of `src` —
+    with zero candidate photopeak — then runs the identical spatial scan, disk extraction,
+    non-negative template stripping, and `fit_peak`.
     """
     sl, X0 = _fit_design(t_e, t_e, cfg, 1.0, t_others, t_mult)
     e_sl = E_MID[sl]
-    f = fwhm_kev(t_e, cfg.fwhm_rel_662)
+    f = fwhm_kev(t_e, cfg.fwhm_rel_662, cfg.fwhm_power)
     w_filt = np.linalg.pinv(X0)[0]
     obs_sl = spec[..., sl].astype(float)
     cold_mean_sl = obs_sl[cold].mean(0)
@@ -273,21 +275,29 @@ def _null_candidate_z(spec: np.ndarray, cold: np.ndarray, valid: np.ndarray, gri
         M_s = np.array([[_p_amp(templates[q][0], p, cfg) for q in src] for p in src])
         M_inv = np.linalg.pinv(M_s)
         A_src = np.stack([amp_maps[p] - meds[p] for p in src], axis=-1)
-        scales = np.einsum("ij,...j->...i", M_inv, A_src)
+        scales = np.maximum(np.einsum("ij,...j->...i", M_inv, A_src), 0.0)
         td_sl = np.stack([templates[p][0][sl] for p in src], axis=0)
         leak_sl = np.einsum("...i,ic->...c", scales, td_sl)
     excess_sl = (obs_sl - cold_mean_sl) - leak_sl
     # Estimate smooth linear excess continuum from outer side channels so a real candidate
-    # photopeak (even narrow or very strong) cannot distort the null continuum model.
+    # photopeak cannot distort the null continuum model, and bound the slope so
+    # `cold_mean_sl + c0 + c1*x` stays non-negative across `sl` without a zero-clip kink.
     outer = np.abs(e_sl - t_e) > 1.25 * f
     for o in t_others:
-        outer &= np.abs(e_sl - o) > 1.25 * fwhm_kev(o, cfg.fwhm_rel_662)
+        outer &= np.abs(e_sl - o) > 1.25 * fwhm_kev(o, cfg.fwhm_rel_662, cfg.fwhm_power)
     x_sl = (e_sl - t_e) / f
     B_all = np.column_stack([np.ones_like(x_sl), x_sl])
     if outer.sum() >= 2:
-        B_out = B_all[outer]
-        lin_mat = np.linalg.pinv(B_out).T @ B_all.T  # (n_out, n_sl)
-        lin_excess_sl = np.einsum("...c,cd->...d", excess_sl[..., outer], lin_mat)
+        ab = np.einsum("kc,...c->...k", np.linalg.pinv(B_all[outer]), excess_sl[..., outer])
+        c0 = np.maximum(ab[..., 0], -float(cold_mean_sl.min()))
+        c1 = ab[..., 1]
+        base = cold_mean_sl + c0[..., None]
+        slope_term = c1[..., None] * x_sl
+        neg = (base + slope_term) < 0.0
+        with np.errstate(divide="ignore", invalid="ignore"):
+            ratio = np.where(neg, -base / np.where(neg, slope_term, 1.0), 1.0)
+        scale = np.clip(np.min(ratio, axis=-1), 0.0, 1.0)
+        lin_excess_sl = c0[..., None] + (scale * c1)[..., None] * x_sl
     else:
         lin_excess_sl = np.zeros_like(obs_sl)
     lam_sl = np.maximum(cold_mean_sl + lin_excess_sl + leak_sl, 0.0)
@@ -304,7 +314,7 @@ def _null_candidate_z(spec: np.ndarray, cold: np.ndarray, valid: np.ndarray, gri
         net_n = a_null - float(np.nanmedian(a_null[cold]))
         nvar_n = v_null.copy()
         for kp, p in zip(k_strip, src):
-            if kp != 0.0:
+            if kp > 0.0:
                 net_n = net_n - kp * (amp_maps[p] - meds[p])
                 nvar_n = nvar_n + (kp**2) * var_maps[p]
         _, _, snr_n = _smooth_snr(net_n, nvar_n, valid, sigma_cells)
@@ -319,9 +329,9 @@ def _null_candidate_z(spec: np.ndarray, cold: np.ndarray, valid: np.ndarray, gri
         if src:
             ld_full, _ = _diff(spec, loc_n, lc_n, quantum)
             b_d = np.array([_p_amp(ld_full, p, cfg) for p in src])
-            alpha_d = np.clip(np.linalg.lstsq(M_s, b_d, rcond=None)[0], -10.0, 10.0)
+            alpha_d = np.clip(nnls(M_s, b_d)[0], 0.0, 10.0)
             for ad, p in zip(alpha_d, src):
-                if ad != 0.0:
+                if ad > 0.0:
                     ld_sl = ld_sl - ad * templates[p][0][sl]
                     lv_sl = lv_sl + (ad**2) * templates[p][1][sl]
         full_d.fill(0.0)
@@ -361,15 +371,16 @@ def run_l2(survey: Survey, cfg: Config) -> dict[str, dict]:
     if quantum != 1.0:
         log.info("counts are multiples of %g: variance = %g x counts", quantum, quantum)
     g_diff, g_var = _diff(spec, hot, cold, quantum)
-    # Calibrate NaI resolution rel_662 from strong K-40 / Cs-137 / Co-60 peaks in the survey.
+    # Calibrate NaI resolution (rel_662, power) from strong natural and survey peaks.
     nc = int(cold.sum())
     c_sum = spec[cold].sum(0, dtype=float)
     c_spec = c_sum / nc
     c_var = quantum * np.maximum(c_sum / nc**2, quantum / nc**2)
-    cal_rel = calibrate_fwhm_rel(c_spec, c_var, g_diff, g_var, cfg)
-    cfg_cal = replace(cfg, fwhm_rel_662=cal_rel)
-    if abs(cal_rel - cfg.fwhm_rel_662) > 1e-4:
-        log.info("calibrated FWHM rel_662 = %.4f (nominal %.4f)", cal_rel, cfg.fwhm_rel_662)
+    cal_rel, cal_pow = calibrate_fwhm(c_spec, c_var, g_diff, g_var, cfg)
+    cfg_cal = replace(cfg, fwhm_rel_662=cal_rel, fwhm_power=cal_pow)
+    if abs(cal_rel - cfg.fwhm_rel_662) > 1e-4 or abs(cal_pow - cfg.fwhm_power) > 1e-4:
+        log.info("calibrated FWHM rel_662 = %.4f, power = %.3f (nominal %.4f, %.3f)",
+                 cal_rel, cal_pow, cfg.fwhm_rel_662, cfg.fwhm_power)
     controls = control_energies(cfg_cal)
     g = survey.grid
     sigma_cells = (cfg_cal.local_smoothing_m / g.dy, cfg_cal.local_smoothing_m / g.dx)
@@ -420,13 +431,10 @@ def run_l2(survey: Survey, cfg: Config) -> dict[str, dict]:
         spatial_ctrl = (max(cfg_cal.significance_sigma, float(czs[ci])),
                         float(czs[ci]), float(controls[ci]))
 
-    # Pass 2: evaluate nuclides from highest to lowest main-line energy so any locally
-    # confirmed higher-energy nuclide (e.g. local-only Ir-192) is also stripped before
-    # lower-energy candidates (e.g. Co-57) are tested.
-    eval_order = sorted(cfg_cal.nuclides, key=lambda nm: -cfg_cal.nuclides[nm][0])
-    raw_results: dict[str, dict] = {}
-    for name in eval_order:
-        lines = cfg_cal.nuclides[name]
+    # Pass 2: evaluate per-nuclide local hot sets, stripping only globally confirmed
+    # templates (`templates`) so weak local-only confirmations never cascade into later nuclides.
+    results: dict[str, dict] = {}
+    for name, lines in cfg_cal.nuclides.items():
         sets = {"global": (global_eval[name], int(hot.sum()))}
         others, mult = _neighbours(lines[0], lines, cfg_cal)
         src = _leaking_sources(name, lines[0], others, mult, templates, cfg_cal)
@@ -453,12 +461,7 @@ def run_l2(survey: Survey, cfg: Config) -> dict[str, dict]:
         ev = sets[best][0]
         forced = name in cfg_cal.force
         present = bool(cfg_cal.force[name]) if forced else bool(passing)
-        if present and name not in templates:
-            tmpl = _make_template(spec, amp_maps[name], var_maps[name], meds[name],
-                                  valid, cold, sigma_cells, quantum)
-            if tmpl is not None:
-                templates[name] = tmpl
-        raw_results[name] = {
+        results[name] = {
             "present": present,
             "significance": float(ev["significance"]),
             "lines": ev["lines"],
@@ -480,7 +483,6 @@ def run_l2(survey: Survey, cfg: Config) -> dict[str, dict]:
                                "checks": e["checks"],
                                "passes": bool(e["passes"])} for k, (e, n) in sets.items()},
         }
-    results = {name: raw_results[name] for name in cfg_cal.nuclides}
 
     natural = {}
     for label, e in NATURAL_CHECK.items():
@@ -531,7 +533,7 @@ def _plot(total, hot_mean, cold_mean, diff, results, cfg: Config, path: Path) ->
         for i, (name, res) in enumerate(results.items()):
             c = colors[i % len(colors)]
             lines = cfg.nuclides[name]
-            f_main = fwhm_kev(lines[0], cfg.fwhm_rel_662)
+            f_main = fwhm_kev(lines[0], cfg.fwhm_rel_662, cfg.fwhm_power)
             for j, e in enumerate(lines):
                 ax.axvline(e, color=c, lw=1.2 if res["present"] else 0.8,
                            ls="-" if res["present"] else "--", alpha=0.9)
@@ -576,7 +578,7 @@ def _markdown(results: dict, natural: dict, cfg: Config, n_hot: int, n_cold: int
         for e in lines:
             w = peak_window(e, cfg)
             lft, rgt = side_windows(e, cfg)
-            win.append(f"| {name} | {e:g} | {fwhm_kev(e, cfg.fwhm_rel_662):.1f} "
+            win.append(f"| {name} | {e:g} | {fwhm_kev(e, cfg.fwhm_rel_662, cfg.fwhm_power):.1f} "
                        f"| {w.lo_kev:.0f}–{w.hi_kev:.0f} "
                        f"| {lft.lo_kev:.0f}–{lft.hi_kev:.0f}, {rgt.lo_kev:.0f}–{rgt.hi_kev:.0f} |")
     sets = ["| Nuclide | Hot set | Points | Peak-fit σ | Threshold (largest control z @ energy) "
@@ -611,20 +613,19 @@ def _markdown(results: dict, natural: dict, cfg: Config, n_hot: int, n_cold: int
         "Difference = mean hot spectrum − mean cold spectrum per point, which removes the "
         "natural background common to both.",
         "3. **Per-nuclide local hot set** (finds weak, localised sources that the H*(10) "
-        "selection dilutes). Nuclides are evaluated from highest to lowest main-line energy. "
-        "For each nuclide, the quadratic-continuum-subtracted multiplet peak amplitude and its "
-        "Poisson variance are mapped at every point, cold-median subtracted, and stripped "
-        "(signed) of any confirmed nuclides whose hot-minus-ring template leaks significantly "
-        "into the target window (skipping co-located photopeaks). Both map and variance "
-        f"are smoothed with a Gaussian of σ = {cfg.local_smoothing_m:g} m to form the net "
-        "peak significance (SNR) map, and a symmetric disk around the SNR maximum becomes "
-        "that nuclide's local hot set; the same leaking templates are stripped (with "
-        "propagated variance) from the local difference spectrum itself. Look-elsewhere bias "
-        "is calibrated both across peak-free control energies and via null-injected Poisson "
-        "spatial scans directly at each candidate energy (preserving per-cell continua and "
-        "confirmed-source leaks).",
-        f"4. **Windows.** FWHM(E) = {cfg.fwhm_rel_662:.4g}·662·√(E/662) keV (NaI, calibrated "
-        "from strong K-40 / Cs-137 / Co-60 peaks in the survey). Peak window "
+        "selection dilutes). For each nuclide, the quadratic-continuum-subtracted multiplet "
+        "peak amplitude and its Poisson variance are mapped at every point, cold-median "
+        "subtracted, and stripped (non-negatively via NNLS) of any globally confirmed nuclides "
+        "whose hot-minus-ring template leaks significantly into the target window (skipping "
+        "co-located photopeaks). Both map and variance are smoothed with a Gaussian of "
+        f"σ = {cfg.local_smoothing_m:g} m to form the net peak significance (SNR) map, and a "
+        "symmetric disk around the SNR maximum becomes that nuclide's local hot set; the same "
+        "globally confirmed leaking templates are stripped (non-negatively, with propagated "
+        "variance) from the local difference spectrum itself. Look-elsewhere bias is calibrated "
+        "both across peak-free control energies and via null-injected Poisson spatial scans "
+        "directly at each candidate energy (preserving per-cell continua and confirmed-source leaks).",
+        f"4. **Windows.** FWHM(E) = {cfg.fwhm_rel_662:.4g}·662·(E/662)^{cfg.fwhm_power:g} keV "
+        "(NaI, calibrated from strong natural and survey peaks). Peak window "
         f"= E ± {cfg.window_k:g}·FWHM; one-FWHM side windows on both sides; the continuum "
         "under the peak is the straight line through the side-window means. "
         "σ is Poisson-propagated from the hot and cold sums. "
