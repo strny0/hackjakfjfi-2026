@@ -400,7 +400,7 @@ class SiteStore:
                 "center": center, "rotation_deg": rot, "created": None, "state": "done"}
 
     def default_placement(self) -> str:
-        """The manifest site the built-in results are shown at (default_site, e.g. fjfi): what a link to the
+        """The manifest site the built-in results are shown at (default_site, e.g. ntk): what a link to the
         built-in site names as ?site=. The start page reads ?site= as a manifest site, so the built-in id would
         put the data at the NTK placement whatever the default is."""
         try:

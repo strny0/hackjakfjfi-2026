@@ -88,7 +88,7 @@ let builtinM = null; // the built-in results manifest (the wizard's NTK preset)
 let overviewOn = false; // the overview code below has run (map events can come during the start-up awaits)
 const urlSite = new URLSearchParams(location.search).get('site');
 let siteSel = urlSite || prefs.site || BUILTIN_ID;
-const curSite = () => { const l = filterSites(sites); return l.find((x) => x.id === siteSel) || l[0] || sites[0]; }; // the built-in site is not listed
+const curSite = () => { const l = filterSites(sites); return l.find((x) => x.id === siteSel) || l[0] || sites[0]; };
 const uploadedSite = (s) => sites.find((x) => !x.builtin && x.id === s?.site) || null;
 
 const siteCache = new Map(); // results URL -> Promise<analysis | null>

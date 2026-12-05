@@ -10,7 +10,6 @@ export const SITE_TITLES = { fjfi: 'FJFI statue site', ntk: 'NTK site' };
 const SITE_META = {
   fjfi: "Dataset hotspots around the statue near FJFI, the organizer's demo site.",
   ntk: 'Dataset hotspots on the forecourt of the National Technical Library, Dejvice.',
-  ntk_site: 'Dataset hotspots on the forecourt of the National Technical Library, Dejvice.', // the NTK placement listed as a site
 };
 /** English title of a site id, or null for sites without one (callers show the id). */
 export const siteTitle = (id) => SITE_TITLES[id] || null;

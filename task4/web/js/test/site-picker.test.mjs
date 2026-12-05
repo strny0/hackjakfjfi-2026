@@ -62,7 +62,7 @@ test('siteTitle / presetTitle / siteMeta: known sites by id, else the generic su
   assert.equal(presetTitle(manifest), 'NTK site');
   assert.equal(presetTitle({ sites: { placed: {} }, default_site: 'placed' }), 'Survey site');
   assert.match(siteMeta('fjfi'), /statue/);
-  assert.match(siteMeta('ntk_site'), /National Technical Library/);
+  assert.match(siteMeta('ntk'), /National Technical Library/);
   assert.match(siteMeta('placed'), /survey dataset/);
 });
 

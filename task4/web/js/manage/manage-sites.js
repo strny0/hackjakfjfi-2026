@@ -8,7 +8,7 @@ import { site3dHref, atParam } from '../sim/site3d-core.js';
 import { t } from '../i18n/i18n.js';
 
 export const BUILTIN_ID = 'ntk';
-export const BUILTIN_NAME = t('Built-in site (FJFI statue)'); // display only: the id stays ntk
+export const BUILTIN_NAME = t('NTK site'); // display only
 export const MAX_UPLOAD_BYTES = 300 * 1024 * 1024; // server limit (POST /api/sites)
 export const ADMIN_TOKEN_KEY = 'hotspots.siteAdminToken'; // sessionStorage only
 export const JOB_STATES = ['queued', 'running', 'done', 'failed'];
@@ -74,12 +74,11 @@ export function shapeSites(api, manifest, builtinUrl = '../results/') {
   return [builtin, ...placed, ...others];
 }
 
-/** Site list filter: 'mine' (this device's uploads), 'shared' (joined with a share key), else every site but the
- *  built-in one (not listed: its sessions and results stay, the named placements and uploads are the list). */
+/** Site list filter: 'mine' (this device's uploads), 'shared' (joined with a share key), else every site. */
 export function filterSites(sites, filter = 'all') {
   if (filter === 'mine') return sites.filter((x) => x.mine);
   if (filter === 'shared') return sites.filter((x) => x.shared);
-  return sites.filter((x) => !x.builtin || x.placement);
+  return sites;
 }
 
 /** The notice after an upload that evicted the oldest uploads (POST /api/sites `evicted`): names from the site list
