@@ -502,6 +502,12 @@ class SessionStore:
             s = self._load(sid)
             return json.loads(json.dumps(s)) if s else None
 
+    def site(self, sid: str) -> str | None:
+        """The session's site ("" when unset), None when there is no such session; no copy of the session."""
+        with self._lock:
+            s = self._load(sid)
+            return (s.get("site") or "") if s else None
+
     def post_status(self, sid: str, status: dict, events: list[dict]) -> dict | None:
         with self._lock:
             s = self._load(sid)
@@ -601,7 +607,9 @@ def session_url(origin: str, sid: str) -> str:
 
 
 def add_session_routes(app: FastAPI, sessions_dir: Path, check_token: Callable[[Request], None],
-                       is_admin: Callable[[Request], bool] = lambda r: False) -> SessionStore:
+                       is_admin: Callable[[Request], bool] = lambda r: False,
+                       site_results: Callable[[str], str | None] = lambda site: None) -> SessionStore:
+    """site_results(session site) -> the results URL of an uploaded site (None for a built-in placement)."""
     store = SessionStore(sessions_dir)
     streams: dict[str, int] = {}
     create_limit, list_limit = RateLimiter(*CREATE_RATE), RateLimiter(*LIST_RATE)
@@ -711,10 +719,14 @@ def add_session_routes(app: FastAPI, sessions_dir: Path, check_token: Callable[[
 
     @app.get("/api/sessions/{sid}/qr.svg")
     def sessions_qr(sid: str, request: Request, origin: str | None = None):
-        exists_or_404(sid)
+        site = store.site(sid)
+        if site is None:
+            raise HTTPException(404, "no such session")
         import qrcode
         import qrcode.image.svg
-        img = qrcode.make(session_url(_origin(request, origin), sid) + "&role=operator",
+        results = site_results(site)  # an uploaded site: the field app loads its results
+        img = qrcode.make(session_url(_origin(request, origin), sid) + "&role=operator"
+                          + (f"&results={results}" if results else ""),
                           image_factory=qrcode.image.svg.SvgPathImage, border=2)
         return Response(img.to_string(encoding="unicode"), media_type="image/svg+xml",
                         headers={"Cache-Control": "no-store"})

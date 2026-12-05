@@ -17,6 +17,7 @@ from .config import Config
 from .analytics import add_analytics_routes
 from .readings import add_readings_routes
 from .sessions import add_session_routes
+from .sites import add_site_routes
 
 TASK_DIR = Path(__file__).resolve().parent.parent
 _RUN_LOCK = threading.Lock()  # pyproj transformers are shared: one run at a time
@@ -87,7 +88,7 @@ def live_mode(dotenv_path: Path | None = None) -> str:
 def create_app(cfg: Config, results_dir: Path, web_dir: Path,
                dotenv_path: Path | None = None, realmap_dir: Path | None = None,
                logs_dir: Path | None = None, allow_run: bool = True,
-               sessions_dir: Path | None = None) -> FastAPI:
+               sessions_dir: Path | None = None, sites_dir: Path | None = None) -> FastAPI:
     # Native OpenTelemetry is unused here and breaks with some opentelemetry-api versions.
     app = FastAPI(title="hotspots",
                   telemetry={"tracing": False, "metrics": False, "logs": False})
@@ -241,13 +242,18 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
 
     # Dig sessions (sessions.py): next to the logs unless given.
     sessions_dir = Path(sessions_dir) if sessions_dir else logs_dir.parent / "sessions"
-    store = add_session_routes(app, sessions_dir, check_token, is_admin)
+    Path(results_dir).mkdir(parents=True, exist_ok=True)
+    # Site management (sites.py): uploaded files -> pipeline / import jobs -> /results/sites/<id>/ (a route,
+    # registered before the /results mount so it wins). Next to sessions/ unless given: outside the deployed app tree.
+    site_store = add_site_routes(app, cfg, Path(sites_dir) if sites_dir else sessions_dir.parent / "sites",
+                                 Path(results_dir), lambda: client_key("HOTSPOTS_ADMIN_TOKEN", dotenv_path))
+    # A session on an uploaded site: its QR link carries that site's results URL.
+    store = add_session_routes(app, sessions_dir, check_token, is_admin, site_store.results_url)
     # Reading files -> measurements to add to a session (readings.py): parses only, stores nothing.
     add_readings_routes(app, is_admin)
     # Anonymous usage events + admin overview (analytics.py), next to sessions/.
     add_analytics_routes(app, sessions_dir.parent / "analytics", check_token, store)
 
-    Path(results_dir).mkdir(parents=True, exist_ok=True)
     app.mount("/results", _NoStoreStatic(directory=str(results_dir)), name="results")
     # REALMAP splat scene (scene.json + .spz/.ply), gitignored; see docs/REALMAP.md.
     realmap_dir = Path(realmap_dir) if realmap_dir else TASK_DIR / "data" / "realmap"

@@ -1,9 +1,11 @@
 """Dose-rate readings from uploaded files (POST /api/readings/parse) and the readings exports of a session.
 
 Formats read: the hackathon survey CSV (X, Y = EPSG:3045 metres, H10 = Sv/h), a CSV with X/Y in EPSG:3045 and
-any dose column, a CSV with lat/lon and a dose column (the readings CSV this server exports is one), and a
-GeoJSON FeatureCollection of Points with a dose property. Parsing stores nothing; the web app adds the
-readings to a session as measurements.
+any dose column, a CSV with lat/lon and a dose column (the readings CSV this server exports is one), a
+GeoJSON FeatureCollection of Points with a dose property, KML / KMZ Placemark points (a dose in ExtendedData, or
+a value with its unit in the name or description, e.g. "0.35 uSv/h") and a GeoTIFF dose map (one reading per
+cell centre, thinned on a regular 2-D step to the limit; no CRS in the file = EPSG:3045). Parsing stores
+nothing; the web app adds the readings to a session as measurements.
 """
 from __future__ import annotations
 
@@ -161,6 +163,53 @@ def _parse_geojson(data: bytes, every: int, max_n: int) -> dict:
         [obj] if isinstance(obj, dict) and obj.get("type") == "Feature" else None)
     if not isinstance(feats, list):
         raise ValueError("JSON must be a GeoJSON FeatureCollection of Points")
+    return _parse_points("geojson", feats, every, max_n)
+
+
+def _parse_kml(data: bytes, fmt: str, every: int, max_n: int) -> dict:
+    from .site_import import kml_features, read_kmz
+    if fmt == "kmz":
+        data, z = read_kmz(data)
+        z.close()
+    feats, _ = kml_features(data)
+    feats = [f for f in feats if f["geometry"]["type"] == "Point"]
+    if not feats:
+        raise ValueError("no Placemark points in the KML")
+    return _parse_points(fmt, feats, every, max_n, text_dose=True)
+
+
+def _parse_geotiff(data: bytes, filename: str, every: int, max_n: int) -> dict:
+    import tempfile
+    from pathlib import Path
+    from .site_import import dose_factor, read_raster, to_wgs84_fn
+    notes: list[str] = []
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp) / "upload.tif"
+        p.write_bytes(data)
+        try:
+            arr, t, crs, meta = read_raster(p, "EPSG:3045", notes)
+        except Exception as e:
+            raise ValueError(f"not a readable GeoTIFF ({str(e)[:120]})")
+    factor, _ = dose_factor(meta, arr, filename)
+    valid = np.isfinite(arr) & (arr >= 0)
+    nvalid = int(valid.sum())
+    if not nvalid:
+        raise ValueError("the GeoTIFF has no valid cells")
+    step = max(1, math.ceil(math.sqrt(nvalid / max(1, max_n))))  # a regular 2-D thinning, not every n-th row
+    rows, cols = np.nonzero(valid[::step, ::step])
+    rows, cols = rows * step, cols * step
+    x = t.c + t.a * (cols + 0.5)
+    y = t.f + t.e * (rows + 0.5)
+    lon, lat = to_wgs84_fn(crs)(x, y)
+    out = _build("geotiff", lat, lon, arr[rows, cols] * factor, None, None, every, max_n)
+    out.update(total_rows=int(arr.size), cell_step=step, truncated=out["truncated"] or step > 1)
+    if notes:
+        out["notes"] = [n.split(": ", 1)[-1] for n in notes]
+    return out
+
+
+def _parse_points(fmt: str, feats: list, every: int, max_n: int, text_dose: bool = False) -> dict:
+    """GeoJSON-like Point features -> readings; text_dose: a dose with its unit in the name / description."""
     n = len(feats)
     lat, lon, dose = (np.full(n, np.nan) for _ in range(3))
     t_raw, note = np.full(n, None, dtype=object), np.full(n, None, dtype=object)
@@ -182,14 +231,20 @@ def _parse_geojson(data: bytes, every: int, max_n: int) -> dict:
             val = props[d[0]]
             if isinstance(val, (int, float)) and not isinstance(val, bool):
                 dose[i], any_dose = val * d[1], True
+        elif text_dose:
+            from .site_import import text_value
+            tv = text_value(props.get("name"), props.get("description"))
+            if tv and tv[1] == "dose":
+                dose[i], any_dose = tv[0], True
         tk, nk = _pick(keys, TIME_COLS), _pick(keys, NOTE_COLS)
         if tk is not None:
             t_raw[i] = props[tk]
         if nk is not None and isinstance(props[nk], str):
             note[i] = props[nk]
     if n and not any_dose:
-        raise ValueError(f"no dose property found (expected one of {DOSE_HELP})")
-    return _build("geojson", lat, lon, dose, _epoch_s(t_raw), note, every, max_n)
+        raise ValueError(f"no dose property found (expected one of {DOSE_HELP}"
+                         + (", or a value with its unit in the name / description, e.g. 0.35 uSv/h)" if text_dose else ")"))
+    return _build(fmt, lat, lon, dose, _epoch_s(t_raw), note, every, max_n)
 
 
 def parse_readings(data: bytes, filename: str = "", every: int = 1, max_n: int = MAX_READINGS) -> dict:
@@ -199,9 +254,15 @@ def parse_readings(data: bytes, filename: str = "", every: int = 1, max_n: int =
     head = data[:4096].lstrip(b"\xef\xbb\xbf \t\r\n")
     if not head:
         raise ValueError("the file is empty")
-    if head.startswith(b"PK\x03\x04"):
-        raise ValueError("zip / Excel files are not supported: export the sheet as CSV")
     name = (filename or "").lower()
+    if data[:4] in (b"II*\x00", b"MM\x00*", b"II+\x00", b"MM\x00+") or name.endswith((".tif", ".tiff")):
+        return _parse_geotiff(data, filename or "", every, max_n)
+    if head.startswith(b"PK\x03\x04"):
+        if name.endswith(".kmz") or b".kml" in data[-65536:].lower():  # the zip directory lists the members
+            return _parse_kml(data, "kmz", every, max_n)
+        raise ValueError("zip / Excel files are not supported: export the sheet as CSV")
+    if name.endswith(".kml") or head.startswith((b"<?xml", b"<kml")):
+        return _parse_kml(data, "kml", every, max_n)
     if name.endswith((".json", ".geojson")) or head[:1] in (b"{", b"["):
         return _parse_geojson(data, every, max_n)
     return _parse_csv(data, every, max_n)

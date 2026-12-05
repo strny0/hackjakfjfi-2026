@@ -39,7 +39,7 @@ fi
 $UV --version"
 
 echo "== ship $(git rev-parse --short "$REF") into app.new"
-rssh "rm -rf $R/app.new && mkdir -p $R/app.new $R/logs $R/sessions $R/analytics"
+rssh "rm -rf $R/app.new && mkdir -p $R/app.new $R/logs $R/sessions $R/analytics $R/sites"
 # realmap data (CC BY-NC) is gitignored; the realmap tooling dir is excluded too. No .env is tracked.
 git archive "$REF" assignments/4 task4 -- ':!task4/realmap' ':!task4/docs/img' \
   | rssh "tar -x -C $R/app.new"
@@ -49,7 +49,7 @@ COMMIT=$(git rev-parse --short "$REF"); BUILT=$(git log -1 --format=%cI "$REF")
 rssh "sed -i 's/<meta name=\"hotspots-build\" content=\"dev\"><meta name=\"hotspots-build-date\" content=\"\">/<meta name=\"hotspots-build\" content=\"$COMMIT\"><meta name=\"hotspots-build-date\" content=\"$BUILT\">/' $R/app.new/task4/web/index.html
 grep -q 'content=\"$COMMIT\"' $R/app.new/task4/web/index.html"
 printf '{"commit": "%s", "date": "%s"}\n' "$COMMIT" "$BUILT" | rssh "cat > $R/app.new/task4/web/version.json"
-rssh "chown -R hotspots:hotspots $R/app.new $R/logs $R/sessions $R/analytics"
+rssh "chown -R hotspots:hotspots $R/app.new $R/logs $R/sessions $R/analytics $R/sites"
 
 echo "== dependencies (fresh venv in app.new)"
 # pyproject has no dependency list; requirements.txt is the source of truth. Relocatable, because
@@ -58,7 +58,9 @@ as_hotspots "$UV venv -q --relocatable --python 3.12 .venv
   $UV pip install --python .venv/bin/python -q -r requirements.txt"
 
 echo "== results"
-if rssh "grep -qx $HASH $R/app/task4/results/.inputs-hash 2>/dev/null"; then
+# The pipeline always reruns (about 15 s), so the served results match the shipped code and data.
+# DEPLOY_RERUN=0 copies the running app's results instead when the inputs are unchanged.
+if [ "${DEPLOY_RERUN:-1}" = 0 ] && rssh "grep -qx $HASH $R/app/task4/results/.inputs-hash 2>/dev/null"; then
   echo "inputs unchanged, copying results from the running app"
   rssh "cp -a $R/app/task4/results $R/app.new/task4/results"
 else
@@ -66,14 +68,39 @@ else
   as_hotspots ".venv/bin/python -m hotspots run --config config.yaml && echo $HASH > results/.inputs-hash"
   echo "pipeline took $(( $(date +%s) - START ))s"
 fi
+# Uploaded sites built by older pipeline / import code: queue the finished ones again. The server runs
+# queued sites on start (one at a time); a site shows "Processing" until its rerun is done.
+if ! rssh "grep -qx $HASH $R/sites/.inputs-hash 2>/dev/null"; then
+  rssh "runuser -u hotspots -- python3 - $R/sites $HASH" <<'PY'
+import json, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+n = 0
+for f in sorted(root.glob("*/site.json")):
+    m = json.loads(f.read_text(encoding="utf-8"))
+    if m.get("state") == "done":
+        m.update(state="queued", started=None, finished=None, error=None)
+        f.write_text(json.dumps(m, indent=2), encoding="utf-8")
+        n += 1
+(root / ".inputs-hash").write_text(sys.argv[2] + "
+", encoding="utf-8")
+print(f"uploaded sites queued for a rerun: {n}")
+PY
+fi
 
 echo "== token"
 rssh "if [ ! -f /etc/hotspots.env ]; then
   umask 077; echo HOTSPOTS_LOG_TOKEN=\$(openssl rand -hex 24) > /etc/hotspots.env; fi
+# Site management (POST/DELETE /api/sites) is off without HOTSPOTS_ADMIN_TOKEN; never printed.
+grep -q '^HOTSPOTS_ADMIN_TOKEN=' /etc/hotspots.env || (umask 077; echo HOTSPOTS_ADMIN_TOKEN=\$(openssl rand -hex 24) >> /etc/hotspots.env)
 chmod 600 /etc/hotspots.env; chown root:root /etc/hotspots.env"
 if ! grep -q '^HOTSPOTS_LOG_TOKEN=' .env 2>/dev/null; then
   rssh "grep '^HOTSPOTS_LOG_TOKEN=' /etc/hotspots.env" >> .env
   echo "HOTSPOTS_LOG_TOKEN written to local .env"
+fi
+if ! grep -q '^HOTSPOTS_ADMIN_TOKEN=' .env 2>/dev/null; then
+  rssh "grep '^HOTSPOTS_ADMIN_TOKEN=' /etc/hotspots.env" >> .env
+  echo "HOTSPOTS_ADMIN_TOKEN written to local .env"
 fi
 
 echo "== caddy config"

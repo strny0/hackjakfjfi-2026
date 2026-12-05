@@ -188,6 +188,58 @@ allow cross-origin requests (or be the same origin as the viewer). The default i
 
 Automation parameters: `?mode=sim|ar|basic`, `?site=<id>`, `?view=tabletop`, `?nosw` (skip the service worker).
 
+### 4. Uploaded sites (site management)
+
+A server can turn uploaded files into a new site and serve it. The **Site management** page
+(`/web/manage.html`) uses this API; the token is set on the server:
+
+```sh
+HOTSPOTS_ADMIN_TOKEN=<secret> python -m hotspots serve --config config.yaml --sites sites
+```
+
+Two kinds of site (field `kind`, `dataset` or `results`; without it the server picks from the files):
+
+- **dataset**: measurements, processed into the results layout. A zip (like `Dataset.zip`), a survey CSV alone, a
+  GeoTIFF dose map alone, or a GeoTIFF plus a CSV. A CSV needs `X`, `Y`, `H10` (Sv/h); with the 1024 `ch_*`
+  spectrum channels the full pipeline runs (L1 to L3), without them only the dose layers are built (L1, hotspots
+  from dose peaks). A GeoTIFF alone gives the same dose layers. The CRS comes from the GeoTIFF; for a CSV alone,
+  from the field `crs` (`EPSG:NNNN` or a number, a projected CRS in metres), default EPSG:3045. Any other CRS is
+  reprojected to WGS 84 for the viewer.
+- **results**: someone else's processed maps, converted without running the pipeline. GeoJSON (any CRS: an old
+  `crs` member, or the field `crs`, otherwise EPSG:3045 when the numbers are not lon/lat), KML or KMZ (WGS 84;
+  KMZ ground overlays become image layers) and GeoTIFF. Lines and polygons with a level (`level_uSv_h`, `level`,
+  `value`, ... or a value with its unit in the name, e.g. `0.5 uSv/h`) become isolines, ones named after a nuclide
+  become that nuclide's contours, points become hotspots (`nuclide` from the properties, name or description). A
+  GeoTIFF named after a nuclide is a nuclide map; one dose raster (units from its tags or the file name, else Sv/h
+  if the values are tiny) gives the dose map, isolines and peaks. Detection is best effort: the response says what
+  each file was read as.
+
+- `GET /api/sites` lists the sites: the built-in `ntk` site first (`results_url` `/results/`), then the uploaded
+  ones (`id`, `name`, `kind`, `files`, `results_url`, `center`, `rotation_deg`, `created`, `state`).
+- `POST /api/sites` (header `X-Hotspots-Admin: <secret>`, multipart): `files[]` (one zip or the separate files);
+  fields `name`, `kind`, `crs`, optional `lat` + `lon` (where to place the data-area centre; without them the
+  data's own coordinates are used), `rotation_deg`, `nuclides` (comma list, a subset of the config's nuclides;
+  pipeline runs only). Answers 202 `{id, kind, mode, crs, files, plan, job, site}`: `mode` is `pipeline` or
+  `convert`, `files` lists `{name, format, roles, recognised, crs?}` per file, `plan` is `{kind, mode, crs, files}`
+  again in one object. `kind=auto` and a blank `crs` mean "detect". Files it cannot use answer 400 with the reason.
+- `GET /api/sites/<id>/job`: `state` (`queued`, `running`, `done`, `failed`), `log_tail`, `started`, `finished`,
+  `error`, `plan`.
+- `DELETE /api/sites/<id>` (admin header) removes a site; the built-in one cannot be removed.
+- A finished site is at `/results/sites/<id>/` (same layout as `/results/`; `manifest.json` has an `import` block
+  with the notes); open it in AR with `/web/?results=/results/sites/<id>/`. A dig session on an uploaded site
+  (session `site` = the site id) gets that `&results=` in its operator QR code (`/api/sessions/<id>/qr.svg`).
+- Limits: one job at a time (others queue), upload up to 300 MB, job timeout 15 min, at most 20 sites. Accepted
+  files: `.tif`, `.tiff`, `.csv`, `.txt`, `.geojson`, `.json`, `.kml`, `.kmz` (also inside a zip; no paths outside
+  the zip).
+- Without `HOTSPOTS_ADMIN_TOKEN`, creating and deleting answer 403 (listing still works); a wrong token gets 401.
+- Data lives in `--sites DIR` (default: `sites/` next to the `--sessions` folder): per site `input/`, `site.json`,
+  the generated `config.yaml`, `job.log` and `results/`. The provided dataset takes about 15 s, a GeoTIFF alone
+  a few seconds.
+
+Readings import in a session (`POST /api/readings/parse`) reads the survey CSV, a lat/lon CSV, GeoJSON points,
+KML / KMZ placemarks (a dose in ExtendedData, or a value with its unit in the name or description) and a GeoTIFF
+dose map (one reading per cell centre, thinned on a regular grid to the limit; `cell_step` in the answer).
+
 ## AR on site
 
 Open the viewer on the phone, choose **AR (phone)**, pick the **Site** (see below) and press **Start AR**.
@@ -381,7 +433,8 @@ task4/
   config.yaml, config.ntk.yaml, config.dejvice.yaml   dataset-specific settings (input, levels, nuclides, sites)
   requirements.txt, pyproject.toml
   hotspots/                      pipeline and server: io, l0_overview, l1_isolines, l2_nuclides, l3_unmix,
-                                 hotspot_detect, export_app, synth (synthetic datasets), server, certs, __main__ (CLI)
+                                 hotspot_detect, export_app, synth (synthetic datasets), server, sites (uploaded
+                                 sites), certs, __main__ (CLI)
   web/                           the viewer: index.html, css/, js/ (simulator, ar-webxr, ar-basic, calib, overlay, ...), sw.js
   results/                       outputs for the provided dataset (see Outputs)
   tests/                         pytest suite

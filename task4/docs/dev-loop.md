@@ -72,6 +72,25 @@ Max body 25 MB.
 Set `HOTSPOTS_LOG_TOKEN=<secret>` before starting the server to require the header
 `X-Log-Token: <secret>` on both `/api/logs` routes (401 otherwise).
 
+## Uploaded sites
+
+`/api/sites` (`hotspots/sites.py`, API in the README under "Uploaded sites") builds a site from uploaded files,
+one job at a time, with `.venv` python in a subprocess: the pipeline for a dataset with spectra, otherwise
+`hotspots/site_import.py` (dose-only datasets, results sites, and the reprojection of pipeline output when the
+data is not in EPSG:3045). Creating and deleting need `HOTSPOTS_ADMIN_TOKEN=<secret>` on the server (403 when
+unset) and the header `X-Hotspots-Admin: <secret>`. `--no-run` does not affect it. Data goes to `--sites DIR`
+(default `sites/` next to the sessions dir; `task4/sites/` locally, gitignored); a job's output is in
+`<id>/job.log`. A site that was running when the server stopped is marked failed on the next start; queued ones
+run again.
+
+    curl -k -H "X-Hotspots-Admin: $A" -F "files[]=@../assignments/4/Dataset.zip" -F name=Test          https://localhost:8443/api/sites
+    curl -k -H "X-Hotspots-Admin: $A" -F "files[]=@iso.kmz" -F "files[]=@Cs-137.tif" -F kind=results          -F name=Theirs https://localhost:8443/api/sites
+
+The import step alone, on a site folder (`input/`, `site.json`, `config.yaml`):
+`.venv/Scripts/python -m hotspots.site_import sites/<id>`.
+
+Open the result with `/web/?results=/results/sites/<id>/`.
+
 ## Hosting
 
 Live at https://kam-bagr.jastr.dev/ (Hetzner VM, Caddy for HTTPS, systemd unit `hotspots`).
@@ -80,14 +99,17 @@ Files are in `task4/deploy/`.
     bash task4/deploy/deploy.sh          # from Git Bash, repo root or anywhere inside
 
 It ships the committed HEAD (set `DEPLOY_REF=<commit>` to ship another) into `/srv/hotspots/app.new`
-with its own `.venv`, reruns the pipeline there only when the dataset, config, pipeline code or
-requirements changed (otherwise copies `results/`), validates and installs the Caddyfile and unit, then
+with its own `.venv`, reruns the pipeline there (`DEPLOY_RERUN=0` copies the running `results/` instead
+when the dataset, config, pipeline code and requirements are unchanged; when they changed, finished uploaded
+sites are queued to be rebuilt), validates and installs the Caddyfile and unit, then
 swaps `app` -> `app.old`, `app.new` -> `app`, restarts and smoke-tests the URLs. `app.old` is the
 rollback (the script prints the command on failure). Realmap data, `.env` and logs are never uploaded.
 
 - The server runs `serve --http --no-run --host 127.0.0.1 --port 8000`; Caddy proxies it.
   `/` redirects to `/web/`.
 - Dependencies come from `requirements.txt` (`.venv` on the VM).
+- Uploaded sites live in `/srv/hotspots/sites` (survive deploys). `HOTSPOTS_ADMIN_TOKEN` in
+  `/etc/hotspots.env` enables creating and deleting them (`/web/manage.html`).
 - Session logs live in `/srv/hotspots/logs` (survive deploys). The token is in `/etc/hotspots.env`
   on the VM and in the repo-root `.env` locally (`HOTSPOTS_LOG_TOKEN`); send it as `X-Log-Token`.
   List: `curl -H "X-Log-Token: $T" https://kam-bagr.jastr.dev/api/logs`.

@@ -235,3 +235,5 @@ task4/logs/
 task4/sessions/
 # Anonymous usage events (task4/hotspots/analytics.py)
 task4/analytics/
+# Uploaded sites and their pipeline runs (task4/hotspots/sites.py)
+task4/sites/

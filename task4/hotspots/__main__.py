@@ -27,6 +27,8 @@ def build_parser() -> argparse.ArgumentParser:
                             help="session logs directory (default: task4/logs)")
             sp.add_argument("--sessions", default=None,
                             help="dig sessions directory (default: 'sessions' next to the logs)")
+            sp.add_argument("--sites", default=None,
+                            help="uploaded sites directory (default: 'sites' next to the sessions)")
             sp.add_argument("--no-run", action="store_true",
                             help="disable POST /api/run (public deployment)")
             sp.add_argument("--public-host", action="append", default=[],
@@ -123,7 +125,8 @@ def _serve(args) -> None:
     results = Path(args.results) if args.results else cfg.out_dir
     app = create_app(cfg, results, TASK_DIR / "web", allow_run=not args.no_run,
                      logs_dir=Path(args.logs) if args.logs else None,
-                     sessions_dir=Path(args.sessions) if args.sessions else None)
+                     sessions_dir=Path(args.sessions) if args.sessions else None,
+                     sites_dir=Path(args.sites) if args.sites else None)
     # LAN addresses and the QR code only make sense when listening on all interfaces.
     lan = args.host == "0.0.0.0"
     if lan:
