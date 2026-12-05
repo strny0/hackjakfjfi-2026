@@ -172,5 +172,5 @@ browser language.
 - The candidate list and detector physics (NaI 2"x2", 3 keV channels, 180 s) are assumed to match the brief.
 - The per-nuclide maps are in cps, not Bq, because there is no efficiency calibration.
 - Phone GPS is off by 3 to 5 m and the compass by about 10°. The overlay needs landmarks or the skyline for
-  sub-metre placement. RTK GNSS is not implemented (design notes in `task4/docs/ideas/`).
+  sub-metre placement. RTK GNSS is not implemented.
 - The viewer needs internet access for the CDN libraries and the map tiles.

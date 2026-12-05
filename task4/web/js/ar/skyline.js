@@ -5,7 +5,6 @@
 // The host passes an adapter (see createSkyline); the line theta is the frame yaw of ENU north: a model azimuth a
 // is drawn at frame yaw a + theta. Background auto (WebXR / sim): while nothing else is open, camera frames are
 // collected as the user looks around and a confirmed match is applied without any action (see bgFrame).
-// Design: docs/plans/2026-12-05-skyline-calibration.md, docs/plans/2026-12-05-skyline-auto-and-perf.md.
 import * as THREE from 'three';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';

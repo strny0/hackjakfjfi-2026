@@ -5,7 +5,6 @@
 // startSensors(handlers)}:
 //   createWebXrProvider(session)  immersive-ar session (local-floor, hit-test, dom-overlay)
 //   createSimProvider(...)        ?xrsim=1: walker + simulated XR tracking, GPS and compass (desktop)
-// (an iOS native-shell provider is sketched in docs/plans/2026-12-05-webxr-calibration.md).
 // Frames passed to onFrame: {t (ms, frame time on the performance.now clock), pose: {p, q, emulated} | null, hit: {p, q} | null,
 // reset?: true when the XR reference space was reset}.
 import * as THREE from 'three';

@@ -460,8 +460,8 @@ the orbiting overview shown at the top. The recording is [`results/tabletop.mp4`
 
 WebXR (ARCore) tracking fused with GPS and compass: the compass gives a first heading, walking refines it, marked landmarks give the
 final fit with an error estimate. The dose map is drawn on the ground (`web/js/ar/overlay.js`), with contours, per-nuclide
-layers and dig pits at the hotspots. Method and planned field-test protocol: `docs/specs/2026-12-04-hotspots-ar-design.md`,
-and `docs/field-test.md` (field measurements pending; AR errors are assumed, see REPORT uncertainty budget). Video: `demo/README.md`.
+layers and dig pits at the hotspots. Field-test protocol:
+`docs/field-test.md` (field measurements pending; AR errors are assumed, see REPORT uncertainty budget). Video: `demo/README.md`.
 
 ## Redeploy on your own server
 

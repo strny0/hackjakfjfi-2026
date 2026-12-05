@@ -2,7 +2,7 @@
 
 Saturday 2026-12-05, daylight (sunset ~16:00), pedestrian area in front of NTK, Prague.
 Goal: a measured anchoring error (metres, with a method) and a non-expert result. Both go into
-`docs/report/task4.typ` and the Level 5 video. A properly tested negative result counts.
+the Level 5 video. A properly tested negative result counts.
 
 Plan the day backwards from sunset: calibration and error runs first, non-expert test and filming
 by 15:00, nothing left that needs good light after 15:30.

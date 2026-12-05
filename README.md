@@ -206,7 +206,7 @@ task4/
   results/                    pipeline output for the provided dataset (the graded files, REPORT.md, tabletop.mp4)
   tests/                      pytest suite
   demo/                       link to the Level 5 on-site video
-  docs/                       dev loop, field test, hand-over, depth estimation, design specs and plans
+  docs/                       dev loop, field test, hand-over, depth estimation, splat view
   deploy/                     deploy.sh, systemd unit, Caddyfile
   tools/                      tabletop recorder, AR log replay
   splats/                     splat scene scripts: export, 3D Tiles, publish (no data)
