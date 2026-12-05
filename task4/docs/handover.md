@@ -80,7 +80,7 @@ Without `?session=` the AR app behaves exactly as before.
 | `GET /api/sessions/{id}` | Returns the session, its devices and the last 500 events. |
 | `POST /api/sessions/{id}/status` | The phone heartbeat. Body: `{device, site, calib, position, data_pos, heading, data_heading, current, hotspots: {id: state}, readings, events}`. Returns `{rev, accepted}`. |
 | `GET /api/sessions/{id}/events` | SSE: a `session` event carrying the full JSON on every change, plus a ping every 15 s. The stream closes after 5 min and EventSource reconnects. |
-| `GET /api/sessions/{id}/qr.svg` | Returns the QR code for `<origin>/web/?session=<id>`. Override the address with `?origin=https://host:port`: this server's own host or a private/LAN IP only. |
+| `GET /api/sessions/{id}/qr.svg` | Returns the QR code for `<origin>/web/?session=<id>&role=operator` (plus `&results=/results/sites/<site>/` when the session is on an uploaded site). Override the address with `?origin=https://host:port`: this server's own host or a private/LAN IP only. |
 
 Hotspot states are `pending`, `arrived`, `digging`, `done` and `skipped`.
 
