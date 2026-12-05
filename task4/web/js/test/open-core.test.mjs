@@ -33,11 +33,12 @@ test('manageHref selects the site on the sites page; joinOutcome: edit on 200 ok
   assert.match(joinOutcome(403, null).reason, /not valid any more/);
 });
 
-test('arHref keeps the link query (old QR link); cancel is the bare start page', () => {
-  assert.equal(arHref('?results=%2Fr%2F&site=a&key=k0123456789'), './?results=%2Fr%2F&site=a&key=k0123456789');
-  assert.equal(arHref('?results=%2Fresults%2Fsites%2Fa%2F&site=a'), './?results=%2Fresults%2Fsites%2Fa%2F&site=a');
-  assert.equal(arHref(`?session=${SID}&role=operator`), `./?session=${SID}&role=operator`);
-  assert.equal(arHref(''), './');
+test('arHref: the link query (old QR link) with mode=ar, AR starts on the site; cancel is the bare start page', () => {
+  assert.equal(arHref('?results=%2Fr%2F&site=a&key=k0123456789'), './?results=%2Fr%2F&site=a&key=k0123456789&mode=ar');
+  assert.equal(arHref('?results=%2Fresults%2Fsites%2Fa%2F&site=a'), './?results=%2Fresults%2Fsites%2Fa%2F&site=a&mode=ar');
+  assert.equal(arHref(`?session=${SID}&role=operator`), `./?session=${SID}&role=operator&mode=ar`);
+  assert.equal(arHref('?site=fjfi&mode=sim'), './?site=fjfi&mode=ar');
+  assert.equal(arHref(''), './?mode=ar');
   assert.equal(cancelHref(), './');
 });
 
@@ -90,6 +91,9 @@ test('previewOf: built-in site, uploaded site, session', () => {
   assert.equal(u.name, 'Garage');
   assert.equal(u.date.toISOString(), '2026-12-01T08:00:00.000Z');
   assert.equal(previewOf({ manifest: UP, siteId: 'placed', resultsHref: '/results/sites/a/' }).name, 'placed');
+  const placements = { ...M, sites: { ...M.sites, ntk_site: { name: 'NTK site' }, mentor: { name: 'Mentor site' } } };
+  assert.equal(previewOf({ manifest: placements, siteId: 'mentor' }).name, 'Mentor site', 'a named placement: its name');
+  assert.equal(previewOf({ manifest: placements, siteId: 'original' }).name, 'hackathon', 'no name: the results\' name');
   const s = previewOf({ manifest: M, siteId: 'ntk', hotspotsTotal: 12, session: { title: 'Crew A', hotspots: [3, 1, '1', 2], created: 1764930000 } });
   assert.equal(s.name, 'Crew A');
   assert.equal(s.sub, 'NTK site');

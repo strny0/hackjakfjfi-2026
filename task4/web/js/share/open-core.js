@@ -1,7 +1,7 @@
 // The share QR code's landing page (open.html, js/share/open.js) without the DOM (node tests): what the link carries and
 // where each choice goes. The QR codes (hotspots/sites.py, sessions.py chooser_url) carry the start page's link with
 // open.html in place of the folder, so the query is the start page's own: ?site=, ?results=, ?session=&role=.
-//   Open AR on site  the start page with that query (what the QR code opened before the chooser)
+//   Open AR on site  the start page with that query and ?mode=ar: AR starts on the shared site (WebXR: one tap)
 //   Tabletop         the best table / floor view this device and site allow (tabletopPlan)
 //   Site management  manage.html with the site selected, once the link's share key (?key=) added this device to
 //                    the site's editors (POST /api/sites/<id>/join, joinOutcome); no key or a rejected one: view only
@@ -9,7 +9,7 @@
 import { t } from '../i18n/i18n.js';
 import { appClipHref } from '../ar/ios-xr.js';
 import { sessionIdFromSearch } from './session.js';
-import { presetSite, siteTitle, uploadedSiteId } from '../site-picker.js';
+import { presetSite, siteName, uploadedSiteId } from '../site-picker.js';
 
 /** The chooser's URL for a start page link (same query): /web/?q or /web/index.html?q -> /web/open.html?q. */
 export function chooserUrl(startHref, base = globalThis.location?.href) {
@@ -43,9 +43,12 @@ export function joinOutcome(status, body) {
 
 const qs = (q) => { const s = q.toString(); return s ? `./?${s}` : './'; };
 
-/** "Open AR on site": the start page with the link's query, i.e. the link the QR code carried before. */
+/** "Open AR on site": the start page with the link's query (the link the QR code carried before) and ?mode=ar, so
+ *  AR starts on the shared site or session (camera AR at once, WebXR after the tap on Start AR it needs). */
 export function arHref(search) {
-  return qs(new URLSearchParams(search || ''));
+  const q = new URLSearchParams(search || '');
+  q.set('mode', 'ar');
+  return qs(q);
 }
 
 /** Cancel: the start page with nothing picked or launched. */
@@ -105,11 +108,11 @@ export function stampDate(v) {
  */
 export function previewOf({ manifest, siteId, hotspotsTotal = null, apiSite = null, session = null, resultsHref = null }) {
   const uploaded = uploadedSiteId(resultsHref);
-  const siteName = apiSite?.name || (!uploaded && siteTitle(siteId) ? t(siteTitle(siteId)) : manifest?.name || siteId || '');
+  const name = apiSite?.name || (!uploaded && siteName(manifest, siteId)) || manifest?.name || siteId || '';
   const dig = Array.isArray(session?.hotspots) ? new Set(session.hotspots.map(String)).size : 0;
   return {
-    name: session?.title || siteName,
-    sub: session ? siteName : '',
+    name: session?.title || name,
+    sub: session ? name : '',
     hotspots: dig || hotspotsTotal,
     date: stampDate(session?.created ?? apiSite?.created ?? manifest?.generated),
   };
