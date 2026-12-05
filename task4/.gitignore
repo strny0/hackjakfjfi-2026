@@ -2,6 +2,7 @@ data/
 .env
 .certs/
 results_*/
+.variant-runs/
 .venv/
 __pycache__/
 .pytest_cache/
