@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildPins, compassNeedsCheck, deviceTag, fmtAccuracy, loadSaved, logLabel, nearestPins, nextRunName, persistSaved, storageKey,
+  buildPins, compassNeedsCheck, deviceTag, fmtAccuracy, guidedStep, loadSaved, logLabel, nearestPins, nextRunName, persistSaved, storageKey,
 } from '../calib-ui.js';
 import { Calibrator } from '../calib.js';
 
@@ -80,4 +80,15 @@ test('logLabel: mode-site-run-device, run name sanitised', () => {
   assert.equal(logLabel({ mode: 'webxr', siteId: 'ntk', runName: 'R3', ua: android }), 'webxr-ntk-R3-android');
   assert.equal(logLabel({ mode: 'xrsim', siteId: 'ntk', runName: ' a b/c ', ua: '' }), 'xrsim-ntk-a_b_c-desktop');
   assert.equal(logLabel({ mode: 'webxr', siteId: 'ntk', runName: '', ua: '' }), 'webxr-ntk-run-desktop');
+});
+
+test('guidedStep: the first unmarked step, -1 when none or all done', () => {
+  const steps = [{ id: 'cp0' }, { id: 'cp1' }];
+  const has = (...ids) => (id) => ids.includes(id);
+  assert.equal(guidedStep(null, has()), -1);
+  assert.equal(guidedStep([], has()), -1);
+  assert.equal(guidedStep(steps, has()), 0);
+  assert.equal(guidedStep(steps, has('cp0')), 1);
+  assert.equal(guidedStep(steps, has('cp1')), 0); // undo of mark 1 only: redo it first
+  assert.equal(guidedStep(steps, has('cp0', 'cp1')), -1);
 });

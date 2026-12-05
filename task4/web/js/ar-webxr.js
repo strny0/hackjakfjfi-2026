@@ -21,7 +21,8 @@ import { quatHeadingDeg } from './fusion.js';
 import { startSensors } from './sensors.js';
 import { Calibrator, R2D, applyT, enuToXrMatrix, estimateSigmaAt, invApplyT, residuals, wrap180, wrap360, xrToUv } from './calib.js';
 import { FRAME_RULE, STORE_KEY, deviceTier, frameReasons, nextStored, probeRenderer, readStored } from './device-tier.js';
-import { Recorder, startLiveLink } from './recorder.js';
+import { Recorder } from './recorder.js';
+import { createLiveLinkUi } from './live-link-ui.js';
 import { DRAG_DEG_PER_PX, WALK_KEYS, stepWalk } from './walker.js';
 import { createTouchControls, wantTouchControls } from './touchpad.js';
 import {
@@ -34,6 +35,7 @@ import { attachSession } from './session-ui.js';
 import { createSkyline } from './skyline.js';
 import { createFramePerf } from './perf.js';
 import { createSandbox } from './sandbox.js';
+import { roomSteps } from './room.js';
 
 // Frame-time profile of the AR loop (sections: xr, pose, overlay, hud, slow, skyline, render, skylineXr); a summary
 // goes to the recorder every 15 s as a 'perf' event.
@@ -273,7 +275,7 @@ export async function startXrAr(app, results, siteId, opts) {
 
   // View layers (xr-hud.js popover) -> overlay.js setLayer (works with and without the HD dose grid; it only
   // returns false for an unknown name). The minimap follows the matching manifest layers.
-  const LAYER_IDS = { dose: ['dose'], contours: ['isolines'], pits: ['hotspots'], labels: [], pegs: [], route: [], buffer: [] };
+  const LAYER_IDS = { dose: ['dose'], contours: ['isolines'], pits: ['hotspots'], labels: [], pegs: [], route: [], buffer: ['offlimits-buffer'] };
   let routeOn = false;
   const routeTrk = routeTracker();
   const applyLayer = (name, on) => {
@@ -463,7 +465,8 @@ export async function startXrAr(app, results, siteId, opts) {
     toEn: toEnArr,
     userEn: () => (pose ? [pose.e, pose.n] : null),
     runName,
-    idleText: room ? 'Mark A and B' : undefined,
+    idleText: room ? 'Mark 2 spots' : undefined,
+    steps: room ? roomSteps(calibPoints, site.room_ab_m) : undefined, // indoor test: spot 1, then spot 2, no map
     noMark: !!results.noData,
     onLandmark({ id, xrPoint, en, sigma, label }) {
       // Diagnostics: where the drawn overlay put this ground point before the mark (preErrM = how far off it
@@ -582,49 +585,8 @@ export async function startXrAr(app, results, siteId, opts) {
   });
   ui.addSection(section('Stability', holdStatus, el('div', { className: 'btn-row' }, holdBtn)));
   renderHold();
-  // Live link (recorder.js startLiveLink): stream this run's log to the server so a developer can follow it.
-  // Server setting HOTSPOTS_LIVE (GET /api/config liveLink): auto (default) starts it for every run, optin waits
-  // for the button, off hides it. ?live=1 / ?live=0 override on this phone. No token needed to append.
-  let live = null;
-  const liveStatus = el('div', { className: 'skyline-status' });
-  const liveBtn = el('button', { type: 'button', className: 'chip-btn' });
-  const flagBtn = el('button', { type: 'button', className: 'chip-btn', hidden: true }, 'Flag this moment');
-  let liveText = '';
-  const renderLive = () => {
-    liveBtn.textContent = live ? 'Stop live link' : 'Start live link';
-    liveBtn.classList.toggle('chip-primary', !!live);
-    flagBtn.hidden = !live;
-    liveStatus.textContent = live ? `Live: ${live.name} · ${liveText || 'connecting…'}` : 'Live link: stream this run to the developer while you test.';
-  };
-  const startLive = () => {
-    const name = `${runName}-${Math.random().toString(36).slice(2, 6)}`.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+/, '').slice(0, 60);
-    live = startLiveLink(rec, { name, onState: (st) => { liveText = st.ok ? `${st.sent} events sent` : `retrying (${st.error})`; renderLive(); } });
-    rec.push({ k: 'event', name: 'live-start', stream: name });
-    live.flush();
-    renderLive();
-  };
-  liveBtn.addEventListener('click', () => {
-    haptic(8);
-    if (live) { live.stop(); live = null; liveText = ''; } else startLive();
-    renderLive();
-  });
-  flagBtn.addEventListener('click', () => {
-    haptic(20);
-    rec.push({ k: 'flag', wall: Date.now() });
-    live?.flush();
-    ui.toast('Flagged: tell the developer what you saw');
-  });
-  const liveSection = section('Live link', liveStatus, el('div', { className: 'btn-row' }, liveBtn, flagBtn));
-  ui.addSection(liveSection);
-  renderLive();
-  const liveParam = params.get('live');
-  if (liveParam === '1') startLive();
-  else if (liveParam !== '0') {
-    fetch('/api/config').then((r) => (r.ok ? r.json() : null)).catch(() => null).then((c) => {
-      if (c?.liveLink === 'off') { liveSection.hidden = true; return; }
-      if (c?.liveLink === 'auto' && !live && !ended) startLive();
-    }).catch(() => { /* no server config: stays opt-in */ });
-  }
+  // Live link (live-link-ui.js): stream this run's log to the server; HOTSPOTS_LIVE / ?live= decide auto / opt-in / off.
+  const liveUi = createLiveLinkUi({ rec, runName: () => runName, params, addSection: (node) => ui.addSection(node), toast: ui.toast, isEnded: () => ended });
   if (opts.digSession) {
     sess = attachSession({
       session: opts.digSession, manifest: m, siteId, hotspots, search: opts.search,
@@ -690,7 +652,33 @@ export async function startXrAr(app, results, siteId, opts) {
   // Disposed when AR ends (minimap.js: its own render loop would keep ticking and could rebuild a context).
   const miniAbort = typeof AbortController === 'function' ? new AbortController() : null;
   const disposeMini = () => { try { miniAbort?.abort(); mini?.dispose?.(); } catch { /* best effort */ } };
-  if (globalThis.Cesium) {
+  // Room test: a plain map (no data, no site points: they are at the NTK grid, not here) at the phone's real
+  // GPS position. Geolocation feeds only this map, never the calibration or the pose; the map stays hidden
+  // until a fix arrives (denied / unavailable / no fix: no minimap).
+  function roomMinimap() {
+    miniEl.hidden = true;
+    const geo = globalThis.navigator?.geolocation;
+    if (!globalThis.Cesium || !geo?.watchPosition) return;
+    let rm = null, building = false, lastLl = null, fixes = 0;
+    const say = (state, extra) => rec.push({ k: 'event', name: 'room-minimap', state, ...extra });
+    const t15 = setTimeout(() => { if (!fixes) say('hidden', { why: 'no fix in 15 s' }); }, 15000);
+    const onFix = ({ coords: c }) => {
+      lastLl = { lat: c.latitude, lon: c.longitude, headingDeg: Number.isFinite(c.heading) ? c.heading : 0, groundM: 0 };
+      if (!fixes++) say('fix', { accM: Math.round(c.accuracy) });
+      miniEl.hidden = false;
+      if (rm) { try { rm.update(lastLl); } catch (e) { console.error(e); } return; }
+      if (building) return;
+      building = true;
+      createMinimap(miniEl, results, mapper, { googleKey: opts.googleKey, ionToken: opts.ionToken, plain: true, signal: miniAbort?.signal })
+        .then((mm) => { rm = mm; rm.update(lastLl, true); })
+        .catch((e) => { if (e?.name === 'AbortError') return; miniEl.hidden = true; say('failed', { error: String(e?.message || e) }); });
+    };
+    const onErr = (e) => { if (e?.code === 3) return; clearTimeout(t15); miniEl.hidden = true; say('hidden', { why: e?.code === 1 ? 'denied' : 'unavailable' }); };
+    const id = geo.watchPosition(onFix, onErr, { enableHighAccuracy: true, maximumAge: 10000 });
+    miniAbort?.signal.addEventListener('abort', () => { clearTimeout(t15); geo.clearWatch(id); rm?.dispose?.(); }, { once: true });
+  }
+  if (room) roomMinimap();
+  else if (globalThis.Cesium) {
     createMinimap(miniEl, results, mapper, { googleKey: opts.googleKey, ionToken: opts.ionToken, hotspots, signal: miniAbort?.signal })
       .then((mm) => {
         mini = mm;
@@ -780,8 +768,10 @@ export async function startXrAr(app, results, siteId, opts) {
       if (!g && results.noData) hud.setSandbox(pose.accuracyM); // no site data: sandbox card, not "pick a hotspot"
       if (overlay && t - lastBuf >= 2000) {
         lastBuf = t;
-        const r = bufferRadiusM(Number.isFinite(forceAccM) ? forceAccM : pose.accuracyM);
+        // Room test: no GPS in the pose and the data is shrunk to metres, so a GPS-sized buffer is meaningless.
+        const r = room ? 0 : bufferRadiusM(Number.isFinite(forceAccM) ? forceAccM : pose.accuracyM);
         if (r !== bufR) { bufR = r; ov.setZoneBuffer(overlay, r); hud.setZoneBuffer(r); routeTrk.reset(); }
+        mini?.setZoneBuffer(bufR, overlay.userData.hd?.offRings); // no-op unless changed; picks up a late minimap
       }
       if (routeOn && overlay && routeTrk.due(pose, target, t)) { // low-dose route: new target or moved > 3 m, max 1 Hz
         try {
@@ -850,7 +840,7 @@ export async function startXrAr(app, results, siteId, opts) {
         sandbox?.dispose();
         disposeMini();
         rec.push({ k: 'event', name: 'final', T: cal.shown });
-        live?.stop();
+        liveUi.stop();
         // Upload; when that fails keep it as a pending log (no file download after the session).
         rec.save({ label: label(), download: () => {} })
           .then((r) => { if (r.via !== 'server') rec.autosave(); })

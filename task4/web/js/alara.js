@@ -329,6 +329,19 @@ export function bufferSegments(ringsXY, rM, stepM = Math.min(1.5, Math.max(0.25,
   return chainSegments(iso);
 }
 
+/** Chained segments [x0, y0, x1, y1, ...] (chainSegments / bufferSegments) -> polylines [[x, y, x, y, ...], ...]:
+ *  a new polyline starts wherever a segment does not begin (within eps) where the previous one ended. */
+export function segmentPolylines(segs, eps = 1e-6) {
+  const out = [];
+  let cur = null;
+  for (let k = 0; k + 3 < segs.length; k += 4) {
+    const ax = segs[k], ay = segs[k + 1];
+    if (cur && Math.abs(cur[cur.length - 2] - ax) <= eps && Math.abs(cur[cur.length - 1] - ay) <= eps) cur.push(segs[k + 2], segs[k + 3]);
+    else { cur = [ax, ay, segs[k + 2], segs[k + 3]]; out.push(cur); }
+  }
+  return out;
+}
+
 /** Reorders / flips segments [x0, y0, x1, y1, ...] so that each one starts where the previous ended, as far as they
  *  connect (isoSegments output shares exact end points between neighbouring cells). Same segments, new order. */
 export function chainSegments(segs) {

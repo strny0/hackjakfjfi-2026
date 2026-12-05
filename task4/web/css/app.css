@@ -396,6 +396,9 @@ button.primary:active { transform: scale(.97); }
 .calib-banner .chip-cancel { margin-left: auto; }
 .calib-banner .calib-zoom { width: 40px; height: 40px; background: rgba(255, 255, 255, .14); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .calib-banner .calib-zoom .ico { width: 18px; height: 18px; }
+.calib-banner .calib-step { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; opacity: .7; margin-bottom: 4px; }
+.calib-banner[data-kind='step'] .calib-banner-text { font-size: 17px; font-weight: 600; }
+.calib-banner .calib-step-sub { margin-top: 6px; font-size: 13px; opacity: .8; }
 .calib-banner:not([hidden]) ~ .hs-card { display: none; }
 .calib-fig8 { font-size: 34px; line-height: 1; color: var(--orange); animation: calib-wave 1.6s ease-in-out infinite; margin-right: auto; }
 @keyframes calib-wave { 0%, 100% { transform: rotate(-20deg); } 50% { transform: rotate(20deg); } }

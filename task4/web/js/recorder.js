@@ -172,16 +172,18 @@ export class Recorder {
 }
 
 /**
- * Live link: POST the recorder's new events every intervalMs to {url}/{name} (no token), so a developer
+ * Live link: POST the recorder's events from index `from` (default: only events pushed from now on; 0 = the whole
+ * run so far) every intervalMs to {url}/{name} (no token), so a developer
  * can follow a field test as it happens (server: logs/live/<name>.jsonl). Each batch starts with a
  * {k: 'sync', t, wall} event mapping recorder time to the wall clock; a backlog above maxBatch (no network
- * for a while) is cut to its newest events behind a {k: 'gap', dropped} marker.
+ * for a while, or a late start with from = 0) is cut to its newest events behind a {k: 'gap', dropped} marker;
+ * maxBatch keeps one POST under the server's 512 KB chunk limit (pose events are ~250 bytes).
  * @returns {{stop(), flush(): Promise<void>, name, readonly sent}}
  */
-export function startLiveLink(rec, { name, intervalMs = 2000, maxBatch = 3000, fetch = globalThis.fetch,
+export function startLiveLink(rec, { name, from = rec.events.length, intervalMs = 2000, maxBatch = 1500, fetch = globalThis.fetch,
                                      url = '/api/live', onState = () => {},
                                      now = () => Date.now() } = {}) {
-  let idx = rec.events.length, busy = false, stopped = false, sent = 0, fails = 0, first = true;
+  let idx = Math.min(Math.max(0, from), rec.events.length), busy = false, stopped = false, sent = 0, fails = 0, first = true;
   async function flush() {
     if (busy || stopped) return;
     const end = rec.events.length;

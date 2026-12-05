@@ -8,6 +8,8 @@
 // "Rendering has stopped" square; the viewer is now rebuilt in place (at most 3 times in 5 min).
 import { createViewer, addDataLayers, groundHeight } from './cesium-scene.js';
 import { HOLD_MS, haptic } from './glass.js';
+import { bufferSegments, segmentPolylines } from './alara.js';
+import { enuToLl } from './geo.js';
 
 const ALT_M = 120;          // camera height above the user
 const PITCH_DEG = -65;      // oblique top-down
@@ -16,6 +18,7 @@ const THUMB_TICK_MS = 100;  // thumbnail: <= 10 renders/s
 const PAUSE_CHECK_MS = 250; // how often hidden / covered is re-checked
 const REBUILD_DELAY_MS = 2000, REBUILD_WINDOW_MS = 5 * 60e3, REBUILD_MAX = 3;
 const REBUILD_FAILS_MAX = 6; // failed rebuilds per minimap (WebGL unavailable): then give up
+const BUFFER_ID = 'offlimits-buffer'; // setVisible id of the GPS-uncertainty line (setZoneBuffer)
 
 function arrowCanvas(color = '#2b8cff') {
   const cv = document.createElement('canvas');
@@ -56,16 +59,18 @@ function whenOnScreen(el, signal) {
   });
 }
 
-/** createMinimap(container, results, mapper, {googleKey, ionToken, hotspots, signal}) ->
+/** createMinimap(container, results, mapper, {googleKey, ionToken, hotspots, signal, plain}) ->
  *  Promise<{update(pose), setTarget(hotspot|null), expand(bool), setVisible(id, on), viewer, diag(), dispose(),
- *           onRebuilt, pickMode(cb|null, {altM}), zoomPick(factor), setPins([{lat, lon, label, kind}])}>
+ *           onRebuilt, pickMode(cb|null, {altM}), zoomPick(factor), setPins([{lat, lon, label, kind}]),
+ *           setZoneBuffer(rM, ringsEnu)}>
  *  Resolves once the minimap has been on screen and its viewer exists (aborting `signal` first disposes it and
  *  rejects with an AbortError). `viewer` is a getter: it changes when the viewer is rebuilt after a lost WebGL
  *  context (hsInfo.onChange / onContextLost hooks are carried over) and is null while a rebuild runs.
  *  onRebuilt: optional callback set by the caller, called with {ok, why, rebuilds, rebuildFails, gaveUp, err}
  *  after a successful rebuild (ok: true) and once when rebuilding is given up (ok: false, gaveUp: true).
  *  dispose(): stops the loop, observers and listeners and frees the viewer and its WebGL context; idempotent.
- *  pickMode: expanded top-down view frozen around the user; a long press calls cb({lat, lon}) instead of toggling. */
+ *  pickMode: expanded top-down view frozen around the user; a long press calls cb({lat, lon}) instead of toggling.
+ *  plain: no data layers (the indoor test's map at the real GPS spot: only the user arrow). */
 export async function createMinimap(container, results, mapper, opts = {}) {
   const Cs = globalThis.Cesium;
   // Debug: ?minimap=ion skips Google 3D tiles (the Cesium ion / open-data fallback the phone gets when Google fails).
@@ -79,6 +84,7 @@ export async function createMinimap(container, results, mapper, opts = {}) {
   let expanded = false;
   let last = null, shown = null, shownAt = 0;
   let pick = null; // {cb, alt, framed}
+  let zoneBuf = { r: 0, rings: null }, bufDs = null; // GPS-uncertainty line (setZoneBuffer) and its data source
 
   // Ellipsoid height of the ground under the user, from the 3D tiles or the ion terrain (groundHeight). Callers
   // pass groundM = 0, but Prague's ground is ~250 m above the ellipsoid: a camera at 120 m would sit under the
@@ -258,9 +264,12 @@ export async function createMinimap(container, results, mapper, opts = {}) {
         info.stats.ctxLost += carry.ctxLost;
         info.stats.ctxRestored += carry.ctxRestored;
       } else info.onChange = onDataChange;
-      layers = await addDataLayers(v, results, mapper, { hotspots: opts.hotspots || [], lineWidth: 2, labels: false, rasterAlpha: 0.5 });
+      layers = opts.plain ? { setVisible() {} } : await addDataLayers(v, results, mapper, { hotspots: opts.hotspots || [], lineWidth: 2, labels: false, rasterAlpha: 0.5 });
       if (disposed) throw abortError();
       for (const [id, on] of vis) layers.setVisible(id, on);
+      // Own source added after the data layers: its ground lines draw over the semi-transparent dose raster.
+      bufDs = await v.dataSources.add(new Cs.CustomDataSource(BUFFER_ID));
+      if (disposed) throw abortError();
       user = v.entities.add({
         position: Cs.Cartesian3.fromDegrees(mapper.origin.lon, mapper.origin.lat, 0),
         billboard: { image: arrowCanvas(), width: 28, height: 28, disableDepthTestDistance: Number.POSITIVE_INFINITY },
@@ -292,6 +301,24 @@ export async function createMinimap(container, results, mapper, opts = {}) {
     if (pick) pick.framed = false;
     applyPins();
     applyTarget();
+    applyZoneBuffer();
+  }
+
+  // Dashed orange line rM outside the off-limits contours (same geometry and colour as the AR overlay's, overlay.js
+  // setZoneBuffer); rings in site ENU metres (mapper.toEnu), drawn on the ground.
+  function applyZoneBuffer() {
+    bufDs.entities.removeAll();
+    bufDs.show = vis.get(BUFFER_ID) !== false;
+    const { r, rings } = zoneBuf;
+    if (!(r > 0) || !rings?.length) { viewer.scene.requestRender(); return; }
+    const material = new Cs.PolylineDashMaterialProperty({ color: Cs.Color.fromCssColorString('#ff9f0a'), dashLength: 16 });
+    for (const line of segmentPolylines(bufferSegments(rings, r))) {
+      const deg = [];
+      for (let k = 0; k < line.length; k += 2) { const p = enuToLl(line[k], line[k + 1], mapper.origin); deg.push(p.lon, p.lat); }
+      bufDs.entities.add({ polyline: { positions: Cs.Cartesian3.fromDegreesArray(deg), width: 3, material,
+        clampToGround: true, classificationType: Cs.ClassificationType.BOTH, zIndex: 100 } });
+    }
+    viewer.scene.requestRender();
   }
 
   function notifyRebuilt(r) {
@@ -397,6 +424,7 @@ export async function createMinimap(container, results, mapper, opts = {}) {
     setVisible(id, on) {
       vis.set(id, on);
       if (!viewer) return;
+      if (id === BUFFER_ID) { bufDs.show = !!on; viewer.scene.requestRender(); return; }
       layers.setVisible(id, on);
       viewer.scene.requestRender();
     },
@@ -455,6 +483,13 @@ export async function createMinimap(container, results, mapper, opts = {}) {
       pick.alt = Math.max(15, Math.min(400, pick.alt * factor));
       pick.framed = false;
       if (last) api.update(last, true);
+    },
+    /** GPS-uncertainty buffer: dashed line rM metres outside the off-limits rings ([[e, n], ...] in site ENU, e.g.
+     *  the overlay's userData.hd.offRings); 0 removes it. Redrawn only when rM or the rings change. */
+    setZoneBuffer(rM, rings) {
+      if (rM === zoneBuf.r && rings === zoneBuf.rings) return;
+      zoneBuf = { r: rM, rings };
+      if (viewer) applyZoneBuffer();
     },
     setPins(list) {
       pinList = list || [];

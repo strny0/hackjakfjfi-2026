@@ -40,6 +40,28 @@ test('live link: meta + sync first, then only new events', async () => {
   assert.equal(fetch.calls.length, 2);
 });
 
+test('live link: from = 0 sends the run so far (behind the gap marker when above maxBatch)', async () => {
+  const rec = fakeRec();
+  rec.events.push({ k: 'event', name: 'start', t: 1 }, { k: 'pose', t: 2 });
+  const fetch = fakeFetch();
+  const link = startLiveLink(rec, { name: 's3', from: 0, intervalMs: 1e9, fetch, storage });
+  rec.events.push({ k: 'gps', t: 3 });
+  await link.flush();
+  assert.deepEqual(fetch.calls[0].body.events.map((e) => e.k), ['meta', 'sync', 'event', 'pose', 'gps']);
+  assert.equal(link.sent, 3);
+  await link.stop();
+
+  const big = fakeRec();
+  for (let i = 0; i < 6; i++) big.events.push({ k: 'pose', t: i });
+  const f2 = fakeFetch();
+  const l2 = startLiveLink(big, { name: 's4', from: 0, maxBatch: 4, intervalMs: 1e9, fetch: f2, storage });
+  await l2.flush();
+  const ev = f2.calls[0].body.events;
+  assert.deepEqual(ev.map((e) => e.k), ['meta', 'sync', 'gap', 'pose', 'pose', 'pose', 'pose']);
+  assert.equal(ev[2].dropped, 2);
+  await l2.stop();
+});
+
 test('live link: failure retries the same events; backlog is cut behind a gap marker', async () => {
   const rec = fakeRec();
   const fetch = fakeFetch(1);

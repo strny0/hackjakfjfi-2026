@@ -225,9 +225,10 @@ shows the live status. See `docs/handover.md`.
 the live camera using GPS and the device compass only, with a manual **Align** (drag to shift and rotate). It is less
 stable while walking. Force it on any device with `?mode=basic`.
 
-**Indoor demo, no GPS needed:** `https://kam-bagr.jastr.dev/web/?site=room` (or **Site > Room test (indoor)**).
-The whole data area is shrunk to 3 m. Put two tape marks A and B 2 m apart on the floor, then mark them with
-**Mark point** and the known points `A` and `B`. Desktop test: `?xrsim=1&site=room`. Table-top miniature for a meeting room: `?site=room&roomsize=1&roomab=0.6` (data area 1 m, marks 0.6 m apart).
+**Indoor demo, no GPS needed (WebXR only):** `https://kam-bagr.jastr.dev/web/?site=room` (or the **Indoor test** card).
+The whole data area is shrunk to 3 m. The app guides two steps: mark a first spot (e.g. a tape mark on the floor), then
+a second spot 2 m away, done. Only the two marks place the data; the minimap shows your GPS position if there is a fix
+and hides otherwise. Camera AR (iPad) cannot run it: it has no position tracking. Desktop test: `?xrsim=1&site=room`. Table-top miniature for a meeting room: `?site=room&roomsize=1&roomab=0.6` (data area 1 m, marks 0.6 m apart).
 Details: `docs/dev-loop.md`.
 
 **Here (my location):** open `?site=my-location` (or `?dev=1` and **Centre it on my GPS position**) while standing where

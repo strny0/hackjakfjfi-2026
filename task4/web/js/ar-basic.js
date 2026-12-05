@@ -21,6 +21,10 @@ import {
   GpsCompassFusion, orientationQuaternion, poseQuaternion, quatMul, yawQuaternion, quatHeadingDeg, wrap360,
 } from './fusion.js';
 import { startSensors } from './sensors.js';
+import { Recorder } from './recorder.js';
+import { createLiveLinkUi } from './live-link-ui.js';
+import { logLabel, nextRunName } from './calib-ui.js';
+import { createFramePerf } from './perf.js';
 
 const D2R = Math.PI / 180;
 const DISPLAY_TAU_S = 0.4;        // camera position easing towards the fused pose (no jumps at 1 Hz fixes)
@@ -120,7 +124,16 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
   root.append(app);
 
   // --- State ---
+  const params = new URLSearchParams(opts.search ?? location.search);
   const fusion = new GpsCompassFusion();
+  // Run log (recorder.js), streamed by the live link (live-link-ui.js) and autosaved when the page is hidden. Same
+  // event kinds as WebXR; pose p/q are the three.js camera in the ENU world (x = e, y = up, z = -n), yaw = heading.
+  const rec = new Recorder({ site: siteId, mode: 'basic' });
+  const stopAutosave = rec.enableAutosave();
+  const runName = nextRunName(globalThis.localStorage);
+  let ended = false, lastPoseLog = -Infinity;
+  // Frame-time profile (perf.js), a 'perf' event every 15 s.
+  const framePerf = createFramePerf({ onSummary: (sum) => rec.push({ k: 'event', name: 'perf', ...sum }) });
   const messages = new Map(); // code -> {text, error}
   let statusDirty = true, listDirty = true;
   const note = (code, text, error = true) => { messages.set(code, { text, error }); statusDirty = true; };
@@ -219,14 +232,14 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
   const onGps = ({ lat, lon, accuracyM, t }) => {
     lastFix = { lat, lon, accuracyM, t };
     clear('permission-denied', 'position-unavailable', 'gps-wait');
-    if (!frozen) {
-      const p = llToEnu(lat, lon, mapper.origin);
-      fusion.addGps({ e: p.e, n: p.n, accuracyM, t });
-    }
+    const p = llToEnu(lat, lon, mapper.origin);
+    rec.push({ k: 'gps', lat, lon, acc: accuracyM, e: p.e, n: p.n, ...(frozen ? { frozen: true } : {}) });
+    if (!frozen) fusion.addGps({ e: p.e, n: p.n, accuracyM, t });
     statusDirty = true;
   };
   const onHeading = (deg, t, ref) => {
     fusion.addHeading(deg, t, ref);
+    rec.push({ k: 'heading', deg, src: ref ?? (fake ? 'fake' : null) });
     if (!compassSeen) { compassSeen = true; clear('no-compass', 'needs-gesture'); compassBtn.hidden = true; }
   };
   const onOrientation = (o) => { lastOrient = o; };
@@ -306,16 +319,18 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
   let skyline = null;
   try {
     skyline = createSkyline({
-      app, scene, kind: 'basic', params: new URLSearchParams(opts.search ?? location.search), camera, video,
+      app, scene, kind: 'basic', params, camera, video,
       model: { googleKey: opts.googleKey, ionToken: opts.ionToken, eyeHeightM: eye },
       getPos: () => pose, getEye: () => camera.position.toArray(), baseThetaDeg: () => 0,
-      apply(deg) {
+      apply(deg, sigmaDeg, how, extra = {}) {
+        rec.push({ k: 'event', name: 'skyline', deg, sigmaDeg, how, ...extra });
         const o = fusion.manualOffset();
         fusion.setManualOffset({ ...o, dyawDeg: wrap360(o.dyawDeg - deg + 180) - 180 });
         statusDirty = true;
         return null;
       },
       addSection: (node) => hud.controls.append(node),
+      log: (name, data) => rec.push({ k: 'event', name, ...data }),
     });
   } catch (e) { console.error(e); note('skyline', `skyline: ${e.message || e}`, false); }
 
@@ -388,8 +403,9 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
     return poseQuaternion(fp.headingDeg ?? manualYaw, pitchDeg);
   }
 
-  function frame() {
+  function frame(time) {
     const now = performance.now();
+    framePerf.begin(time ?? now);
     const dt = Math.min(0.5, (now - last) / 1000);
     last = now;
     const fp = fusion.pose(now);
@@ -406,6 +422,11 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
     const ll = enuToLl(display.e, display.n, mapper.origin);
     const headingDeg = quatHeadingDeg(q);
     pose = { lat: ll.lat, lon: ll.lon, e: display.e, n: display.n, headingDeg, groundM: 0, accuracyM: fp.accuracyM, t: now };
+    if (display.init && now - lastPoseLog >= 100) { // 10 Hz, the recorder's pose rate
+      lastPoseLog = now;
+      rec.push({ k: 'pose', p: camera.position.toArray(), q: [q[0], q[1], q[2], q[3]], yaw: headingDeg, e: display.e, n: display.n, acc: fp.accuracyM });
+    }
+    framePerf.lap('pose');
     const g = target ? guidance(pose, target) : null;
     // No calibrator here: 1-sigma position error at the target from GPS accuracy + compass heading lever arm.
     const sigmaM = g ? basicSigmaAt(fp.accuracyM, g.distanceM) : Infinity;
@@ -450,8 +471,12 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
         statusDirty = false;
       }
     }
+    framePerf.lap('hud');
     skyline?.onFrame(now);
+    framePerf.lap('skyline');
     renderer.render(scene, camera);
+    framePerf.lap('render');
+    framePerf.end();
   }
   renderer.setAnimationLoop(frame);
   if (opts.digSession) {
@@ -481,8 +506,10 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
   }
   // Sandbox: test markers. No pose before the first GPS fix (display starts at a made-up spot south of the grid).
   const sandbox = results.noData && overlay
-    ? createSandbox({ THREE, root: overlay, mount: (node) => app.querySelector('.hud-panel').prepend(node), getPose: () => (display.init ? pose : null) })
+    ? createSandbox({ THREE, root: overlay, mount: (node) => app.querySelector('.hud-panel').prepend(node), getPose: () => (display.init ? pose : null), rec })
     : null;
+  const liveUi = createLiveLinkUi({ rec, runName: () => runName, params, addSection: (node) => hud.controls.append(node), isEnded: () => ended });
+  rec.push({ k: 'event', name: 'start', provider: 'basic', fake: !!fake, noData: !!results.noData });
 
   const api = {
     fusion, camera, scene, overlay, renderer,
@@ -490,7 +517,18 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
     setTarget(hs) { target = hs; mini?.setTarget(hs); listDirty = true; },
     hotspots,
     session: () => sess,
-    stop() { sandbox?.dispose(); skyline?.dispose(); sess?.follow?.stop(); sess?.destroy(); hud.destroy(); renderer.setAnimationLoop(null); sensors?.(); video.srcObject?.getTracks?.().forEach((t) => t.stop()); },
+    stop() {
+      if (!ended) {
+        ended = true;
+        rec.push({ k: 'event', name: 'final' });
+        liveUi.stop();
+        stopAutosave();
+        // Upload; when that fails keep it as a pending log (no file download), as WebXR does.
+        rec.save({ label: logLabel({ mode: 'basic', siteId, runName, ua: navigator.userAgent }), download: () => {} })
+          .then((r) => { if (r.via !== 'server') rec.autosave(); })
+          .catch(() => rec.autosave());
+      }
+      sandbox?.dispose(); skyline?.dispose(); sess?.follow?.stop(); sess?.destroy(); hud.destroy(); renderer.setAnimationLoop(null); sensors?.(); video.srcObject?.getTracks?.().forEach((t) => t.stop()); },
   };
   globalThis.hsAr = api; // automation / debugging
   return api;

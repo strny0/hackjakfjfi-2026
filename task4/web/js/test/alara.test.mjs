@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { alaraRoute, bufferSegments, dilateMask, fmtRoute, isoSegments, maskDistance } from '../alara.js';
+import { alaraRoute, bufferSegments, dilateMask, fmtRoute, isoSegments, maskDistance, segmentPolylines } from '../alara.js';
 
 // n x n grid, 1 m cells, SW corner at ENU (0, 0); h(i, j) = uSv/h of the cell.
 function makeGrid(n, h) {
@@ -171,4 +171,19 @@ test('bufferM: the route keeps the position uncertainty away from the zone', () 
   assert.ok(closest >= 4.9, `closest ${closest.toFixed(2)} m`);
   const r0 = alaraRoute(grid, corners, { e: 20, n: 20 }, { e: 70, n: 20 }, { goalRadiusM: 1, offLimitsUSvH: 10 });
   assert.ok(r.lengthM > r0.lengthM, `${r.lengthM} vs ${r0.lengthM}`);
+});
+
+test('segmentPolylines: chained segments -> polylines, split at gaps', () => {
+  assert.deepEqual(segmentPolylines([]), []);
+  assert.deepEqual(segmentPolylines([0, 0, 1, 0, 1, 0, 1, 1, 5, 5, 6, 5]), [[0, 0, 1, 0, 1, 1], [5, 5, 6, 5]]);
+  // Two separate zones -> two closed rings around them (the minimap draws one polyline per ring).
+  const sq = (x0, y0) => [[x0, y0], [x0 + 4, y0], [x0 + 4, y0 + 4], [x0, y0 + 4]];
+  const lines = segmentPolylines(bufferSegments([sq(0, 0), sq(30, 0)], 2));
+  assert.equal(lines.length, 2);
+  for (const l of lines) {
+    assert.ok(Math.hypot(l[0] - l[l.length - 2], l[1] - l[l.length - 1]) < 1e-6, 'closed');
+    let len = 0;
+    for (let k = 2; k < l.length; k += 2) len += Math.hypot(l[k] - l[k - 2], l[k + 1] - l[k - 1]);
+    assert.ok(Math.abs(len - (16 + 2 * Math.PI * 2)) < 0.6, `ring length ${len}`);
+  }
 });

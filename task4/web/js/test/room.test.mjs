@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { roomSite } from '../room.js';
+import { roomSite, roomSteps } from '../room.js';
 import { llToEnu, siteMapper } from '../geo.js';
 import { Calibrator } from '../calib.js';
 
@@ -50,4 +50,18 @@ test('room lock span: two landmarks 2 m apart lock the fit', () => {
   near(est.T.theta * 180 / Math.PI, -90, 1e-6, 'theta');
   near(est.sigmaPosM, 0.03, 1e-6, 'sigmaPos at the marks');
   assert.equal(add(new Calibrator()).locked, false); // default 5 m span
+});
+
+test('roomSteps: two guided marks, A first, the distance in the second instruction', () => {
+  for (const [q, ab] of [['', 2], ['?roomab=3.5', 3.5]]) {
+    const site = roomSite({ grid }, new URLSearchParams(q));
+    assert.equal(site.room_ab_m, ab);
+    const pts = site.calibration_points.map((c, i) => ({ id: `cp${i}`, en: [i, 0], label: c.label }));
+    const steps = roomSteps([...pts, { id: 'cp9', en: [9, 9] }], site.room_ab_m);
+    assert.deepEqual(steps.map((s) => s.id), ['cp0', 'cp1']);
+    assert.deepEqual(steps[0].en, [0, 0]);
+    assert.match(steps[0].text, /first spot/);
+    assert.match(steps[1].text, new RegExp(`second spot ${ab} m away`));
+  }
+  assert.match(roomSteps([{ id: 'a' }, { id: 'b' }])[1].text, / 2 m away/);
 });

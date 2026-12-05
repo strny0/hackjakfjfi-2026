@@ -273,6 +273,11 @@ async function startApp() {
     location.href = `realmap.html?${new URLSearchParams({ results: results.base.href, site: 'realmap' })}`;
     return;
   }
+  // The indoor test's two marks need WebXR position tracking and hit tests; camera AR has neither.
+  if (mode === 'ar' && (forceBasic || arChoice.mode === 'basic') && launchPlan().siteId === 'room') {
+    say($('start-msg'), 'The indoor test needs WebXR AR (Android with ARCore). Camera AR cannot track your position indoors.', true);
+    return;
+  }
   // Permissions first, each from its own tap (permissions.js): a prompt raised by this click would end up
   // under the WebXR session. The guide's last button calls startApp again with a fresh gesture.
   if (mode === 'ar' && !permsWalked && (forceBasic || arChoice.mode !== 'xrsim') && params.get('perm') !== 'skip'

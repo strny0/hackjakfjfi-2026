@@ -23,6 +23,18 @@ export function roomSite(manifest, params = new URLSearchParams()) {
     scale: sizeM / Math.max(spanE, spanN),
     lock_span_m: Math.min(1, abM / 2), // two marks abM apart lock the fit (default 5 m is outdoor-sized)
     room: true,
+    room_ab_m: abM,
     calibration_points: [point('A (tape mark 1)', -abM / 2), point(`B (tape mark 2, ${abM} m from A)`, abM / 2)],
   };
+}
+
+/** Guided calibration steps for calib-ui (opts.steps): the site's two points (A, then B) with the instruction
+ *  shown for each. points: [{id, en, sigma, label}] (A first); abM: A-B distance in metres. */
+export function roomSteps(points, abM) {
+  const d = `${Number((Number(abM) || 2).toFixed(2))} m`;
+  const text = [
+    'Stand at your first spot (a tape mark on the floor), aim the cross at it and tap Mark.',
+    `Walk to a second spot ${d} away (use a tape measure), aim the cross at it and tap Mark.`,
+  ];
+  return points.slice(0, 2).map((p, i) => ({ ...p, text: text[i] }));
 }
