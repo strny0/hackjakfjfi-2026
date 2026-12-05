@@ -10,7 +10,7 @@ HackFJFI 2026, Task 4 ([assignment](assignments/4/ASSIGNMENT.md)). A Python pipe
 
 *20 s inline preview; click to watch the full 1:53 walkthrough.*
 
-**Videos:** [Level 5 AR on-site](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/ar-on-site.mp4) (0:40, 9.1 MB) | [App walkthrough](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/app-demo.mp4) (1:53, 6.5 MB) | [Level 4 tabletop](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/tabletop.mp4) (1:10, 7.9 MB). The links play in the browser (hosted on Hugging Face; copies are in the repo under `media/videos/` and `task4/results/`). Full-resolution exports and raw phone recordings are available at <https://cloud.jastr.dev/s/hackjakfjfi-upload>.
+**Videos:** [Level 5 AR on-site](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/ar-on-site.mp4) (0:40, 9.1 MB) | [App walkthrough](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/app-demo.mp4) (1:53, 6.5 MB) | [Level 4 tabletop](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/tabletop.mp4) (1:30, 7.4 MB). The links play in the browser (hosted on Hugging Face; copies are in the repo under `media/videos/` and `task4/results/`). Full-resolution exports and raw phone recordings are available at <https://cloud.jastr.dev/s/hackjakfjfi-upload>.
 
 ## Quickstart
 
@@ -80,11 +80,15 @@ Detected hotspots are Co-60 at 49.6 µSv/h and two Cs-137 peaks at 9.9 and 9.5 �
 
 ### Level 4: tabletop 3D
 
-[![Tabletop (15 s preview, click for the full 1:10 video): the survey in 3D at the original site, layers per nuclide, our own 3D scan](media/videos/tabletop-preview.webp)](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/tabletop.mp4)
+[![Tabletop (17 s preview, click for the full 1:30 video): the survey in 3D at the original site, layers per nuclide, our own 3D scan, the AR miniature on a real floor](media/videos/tabletop-preview.webp)](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/tabletop.mp4)
 
-*15 s inline preview; click to watch the full 1:10 video.*
+*17 s inline preview; click to watch the full 1:30 video.*
 
 In tabletop mode (`?mode=sim&view=tabletop`), CesiumJS drapes all survey layers onto Google Photorealistic 3D Tiles at the original Letná site, falling back to ČÚZK orthophotos when no Google API key is configured. The video transitions from the Cesium view to our own phone-captured Gaussian-splat scan of the NTK forecourt (georeferenced to ~0.7 m RMS), with the dose map projected onto the ground via a rigid transform.
+
+The last scene is the same scan as an AR miniature, recorded on a phone in Chrome (WebXR): the splat with the dose
+painted on it stands on a real floor and you walk around it. This is the "miniature of the site on a table in AR"
+option of the brief, with the data relocated to the NTK scan; the Google 3D part above is the view at the original site.
 
 Live views: <https://kam-bagr.jastr.dev/web/?mode=sim&site=original&view=tabletop> and <https://kam-bagr.jastr.dev/web/site3d.html>.
 
