@@ -175,7 +175,7 @@ Each GeoTIFF has the grid of the input data and is written north-up. The provide
 pipeline handles both orientations. GeoJSON files contain WGS 84 coordinates, as RFC 7946 requires, so they
 open directly in QGIS or geojson.io. Results are always in the **original** coordinates, even when the viewer relocates the data.
 
-The tabletop recording is `results/tabletop.mp4` (Level 4, 70 s, recorded from the public site in a headless browser: Google 3D tabletop at the original site, then the NTK splat scan).
+The tabletop recording is `results/tabletop.mp4` (Level 4, 90 s: Google 3D tabletop at the original site and the NTK splat scan, recorded from the public site in a headless browser, then the splat as an AR miniature recorded on a phone).
 
 ## Viewing the results
 
