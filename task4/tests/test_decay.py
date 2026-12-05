@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import math
 import numpy as np
 import pytest
 
@@ -12,6 +13,7 @@ from hotspots.report import (
     NUCLIDE_HALF_LIFE_Y,
     build_report,
     decay_dose_rate,
+    estimate_background_h10_uSv_h,
     project_hotspot_decay,
     years_below_threshold,
 )
@@ -28,13 +30,31 @@ def test_half_life_constants_and_halving():
         assert decay_dose_rate(100.0, th, th) == pytest.approx(50.0)
         assert decay_dose_rate(100.0, th, 2.0 * th) == pytest.approx(25.0)
         assert decay_dose_rate(100.0, th, 3.0 * th) == pytest.approx(12.5)
+        # With non-decaying background floor: only net (peak - bg) halves
+        assert decay_dose_rate(100.0, th, 0.0, bg_uSv_h=20.0) == pytest.approx(100.0)
+        assert decay_dose_rate(100.0, th, th, bg_uSv_h=20.0) == pytest.approx(60.0)
+        assert decay_dose_rate(100.0, th, 2.0 * th, bg_uSv_h=20.0) == pytest.approx(40.0)
+        assert decay_dose_rate(100.0, th, 100.0 * th, bg_uSv_h=20.0) == pytest.approx(20.0)
 
 
-def test_threshold_crossing_years_and_already_below():
-    # Exact powers of 2 -> exact integer multiples of half-life
+def test_threshold_crossing_years_background_floor_and_never():
+    # Exact powers of 2 -> exact integer multiples of half-life (zero and nonzero floor)
     assert years_below_threshold(20.0, 10.0, NUCLIDE_HALF_LIFE_Y["Cs-137"]) == pytest.approx(30.08)
+    assert years_below_threshold(18.0, 10.0, NUCLIDE_HALF_LIFE_Y["Cs-137"], bg_uSv_h=2.0) == pytest.approx(30.08)
     assert years_below_threshold(40.0, 10.0, NUCLIDE_HALF_LIFE_Y["Co-60"]) == pytest.approx(10.542)
-    assert years_below_threshold(9.5, 10.0, NUCLIDE_HALF_LIFE_Y["Cs-137"]) == 0.0
+    assert years_below_threshold(9.5, 10.0, NUCLIDE_HALF_LIFE_Y["Cs-137"], bg_uSv_h=0.2) == 0.0
+    # Floor at or above threshold: never drops below
+    assert math.isinf(years_below_threshold(20.0, 10.0, NUCLIDE_HALF_LIFE_Y["Cs-137"], bg_uSv_h=10.0))
+    assert math.isinf(years_below_threshold(20.0, 10.0, NUCLIDE_HALF_LIFE_Y["Cs-137"], bg_uSv_h=12.0))
+
+    p_never = project_hotspot_decay(
+        {"id": 5, "nuclide": "Cs-137", "peak_uSv_h": 20.0, "spectrum_consistent": True},
+        off_limits_uSv_h=10.0,
+        bg_uSv_h=10.0,
+    )
+    assert p_never["projected"] is True
+    assert math.isinf(p_never["below_off_limits_y"])
+    assert p_never["below_off_limits_label"] == "never (background >= threshold)"
 
     p_co60 = project_hotspot_decay(
         {"id": 1, "nuclide": "Co-60", "peak_uSv_h": 40.0, "spectrum_consistent": True},
@@ -58,6 +78,7 @@ def test_threshold_crossing_years_and_already_below():
     p_below = project_hotspot_decay(
         {"id": 3, "nuclide": "Cs-137", "peak_uSv_h": 9.5, "spectrum_consistent": True},
         off_limits_uSv_h=10.0,
+        bg_uSv_h=0.2,
     )
     assert p_below["projected"] is True
     assert p_below["below_off_limits_y"] == 0.0
@@ -91,7 +112,7 @@ def test_anomaly_hotspot_is_not_projected_and_report_renders_table():
         "depth_m": None, "depth_method": "not_estimated:extended",
     }
 
-    p_anom = project_hotspot_decay(anom, off_limits_uSv_h=10.0)
+    p_anom = project_hotspot_decay(anom, off_limits_uSv_h=10.0, bg_uSv_h=0.2)
     assert p_anom["projected"] is False
     assert p_anom["projected_uSv_h"] == {}
     assert p_anom["below_off_limits_y"] is None
@@ -100,11 +121,14 @@ def test_anomaly_hotspot_is_not_projected_and_report_renders_table():
     grid = Grid(xs=np.array([458178.0, 458179.0]), ys=np.array([5549533.0, 5549534.0]), dx=1.0, dy=1.0)
     survey = Survey(
         grid=grid,
-        h10=np.full((2, 2), 1e-7),
+        h10=np.full((2, 2), 2e-7),  # 0.200 uSv/h constant background floor
         spectra=np.zeros((2, 2, 1024), dtype=np.float32),
         e_lo=3.0 * np.arange(1024),
     )
     cfg = Config(name="decay_test", input=Path("dummy.csv"), out_dir=Path("out"))
+    bg_val, n_cold = estimate_background_h10_uSv_h(survey, cfg)
+    assert bg_val == pytest.approx(0.2) and n_cold == 4
+
     l1 = {
         "reached": [1, 10], "not_reached": [100],
         "max_raw_uSv_h": 49.59, "max_smoothed_uSv_h": 28.75,
@@ -117,7 +141,21 @@ def test_anomaly_hotspot_is_not_projected_and_report_renders_table():
     md = build_report("dummy.csv", cfg, survey, l1, l2, [anom, above, below], {"layers": []})
 
     assert "## Decay projection" in md
+    assert "Site natural background floor: **0.200 uSv/h**" in md
     assert "| #1 | Co-60 | 5.271 y | 49.59 | - | - | - | not projected: nuclide not confirmed by spectrum |" in md
-    assert "| #2 | Cs-137 | 30.08 y | 20.00 | 19.54 | 17.82 | 10.02 | +30.1 y |" in md
-    assert "| #3 | Cs-137 | 30.08 y | 9.50 | 9.28 | 8.47 | 4.76 | already below |" in md
-    assert "pure physical radioactive decay" in md.lower()
+    # Net decay above 0.200 uSv/h floor:
+    # 20.0 -> 0.2 + 19.8 * 2^(-t/30.08): +1y=19.55, +5y=17.85, +30y=10.12, below 10 -> +30.5 y
+    assert "| #2 | Cs-137 | 30.08 y | 20.00 | 19.55 | 17.85 | 10.12 | +30.5 y |" in md
+    # 9.5 -> 0.2 + 9.3 * 2^(-t/30.08): +1y=9.29, +5y=8.49, +30y=4.86, already below
+    assert "| #3 | Cs-137 | 30.08 y | 9.50 | 9.29 | 8.49 | 4.86 | already below |" in md
+    assert "above the constant natural background floor" in md.lower()
+
+    # High-background survey where background >= threshold reports never
+    survey_hi = Survey(
+        grid=grid,
+        h10=np.full((2, 2), 12e-6),  # 12 uSv/h >= 10 uSv/h off-limits
+        spectra=np.zeros((2, 2, 1024), dtype=np.float32),
+        e_lo=3.0 * np.arange(1024),
+    )
+    md_hi = build_report("dummy.csv", cfg, survey_hi, l1, l2, [above], {"layers": []})
+    assert "never (background >= threshold)" in md_hi

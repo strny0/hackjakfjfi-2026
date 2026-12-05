@@ -6,9 +6,11 @@ import math
 from pathlib import Path
 
 from shapely.geometry import Point, Polygon
+import numpy as np
 
 from .config import Config
 from .io import Survey
+from .n42_export import cold_background_mask
 
 DAYS_PER_YEAR = 365.25  # Julian year (NNDC/DDEP convention)
 
@@ -23,21 +25,47 @@ NUCLIDE_HALF_LIFE_Y: dict[str, float] = {
 DECAY_HORIZONS_Y: tuple[float, ...] = (1.0, 5.0, 30.0)
 
 
-def decay_dose_rate(peak_uSv_h: float, half_life_y: float, dt_y: float) -> float:
-    """Pure physical exponential decay of dose rate after `dt_y` years."""
-    return float(peak_uSv_h) * (2.0 ** (-float(dt_y) / float(half_life_y)))
+def estimate_background_h10_uSv_h(survey: Survey, cfg: Config) -> tuple[float, int]:
+    """Return (median_bg_uSv_h, n_cold_cells) using the same cold-cell selection as L2/N42."""
+    cold = cold_background_mask(survey, cfg)
+    n_cold = int(cold.sum())
+    if n_cold == 0:
+        return 0.0, 0
+    vals = survey.h10[cold] * 1e6
+    vals = vals[np.isfinite(vals)]
+    if not vals.size:
+        return 0.0, 0
+    return max(0.0, float(np.median(vals))), int(vals.size)
 
 
-def years_below_threshold(peak_uSv_h: float, threshold_uSv_h: float, half_life_y: float) -> float:
-    """Years until `peak_uSv_h` decays below `threshold_uSv_h` (0.0 if already below)."""
+def decay_dose_rate(peak_uSv_h: float, half_life_y: float, dt_y: float,
+                    bg_uSv_h: float = 0.0) -> float:
+    """Pure physical exponential decay of net dose rate above a non-decaying background floor."""
+    p = float(peak_uSv_h)
+    bg = min(p, max(0.0, float(bg_uSv_h))) if math.isfinite(p) else max(0.0, float(bg_uSv_h))
+    net = max(0.0, p - bg)
+    return bg + net * (2.0 ** (-float(dt_y) / float(half_life_y)))
+
+
+def years_below_threshold(peak_uSv_h: float, threshold_uSv_h: float, half_life_y: float,
+                          bg_uSv_h: float = 0.0) -> float:
+    """Years until `peak_uSv_h` decays below `threshold_uSv_h` above a constant background floor.
+
+    Returns 0.0 if already below, +inf if `bg_uSv_h >= threshold_uSv_h` (never drops below).
+    """
     p = float(peak_uSv_h)
     thr = float(threshold_uSv_h)
     th = float(half_life_y)
-    if not (math.isfinite(p) and math.isfinite(thr) and math.isfinite(th)) or thr <= 0.0 or th <= 0.0:
+    bg = max(0.0, float(bg_uSv_h))
+    if not (math.isfinite(p) and math.isfinite(thr) and math.isfinite(th) and math.isfinite(bg)):
+        return float("nan")
+    if thr <= 0.0 or th <= 0.0:
         return float("nan")
     if p < thr:
         return 0.0
-    return th * math.log2(p / thr)
+    if bg >= thr:
+        return float("inf")
+    return th * math.log2((p - bg) / (thr - bg))
 
 
 def _fmt_half_life(half_life_y: float | None) -> str:
@@ -49,12 +77,14 @@ def _fmt_half_life(half_life_y: float | None) -> str:
 
 
 def project_hotspot_decay(hs: dict, off_limits_uSv_h: float,
-                          horizons_y: tuple[float, ...] = DECAY_HORIZONS_Y) -> dict:
-    """Compute pure-decay projection for one hotspot, skipping spectrum-inconsistent anomalies."""
+                          horizons_y: tuple[float, ...] = DECAY_HORIZONS_Y,
+                          bg_uSv_h: float = 0.0) -> dict:
+    """Compute pure-decay projection for one hotspot above a constant background floor."""
     nuc = str(hs.get("nuclide") or "unknown")
     peak = float(hs.get("peak_uSv_h", float("nan")))
     th = NUCLIDE_HALF_LIFE_Y.get(nuc)
     consistent = bool(hs.get("spectrum_consistent", True))
+    bg = max(0.0, float(bg_uSv_h))
 
     if not consistent:
         return {
@@ -62,6 +92,7 @@ def project_hotspot_decay(hs: dict, off_limits_uSv_h: float,
             "nuclide": nuc,
             "half_life_y": th,
             "now_uSv_h": peak,
+            "bg_uSv_h": bg,
             "projected_uSv_h": {},
             "below_off_limits_y": None,
             "below_off_limits_label": "not projected: nuclide not confirmed by spectrum",
@@ -72,17 +103,22 @@ def project_hotspot_decay(hs: dict, off_limits_uSv_h: float,
             "nuclide": nuc,
             "half_life_y": th,
             "now_uSv_h": peak,
+            "bg_uSv_h": bg,
             "projected_uSv_h": {},
             "below_off_limits_y": None,
             "below_off_limits_label": "n/a",
         }
 
-    proj = {t: decay_dose_rate(peak, th, t) for t in horizons_y}
-    if peak < float(off_limits_uSv_h):
+    proj = {t: decay_dose_rate(peak, th, t, bg_uSv_h=bg) for t in horizons_y}
+    thr = float(off_limits_uSv_h)
+    if peak < thr:
         below_y = 0.0
         below_lbl = "already below"
+    elif bg >= thr:
+        below_y = float("inf")
+        below_lbl = "never (background >= threshold)"
     else:
-        below_y = years_below_threshold(peak, off_limits_uSv_h, th)
+        below_y = years_below_threshold(peak, thr, th, bg_uSv_h=bg)
         if not math.isfinite(below_y):
             below_lbl = "n/a"
         elif below_y < 1.0 and below_y > 0.0:
@@ -95,6 +131,7 @@ def project_hotspot_decay(hs: dict, off_limits_uSv_h: float,
         "nuclide": nuc,
         "half_life_y": th,
         "now_uSv_h": peak,
+        "bg_uSv_h": bg,
         "projected_uSv_h": proj,
         "below_off_limits_y": below_y,
         "below_off_limits_label": below_lbl,
@@ -254,16 +291,21 @@ def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dic
                 f"| {_fmt_depth(hs)} |"
             )
 
+        bg_floor, n_cold = estimate_background_h10_uSv_h(survey, cfg)
         lines += [
             "",
             "## Decay projection",
+            "",
+            f"Site natural background floor: **{bg_floor:.3f} uSv/h** "
+            f"(median H*(10) of {n_cold} cold cells, bottom {_fmt_num(cfg.cold_percentile)}% H*(10)); "
+            "only the net excess (peak - floor) decays.",
             "",
             f"| Hotspot | Nuclide | Half-life | Now [uSv/h] | +1 y [uSv/h] | +5 y [uSv/h] "
             f"| +30 y [uSv/h] | Below {_fmt_num(off_lvl)} uSv/h |",
             "|---|---|---|---|---|---|---|---|",
         ]
         for hs in hotspots:
-            dp = project_hotspot_decay(hs, off_lvl)
+            dp = project_hotspot_decay(hs, off_lvl, bg_uSv_h=bg_floor)
             now_s = f"{dp['now_uSv_h']:.2f}" if math.isfinite(dp["now_uSv_h"]) else "n/a"
             if dp["projected"]:
                 p1 = f"{dp['projected_uSv_h'][1.0]:.2f}"
@@ -283,8 +325,9 @@ def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dic
             )
         lines += [
             "",
-            "Caveat: pure physical radioactive decay of peak H*(10) only; does not account for "
-            "natural background floor, weathering, environmental migration, or source removal.",
+            "Caveat: pure physical radioactive decay of net peak H*(10) above the constant "
+            "natural background floor only; ignores weathering, migration, shielding changes, "
+            "or source removal.",
         ]
 
     nuclides = list(cfg.nuclides) if cfg.nuclides else list(l2.keys())
