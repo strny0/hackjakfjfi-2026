@@ -25,3 +25,12 @@ def test_synth_passthrough(tmp_path):
     c = tmp_path / "c.yaml"
     c.write_text("name: t\ninput: a\nout_dir: o\nsynth:\n  seed: 1\n")
     assert load_config(c).synth == {"seed": 1}
+
+
+def test_off_limits_must_be_in_isoline_levels(tmp_path):
+    c = tmp_path / "c.yaml"
+    c.write_text("name: t\ninput: a\nout_dir: o\nisoline_levels_uSv_h: [1, 5, 50]\noff_limits_uSv_h: 10\n")
+    with pytest.raises(ValueError, match="off_limits_uSv_h"):
+        load_config(c)
+    c.write_text("name: t\ninput: a\nout_dir: o\nisoline_levels_uSv_h: [1, 5, 50]\noff_limits_uSv_h: 5.0\n")
+    assert load_config(c).off_limits_uSv_h == 5.0

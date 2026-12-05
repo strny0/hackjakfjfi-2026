@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import dataclasses
 from dataclasses import dataclass, field
+import math
 from pathlib import Path
 
 import yaml
@@ -48,6 +49,26 @@ class Config:
     base_dir: Path = Path(".")
 
 
+def validate_config(cfg: Config) -> None:
+    """Validate cross-field config invariants before running the pipeline."""
+    levels = list(cfg.isoline_levels_uSv_h)
+    if not levels or any(lvl <= 0 for lvl in levels):
+        raise ValueError(
+            f"isoline_levels_uSv_h must contain positive numbers, got {levels!r}"
+        )
+    if cfg.off_limits_uSv_h <= 0:
+        raise ValueError(
+            f"off_limits_uSv_h must be positive, got {cfg.off_limits_uSv_h!r}"
+        )
+    if not any(math.isclose(cfg.off_limits_uSv_h, lvl, rel_tol=1e-9, abs_tol=1e-12)
+               for lvl in levels):
+        raise ValueError(
+            f"off_limits_uSv_h ({cfg.off_limits_uSv_h:g}) must be one of "
+            f"isoline_levels_uSv_h ({levels}) so the off-limits polygon is emitted "
+            "in isolines_total.geojson"
+        )
+
+
 def load_config(path: str | Path, overrides: dict | None = None) -> Config:
     """Load a YAML config; `overrides` win over the file. Unknown keys raise."""
     path = Path(path)
@@ -63,7 +84,9 @@ def load_config(path: str | Path, overrides: dict | None = None) -> Config:
             p = Path(raw[key])
             # normalise ../ segments without requiring the path to exist
             raw[key] = p if p.is_absolute() else _norm(base / p)
-    return Config(base_dir=base, **raw)
+    cfg = Config(base_dir=base, **raw)
+    validate_config(cfg)
+    return cfg
 
 
 def _norm(p: Path) -> Path:

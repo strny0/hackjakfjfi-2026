@@ -5,7 +5,7 @@ import logging
 import time
 from pathlib import Path
 
-from .config import Config
+from .config import Config, validate_config
 from .export_app import write_manifest
 from .hotspot_detect import append_consistency_reports, find_hotspots, write_hotspots_geojson
 from .io import load_survey, resolve_input
@@ -19,6 +19,7 @@ log = logging.getLogger(__name__)
 
 def run(cfg: Config) -> Path:
     """Run every level and return the path of manifest.json."""
+    validate_config(cfg)
     t0 = time.time()
     out = Path(cfg.out_dir)
     out.mkdir(parents=True, exist_ok=True)
