@@ -4,8 +4,9 @@
 Storage: one JSON file per session in sessions_dir (gitignored). The session id is a random capability:
 anyone holding it may read the session and post status (the operator view). Anyone may create a session;
 the creator gets a secret edit_key (only its sha256 is stored) that PATCH / DELETE need, and the session
-records owner = the creator's anonymous uid (X-Hotspots-User header or hs_uid cookie). Listing all
-sessions needs X-Log-Token when HOTSPOTS_LOG_TOKEN is set (same as /api/logs); the token also edits any.
+records owner = the creator's anonymous uid (X-Hotspots-User header or hs_uid cookie). GET /api/sessions/all
+lists every session's summary (title, counts) to anyone; the full records of all sessions (GET /api/sessions)
+need X-Log-Token when HOTSPOTS_LOG_TOKEN is set (same as /api/logs); the token also edits any.
 """
 from __future__ import annotations
 
@@ -19,14 +20,17 @@ import re
 import secrets
 import threading
 import time
+from collections import deque
 from pathlib import Path
 from typing import Callable
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-MAX_CREATE_BYTES = 512 * 1024  # a duplicate carries its spots and measurements
+from .readings import readings_csv, readings_geojson
+
+MAX_CREATE_BYTES = 8 * 1024 * 1024  # a duplicate or an imported session file carries a full survey grid
 MAX_STATUS_BYTES = 128 * 1024
 MAX_HOTSPOTS = 200
 MAX_LANDMARKS = 50
@@ -38,16 +42,19 @@ MAX_READINGS = 300      # per device
 MAX_EVENTS = 500        # per session (oldest dropped)
 MAX_EVENTS_PER_POST = 100
 MAX_SPOTS = 300
-MAX_MEASUREMENTS = 2000
-MAX_PATCH_BYTES = 256 * 1024
+MAX_MEASUREMENTS = 20000  # an imported survey grid (the hackathon CSV has 10 201 points)
+MAX_PATCH_BYTES = 6 * 1024 * 1024
 CREATE_RATE = (30, 3600.0)  # sessions per client address per window (creation is open now)
+LIST_RATE = (120, 60.0)     # GET /api/sessions/all per client address per window
 SPOT_KINDS = ("source", "pit", "note")
-ADDED_VIA = ("map", "sim", "ar")
+ADDED_VIA = ("map", "sim", "ar", "import")
 HS_STATES = ("pending", "arrived", "digging", "done", "skipped")
 EVENT_TYPES = {"select", "arrive", "dig", "done", "skip", "reopen", "reading", "join"}
 SSE_POLL_S = 0.5        # store revision check interval
 SSE_PING_S = 15.0       # comment line keeps proxies from closing an idle stream
 SSE_MAX_S = 300.0       # the stream ends after this; EventSource reconnects on its own
+DELTA_LOG = 64          # recent PATCH deltas kept per session for ?delta=1 streams
+DELTA_LOG_BYTES = 8 * 1024 * 1024  # ... and at most this much of their JSON (the newest is always kept)
 
 ID_RE = re.compile(r"[A-Za-z0-9_-]{16,64}")
 HS_ID_RE = re.compile(r"[A-Za-z0-9_.-]{1,32}")
@@ -189,9 +196,11 @@ def _clean_items(raw, fn, cap: int, what: str, now: float) -> list[dict]:
 PATCH_FIELDS = ("site", "title", "created_by", "description", "hotspots", "notes", "landmarks")
 
 
-def apply_patch(s: dict, raw) -> None:
+def apply_patch(s: dict, raw) -> dict:
     """Apply a PATCH body to session s in place. Scalar fields and hotspots/notes/landmarks replace;
-    `spots` / `measurements` are upserts by id; `delete` lists spot / measurement ids to drop."""
+    `spots` / `measurements` are upserts by id; `delete` lists spot / measurement ids to drop.
+    Returns the change: {set: {field: value}, delete: [ids], upsert: {spots: [...], measurements: [...]}}
+    (deletes apply before upserts; upserted items as stored, with the creation time and author they keep)."""
     if not isinstance(raw, dict):
         raise HTTPException(400, "body must be a JSON object")
     c = clean_create(raw)
@@ -202,6 +211,7 @@ def apply_patch(s: dict, raw) -> None:
     if not isinstance(dels, list) or len(dels) > MAX_SPOTS + MAX_MEASUREMENTS:
         raise HTTPException(400, "delete must be a list of ids")
     drop = {h for h in (_hs_id(v) for v in dels) if h is not None}
+    delta = {"set": {k: s[k] for k in PATCH_FIELDS if k in raw}, "delete": sorted(drop), "upsert": {}}
     for key, cap in (("spots", MAX_SPOTS), ("measurements", MAX_MEASUREMENTS)):
         items = {it["id"]: it for it in s.get(key) or [] if it["id"] not in drop}
         for it in c[key]:
@@ -213,15 +223,20 @@ def apply_patch(s: dict, raw) -> None:
         if len(items) > cap:
             raise HTTPException(400, f"at most {cap} {key} per session")
         s[key] = list(items.values())
+        delta["upsert"][key] = c[key]
+    return delta
 
 
 def key_hash(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
 
 
+SECRET_KEYS = ("edit_key_hash", "owner")
+
+
 def public(s: dict) -> dict:
     """What anyone holding the session id may see: no edit key hash, no owner uid."""
-    return {k: v for k, v in s.items() if k not in ("edit_key_hash", "owner")}
+    return {k: v for k, v in s.items() if k not in SECRET_KEYS}
 
 
 def uid_of(request: Request) -> str | None:
@@ -330,14 +345,32 @@ class SessionStore:
         self.dir.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
         self._cache: dict[str, dict] = {}
+        self._meas_json: dict[str, tuple[list, str]] = {}  # sid -> (measurements list, its JSON)
+        self._frames: dict[str, tuple[int, int, str]] = {}  # sid -> (rev, plan_rev, public JSON)
+        self._deltas: dict[str, deque] = {}  # sid -> recent (rev, plan_rev, delta JSON) of PATCHes, oldest first
 
     def _path(self, sid: str) -> Path:
         return self.dir / f"{sid}.json"
 
+    def _dumps(self, s: dict, skip: tuple[str, ...] = ()) -> str:
+        """s as compact JSON without the keys in skip. The measurements list (up to MAX_MEASUREMENTS; only
+        PATCH replaces it, never mutates it) is encoded once per list object and spliced in, so heartbeats
+        and SSE frames of a session holding an imported grid do not re-encode it."""
+        light = {k: v for k, v in s.items() if k != "measurements" and k not in skip}
+        out = json.dumps(light, separators=(",", ":"))
+        meas = s.get("measurements")
+        if meas is None:
+            return out
+        hit = self._meas_json.get(s["id"])
+        if hit is None or hit[0] is not meas:
+            hit = (meas, json.dumps(meas, separators=(",", ":")))
+            self._meas_json[s["id"]] = hit
+        return f'{out[:-1]},"measurements":{hit[1]}}}'
+
     def _write(self, s: dict) -> None:
         p = self._path(s["id"])
         tmp = p.with_suffix(".tmp")
-        tmp.write_text(json.dumps(s, separators=(",", ":")))
+        tmp.write_text(self._dumps(s))
         tmp.replace(p)
 
     def _load(self, sid: str) -> dict | None:
@@ -371,26 +404,90 @@ class SessionStore:
         return bool(h and key) and hmac.compare_digest(key_hash(key), h)
 
     def patch(self, sid: str, raw) -> dict | None:
+        """Apply a PATCH body; summary() of the result plus its rev, or None when there is no such session.
+        The change is logged as a delta frame for ?delta=1 streams."""
         with self._lock:
             s = self._load(sid)
             if s is None:
                 return None
-            draft = json.loads(json.dumps(s))
-            apply_patch(draft, raw)  # raises before anything is stored
+            draft = dict(s)  # apply_patch replaces fields and lists, never mutates them: a shallow copy is enough
+            delta = apply_patch(draft, raw)  # raises before anything is stored
             draft["rev"] += 1
             draft["plan_rev"] = draft.get("plan_rev", 1) + 1
             draft["updated"] = time.time()
-            self._cache[sid] = draft
             self._write(draft)
-            return json.loads(json.dumps(draft))
+            self._cache[sid] = draft
+            frame = json.dumps({"id": sid, "rev": draft["rev"], "plan_rev": draft["plan_rev"],
+                                "base": s.get("plan_rev", 1), "updated": draft["updated"], **delta},
+                               separators=(",", ":"))
+            log = self._deltas.setdefault(sid, deque())
+            log.append((draft["rev"], draft["plan_rev"], frame))
+            size = sum(len(e[2]) for e in log)
+            while len(log) > 1 and (len(log) > DELTA_LOG or size > DELTA_LOG_BYTES):
+                size -= len(log.popleft()[2])
+            return {**summary(draft), "rev": draft["rev"]}
 
     def delete(self, sid: str) -> bool:
         with self._lock:
             if self._load(sid) is None:
                 return False
-            self._cache.pop(sid, None)
+            for c in (self._cache, self._meas_json, self._frames, self._deltas):
+                c.pop(sid, None)
             self._path(sid).unlink(missing_ok=True)
             return True
+
+    def frame(self, sid: str) -> tuple[int, int, str] | None:
+        """(rev, plan_rev, public session JSON), encoded once per revision, shared by every reader and stream."""
+        with self._lock:
+            s = self._load(sid)
+            if s is None:
+                return None
+            hit = self._frames.get(sid)
+            if hit is None or hit[0] != s["rev"]:
+                hit = (s["rev"], s.get("plan_rev", 1), self._dumps(s, skip=SECRET_KEYS))
+                self._frames[sid] = hit
+            return hit
+
+    def status_frame(self, sid: str) -> str | None:
+        """The live part of a session (devices, events) as JSON: what a heartbeat changes."""
+        with self._lock:
+            s = self._load(sid)
+            if s is None:
+                return None
+            return json.dumps({k: s.get(k) for k in ("id", "rev", "plan_rev", "updated", "devices", "events")},
+                              separators=(",", ":"))
+
+    def deltas_since(self, sid: str, base: int) -> list[tuple[int, int, str]] | None:
+        """The logged PATCH deltas that take plan_rev base to the current one, oldest first ([] when base is
+        current); None when the log does not cover that (a restart, an old base): send a full frame then."""
+        with self._lock:
+            s = self._load(sid)
+            if s is None:
+                return None
+            cur = s.get("plan_rev", 1)
+            out = [e for e in self._deltas.get(sid, ()) if e[1] > base]
+            return out if base <= cur and len(out) == cur - base and (not out or out[0][1] == base + 1) else None
+
+    def revs(self, sid: str) -> tuple[int, int] | None:
+        """(rev, plan_rev), lock-free for a cached session (the SSE poll)."""
+        s = self._cache.get(sid)
+        if s is None:
+            with self._lock:
+                s = self._load(sid)
+        return (s["rev"], s.get("plan_rev", 1)) if s else None
+
+    def dig_ids(self, sid: str) -> list[str] | None:
+        with self._lock:
+            s = self._load(sid)
+            return dig_ids(s) if s else None
+
+    def summaries(self, owner: str | None = None) -> list[dict]:
+        """summary() of every session (of owner's when given), newest updated first; no session copies."""
+        with self._lock:
+            for p in self.dir.glob("*.json"):
+                self._load(p.stem)
+            items = [summary(s) for s in self._cache.values() if owner is None or s.get("owner") == owner]
+        return sorted(items, key=lambda s: s.get("updated") or 0, reverse=True)
 
     def all(self) -> list[dict]:
         """Every session (deep copies), newest first; callers strip secrets."""
@@ -404,14 +501,6 @@ class SessionStore:
         with self._lock:
             s = self._load(sid)
             return json.loads(json.dumps(s)) if s else None
-
-    def rev(self, sid: str) -> int | None:
-        s = self._cache.get(sid)  # lock-free fast path for the SSE poll
-        if s is not None:
-            return s["rev"]
-        with self._lock:
-            s = self._load(sid)
-            return s["rev"] if s else None
 
     def post_status(self, sid: str, status: dict, events: list[dict]) -> dict | None:
         with self._lock:
@@ -446,7 +535,7 @@ class SessionStore:
         return [{k: v for k, v in s.items() if k not in ("events", "edit_key_hash")} for s in self.all()]
 
     def mine(self, uid: str) -> list[dict]:
-        return [summary(s) for s in self.all() if uid and s.get("owner") == uid]
+        return self.summaries(owner=uid) if uid else []
 
 
 def summary(s: dict) -> dict:
@@ -461,18 +550,24 @@ def dig_ids(s: dict) -> list[str]:
     return list(s.get("hotspots") or []) + [p["id"] for p in s.get("spots") or [] if p.get("kind") in ("pit", "source")]
 
 
-async def _read_json(request: Request, limit: int):
+async def read_body(request: Request, limit: int) -> bytes:
+    """The request body; 413 beyond limit bytes (checked before and while reading)."""
     try:
         declared = int(request.headers.get("content-length") or 0)
     except ValueError:
         raise HTTPException(400, "bad Content-Length")
     if declared > limit:
         raise HTTPException(413, "body too large")
-    body = b""
+    body = bytearray()  # += on bytes would copy the whole body per chunk
     async for chunk in request.stream():
         body += chunk
         if len(body) > limit:
             raise HTTPException(413, "body too large")
+    return bytes(body)
+
+
+async def _read_json(request: Request, limit: int):
+    body = await read_body(request, limit)
     try:
         return json.loads(body)
     except (ValueError, RecursionError):
@@ -509,7 +604,7 @@ def add_session_routes(app: FastAPI, sessions_dir: Path, check_token: Callable[[
                        is_admin: Callable[[Request], bool] = lambda r: False) -> SessionStore:
     store = SessionStore(sessions_dir)
     streams: dict[str, int] = {}
-    create_limit = RateLimiter(*CREATE_RATE)
+    create_limit, list_limit = RateLimiter(*CREATE_RATE), RateLimiter(*LIST_RATE)
 
     def get_or_404(sid: str) -> dict:
         s = store.get(sid)
@@ -517,8 +612,18 @@ def add_session_routes(app: FastAPI, sessions_dir: Path, check_token: Callable[[
             raise HTTPException(404, "no such session")
         return s
 
+    def exists_or_404(sid: str) -> None:
+        if store.revs(sid) is None:  # no deep copy of a session holding thousands of measurements
+            raise HTTPException(404, "no such session")
+
+    def frame_response(sid: str) -> Response:
+        f = store.frame(sid)
+        if f is None:
+            raise HTTPException(404, "no such session")
+        return Response(f[2], media_type="application/json")
+
     def require_edit(sid: str, request: Request) -> None:
-        get_or_404(sid)
+        exists_or_404(sid)
         if is_admin(request):
             return
         if not store.can_edit(sid, request.headers.get("X-Edit-Key")):
@@ -545,18 +650,51 @@ def add_session_routes(app: FastAPI, sessions_dir: Path, check_token: Callable[[
             raise HTTPException(400, "X-Hotspots-User header required")
         return store.mine(uid)
 
+    @app.get("/api/sessions/all")  # before /api/sessions/{sid}, which would take "all" for an id
+    def sessions_all(request: Request):
+        """Every session's summary, newest updated first; no token (no edit keys, owners or contents)."""
+        if not is_admin(request) and not list_limit.allow(client_addr(request)):
+            raise HTTPException(429, "too many requests, try again later")
+        return store.summaries()
+
     @app.get("/api/sessions/{sid}")
     def sessions_get(sid: str):
-        return public(get_or_404(sid))
+        return frame_response(sid)
 
     @app.patch("/api/sessions/{sid}")
-    async def sessions_patch(sid: str, request: Request):
+    async def sessions_patch(sid: str, request: Request, slim: int = 0):
+        """The updated session; with ?slim=1 only its summary and rev (an import in chunks does not download
+        the whole grid after every chunk)."""
         await run_in_threadpool(require_edit, sid, request)
         raw = await _read_json(request, MAX_PATCH_BYTES)
-        s = await run_in_threadpool(store.patch, sid, raw)
-        if s is None:
+        out = await run_in_threadpool(store.patch, sid, raw)
+        if out is None:
             raise HTTPException(404, "no such session")
-        return public(s)
+        return out if slim else await run_in_threadpool(frame_response, sid)
+
+    @app.get("/api/sessions/{sid}/export")
+    def sessions_export(sid: str, what: str = "session", fmt: str | None = Query(None, alias="format")):
+        """A download: what=session (format=json, re-importable via POST /api/sessions) or what=readings
+        (the measurements, format=csv or geojson; POST /api/readings/parse reads both back)."""
+        if what not in ("session", "readings"):
+            raise HTTPException(400, "what must be session or readings")
+        fmt = fmt or ("json" if what == "session" else "csv")
+        s = get_or_404(sid)
+        if what == "session":
+            if fmt != "json":
+                raise HTTPException(400, "a session exports as format=json")
+            body, media = json.dumps({"format": "hotspots-session", "version": 1, **public(s)},
+                                     separators=(",", ":")), "application/json"
+        elif fmt == "csv":
+            body, media = readings_csv(s.get("measurements") or []), "text/csv; charset=utf-8"
+        elif fmt == "geojson":
+            body, media = json.dumps(readings_geojson(s.get("measurements") or []),
+                                     separators=(",", ":")), "application/geo+json"
+        else:
+            raise HTTPException(400, "readings export as format=csv or format=geojson")
+        name = f"{device_slug(s.get('title')) or 'session'}-{sid[:8]}{'-readings' if what == 'readings' else ''}.{fmt}"
+        return Response(body, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"',
+                                                         "Cache-Control": "no-store"})
 
     @app.delete("/api/sessions/{sid}")
     def sessions_delete(sid: str, request: Request):
@@ -565,13 +703,15 @@ def add_session_routes(app: FastAPI, sessions_dir: Path, check_token: Callable[[
 
     @app.post("/api/sessions/{sid}/status")
     async def sessions_status(sid: str, request: Request):
-        s = await run_in_threadpool(get_or_404, sid)
-        status, events = clean_status(await _read_json(request, MAX_STATUS_BYTES), dig_ids(s))
+        ids = await run_in_threadpool(store.dig_ids, sid)
+        if ids is None:
+            raise HTTPException(404, "no such session")
+        status, events = clean_status(await _read_json(request, MAX_STATUS_BYTES), ids)
         return await run_in_threadpool(store.post_status, sid, status, events)
 
     @app.get("/api/sessions/{sid}/qr.svg")
     def sessions_qr(sid: str, request: Request, origin: str | None = None):
-        get_or_404(sid)
+        exists_or_404(sid)
         import qrcode
         import qrcode.image.svg
         img = qrcode.make(session_url(_origin(request, origin), sid) + "&role=operator",
@@ -580,9 +720,23 @@ def add_session_routes(app: FastAPI, sessions_dir: Path, check_token: Callable[[
                         headers={"Cache-Control": "no-store"})
 
     @app.get("/api/sessions/{sid}/events")
-    async def sessions_events(sid: str, request: Request):
-        """Server-Sent Events: `event: session` with the full session JSON whenever it changes."""
-        await run_in_threadpool(get_or_404, sid)
+    async def sessions_events(sid: str, request: Request, split: int = 0, delta: int = 0,
+                              since: int | None = None):
+        """Server-Sent Events: `event: session` with the full session JSON whenever it changes.
+
+        ?split=1: a heartbeat (no plan change) sends only `event: status` {id, rev, plan_rev, updated, devices,
+        events}, so a session holding an imported grid is not re-sent on every heartbeat; full frames follow
+        plan_rev. Event ids are "<rev>.<plan_rev>": a reconnect (Last-Event-ID) or ?since=<plan_rev> naming the
+        current plan_rev starts with a status frame instead of the full session.
+        ?delta=1 (implies split): a plan change made by PATCH is sent as `event: delta` {id, rev, plan_rev,
+        base, updated, set, delete, upsert} (see apply_patch), one per PATCH, to apply on top of plan_rev base
+        (refetch the session when base is not the plan_rev held). A full frame is sent when the deltas are not
+        at hand (no since, a server restart, a long gap)."""
+        split = split or delta
+        if split:
+            m = re.fullmatch(r"\d{1,12}\.(\d{1,12})", request.headers.get("last-event-id", "").strip())
+            since = int(m.group(1)) if m else since
+        await run_in_threadpool(exists_or_404, sid)
         if streams.get(sid, 0) >= MAX_STREAMS:
             raise HTTPException(429, "too many open streams for this session")
         streams[sid] = streams.get(sid, 0) + 1
@@ -590,20 +744,30 @@ def add_session_routes(app: FastAPI, sessions_dir: Path, check_token: Callable[[
         async def stream():
             try:
                 yield "retry: 3000\n\n"
-                last_rev, start = None, time.monotonic()
+                last_rev, last_plan, start = None, since if split else None, time.monotonic()
                 last_out = start
                 while True:
                     now = time.monotonic()
-                    rev = store.rev(sid)
-                    if rev is None:
+                    revs = store.revs(sid)
+                    if revs is None:
                         break
-                    if rev != last_rev:
-                        s = await run_in_threadpool(store.get, sid)
-                        if s is None:
-                            break
-                        last_rev = s["rev"]
+                    if revs[0] != last_rev:
+                        frames = None  # [(rev, plan_rev the client then holds, event, data)]
+                        if split and revs[1] == last_plan:
+                            data = await run_in_threadpool(store.status_frame, sid)
+                            frames = data and [(revs[0], last_plan, "status", data)]
+                        elif delta and last_plan is not None:
+                            ds = await run_in_threadpool(store.deltas_since, sid, last_plan)
+                            frames = ds and [(r, p, "delta", d) for r, p, d in ds]
+                        if not frames:
+                            f = await run_in_threadpool(store.frame, sid)
+                            if f is None:
+                                break
+                            frames = [(f[0], f[1], "session", f[2])]
                         last_out = now
-                        yield f"id: {last_rev}\nevent: session\ndata: {json.dumps(public(s), separators=(',', ':'))}\n\n"
+                        for r, p, event, data in frames:
+                            last_rev, last_plan = r, p
+                            yield f"id: {f'{r}.{p}' if split else r}\nevent: {event}\ndata: {data}\n\n"
                     elif now - last_out > SSE_PING_S:
                         last_out = now
                         yield ": ping\n\n"

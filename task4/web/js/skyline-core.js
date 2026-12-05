@@ -5,7 +5,9 @@
 // Bin i covers [i * BIN_DEG, (i + 1) * BIN_DEG). Model profiles are indexed by ENU azimuth (deg clockwise from
 // north), observed ones by the frame yaw (XR yaw, or the believed camera heading in basic AR); a model point at
 // azimuth a is seen at frame yaw a + theta (calib.js: heading_enu = yaw_xr - theta).
-// Images are RGBA Uint8 arrays with row 0 at the top. Projection matrices are column-major 4x4 arrays
+// Images are RGBA Uint8 arrays with row 0 at the top; a frame whose image is not upright (gravity not pointing
+// down in it) is turned by quarter turns first (uprightFrame), so the skyline is always scanned from the sky side.
+// Projection matrices are column-major 4x4 arrays
 // (WebGL / three.js / XRView.projectionMatrix); quaternions [x, y, z, w] in a y-up frame, camera looking along -z.
 
 export const BIN_DEG = 0.5;
@@ -193,9 +195,94 @@ export function frameSamples(rows, w, h, P, q) {
   return out;
 }
 
-/** Frames looking at the ground / sky or tilted sideways are skipped. */
+/**
+ * Gravity "up" in the image plane of a camera with orientation q: unit [x right, y up] (camera axes, which are the
+ * screen's in WebXR and camera AR), or null when the view is within ~12° of straight up / down.
+ */
+export function imageUp(q) {
+  const u = rotate([-q[0], -q[1], -q[2], q[3]], [0, 1, 0]); // world up in camera coordinates
+  const n = Math.hypot(u[0], u[1]);
+  return n < 0.2 ? null : [u[0] / n, u[1] / n];
+}
+
+/**
+ * Quarter turns (0..3) to rotate an image clockwise so that gravity points down in it: 0 upright, 1 when up is at
+ * the image's left (landscape with the screen rotation locked to portrait), 2 upside down, 3 when up is at the right.
+ */
+export function uprightTurns(q) {
+  const u = imageUp(q);
+  if (!u) return 0;
+  // After k clockwise turns the image's up axis is the old axis (-sin(k 90°), cos(k 90°)).
+  return ((Math.round(Math.atan2(-u[0], u[1]) / (Math.PI / 2)) % 4) + 4) % 4;
+}
+
+const Q_TURN = [0, 0, Math.SQRT1_2, Math.SQRT1_2]; // +90° about the view axis
+/** Orientation of the camera after uprightTurns(q) image turns (same view direction, roll within ±45°). */
+export function uprightQuat(q) {
+  let r = q;
+  for (let k = uprightTurns(q); k > 0; k--) r = quatMul(r, Q_TURN);
+  return r;
+}
+
+/**
+ * A frame {rgba, w, h, P, q} turned 90° clockwise: the image (row 0 at the top) and the camera that sees it, so
+ * that rayDir / frameSamples give the same direction for the same scene point. new (x, y) = old (y, h - 1 - x).
+ */
+export function rotateFrameCW({ rgba, w, h, P, q }) {
+  const W = h, H = w, out = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const s = 4 * ((h - 1 - x) * w + y), d = 4 * (y * W + x);
+      out[d] = rgba[s]; out[d + 1] = rgba[s + 1]; out[d + 2] = rgba[s + 2]; out[d + 3] = rgba[s + 3];
+    }
+  }
+  // new ndc = (old ndcY, -old ndcX), new camera ray (x, y) = (old y, -old x) = old ray turned by -90° about z
+  const P2 = Array.from(P);
+  P2[0] = P[5]; P2[5] = P[0]; P2[8] = P[9]; P2[9] = -P[8];
+  return { rgba: out, w: W, h: H, P: P2, q: quatMul(q, Q_TURN) };
+}
+
+/**
+ * The frame turned so that gravity points down in its image (segmentSky scans columns from the top): a sideways
+ * held device (landscape with the screen rotation locked, or a pose whose screen rotation is not applied) gives
+ * the same skyline as an upright one. turns = quarter turns applied (0 = unchanged, the same object).
+ */
+export function uprightFrame(fr) {
+  const k = uprightTurns(fr.q);
+  let r = fr;
+  for (let i = 0; i < k; i++) r = rotateFrameCW(r);
+  return k ? { ...fr, ...r, turns: k } : fr;
+}
+
+/**
+ * Screen directions (CSS px, y down) of world-horizontal "right" and of "up" for a camera with orientation q, so a
+ * drag sideways in the world turns the line whatever the device orientation; the screen axes when q is missing or
+ * the view is near vertical.
+ */
+export function screenAxes(q) {
+  const u = q ? imageUp(q) : null;
+  if (!u) return { right: [1, 0], up: [0, -1] };
+  return { right: [u[1], u[0]], up: [u[0], -u[1]] };
+}
+
+/**
+ * Vertical FOV (deg) of a cw x ch canvas showing a vw x vh camera video with object-fit: cover, for a camera with
+ * fovLongDeg across the video's long side (fixed by the lens, while the vertical FOV of the canvas changes with the
+ * orientation and the crop). Without a video size: fovLongDeg itself.
+ */
+export function coverFovDeg(fovLongDeg, vw, vh, cw, ch) {
+  if (!(vw > 0 && vh > 0 && cw > 0 && ch > 0)) return fovLongDeg;
+  const s = Math.max(cw / vw, ch / vh); // video px -> canvas px
+  const f = (s * Math.max(vw, vh)) / 2 / Math.tan((fovLongDeg * D2R) / 2); // focal length, canvas px
+  return 2 * Math.atan(ch / 2 / f) * R2D;
+}
+
+/**
+ * Frames looking at the ground / sky or tilted are skipped. The roll counts from the nearest quarter turn
+ * (uprightFrame turns the image), so portrait, landscape and a sideways held device are all usable.
+ */
 export function frameUsable(q, { minEl = -25, maxEl = 50, maxRoll = 35 } = {}) {
-  const a = viewAngles(q);
+  const a = viewAngles(uprightQuat(q));
   return a.el >= minEl && a.el <= maxEl && Math.abs(a.roll) <= maxRoll;
 }
 

@@ -13,13 +13,14 @@ import * as ov from './overlay.js';
 import { pitRadius } from './overlay-math.js';
 import { fmtRoute, routeTracker } from './alara.js';
 import { siteMapper, llToEnu, enuToLl } from './geo.js';
-import { basicSigmaAt, digSigmaEff, digSpotControlled, guidance, nearestFirst, insideOffLimits, featuresToSite, hotspotsFromGeojson } from './guidance.js';
+import { basicSigmaAt, bufferRadiusM, digSigmaEff, digSpotControlled, guidance, nearestFirst, offLimitsProximity, featuresToSite, hotspotsFromGeojson } from './guidance.js';
 import { createXrHud } from './xr-hud.js';
 import { haptic, idleDimmer, section } from './glass.js';
 import { createMinimap } from './minimap.js';
 import { quatHeadingDeg } from './fusion.js';
 import { startSensors } from './sensors.js';
 import { Calibrator, R2D, applyT, enuToXrMatrix, estimateSigmaAt, invApplyT, residuals, wrap180, wrap360, xrToUv } from './calib.js';
+import { FRAME_RULE, STORE_KEY, deviceTier, frameReasons, nextStored, probeRenderer, readStored } from './device-tier.js';
 import { Recorder, startLiveLink } from './recorder.js';
 import { DRAG_DEG_PER_PX, WALK_KEYS, stepWalk } from './walker.js';
 import { createTouchControls, wantTouchControls } from './touchpad.js';
@@ -32,6 +33,7 @@ import { followSession } from './manager-bar.js';
 import { attachSession } from './session-ui.js';
 import { createSkyline } from './skyline.js';
 import { createFramePerf } from './perf.js';
+import { createSandbox } from './sandbox.js';
 
 // Frame-time profile of the AR loop (sections: xr, pose, overlay, hud, slow, skyline, render, skylineXr); a summary
 // goes to the recorder every 15 s as a 'perf' event.
@@ -271,7 +273,7 @@ export async function startXrAr(app, results, siteId, opts) {
 
   // View layers (xr-hud.js popover) -> overlay.js setLayer (works with and without the HD dose grid; it only
   // returns false for an unknown name). The minimap follows the matching manifest layers.
-  const LAYER_IDS = { dose: ['dose'], contours: ['isolines'], pits: ['hotspots'], labels: [], pegs: [], route: [] };
+  const LAYER_IDS = { dose: ['dose'], contours: ['isolines'], pits: ['hotspots'], labels: [], pegs: [], route: [], buffer: [] };
   let routeOn = false;
   const routeTrk = routeTracker();
   const applyLayer = (name, on) => {
@@ -287,25 +289,37 @@ export async function startXrAr(app, results, siteId, opts) {
 
   // --- Known points: the site's calibration_points (+ simulated ones in the sim) and saved landmarks ---
   const toEnArr = ({ lat, lon }) => { const p = llToEnu(lat, lon, mapper.origin); return [p.e, p.n]; };
-  let calibPoints = (site.calibration_points || []).map((c, i) => ({ id: `cp${i}`, label: c.label, lat: c.lat, lon: c.lon, en: toEnArr(c), sigma: c.sigma }));
-  const cornersEnu = m.grid.corners_wgs84.map(([lon, lat]) => mapper.toEnu(lat, lon));
+  // Sandbox (results.noData): no known spots - no site landmarks on the minimap, no Mark point (calib-ui noMark).
+  let calibPoints = results.noData ? [] : (site.calibration_points || []).map((c, i) => ({ id: `cp${i}`, label: c.label, lat: c.lat, lon: c.lon, en: toEnArr(c), sigma: c.sigma }));
+  // No grid corners (a site without survey data, "just AR"): the sim starts 6 m south of the site centre.
+  const cornersEnu = (m.grid?.corners_wgs84 ?? []).map(([lon, lat]) => mapper.toEnu(lat, lon));
   const startEn = (() => {
     const g = params.get('fakegps')?.split(',').map(Number);
     if (g?.length === 2 && g.every(Number.isFinite)) return toEnArr({ lat: g[0], lon: g[1] });
-    return [0, Math.min(...cornersEnu.map((c) => c.n)) - 6 * mapper.markScale]; // 6 m south of the grid (less on a shrunk site)
+    return [0, (cornersEnu.length ? Math.min(...cornersEnu.map((c) => c.n)) : 0) - 6 * mapper.markScale]; // 6 m south of the grid (less on a shrunk site)
   })();
-  if (opts.sim && !calibPoints.length) {
+  if (opts.sim && !calibPoints.length && !results.noData) {
     // No surveyed points: use the grid corners so the landmark flow can be exercised.
     calibPoints = cornersEnu.map((c, i) => {
       const en = [c.e, c.n];
       return { id: `sim${i}`, label: `Grid corner ${['SW', 'SE', 'NE', 'NW'][i] ?? i}`, en, ...enuToLl(en[0], en[1], mapper.origin) };
     });
   }
-  let saved = loadSaved(globalThis.localStorage, siteId);
+  let saved = results.noData ? [] : loadSaved(globalThis.localStorage, siteId); // the sandbox may sit on a real site's id
   const pinsNow = () => buildPins(calibPoints, saved).map((p) => ({ ...p, ...enuToLl(p.en[0], p.en[1], mapper.origin) }));
 
+  // --- device tier (device-tier.js): 'low' = XR framebuffer at 0.7 scale, no MSAA, no contour pills ---
+  const store = globalThis.localStorage;
+  let stored = null;
+  try { if (params.get('tier') === 'normal') store?.removeItem(STORE_KEY); stored = readStored(store?.getItem(STORE_KEY)); } catch { /* storage blocked */ }
+  const gpu = probeRenderer();
+  const tier = deviceTier({ override: params.get('tier'), stored, cores: navigator.hardwareConcurrency, memGB: navigator.deviceMemory, renderer: gpu });
+  const lowTier = tier.tier === 'low';
+  const FB_SCALE_LOW = 0.7;
+
   // --- three.js ---
-  const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+  const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: !lowTier });
+  if (lowTier) renderer.xr.setFramebufferScaleFactor(FB_SCALE_LOW); // only takes effect before the session starts
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
   renderer.setClearColor(0x000000, 0);
   const scene = new THREE.Scene();
@@ -314,6 +328,7 @@ export async function startXrAr(app, results, siteId, opts) {
     overlay = await ov.buildOverlay(results, siteId);
     overlay.matrixAutoUpdate = false;
     overlay.visible = false; // until the first transform
+    if (lowTier) ov.setDetail(overlay, 'low');
     scene.add(overlay);
     // Known points as cyan rings on the ground, in the overlay frame (they move with the calibration).
     const ringMat = new THREE.MeshBasicMaterial({ color: 0x00e5ff, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.9 });
@@ -370,7 +385,17 @@ export async function startXrAr(app, results, siteId, opts) {
   const rec = new Recorder({ site: siteId, mode: provider.kind, calib: calOpts, ...(provider.truthT ? { truth: provider.truthT } : {}) });
   const stopAutosave = rec.enableAutosave(); // the browser may kill the tab without warning
   framePerf.reset();
-  framePerf.onSummary = (s) => rec.push({ k: 'event', name: 'perf', ...s });
+  // Frame check on the first perf window that starts after the warm-up (warmedAt; the start-up frames include shader
+  // links, the Cesium minimap build and the skyline viewer): see judgeFrames.
+  let perfT0 = performance.now(), warmedAt = null, judged = false;
+  framePerf.onSummary = (s) => {
+    rec.push({ k: 'event', name: 'perf', ...s });
+    const t0 = perfT0;
+    perfT0 = performance.now();
+    if (!judged && warmedAt !== null && t0 >= warmedAt && s.n >= FRAME_RULE.minFrames) { judged = true; judgeFrames(s); }
+  };
+  rec.push({ k: 'event', name: 'device-tier', ...tier, renderer: gpu, cores: navigator.hardwareConcurrency ?? null,
+    memGB: navigator.deviceMemory ?? null, fbScale: lowTier ? FB_SCALE_LOW : 1, antialias: !lowTier });
   let ground = new GroundEstimator();
   let lastPose = null, lastFix = null, lastHeading = null, floor = null;
   let lastPoseAdd = -Infinity, lastHeadingAdd = -Infinity, lastHitLog = -Infinity, lastEstT = -Infinity, lastFrameT = null;
@@ -378,6 +403,10 @@ export async function startXrAr(app, results, siteId, opts) {
   let runName = nextRunName(globalThis.localStorage);
   const label = () => logLabel({ mode: provider.kind, siteId, runName, ua: navigator.userAgent });
   let pose = null, lastMini = 0, lastSlow = 0, targetSigmaM = Infinity;
+  // Off-limits buffer (m): the zone grows by the effective position sigma (pose.accuracyM), re-bucketed at most every
+  // 2 s. ?gpsacc=<m> forces that sigma (testing).
+  let bufR = 0, lastBuf = -Infinity;
+  const forceAccM = params.has('gpsacc') ? Number(params.get('gpsacc')) : NaN;
 
   const savedFromCal = () => {
     const byId = new Map(saved.map((s) => [s.id, s]));
@@ -435,6 +464,7 @@ export async function startXrAr(app, results, siteId, opts) {
     userEn: () => (pose ? [pose.e, pose.n] : null),
     runName,
     idleText: room ? 'Mark A and B' : undefined,
+    noMark: !!results.noData,
     onLandmark({ id, xrPoint, en, sigma, label }) {
       // Diagnostics: where the drawn overlay put this ground point before the mark (preErrM = how far off it
       // was), and how far from the phone it was hit-tested (hit-test error grows with distance).
@@ -552,8 +582,9 @@ export async function startXrAr(app, results, siteId, opts) {
   });
   ui.addSection(section('Stability', holdStatus, el('div', { className: 'btn-row' }, holdBtn)));
   renderHold();
-  // Live link (recorder.js startLiveLink): stream this run's log to the server while testing with a developer.
-  // Opt-in, no token needed (the server only takes appends; reading needs the log token); ?live=1 starts it.
+  // Live link (recorder.js startLiveLink): stream this run's log to the server so a developer can follow it.
+  // Server setting HOTSPOTS_LIVE (GET /api/config liveLink): auto (default) starts it for every run, optin waits
+  // for the button, off hides it. ?live=1 / ?live=0 override on this phone. No token needed to append.
   let live = null;
   const liveStatus = el('div', { className: 'skyline-status' });
   const liveBtn = el('button', { type: 'button', className: 'chip-btn' });
@@ -583,9 +614,17 @@ export async function startXrAr(app, results, siteId, opts) {
     live?.flush();
     ui.toast('Flagged: tell the developer what you saw');
   });
-  ui.addSection(section('Live link', liveStatus, el('div', { className: 'btn-row' }, liveBtn, flagBtn)));
+  const liveSection = section('Live link', liveStatus, el('div', { className: 'btn-row' }, liveBtn, flagBtn));
+  ui.addSection(liveSection);
   renderLive();
-  if (params.get('live') === '1') startLive();
+  const liveParam = params.get('live');
+  if (liveParam === '1') startLive();
+  else if (liveParam !== '0') {
+    fetch('/api/config').then((r) => (r.ok ? r.json() : null)).catch(() => null).then((c) => {
+      if (c?.liveLink === 'off') { liveSection.hidden = true; return; }
+      if (c?.liveLink === 'auto' && !live && !ended) startLive();
+    }).catch(() => { /* no server config: stays opt-in */ });
+  }
   if (opts.digSession) {
     sess = attachSession({
       session: opts.digSession, manifest: m, siteId, hotspots, search: opts.search,
@@ -610,6 +649,10 @@ export async function startXrAr(app, results, siteId, opts) {
       },
     });
   }
+  // Sandbox: test markers in the overlay frame, to see whether they stay put. Drop waits for the overlay (calibrated).
+  const sandbox = results.noData && overlay
+    ? createSandbox({ THREE, root: overlay, mount: (node) => app.querySelector('.calib-ui').append(node), getPose: () => pose, getXrPose: () => lastPose, rec, isShown: () => overlay.visible })
+    : null;
 
   // --- Sensors ---
   const onGps = ({ lat, lon, accuracyM, t }) => {
@@ -644,13 +687,22 @@ export async function startXrAr(app, results, siteId, opts) {
   // Diagnostics every 15 s and on context loss / Google fallback: tile counters, mode, ground height (grey-map reports).
   let lastMiniDiag = 0;
   const logMiniDiag = (why = 'tick') => { try { rec.push({ k: 'event', name: 'minimap', why, ...mini.diag() }); } catch { /* diagnostics only */ } };
+  // Disposed when AR ends (minimap.js: its own render loop would keep ticking and could rebuild a context).
+  const miniAbort = typeof AbortController === 'function' ? new AbortController() : null;
+  const disposeMini = () => { try { miniAbort?.abort(); mini?.dispose?.(); } catch { /* best effort */ } };
   if (globalThis.Cesium) {
-    createMinimap(miniEl, results, mapper, { googleKey: opts.googleKey, ionToken: opts.ionToken, hotspots })
+    createMinimap(miniEl, results, mapper, { googleKey: opts.googleKey, ionToken: opts.ionToken, hotspots, signal: miniAbort?.signal })
       .then((mm) => {
         mini = mm;
+        // minimap.js rebuilds itself after a lost context: clear the note when it is back, or say it gave up.
+        mm.onRebuilt = (r) => {
+          logMiniDiag(r?.ok ? 'rebuilt' : 'rebuild-failed');
+          if (r?.ok) clear('minimap');
+          else if (r?.gaveUp) note('minimap', 'Minimap unavailable (graphics busy) — reopen AR to restore it', false);
+        };
         logMiniDiag();
         if (mm.viewer.hsInfo) {
-          mm.viewer.hsInfo.onContextLost = () => { logMiniDiag('context-lost'); note('minimap', 'Minimap lost its graphics context (GPU busy) — reopen AR to restore it', false); };
+          mm.viewer.hsInfo.onContextLost = () => { logMiniDiag('context-lost'); note('minimap', 'Minimap lost its graphics context (GPU busy) — restoring…', false); };
           const prev = mm.viewer.hsInfo.onChange;
           mm.viewer.hsInfo.onChange = (i) => { prev?.(i); logMiniDiag('fallback'); };
         }
@@ -658,7 +710,7 @@ export async function startXrAr(app, results, siteId, opts) {
         mm.setTarget(target);
         syncPins();
       })
-      .catch((e) => { miniEl.hidden = true; note('minimap', `minimap: ${e.message || e}`); console.error(e); });
+      .catch((e) => { if (e?.name === 'AbortError') return; miniEl.hidden = true; note('minimap', `minimap: ${e.message || e}`); console.error(e); });
   } else miniEl.hidden = true;
 
   // --- Frame loop ---
@@ -725,23 +777,29 @@ export async function startXrAr(app, results, siteId, opts) {
       // 1-sigma position error at the target: calibration rotation lever arm (calib #1), else GPS + heading.
       targetSigmaM = !g ? Infinity : cal.last ? estimateSigmaAt(cal.last, [target.e, target.n]) : basicSigmaAt(pose.accuracyM, g.distanceM);
       hud.setGuidance(g ? { ...g, target, sigmaM: targetSigmaM, rmsM: cal.last?.rms, controlled: target.controlled } : null);
+      if (!g && results.noData) hud.setSandbox(pose.accuracyM); // no site data: sandbox card, not "pick a hotspot"
+      if (overlay && t - lastBuf >= 2000) {
+        lastBuf = t;
+        const r = bufferRadiusM(Number.isFinite(forceAccM) ? forceAccM : pose.accuracyM);
+        if (r !== bufR) { bufR = r; ov.setZoneBuffer(overlay, r); hud.setZoneBuffer(r); routeTrk.reset(); }
+      }
       if (routeOn && overlay && routeTrk.due(pose, target, t)) { // low-dose route: new target or moved > 3 m, max 1 Hz
         try {
-          const r = overlay.userData.route?.(pose, target, pitRadius(target, mapper)) ?? null;
+          const r = overlay.userData.route?.(pose, target, pitRadius(target, mapper), bufR) ?? null;
           ov.setRoute(overlay, r?.points);
           hud.setRoute(r && fmtRoute(r));
         } catch (e) { console.error(e); routeOn = false; ov.setRoute(overlay, null); hud.setRoute(null); } // fail off, keep AR running
       }
       if (mini && t - lastMini > 100) { lastMini = t; try { mini.update(pose); } catch (e) { console.error(e); } }
       if (mini && t - lastMiniDiag > 15000) { lastMiniDiag = t; logMiniDiag(); }
-    }
+    } else if (results.noData) hud.setSandbox(NaN);
     framePerf.lap('hud');
     if (t - lastSlow > 250 || listDirty || statusDirty) {
       lastSlow = t;
       if (pose) {
         hud.setHotspots(nearestFirst(hotspots, pose), target?.id ?? null);
         hud.setDose(overlay?.userData.doseAt?.(pose.e, pose.n) ?? null);
-        hud.setOffLimits(Number.isFinite(offLevel) && insideOffLimits(pose, offFeatures, offLevel));
+        hud.setOffLimits(Number.isFinite(offLevel) && offLimitsProximity(pose, offFeatures, offLevel, bufR), bufR);
       }
       // Same radius and test as the "Dig here" gate (digCue): 2 sigma, or the fit RMS when larger.
       const ringM = digSigmaEff(targetSigmaM, cal.last?.rms);
@@ -789,6 +847,8 @@ export async function startXrAr(app, results, siteId, opts) {
         hud?.destroy();
         sess?.destroy();
         skyline?.dispose();
+        sandbox?.dispose();
+        disposeMini();
         rec.push({ k: 'event', name: 'final', T: cal.shown });
         live?.stop();
         // Upload; when that fails keep it as a pending log (no file download after the session).
@@ -813,6 +873,50 @@ export async function startXrAr(app, results, siteId, opts) {
   if (!info.hitTest) note('hit-test', 'No hit-test on this device: landmarks cannot be marked', false);
   if (!opts.sim && info.domOverlay == null) note('dom-overlay', 'No DOM overlay: controls are hidden during AR', true);
   rec.push({ k: 'event', name: 'start', provider: provider.kind, ...info, truthT: undefined });
+  // Warm-up: compile every material in the scene now (hidden layers too), not on the frame a layer first comes into
+  // view - that frame took 0.4-1.4 s at 4x CPU throttle. compileAsync only starts the links; without
+  // KHR_parallel_shader_compile the first draw still blocks on each, so finish them (getUniforms queries the link) and
+  // upload the overlay textures one per task, between XR frames.
+  try {
+    const tw = performance.now();
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    renderer.compileAsync(scene, camera)
+      .then(async () => {
+        let maxMs = 0;
+        const step = (fn) => { const t = performance.now(); fn(); maxMs = Math.max(maxMs, performance.now() - t); return tick(); };
+        for (const p of [...(renderer.info.programs || [])]) await step(() => p.getUniforms?.());
+        const tex = new Set();
+        overlay?.traverse((o) => {
+          for (const m of [o.material].flat()) {
+            for (const v of Object.values(m || {})) if (v?.isTexture) tex.add(v);
+            for (const u of Object.values(m?.uniforms || {})) if (u.value?.isTexture) tex.add(u.value);
+          }
+        });
+        for (const t of tex) if (t.image) await step(() => renderer.initTexture(t));
+        rec.push({ k: 'event', name: 'warmup', ms: Math.round(performance.now() - tw), programs: renderer.info.programs?.length, textures: tex.size, maxStepMs: Math.round(maxMs) });
+      })
+      .catch((e) => console.warn('warm-up', e))
+      .finally(() => { warmedAt = performance.now(); });
+  } catch (e) { console.warn('warm-up', e); warmedAt = performance.now(); }
+  // Frame verdict (one perf window after the warm-up): a slow normal-tier session drops the overlay detail now; the
+  // next sessions start in 'low' (framebuffer scale and MSAA cannot change mid-session) only after two slow sessions
+  // in a row, and a stored-low session that runs comfortably clears it (device-tier.js nextStored). Not stored for
+  // ?tier= or the static device rules, nor in the desktop sim (CPU throttling would leave 'low' for later checks).
+  function judgeFrames(s) {
+    if (ended) return;
+    const reasons = frameReasons(s), slow = reasons.length > 0;
+    if (slow && !lowTier && overlay) ov.setDetail(overlay, 'low');
+    let stored = 'kept';
+    if (!opts.sim && (tier.source === 'stored' || (tier.source === 'device' && !lowTier))) {
+      try {
+        const v = nextStored(store?.getItem(STORE_KEY), { tier: tier.tier, slow, cpuP95: s.cpuMs?.p95 });
+        if (v === null) store?.removeItem(STORE_KEY); else store?.setItem(STORE_KEY, v);
+        stored = v ?? 'cleared';
+      } catch { /* storage blocked */ }
+    }
+    rec.push({ k: 'event', name: 'device-tier-check', tier: tier.tier, slow, reasons, n: s.n, cpuMs: s.cpuMs, intMs: s.intMs, stored,
+      applied: slow && !lowTier ? 'overlay detail low now' : 'none' });
+  }
   resize();
 
   const api = {
@@ -820,7 +924,7 @@ export async function startXrAr(app, results, siteId, opts) {
     session: () => sess,
     getPose: () => pose,
     setTarget: selectTarget,
-    stop() { framePerf.onSummary = null; provider.stop(); stopSensors?.(); stopAutosave(); dimmer.dispose(); skyline?.dispose(); hud?.destroy(); sess?.follow?.stop(); sess?.destroy(); removeEventListener('resize', resize); screen.orientation?.removeEventListener?.('change', resize); },
+    stop() { framePerf.onSummary = null; provider.stop(); stopSensors?.(); stopAutosave(); dimmer.dispose(); skyline?.dispose(); sandbox?.dispose(); disposeMini(); hud?.destroy(); sess?.follow?.stop(); sess?.destroy(); removeEventListener('resize', resize); screen.orientation?.removeEventListener?.('change', resize); },
   };
   globalThis.hsAr = api; // automation / debugging
   return api;

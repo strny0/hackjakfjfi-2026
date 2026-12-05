@@ -12,13 +12,16 @@ import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { el, haptic, section, switchRow } from './glass.js';
 import { enuToXrMatrix } from './calib.js';
-import { NBINS, ProfileAcc, binCenterDeg, frameSamples, frameUsable, matchProfiles, rotate, segmentSky, synthFrame, yawEl } from './skyline-core.js';
+import {
+  NBINS, ProfileAcc, binCenterDeg, frameSamples, frameUsable, matchProfiles, rotate, screenAxes, segmentSky, synthFrame, uprightFrame, yawEl,
+} from './skyline-core.js';
 import { createSkylineModel, fakeProfile } from './skyline-model.js';
+import { canReadAsync, createReadback, downsample2x } from './xr-readback.js';
 
 const D2R = Math.PI / 180;
 const LINE_DIST_M = 150;
 const GRAB_MS = 150;              // auto: one camera frame every 150 ms
-const FRAME_W = 160;              // ... downsampled to 160 px wide
+const FRAME_W = 160;              // ... downsampled to 160 px on the short side (portrait: wide, landscape: high)
 const DRAG_DEG_PER_PX = 0.08;
 const DRAG_EL_DEG_PER_PX = 0.04;  // vertical drag: the line's height (model eye height error)
 const MAX_EL_OFF_DEG = 15;
@@ -28,10 +31,11 @@ const MIN_LOCK_SIGMA_DEG = 1;     // match sigma ignores position parallax and m
 const AUTO_TIMEOUT_MS = 60000;
 const MATCH_EVERY_DEG = 10;       // re-match when the coverage grew this much
 const FULL_DEG = 345;             // coverage at which collecting stops
-const LINE_KEY = 'hotspots.skyline.line';
+const LINE_KEY = 'hotspots.skyline.line.v2'; // v2: hidden by default (v1 stored '1' after any manual align)
 const AUTO_KEY = 'hotspots.skyline.auto';
 // Background auto: frame cadence, when a frame adds nothing, when the collection restarts, when a lock is renewed.
 const BG_GRAB_MS = 350;
+const QUEUED = Symbol('readback queued'); // grabXr: the pixels arrive on a later XR frame (pollReadback)
 const BG_GRAB_LOCKED_MS = 1200;   // ... for a minute after a lock
 const BG_MIN_YAW_DEG = 4;         // a frame within this yaw of the last used one is skipped (unless BG_IDLE_MS passed)
 const BG_IDLE_MS = 2000;
@@ -211,7 +215,8 @@ export function createSkyline(o) {
     geo.setPositions(linePositions(geomFor, elOff));
   }
   const setElOff = (v) => { elOff = Math.max(-MAX_EL_OFF_DEG, Math.min(MAX_EL_OFF_DEG, v)); if (Math.abs(elOff - geomEl) > 0.01) rebuildLine(); };
-  let showLine = globalThis.localStorage?.getItem(LINE_KEY) !== '0';
+  // The line shows while aligning manually (mode set) and otherwise only when switched on.
+  let showLine = globalThis.localStorage?.getItem(LINE_KEY) === '1';
   let lockedUntil = 0;
 
   // --- Alignment state ---
@@ -220,7 +225,11 @@ export function createSkyline(o) {
   // Background auto (xr / xrsim only: in 'basic' a lock rotates the frame the samples were taken in).
   let autoOn = globalThis.localStorage?.getItem(AUTO_KEY) !== '0';
   let bg = null, bgApplied = null, bgSaid = false, still = null;
-  const gl = { fbSrc: null, fbDst: null, rb: null, w: 0, h: 0 };
+  const gl = { fbSrc: null, fbDst: null, rb: null, w: 0, h: 0, g: null };
+  // Camera readback: 'async' (PBO + fence, collected a frame or two later) | 'sync' (readPixels; no WebGL2 sync
+  // objects, or the async path failed once). Decided at the first grab.
+  const readback = createReadback();
+  let readMode = null;
   const lineTheta = () => (mode ? held : o.baseThetaDeg());
 
   // --- DOM ---
@@ -248,30 +257,36 @@ export function createSkyline(o) {
   const chip = (text, fn, cls = '') => el('button', { type: 'button', className: `chip-btn ${cls}`, textContent: text, onclick: fn });
 
   // One drag moves one axis (the first AXIS_LOCK_PX decide): sideways = heading, up/down = the line's height.
-  let dragX = null, dragY = 0, dragX0 = 0, dragY0 = 0, axis = null, dragAcc = 0;
+  // Sideways and up are the world's (gravity's) directions on the screen, so a horizontal drag turns the line in
+  // landscape and with the screen rotation locked too (screenAxes of the current view).
+  let dragX = null, dragY = 0, dragX0 = 0, dragY0 = 0, axis = null, dragAcc = 0, dragAxes = null, xrViewQ = null;
+  const viewQ = () => (kind === 'xr' ? xrViewQ : o.camera?.quaternion.toArray() ?? null);
   drag.addEventListener('pointerdown', (e) => {
-    dragX = dragX0 = e.clientX; dragY = dragY0 = e.clientY; axis = null;
+    dragX = dragX0 = e.clientX; dragY = dragY0 = e.clientY; axis = null; dragAxes = screenAxes(viewQ());
     try { drag.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
     drag.classList.add('dragging');
   });
   drag.addEventListener('pointermove', (e) => {
     if (dragX == null) return;
+    const { right, up } = dragAxes;
+    const along = (dx, dy) => [dx * right[0] + dy * right[1], dx * up[0] + dy * up[1]]; // [world right, world up] px
     if (!axis) {
-      const ax = Math.abs(e.clientX - dragX0), ay = Math.abs(e.clientY - dragY0);
+      const [ax, ay] = along(e.clientX - dragX0, e.clientY - dragY0).map(Math.abs);
       if (Math.max(ax, ay) < AXIS_LOCK_PX) return;
       axis = ax >= ay ? 'x' : 'y';
     }
+    const [dh, dv] = along(e.clientX - dragX, e.clientY - dragY);
     if (axis === 'x') {
       const before = Math.floor(held);
-      held = wrap180(held + (e.clientX - dragX) * DRAG_DEG_PER_PX); // finger right -> line right (clockwise)
+      held = wrap180(held + dh * DRAG_DEG_PER_PX); // finger right -> line right (clockwise)
       if (Math.floor(held) !== before) haptic(4);
-      dragAcc += Math.abs(e.clientX - dragX);
+      dragAcc += Math.abs(dh);
     } else {
       const before = Math.floor(elOff * 2);
-      setElOff(elOff - (e.clientY - dragY) * DRAG_EL_DEG_PER_PX); // finger up -> line up
+      setElOff(elOff + dv * DRAG_EL_DEG_PER_PX); // finger up -> line up
       userElOff = elOff;
       if (Math.floor(elOff * 2) !== before) haptic(4);
-      dragAcc += Math.abs(e.clientY - dragY);
+      dragAcc += Math.abs(dv);
     }
     dragX = e.clientX; dragY = e.clientY;
     if (mode === 'auto' && dragAcc > 12) { auto = null; mode = 'manual'; } // dragging takes over from a match
@@ -348,7 +363,6 @@ export function createSkyline(o) {
     mode = 'manual';
     model.freeze(true);
     o.onAlign?.();
-    if (!showLine) setShowLine(true);
     renderPanel();
   }
   function startAuto() {
@@ -381,7 +395,9 @@ export function createSkyline(o) {
     if (!fr || !auto) return;
     auto.frames++;
     const skip = (why, hint) => { auto.skipped[why] = (auto.skipped[why] || 0) + 1; auto.hint = hint; };
-    if (!frameUsable(fr.q)) { skip('tilt', 'Hold the phone upright with the horizon in view'); return; }
+    if (!frameUsable(fr.q)) { skip('tilt', 'Hold the phone level with the horizon in view'); return; }
+    fr = uprightFrame(fr); // sky at the top of the image, whatever way the device is held
+    if (fr.turns) auto.turned = (auto.turned || 0) + 1;
     const seg = segmentSky(fr.rgba, fr.w, fr.h);
     if (!seg.ok) { skip(seg.reason, `Skipped a frame: ${seg.reason}`); return; }
     auto.hint = '';
@@ -395,7 +411,7 @@ export function createSkyline(o) {
       auto.last = r;
       log('skyline-match', { ok: r.ok, reason: r.reason || undefined, covDeg: Math.round(cov), thetaDeg: r1(r.thetaDeg), sigmaDeg: r1(r.sigmaDeg),
         score: r1(r.score, 100), second: r1(r.second, 100), overlapDeg: Math.round(r.overlapDeg ?? 0), structureDeg: r1(r.structureDeg),
-        biasDeg: r1(r.biasDeg), frames: auto.frames, skipped: auto.skipped });
+        biasDeg: r1(r.biasDeg), frames: auto.frames, skipped: auto.skipped, turned: auto.turned, frame: [fr.w, fr.h] });
       if (r.ok) {
         if (!auto.match) haptic(15);
         auto.match = r;
@@ -425,7 +441,7 @@ export function createSkyline(o) {
   function bgFresh(now) {
     const p = o.getPos();
     bg = { acc: new ProfileAcc(), t0: now, at: p && Number.isFinite(p.e) ? { e: p.e, n: p.n } : null, lastCov: 0, cand: null,
-      lastYaw: null, lastT: -Infinity, frames: 0, used: 0, skipped: {}, last: null, busy: false, segBusy: false, grabMs: 0, segMs: 0, matchMs: null };
+      lastYaw: null, lastT: -Infinity, frames: 0, used: 0, turned: 0, skipped: {}, last: null, busy: false, segBusy: false, grabMs: 0, segMs: 0, matchMs: null };
   }
   /** Cheap gate before a background grab (the readback is the costly part): pose q of the view about to be grabbed. */
   function bgGate(q, now) {
@@ -443,6 +459,8 @@ export function createSkyline(o) {
     if (!fr || !bg) return;
     if (bg.segBusy) { bg.skipped.busy = (bg.skipped.busy || 0) + 1; return; }
     bg.frames++;
+    fr = uprightFrame(fr); // sky at the top of the image (landscape with a locked screen, upside down)
+    if (fr.turns) bg.turned++;
     const job = bg, t0 = performance.now();
     job.segBusy = true;
     runSeg(fr)
@@ -455,7 +473,7 @@ export function createSkyline(o) {
   }
   function bgSegmented(fr, seg, now) {
     if (!seg.ok) { bg.skipped[seg.reason] = (bg.skipped[seg.reason] || 0) + 1; return; }
-    bg.lastYaw = yawEl(rotate(fr.q, [0, 0, -1])).yaw; bg.lastT = now; bg.used++;
+    bg.lastYaw = yawEl(rotate(fr.q, [0, 0, -1])).yaw; bg.lastT = now; bg.used++; bg.frameWH = [fr.w, fr.h];
     bg.acc.addAll(frameSamples(seg.rows, fr.w, fr.h, fr.P, fr.q));
     const cov = bg.acc.coverageDeg();
     if (cov < 90 || cov - bg.lastCov < MATCH_EVERY_DEG || bg.busy) return;
@@ -478,9 +496,11 @@ export function createSkyline(o) {
     bg.cand = !r.ok ? null : agree ? prev : { r, cov };
     log('skyline-bg', { ok: r.ok, confirmed, reason: r.reason || undefined, covDeg: Math.round(cov), thetaDeg: r1(r.thetaDeg), sigmaDeg: r1(r.sigmaDeg),
       score: r1(r.score, 100), second: r1(r.second, 100), biasDeg: r1(r.biasDeg), frames: bg.frames, used: bg.used, skipped: bg.skipped,
+      turned: bg.turned || undefined, frame: bg.frameWH,
       partialModel: model.state.partial || undefined, secs: Math.round((now - bg.t0) / 1000),
-      grabMs: r1(bg.grabMs), segMs: r1(bg.segMs), matchMs: bg.matchMs, worker: matchWorkerState() });
-    bg.grabMs = 0; bg.segMs = 0;
+      grabMs: r1(bg.grabMs), waitMs: bg.waitMs == null ? undefined : Math.round(bg.waitMs), segMs: r1(bg.segMs), matchMs: bg.matchMs,
+      worker: matchWorkerState(), readback: readMode || undefined });
+    bg.grabMs = 0; bg.segMs = 0; bg.waitMs = null;
     if (!confirmed) { refreshStatus(); return; }
     const sigma = Math.max(MIN_LOCK_SIGMA_DEG, r.sigmaDeg);
     const renew = !bgApplied || Math.abs(wrap180(r.thetaDeg - bgApplied.theta)) > BG_RENEW_DEG || now - bgApplied.t > BG_REFRESH_MS;
@@ -504,7 +524,8 @@ export function createSkyline(o) {
   function grabSimOrVideo() {
     const cam = o.camera;
     if (!cam) return null;
-    const w = FRAME_W, h = Math.max(16, Math.round(FRAME_W / (cam.aspect || 1)));
+    const a = cam.aspect || 1; // FRAME_W on the short side: landscape keeps the vertical resolution
+    const w = a > 1 ? Math.round(FRAME_W * a) : FRAME_W, h = a > 1 ? FRAME_W : Math.max(16, Math.round(FRAME_W / a));
     const P = cam.projectionMatrix.elements, q = cam.quaternion.toArray();
     if (kind === 'xrsim') {
       return { rgba: synthFrame(simWorld ?? model.state.profile, P, q, w, h, o.simThetaDeg?.() ?? 0), w, h, P, q };
@@ -521,18 +542,30 @@ export function createSkyline(o) {
     return { rgba: ctx.getImageData(0, 0, w, h).data, w, h, P, q };
   }
 
-  /** WebXR raw camera access: blit the opaque camera texture to a small renderbuffer and read it back. */
-  function grabXr(frame, refSpace, renderer) {
+  /**
+   * WebXR raw camera access: blit the opaque camera texture to a small renderbuffer and read it back. Async mode
+   * queues the read and returns QUEUED (meta gets the pose; pollReadback delivers the frame), sync mode returns it.
+   */
+  function grabXr(frame, refSpace, renderer, meta) {
     const view = frame.getViewerPose(refSpace)?.views?.[0];
     if (!view) return null;
     if (!view.camera) { xrCamErr = 'camera access not granted (needs Chrome with WebXR raw camera access)'; return null; }
     const g = renderer.getContext();
     if (!globalThis.XRWebGLBinding || !g.blitFramebuffer) { xrCamErr = 'no XRWebGLBinding / WebGL2'; return null; }
+    gl.g = g;
     xrBinding ??= new XRWebGLBinding(session, g);
     const tex = xrBinding.getCameraImage(view.camera);
     if (!tex) return null;
     const cw = view.camera.width, ch = view.camera.height;
-    const w2 = FRAME_W * 2, h2 = Math.max(4, Math.round((w2 * ch) / cw / 2) * 2);
+    // The image must be the view's (its projection matrix is used for the rays): in landscape both are landscape.
+    // A camera image in the other orientation than the view (sensor orientation) cannot be mapped: skip, log once.
+    const pm = view.projectionMatrix, va = pm[5] / pm[0];
+    if (Math.abs(Math.log(cw / ch)) > 0.1 && Math.abs(Math.log(va)) > 0.1 && (cw > ch) !== (va > 1)) {
+      if (!grabXr.said) { grabXr.said = true; log('skyline-bg', { state: 'camera-orientation', camera: [cw, ch], viewAspect: r1(va, 100) }); }
+      return null;
+    }
+    const k2 = (2 * FRAME_W) / Math.min(cw, ch); // 2 x FRAME_W on the short side, then a 2x2 downsample
+    const w2 = Math.max(4, Math.round((cw * k2) / 2) * 2), h2 = Math.max(4, Math.round((ch * k2) / 2) * 2);
     const prevRead = g.getParameter(g.READ_FRAMEBUFFER_BINDING), prevDraw = g.getParameter(g.DRAW_FRAMEBUFFER_BINDING);
     const scissor = g.isEnabled(g.SCISSOR_TEST);
     let out = null;
@@ -552,20 +585,18 @@ export function createSkyline(o) {
       g.blitFramebuffer(0, 0, cw, ch, 0, 0, w2, h2, g.COLOR_BUFFER_BIT, g.LINEAR);
       g.framebufferTexture2D(g.READ_FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, null, 0);
       g.bindFramebuffer(g.READ_FRAMEBUFFER, gl.fbDst);
+      const or = view.transform.orientation;
+      const P = Array.from(view.projectionMatrix), q = [or.x, or.y, or.z, or.w]; // the pose at grab time
+      if (readMode == null) { readMode = canReadAsync(g) ? 'async' : 'sync'; log('skyline-bg', { state: 'readback', mode: readMode }); }
+      if (readMode === 'async') {
+        try {
+          meta.P = P; meta.q = q;
+          if (readback.start(g, w2, h2, meta)) { out = QUEUED; return out; }
+        } catch (e) { readbackFailed(e); }
+      }
       const buf = new Uint8Array(w2 * h2 * 4);
       g.readPixels(0, 0, w2, h2, g.RGBA, g.UNSIGNED_BYTE, buf);
-      // 2x2 box filter, rows flipped (GL origin bottom left -> row 0 at the top).
-      const w = FRAME_W, h = h2 / 2, rgba = new Uint8ClampedArray(w * h * 4);
-      for (let y = 0; y < h; y++) {
-        const sy = h2 - 2 - 2 * y;
-        for (let x = 0; x < w; x++) {
-          const a = (sy * w2 + 2 * x) * 4, b = a + w2 * 4, d = (y * w + x) * 4;
-          for (let c = 0; c < 3; c++) rgba[d + c] = (buf[a + c] + buf[a + 4 + c] + buf[b + c] + buf[b + 4 + c] + 2) >> 2;
-          rgba[d + 3] = 255;
-        }
-      }
-      const or = view.transform.orientation;
-      out = { rgba, w, h, P: Array.from(view.projectionMatrix), q: [or.x, or.y, or.z, or.w] };
+      out = { ...downsample2x(buf, w2, h2), P, q };
     } catch (e) {
       xrCamErr = `camera frame failed: ${e.message || e}`;
     } finally {
@@ -575,6 +606,33 @@ export function createSkyline(o) {
       renderer.resetState();
     }
     return out;
+  }
+  /** The async path failed once (driver quirk, lost context): synchronous reads from now on. */
+  function readbackFailed(e) {
+    readMode = 'sync';
+    try { readback.dispose(gl.g); } catch { /* lost context */ }
+    log('skyline-bg', { state: 'readback', mode: 'sync', error: String(e?.message || e).slice(0, 120) });
+  }
+  /** Every XR frame while a read is in flight: hand finished pixels to the background or auto collection. */
+  function pollReadback(renderer) {
+    let r;
+    try { r = readback.poll(renderer.getContext()); } catch (e) { readbackFailed(e); return; }
+    if (!r) return;
+    const m = r.meta;
+    const job = m.purpose === 'bg' ? (bg === m.job && !collecting() ? bg : null) : null;
+    if (!r.ok) { if (job) job.skipped[`readback ${r.reason}`] = (job.skipped[`readback ${r.reason}`] || 0) + 1; return; }
+    if (m.purpose === 'bg' && !job) return;         // collection restarted / auto align opened meanwhile
+    if (m.purpose === 'auto' && !(collecting() && auto === m.auto)) return;
+    const tp = performance.now();
+    const fr = { ...downsample2x(r.buf, r.w, r.h), P: m.P, q: m.q };
+    if (job) {
+      job.grabMs = Math.max(job.grabMs, (m.ms || 0) + performance.now() - tp);
+      job.waitMs = Math.max(job.waitMs || 0, r.waitMs);
+      bgFrame(fr, m.now);
+    } else {
+      ingest(fr);
+      renderPanel();
+    }
   }
 
   // --- Sheet section and entry button ---
@@ -615,12 +673,14 @@ export function createSkyline(o) {
   const entry = o.topRight ? el('button', { type: 'button', className: 'round-btn skyline-btn', 'aria-label': 'Align with skyline', onclick: open }) : null;
   if (entry) { entry.innerHTML = ICON; o.topRight.append(entry); }
   let lastBgText = '';
-  function refreshStatus() {
-    statusEl.textContent = statusText();
+  function refreshStatus() { // DOM writes only on change (called on every model progress step)
+    const st = statusText();
+    if (statusEl.textContent !== st) statusEl.textContent = st;
     const bt = bgText();
     if (bt !== lastBgText) { lastBgText = bt; bgStatusEl.textContent = bt; }
-    alignBtn.disabled = model.state.status !== 'ready';
-    if (entry) entry.style.opacity = model.state.status === 'ready' ? '' : '0.5';
+    const ready = model.state.status === 'ready';
+    if (alignBtn.disabled !== !ready) alignBtn.disabled = !ready;
+    if (entry && entry.style.opacity !== (ready ? '' : '0.5')) entry.style.opacity = ready ? '' : '0.5';
   }
   refreshStatus();
 
@@ -657,6 +717,13 @@ export function createSkyline(o) {
     onXrFrame(frame, refSpace, renderer, xrSession) {
       session = xrSession;
       const now = performance.now();
+      if (mode) { // the drag's world directions on screen
+        try { const or = frame.getViewerPose(refSpace)?.views?.[0]?.transform.orientation; if (or) xrViewQ = [or.x, or.y, or.z, or.w]; } catch { /* no pose */ }
+      }
+      if (readback.pending) {
+        try { pollReadback(renderer); } catch (e) { log('skyline-bg', { state: 'error', error: String(e?.message || e).slice(0, 120) }); bg = null; }
+        if (readback.pending) return; // one read in flight at a time
+      }
       if (!collecting()) {
         if (kind !== 'xr' || !bgWanted() || now - lastGrab < bgInterval(now)) return;
         lastGrab = now;
@@ -664,8 +731,9 @@ export function createSkyline(o) {
         try {
           const or = frame.getViewerPose(refSpace)?.views?.[0]?.transform.orientation;
           if (!bgGate(or ? [or.x, or.y, or.z, or.w] : null, now)) return;
-          const tg = performance.now();
-          const fr = grabXr(frame, refSpace, renderer);
+          const tg = performance.now(), meta = { purpose: 'bg', job: bg, now };
+          const fr = grabXr(frame, refSpace, renderer, meta);
+          if (fr === QUEUED) { meta.ms = performance.now() - tg; return; }
           if (bg) bg.grabMs = Math.max(bg.grabMs, performance.now() - tg);
           if (!fr && xrCamErr) { if (!bgSaid) { bgSaid = true; log('skyline-bg', { state: 'unavailable', reason: xrCamErr }); refreshStatus(); } return; }
           bgFrame(fr, now);
@@ -675,7 +743,8 @@ export function createSkyline(o) {
       if (now - lastGrab < GRAB_MS) return;
       lastGrab = now;
       let fr = null;
-      try { fr = grabXr(frame, refSpace, renderer); } catch (e) { xrCamErr = `camera frame failed: ${e?.message || e}`; }
+      try { fr = grabXr(frame, refSpace, renderer, { purpose: 'auto', auto, now }); } catch (e) { xrCamErr = `camera frame failed: ${e?.message || e}`; }
+      if (fr === QUEUED) return;
       if (!fr && xrCamErr) { auto.done = true; auto.failed = `Auto align unavailable: ${xrCamErr}`; log('skyline-auto', { state: 'failed', reason: auto.failed }); }
       else ingest(fr);
       renderPanel();
@@ -688,6 +757,7 @@ export function createSkyline(o) {
       bgApplied, autoOn, partial: model.state.partial, cached: model.state.cached }),
     dispose() {
       disposed = true;
+      readback.dispose(gl.g);
       model.dispose();
       scene.remove(group);
       geo.dispose(); lineMat.dispose(); outlineMat.dispose();

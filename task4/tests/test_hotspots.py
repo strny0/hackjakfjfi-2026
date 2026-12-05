@@ -84,15 +84,16 @@ def test_weak_cs137_and_co60_on_tail_attributed_correctly(tmp_path):
 
 
 def test_dose_vs_spectrum_consistency_flags_anomalies_and_keeps_consistent(tmp_path):
-    """Consistent Cs-137 and low-energy Co-57 pass; H*(10) anomalies with weak or absent
-    spectral counts are flagged with spectrum_consistent=False and retain nuclide only
-    when net cps supports it."""
+    """Consistent Cs-137 and low-energy Co-57 pass; a Co-60 source whose H*(10)/cps is far
+    above the (Cs-137/background-dominated) site median is confirmed by its significant
+    net Co-60 signal and not flagged; a dose spike with no nuclide signal is flagged."""
     cfg = Config(name="t", input=tmp_path / "in.csv", out_dir=tmp_path / "out",
                  hotspot_min_separation_m=5.0)
     # Background has ~25_000 counts (~139 cps at 180s) for 0.1 uSv/h -> ~7.2e-4 uSv/h/cps.
     # Consistent 10 uSv/h Cs-137 needs ~2.5e6 total counts (~1.4e4 cps);
     # low-energy Co-57 has MORE counts per uSv/h (lower H*(10)/cps) -> still consistent;
-    # anomalous 50 uSv/h Co-60 with weak 8_000 area counts has ~100x too high H*(10)/cps;
+    # 50 uSv/h Co-60 with 8_000 area counts has ~100x the site H*(10)/cps, but its net Co-60
+    # signal is significant there -> Co-60, spectrum_consistent=True;
     # pure dose-only 20 uSv/h anomaly has no peak -> unknown + spectrum_consistent=False.
     def _co57(area):
         return _gauss(122.1, area) + _gauss(136.5, 0.125 * area)
@@ -100,7 +101,7 @@ def test_dose_vs_spectrum_consistency_flags_anomalies_and_keeps_consistent(tmp_p
     survey = _make_survey([
         (_cs137, (5, 5), 1_200_000, 10.0),   # consistent Cs-137 (~1x site ratio)
         (_co57, (5, 18), 3_000_000, 5.0),    # consistent low-energy Co-57 (more cps per uSv/h)
-        (_co60, (18, 18), 8_000, 50.0),      # H*(10) anomaly with weak Co-60 net cps
+        (_co60, (18, 18), 8_000, 50.0),      # high dose per count, confirmed Co-60
         (None, (18, 5), 0, 20.0),            # pure H*(10) anomaly with no spectrum peak
     ], seed=11)
     verdicts = {
@@ -127,16 +128,18 @@ def test_dose_vs_spectrum_consistency_flags_anomalies_and_keeps_consistent(tmp_p
     assert co57["nuclide"] == "Co-57" and co57["spectrum_consistent"] is True
     assert co57["label"] == "Co-57"
 
-    co60_anom = near(18, 18)
-    assert co60_anom["nuclide"] == "Co-60" and co60_anom["net_cps"] > 0
-    assert co60_anom["spectrum_consistent"] is False
-    assert co60_anom["label"] == ANOMALY_LABEL
-    assert "Co-60" in co60_anom["note"]
+    co60 = near(18, 18)
+    assert co60["nuclide"] == "Co-60" and co60["net_cps"] > 0
+    assert co60["h10_per_cps_ratio"] >= 10.0      # would trip the site-median gate alone
+    assert co60["spectrum_consistent"] is True
+    assert co60["label"] == "Co-60"
+    assert "Co-60 confirmed by spectrum" in co60["note"]
 
     pure_anom = near(18, 5)
     assert pure_anom["nuclide"] == "unknown" and pure_anom["net_cps"] == 0.0
     assert pure_anom["spectrum_consistent"] is False
     assert pure_anom["label"] == ANOMALY_LABEL
+    assert "no significant nuclide net cps" in pure_anom["note"]
 
     # Documentation appended to both nuclides.md and isolines.md (and idempotent)
     (cfg.out_dir / "nuclides.md").write_text("# L2\n")

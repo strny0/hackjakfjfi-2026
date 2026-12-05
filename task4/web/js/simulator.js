@@ -1,7 +1,7 @@
 // Simulator mode: first-person WASD walker over Cesium (Google 3D tiles or open data), data on the ground,
 // hotspot guidance, 3D minimap, tabletop orbit view (T).
 import { siteMapper, enuToLl, llToEnu } from './geo.js';
-import { guidance, nearestFirst, insideOffLimits, featuresToSite, hotspotsFromGeojson } from './guidance.js';
+import { guidance, nearestFirst, bufferRadiusM, offLimitsProximity, featuresToSite, hotspotsFromGeojson } from './guidance.js';
 import { createViewer, addDataLayers, addSessionMarks, groundHeight } from './cesium-scene.js';
 import { sessionHotspots } from './session.js';
 import { followSession } from './manager-bar.js';
@@ -246,7 +246,8 @@ export async function startSimulator(root, results, siteId, opts = {}) {
         lastSlow = now;
         hud.setHotspots(nearestFirst(hotspots, pose), target?.id ?? null);
         listDirty = false;
-        hud.setOffLimits(Number.isFinite(offLevel) && insideOffLimits(pose, offFeatures, offLevel));
+        const bufR = bufferRadiusM(pose.accuracyM); // zone grown by the GPS 1-sigma
+        hud.setOffLimits(Number.isFinite(offLevel) && offLimitsProximity(pose, offFeatures, offLevel, bufR), bufR);
         if (statusDirty) {
           const notes = [...info.notes, ...errors].join(' · ');
           status({ gpsAccuracyM: pose.accuracyM, tracking: tabletop ? 'tabletop view' : 'simulated walk', message: notes, error: errors.length > 0 });

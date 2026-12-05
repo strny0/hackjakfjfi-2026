@@ -13,10 +13,14 @@ The app is at `/web/`.
 
 ## Start screen
 
-- Site `Here (my location)` centres the data on one GPS fix (best fix within 10 s, stops early at 15 m or
-  better) with an editable rotation, stored in localStorage (`hereSite`). The **Copy** button gives the
-  matching `config.yaml` line (`here: {lat, lon, rotation_deg}`, lat/lon = data-area centre). Logic in
-  `web/js/here.js`.
+- Three cards: **NTK site** (default), **Sandbox — free roam** (no data, drop test markers) and **Indoor test**
+  (`room`, only if the manifest has it). `?site=<id>` and `?session=<id>` preselect.
+- `?dev=1` shows **Developer options**: mode (AR / Simulator), results URL or zip, a hand-typed Google key
+  (stored in this browser; the server's key is never stored), and **Centre it on my GPS position**.
+- `?site=my-location` (or that button) centres the NTK data on one GPS fix (best fix within 10 s, stops early
+  at 15 m or better), grid north = true north (rotation is always 0). The fix is kept for this page only;
+  **Retry GPS** under Start takes a new one. Under `?dev=1`, **Copy here: line** gives the matching
+  `config.yaml` line (`here: {lat, lon, rotation_deg: 0}`, lat/lon = data-area centre). Logic in `web/js/here.js`.
 - The REALMAP mode is listed only if `HEAD /realmap/scene.json` succeeds (no splat on the public server).
 
 ## Phone over USB (fastest loop)
@@ -44,7 +48,7 @@ and compass are switched off. Nothing shows until both marks are set.
 
 1. Put two tape marks on the floor or a table, **A** and then **B** 2 m from A (`?roomab=<m>` for
    another distance). The data area is centred on the midpoint of A-B; grid east points from A to B.
-2. Open `https://kam-bagr.jastr.dev/web/?site=room` (or pick it under **Site & mode**), AR mode, **Start AR**.
+2. Open `https://kam-bagr.jastr.dev/web/?site=room` (or pick the **Indoor test** card), AR mode, **Start AR**.
 3. **Mark point**: cross on A, **Mark here**, then the known point `A (tape mark 1)`; the same for B. The fit locks at
    1 m span (outdoor default 5 m) and the data lies on the surface the marks are on.
 
@@ -84,5 +88,9 @@ rollback (the script prints the command on failure). Realmap data, `.env` and lo
 - Session logs live in `/srv/hotspots/logs` (survive deploys). The token is in `/etc/hotspots.env`
   on the VM and in the repo-root `.env` locally (`HOTSPOTS_LOG_TOKEN`); send it as `X-Log-Token`.
   List: `curl -H "X-Log-Token: $T" https://kam-bagr.jastr.dev/api/logs`.
+- Live link (`/api/live`): `HOTSPOTS_LIVE` in `/etc/hotspots.env` sets it, then
+  `systemctl restart hotspots`. `auto` (default): every WebXR AR run streams its log.
+  `optin`: only after the phone's "Start live link" button. `off`: hidden, appends get 403.
+  A phone can override with `?live=1` / `?live=0`. The oldest streams are dropped past 300 streams / 512 MB.
 - Logs and unit status: `ssh -i ~/.ssh/hotspots_hetzner root@178.104.90.63 journalctl -u hotspots -e`.
 - On a LAN with a lying DNS, test with `curl --resolve kam-bagr.jastr.dev:443:178.104.90.63 ...`.

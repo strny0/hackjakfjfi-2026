@@ -18,8 +18,10 @@ from .l1_isolines import smooth_nan
 log = logging.getLogger(__name__)
 MIN_NUCLIDE_FRACTION = 0.10  # fallback share when no L3 error map or noise estimate exists
 # Dose-vs-spectrum consistency gates (log10(H10_uSv_h / total_cps) vs site-wide median):
-# Physical nuclide energy variation spans ~0.15x (Co-57) to ~2.5x (Co-60); flag one-sided
-# high-dose anomalies where H*(10) far exceeds what the spectrometer count rate explains.
+# flag one-sided high-dose excesses where H*(10) far exceeds what the spectrometer count rate
+# explains. The site median is dominated by background and Cs-137; a high-energy source (Co-60)
+# legitimately sits far above it, so an excess is only an anomaly when no present nuclide has a
+# significant local net signal at the hotspot.
 SPECTRUM_CONSISTENCY_K = 8.0         # robust sigma (1.4826 * MAD in log10 ratio) threshold
 SPECTRUM_CONSISTENCY_MIN_FOLD = 5.0  # minimum H*(10)/cps excess over site median to flag
 SPECTRUM_CONSISTENCY_HARD_FOLD = 10.0  # physical ceiling even when anomaly tails inflate MAD
@@ -115,6 +117,7 @@ def find_hotspots(survey: Survey, l3: dict, cfg: Config) -> list[dict]:
 
         best, net = "unknown", 0.0
         best_score = 0.0
+        confirmed = False  # best chosen on a net signal >= significance_sigma above its error
         for nm, m in maps.items():
             v = m[iy, ix]
             if not np.isfinite(v) or v <= 0:
@@ -130,13 +133,13 @@ def find_hotspots(survey: Survey, l3: dict, cfg: Config) -> list[dict]:
                 if v >= cfg.significance_sigma * err and prom >= cfg.significance_sigma * err:
                     score = prom / err
                     if score > best_score:
-                        best, net, best_score = nm, float(v), score
+                        best, net, best_score, confirmed = nm, float(v), score, True
             else:
                 mx = l3[nm].get("max_cps") or float(np.nanmax(m))
                 if mx > 0 and prom > 0 and v / mx > MIN_NUCLIDE_FRACTION:
                     score = prom / mx
                     if score > best_score:
-                        best, net, best_score = nm, float(v), score
+                        best, net, best_score, confirmed = nm, float(v), score, False
         e, nn = float(g.xs[ix]), float(g.ys[iy])
         lon, lat = to_wgs84(e, nn)
         y0, y1 = max(0, iy - 1), min(raw.shape[0], iy + 2)
@@ -149,11 +152,11 @@ def find_hotspots(survey: Survey, l3: dict, cfg: Config) -> list[dict]:
         py, px = y0 + wy, x0 + wx
         hs_cps = float(total_cps_map[py, px]) if np.isfinite(total_cps_map[py, px]) else 0.0
 
-        consistent = True
+        dose_excess = False
         fold = float("nan")
         z_log = 0.0
         if hs_cps <= 0.0 and peak_raw > 0.0:
-            consistent = False
+            dose_excess = True
             fold = float("inf")
             z_log = float("inf")
         elif rel["n_cells"] > 0 and peak_raw > 0.0 and hs_cps > 0.0:
@@ -162,9 +165,18 @@ def find_hotspots(survey: Survey, l3: dict, cfg: Config) -> list[dict]:
             z_log = (float(np.log10(ratio)) - rel["med_log10"]) / rel["sigma_log10"]
             if (z_log > SPECTRUM_CONSISTENCY_K and fold >= SPECTRUM_CONSISTENCY_MIN_FOLD) \
                     or fold >= SPECTRUM_CONSISTENCY_HARD_FOLD:
-                consistent = False
+                dose_excess = True
+        # A high dose per count is expected from a confirmed high-energy emitter (Co-60's
+        # 1.17/1.33 MeV lines): only an excess without a significant nuclide is an anomaly.
+        consistent = not dose_excess or confirmed
 
-        if consistent:
+        if consistent and dose_excess:
+            label = best
+            note = (f"{best} confirmed by spectrum (net {net:.1f} cps, {best_score:.1f} sigma above "
+                    f"the local background); high H*(10)/cps ({fold:.0f}x site median, "
+                    f"{z_log:+.1f} MAD-sigma; the median is dominated by background and Cs-137), "
+                    f"not flagged as an anomaly.")
+        elif consistent:
             label = best
             if np.isfinite(fold):
                 note = (f"H*(10)/cps consistent with site median "
@@ -176,7 +188,7 @@ def find_hotspots(survey: Survey, l3: dict, cfg: Config) -> list[dict]:
             fold_txt = f"{fold:.0f}x" if np.isfinite(fold) else "inf"
             z_txt = f"{z_log:+.1f}" if np.isfinite(z_log) else "+inf"
             if best != "unknown":
-                nuc_txt = f"weak {best} net {net:.1f} cps supports nuclide tag only"
+                nuc_txt = f"weak {best} net {net:.1f} cps, not significant, nuclide tag only"
             else:
                 nuc_txt = "no significant nuclide net cps"
             note = (f"{ANOMALY_LABEL}: {peak_raw:.2f} uSv/h vs {hs_cps:.1f} cps total "
@@ -212,8 +224,11 @@ def format_consistency_markdown(survey: Survey, hotspots: list[dict], cfg: Confi
         f"A hotspot is flagged as **`{ANOMALY_LABEL}`** when its H*(10) rate / cps exceeds the site "
         f"median by both > {SPECTRUM_CONSISTENCY_K:g} MAD-sigma and "
         f">= {SPECTRUM_CONSISTENCY_MIN_FOLD:g}x (one-sided high-dose excess; low-energy "
-        f"sources such as Co-57 naturally yield more counts per {unit} and are not penalised). "
-        "Its nuclide tag is retained only when L3 net cps is independently significant."
+        f"sources such as Co-57 naturally yield more counts per {unit} and are not penalised) "
+        f"**and** no present nuclide has a significant L3 net signal there (>= "
+        f"{cfg.significance_sigma:g} sigma above the local background ring). The median is "
+        "dominated by background and Cs-137, so a confirmed high-energy source such as Co-60 "
+        "can exceed it by far; it keeps its nuclide label and is not flagged."
     )
     lines.append("")
     if not hotspots:

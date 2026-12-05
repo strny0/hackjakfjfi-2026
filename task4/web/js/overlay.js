@@ -11,20 +11,27 @@
 // stems 22 -> contour labels 30 -> pit labels 31. Calibration rings / reticle from the AR modes use
 // depthTest:false and are unaffected by the collar's depth.
 //
-// API: buildOverlay, setLayer(root, 'dose'|'contours'|'pits'|'labels'|'pegs'|'route', on), setOpacity(root, 0..1),
-// focus(root, hotspotId|null), setLayerVisible(root, manifestLayerId|'hotspots', on), setLineResolution.
+// API: buildOverlay, setLayer(root, 'dose'|'contours'|'pits'|'labels'|'pegs'|'route'|'buffer', on), setOpacity(root, 0..1),
+// focus(root, hotspotId|null), setLayerVisible(root, manifestLayerId|'hotspots', on), setLineResolution,
+// setDetail(root, 'low'|'normal').
+//
+// Lazy: layers hidden at build time cost nothing until first shown - a hidden raster loads its PNG, a hidden lines
+// layer fetches and builds its geometry, and the stake-out pegs (posts + a label canvas each) are built then.
 import * as THREE from 'three';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { siteMapper } from './geo.js';
-import { alaraRoute } from './alara.js';
-import { DOSE_RAMP, SIGMA_RING_MAX_M, decodeDoseGrid, doseT, makeDoseSampler, fmtLen, labelHeight, pitSpec, quantRingM, rampCss, rampLut, stakeoutPegs } from './overlay-math.js';
+import { alaraRoute, bufferSegments } from './alara.js';
+import { DOSE_RAMP, SIGMA_RING_MAX_M, decodeDoseGrid, doseT, makeDoseSampler, fmtLen, labelHeight, pitSpec, quantRingM, rampColor, rampCss, rampLut, stakeoutPegs } from './overlay-math.js';
+import { measKeys, nearestWithin } from './meas-select.js';
 
 export { DOSE_RAMP, rampCss };
 
 const LINE_Y = 0.02;        // 2 cm above ground
 const ROUTE_Y = 0.03;       // 3 cm above ground
+const ROUTE_STEP_M = 0.5;   // route line piece length (see setRoute)
+const BUFFER_Y = 0.025;     // off-limits + position uncertainty line (setZoneBuffer)
 const LINE_WIDTH_M = 0.12;  // world-unit line width
 const LAYER_DY = 0.002;     // raster stacking (2 mm per layer) on top of polygonOffset
 const PIT_K = 2.6;          // pitProfile rim sharpness (keep in sync with the vertex shader)
@@ -44,15 +51,27 @@ function quadGeometry(results, mapper, y) {
   return geo;
 }
 
-function rasterLayer(layer, results, mapper, index) {
-  const tex = new THREE.TextureLoader().load(results.url(layer.file));
-  tex.colorSpace = THREE.SRGBColorSpace;
+let _blank = null;
+/** 1x1 transparent stand-in for a raster not loaded yet: the material keeps its map (same shader program). */
+function blankTexture() {
+  _blank ??= Object.assign(new THREE.DataTexture(new Uint8Array(4), 1, 1), { needsUpdate: true, colorSpace: THREE.SRGBColorSpace });
+  return _blank;
+}
+
+/** lazy: leave the PNG unloaded until mesh.userData.load() (setLayerVisible on). */
+function rasterLayer(layer, results, mapper, index, lazy = false) {
+  const load = () => {
+    const tex = new THREE.TextureLoader().load(results.url(layer.file));
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  };
   const mat = new THREE.MeshBasicMaterial({
-    map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    map: lazy ? blankTexture() : load(), transparent: true, depthWrite: false, side: THREE.DoubleSide,
     polygonOffset: true, polygonOffsetFactor: -1 - index, polygonOffsetUnits: -1 - index,
   });
   const mesh = new THREE.Mesh(quadGeometry(results, mapper, LAYER_Y(index)), mat);
   mesh.renderOrder = 1 + index;
+  if (lazy) mesh.userData.load = () => { mat.map = load(); };
   return mesh;
 }
 
@@ -550,12 +569,9 @@ function contourLabels(gj, layer, mapper, pits) {
   return g;
 }
 
-/** Stake-out pegs on the off-limits contour (raw, not smoothed): orange posts with number labels, hidden until
- *  setLayer(root, 'pegs', true). Empty group when the contour is missing. Spacing and size follow the site scale. */
-function pegsLayer(gj, level, mapper) {
-  const g = new THREE.Group();
-  g.name = 'pegs';
-  g.visible = false;
+/** Stake-out pegs on the off-limits contour (raw, not smoothed): orange posts with number labels, added to g (built
+ *  on the first setLayer(root, 'pegs', true)). Nothing when the contour is missing. Spacing and size follow the site scale. */
+function pegsLayer(gj, level, mapper, g) {
   const rings = [];
   for (const f of gj?.features || []) {
     if (f.properties?.smoothed !== false || Number(f.properties.level_uSv_h) !== level) continue;
@@ -581,8 +597,10 @@ function pegsLayer(gj, level, mapper) {
 
 /** Returns Promise<THREE.Group>. visible: Set of layer ids (default: manifest `visible` flags; "hotspots" = pits).
  *  hd: false skips the HD dose shader (PNG dose + line contours instead), e.g. for realmap.js, whose corridor
- *  mask only covers textured meshes and line materials. */
-export async function buildOverlay(results, siteId, { visible, hd: useHd = true } = {}) {
+ *  mask only covers textured meshes and line materials.
+ *  lazy (default = hd): hidden rasters / lines layers are loaded on their first setLayerVisible(on) - off for realmap,
+ *  which clips the geometry once after the build. */
+export async function buildOverlay(results, siteId, { visible, hd: useHd = true, lazy = useHd } = {}) {
   const m = results.manifest;
   const mapper = siteMapper(m, siteId);
   const root = new THREE.Group();
@@ -608,21 +626,34 @@ export async function buildOverlay(results, siteId, { visible, hd: useHd = true 
   const hs = pitsLayer(hsGj, mapper, shared, doseL?.legend);
   const levels = Object.entries(isoL?.colors ?? DEFAULT_LEVELS).map(([k, color]) => ({ level: Number(k), color }))
     .filter((l) => l.level > 0).sort((a, b) => a.level - b.level);
-  const hd = { shared, state: { dose: true, contours: true, pits: true, labels: true, pegs: false, route: false }, dose: null, contourLabels: null, ...hs };
-  hd.pegsG = pegsLayer(isoGj, Number(m.off_limits_uSv_h), mapper);
+  const hd = { shared, state: { dose: true, contours: true, pits: true, labels: true, pegs: false, route: false, buffer: true }, dose: null, contourLabels: null, low: false, ...hs };
+  hd.pegsG = new THREE.Group();
+  hd.pegsG.name = 'pegs';
+  hd.pegsG.visible = false;
+  hd.buildPegs = () => { hd.buildPegs = null; pegsLayer(isoGj, Number(m.off_limits_uSv_h), mapper, hd.pegsG); };
   hd.routeG = new THREE.Group();
   hd.routeG.name = 'route';
   hd.routeG.visible = false;
   hd.routeW = LINE_WIDTH_M * mapper.markScale;
+  hd.bufferG = new THREE.Group();
+  hd.bufferG.name = 'offlimits-buffer';
+  hd.bufferR = 0;
+  const offLevel = Number(m.off_limits_uSv_h); // off-limits rings in site ENU [[e, n], ...] for setZoneBuffer
+  hd.offRings = (isoGj?.features || []).filter((f) => Number(f.properties?.level_uSv_h ?? f.properties?.level) === offLevel)
+    .flatMap((f) => lineParts(f.geometry)).map((ring) => ring.map(([lon, lat]) => { const p = mapper.toEnu(lat, lon); return [p.e, p.n]; }));
   root.userData.hd = hd;
   let i = 0;
   for (const layer of m.layers) {
     let g;
     if (layer === doseL && grid) g = hd.dose = hdDoseMesh(layer, grid, results, mapper, shared, levels);
     else if (layer === isoL && grid) g = hd.contourLabels = isoGj ? contourLabels(isoGj, layer, mapper, hs.pits) : new THREE.Group();
-    else if (layer.kind === 'raster') g = rasterLayer(layer, results, mapper, i);
-    else if (layer.kind === 'lines') g = linesLayer(layer === isoL ? (isoGj ?? {}) : await results.json(layer.file), layer, mapper, i);
-    else continue;
+    else if (layer.kind === 'raster') g = rasterLayer(layer, results, mapper, i, lazy && !vis.has(layer.id));
+    else if (layer.kind === 'lines' && (layer === isoL || vis.has(layer.id) || !lazy)) g = linesLayer(layer === isoL ? (isoGj ?? {}) : await results.json(layer.file), layer, mapper, i);
+    else if (layer.kind === 'lines') {
+      const idx = i;
+      g = new THREE.Group(); // filled on the first setLayerVisible(on)
+      g.userData.load = () => results.json(layer.file).then((gj) => linesLayer(gj, layer, mapper, idx));
+    } else continue;
     const wrap = new THREE.Group();
     wrap.add(g);
     wrap.name = layer.id;
@@ -632,16 +663,17 @@ export async function buildOverlay(results, siteId, { visible, hd: useHd = true 
   }
   hs.group.name = 'hotspots';
   hs.group.visible = vis.has('hotspots');
-  root.add(hs.group, hd.pegsG, hd.routeG);
+  root.add(hs.group, hd.pegsG, hd.routeG, hd.bufferG);
   if (grid) {
     // Map dose at a site ENU point (Geiger clicks, sonify.js); the same grid the colour field is drawn from.
     const corners = results.manifest.grid.corners_wgs84.map(([lon, lat]) => { const p = mapper.toEnu(lat, lon); return [p.e, p.n]; });
     root.userData.doseAt = makeDoseSampler(grid, corners);
     // ALARA walking route start -> goal rim ({e, n} site ENU); see alara.js. null when already there (< 2 m). On a
-    // shrunk site (scale k) ENU metres are k x real: walk at k m/s and report real metres.
-    root.userData.route = (start, goal, goalRadiusM) => {
+    // shrunk site (scale k) ENU metres are k x real: walk at k m/s and report real metres. bufferM: position
+    // uncertainty (ENU = ground metres), the zone grows by it.
+    root.userData.route = (start, goal, goalRadiusM, bufferM = 0) => {
       const k = mapper.scale || 1;
-      const r = alaraRoute(grid, corners, start, goal, { goalRadiusM, offLimitsUSvH: Number(m.off_limits_uSv_h) || Infinity, speedMps: k });
+      const r = alaraRoute(grid, corners, start, goal, { goalRadiusM, offLimitsUSvH: Number(m.off_limits_uSv_h) || Infinity, speedMps: k, bufferM });
       return r && r.lengthM >= 2 * k ? { ...r, lengthM: r.lengthM / k, zoneM: r.zoneM / k } : null;
     };
     // In HD the dose wrap carries both the colour field and the contours; drive them by uniforms.
@@ -656,21 +688,25 @@ function syncHd(hd) {
   u.uShowDose.value = s.dose ? 1 : 0;
   u.uShowContours.value = s.contours ? 1 : 0;
   if (hd.dose) hd.dose.visible = s.dose || s.contours;
-  if (hd.contourLabels) hd.contourLabels.visible = s.contours && s.labels && !!hd.dose;
+  if (hd.contourLabels) hd.contourLabels.visible = s.contours && s.labels && !!hd.dose && !hd.low;
   hd.pitsG.visible = s.pits;
   hd.labelsG.visible = s.labels;
+  if (s.pegs) hd.buildPegs?.();
   hd.pegsG.visible = s.pegs;
   hd.routeG.visible = s.route;
+  hd.bufferG.visible = s.buffer;
 }
 
-/** name: 'dose' | 'contours' | 'pits' | 'labels' | 'pegs' | 'route'. Returns false for an unknown name. */
+/** name: 'dose' | 'contours' | 'pits' | 'labels' | 'pegs' | 'route' | 'buffer'. Returns false for an unknown name. */
 export function setLayer(root, name, on) {
   const hd = root?.userData?.hd;
   if (!hd || !(name in hd.state)) return false;
   hd.state[name] = !!on;
   if (!hd.dose) { // PNG fallback: dose / contours are plain layer groups
     const id = name === 'dose' ? 'dose' : name === 'contours' ? 'isolines' : null;
-    if (id) { const g = root.getObjectByName(id); if (g) g.visible = !!on; }
+    const g = id ? root.getObjectByName(id) : null;
+    if (g) g.visible = !!on;
+    if (g && on) for (const c of g.children) loadLazy(root, c); // a hidden layer left unloaded by buildOverlay
   }
   syncHd(hd);
   return true;
@@ -682,8 +718,17 @@ export function setRoute(root, points) {
   if (!hd) return;
   for (const o of hd.routeG.children.splice(0)) { o.geometry.dispose(); o.material.dispose(); }
   if (!points || points.length < 2) return;
+  // Split into <= ROUTE_STEP_M pieces. A world-units LineMaterial quad gets its depth from its (near-plane trimmed)
+  // end points while its corners stick out by half the width, so a segment starting at the user's feet (at or behind
+  // the camera plane when looking ahead) is clipped along much of its length: one long straight segment vanished.
   const pos = [];
-  for (let i = 0; i + 1 < points.length; i++) pos.push(points[i].e, ROUTE_Y, -points[i].n, points[i + 1].e, ROUTE_Y, -points[i + 1].n);
+  for (let i = 0; i + 1 < points.length; i++) {
+    const a = points[i], b = points[i + 1], k = Math.max(1, Math.ceil(Math.hypot(b.e - a.e, b.n - a.n) / ROUTE_STEP_M));
+    for (let j = 0; j < k; j++) {
+      const t0 = j / k, t1 = (j + 1) / k;
+      pos.push(a.e + (b.e - a.e) * t0, ROUTE_Y, -(a.n + (b.n - a.n) * t0), a.e + (b.e - a.e) * t1, ROUTE_Y, -(a.n + (b.n - a.n) * t1));
+    }
+  }
   const geo = new LineSegmentsGeometry();
   geo.setPositions(pos);
   const mat = new LineMaterial({ color: new THREE.Color('#33ff88'), linewidth: hd.routeW, worldUnits: true, transparent: true, depthWrite: false });
@@ -691,6 +736,30 @@ export function setRoute(root, points) {
   const l = new LineSegments2(geo, mat);
   l.renderOrder = 23;
   hd.routeG.add(l);
+}
+
+/** Dashed orange line rM metres (site ENU = ground metres) outside the off-limits contour: the zone grown by the user's
+ *  position uncertainty (alara.js bufferSegments). Rebuilt only when rM changes; 0 clears it. Shown by
+ *  setLayer(root, 'buffer'). */
+export function setZoneBuffer(root, rM) {
+  const hd = root?.userData?.hd;
+  if (!hd || rM === hd.bufferR) return;
+  hd.bufferR = rM;
+  for (const o of hd.bufferG.children.splice(0)) { o.geometry.dispose(); o.material.dispose(); }
+  const segs = rM > 0 ? bufferSegments(hd.offRings, rM) : [];
+  if (!segs.length) return;
+  const pos = [];
+  for (let k = 0; k < segs.length; k += 4) pos.push(segs[k], BUFFER_Y, -segs[k + 1], segs[k + 2], BUFFER_Y, -segs[k + 3]);
+  const geo = new LineSegmentsGeometry();
+  geo.setPositions(pos);
+  const k = hd.routeW / LINE_WIDTH_M; // markScale
+  const mat = new LineMaterial({ color: new THREE.Color('#ff9f0a'), linewidth: hd.routeW * 0.8, worldUnits: true, transparent: true,
+    depthWrite: false, dashed: true, dashSize: 0.6 * k, gapSize: 0.4 * k });
+  root.traverse((o) => { if (o !== mat && o.material?.isLineMaterial) mat.resolution.copy(o.material.resolution); }); // as setLineResolution left them
+  const l = new LineSegments2(geo, mat);
+  l.computeLineDistances(); // segments come chained along each curve: continuous dashes
+  l.renderOrder = 23;
+  hd.bufferG.add(l);
 }
 
 /** Overall opacity of the dose colour field and contours (0..1). Pits and labels stay solid. */
@@ -717,18 +786,45 @@ export function focus(root, hotspotId) {
   return idx !== undefined;
 }
 
-/** Manifest layer id (or 'hotspots') on/off; HD-aware ('dose' / 'isolines' map to the shader toggles). */
+/** Manifest layer id (or 'hotspots') on/off; HD-aware ('dose' / 'isolines' map to the shader toggles). The first
+ *  "on" of a layer left unbuilt by buildOverlay loads it (a raster's PNG; a lines layer's GeoJSON, added when in). */
 export function setLayerVisible(group, id, bool) {
   const hd = group?.userData?.hd;
   if (hd?.dose && id === 'dose') return setLayer(group, 'dose', bool);
   if (hd?.dose && id === 'isolines') return setLayer(group, 'contours', bool);
   const g = group.getObjectByName(id);
   if (g) g.visible = !!bool;
+  if (g && bool) for (const c of g.children) loadLazy(group, c);
   return !!g;
+}
+
+function loadLazy(root, o) {
+  const load = o.userData.load;
+  if (!load) return;
+  delete o.userData.load;
+  Promise.resolve(load())
+    .then((built) => {
+      if (!built) return;
+      // LineMaterial needs the viewport size: the last setLineResolution one
+      let res = root.userData.lineRes;
+      if (!res) root.traverse((x) => { if (!res && x.material?.isLineMaterial) res = x.material.resolution.toArray(); });
+      if (res) built.traverse((x) => { if (x.material?.isLineMaterial) x.material.resolution.set(res[0], res[1]); });
+      o.add(built);
+    })
+    .catch((e) => { o.userData.load = load; console.warn('overlay layer load failed', e); });
+}
+
+/** 'low': drop the contour pills (several transparent sprites, each re-sized every frame) on weak devices. */
+export function setDetail(root, detail) {
+  const hd = root?.userData?.hd;
+  if (!hd) return;
+  hd.low = detail === 'low';
+  syncHd(hd);
 }
 
 /** LineMaterial needs the viewport size; call on resize / before render. */
 export function setLineResolution(group, width, height) {
+  group.userData.lineRes = [width, height]; // for layers built later (loadLazy)
   group.traverse((o) => { if (o.material?.isLineMaterial) o.material.resolution.set(width, height); });
 }
 
@@ -808,29 +904,51 @@ export function setSigmaRing(root, target, radiusM, ok) {
 }
 
 const SPOT_HEX = { source: '#ff375f', pit: '#bf5af2', note: '#e5e5ea' }; // = desk-map.js SPOT_COLORS
-const MEAS_HEX = '#5ac8fa';
+const MEAS_DOMAIN = [0.1, 100]; // µSv/h, log scale = manage-core.js DEFAULT_DOMAIN (the manager's colours)
+const MEAS_LABELS = 30, MEAS_LABEL_M = 8, MEAS_LABEL_MS = 500; // value labels: nearest 30 within 8 m, 2 Hz
 const SPOT_KIND_TEXT = { source: 'SUSPECTED SOURCE', pit: 'PIT', note: 'NOTE' };
 const fmtDose = (v) => (v >= 10 ? `${Math.round(v)}` : v >= 1 ? v.toFixed(1) : v.toPrecision(2));
+const measHex = (v) => `#${rampColor(doseT(v, ...MEAS_DOMAIN)).map((c) => Math.round(c * 255).toString(16).padStart(2, '0')).join('')}`;
 
 /**
- * Manager-added dig-session items (session.spots / session.measurements, survey-data lat/lon): a floating
- * diamond on a stem with a label per spot (coloured by kind, dashed ring at radius_m) and a small dot with its
- * value per measurement. Rebuilt on every call (a few hundred items at most); null / empty session clears.
+ * Manager-added dig-session items (session.spots / session.measurements, survey-data lat/lon). Spots: a floating
+ * diamond on a stem with a label (coloured by kind, dashed ring at radius_m). Measurements (up to ~20k imported
+ * readings): one THREE.Points of dots coloured on the manager's log dose scale, value labels only on the nearest
+ * MEAS_LABELS within MEAS_LABEL_M of the camera (pooled sprites, refreshed at 2 Hz while drawn). Called on every
+ * live plan update: spots are rebuilt only when they changed, the dots only when ids / positions changed (values
+ * alone are recoloured in place). null / empty session clears.
  */
 export function setSessionMarks(root, session) {
   const mapper = root?.userData?.mapper;
   if (!mapper) return null;
   let g = root.getObjectByName('session-marks');
-  if (g) {
-    g.traverse((o) => { o.geometry?.dispose(); if (o.material) { o.material.map?.dispose(); o.material.dispose(); } });
-    g.clear();
-  } else {
+  if (!g) {
     g = new THREE.Group();
     g.name = 'session-marks';
+    g.userData.st = { spots: null, meas: null, rev: null, geo: null, val: null };
     root.add(g);
   }
-  const k = mapper.markScale || 1;
+  const st = g.userData.st, k = mapper.markScale || 1;
   const spots = session?.spots || [], meas = session?.measurements || [];
+  const spotsKey = JSON.stringify(spots);
+  if (spotsKey !== st.spots) { st.spots = spotsKey; buildSpots(g, spots, mapper, k); }
+  // Same array, or the same session + plan revision + count: unchanged, skip even the hash (~1 ms per 10k).
+  const rev = session?.plan_rev != null ? `${session.id}|${session.plan_rev}|${meas.length}` : null;
+  if (meas === st.meas || (rev && rev === st.rev)) return g;
+  st.meas = meas; st.rev = rev;
+  const keys = measKeys(meas);
+  if (keys.geo !== st.geo) { st.geo = keys.geo; st.val = keys.val; placeMeas(g, meas, mapper, k); }
+  else if (keys.val !== st.val) { st.val = keys.val; colorMeas(g, meas); }
+  return g;
+}
+
+function disposeTree(o) {
+  o.traverse((c) => { c.geometry?.dispose(); if (c.material) { c.material.map?.dispose(); c.material.dispose(); } });
+}
+
+function buildSpots(g, spots, mapper, k) {
+  let sg = g.getObjectByName('session-spots');
+  if (sg) { disposeTree(sg); sg.clear(); } else { sg = new THREE.Group(); sg.name = 'session-spots'; g.add(sg); }
   const dia = new THREE.OctahedronGeometry(0.22 * k, 0);
   for (const p of spots) {
     const enu = mapper.toEnu(p.lat, p.lon);
@@ -859,23 +977,133 @@ export function setSessionMarks(root, session) {
     label.renderOrder = 33;
     s.add(stem, ring, d, label);
     for (const o of [d, stem, ring]) o.frustumCulled = false;
-    g.add(s);
+    sg.add(s);
   }
-  const ball = new THREE.SphereGeometry(0.07 * k, 12, 8);
-  for (const m of meas) {
+}
+
+const _mCol = new THREE.Color(), _mCam = new THREE.Vector3(), _mInv = new THREE.Matrix4();
+let _measLut = null, _dotTex = null;
+
+/** Linear-RGB 256-step table of the dose ramp (vertex colours are linear), index = round(doseT * 255). */
+function measLut() {
+  if (_measLut) return _measLut;
+  const lut = rampLut(256);
+  _measLut = new Float32Array(256 * 3);
+  for (let i = 0; i < 256; i++) {
+    _mCol.setRGB(lut[4 * i] / 255, lut[4 * i + 1] / 255, lut[4 * i + 2] / 255, THREE.SRGBColorSpace);
+    _measLut[3 * i] = _mCol.r; _measLut[3 * i + 1] = _mCol.g; _measLut[3 * i + 2] = _mCol.b;
+  }
+  return _measLut;
+}
+
+/** Round dot sprite with a dark rim (shared by all sessions; the dot colour multiplies the white centre). */
+function dotTexture() {
+  if (_dotTex) return _dotTex;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 64;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#1c1c1e';
+  ctx.beginPath(); ctx.arc(32, 32, 31, 0, 2 * Math.PI); ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath(); ctx.arc(32, 32, 25, 0, 2 * Math.PI); ctx.fill();
+  return (_dotTex = canvasTexture(cv));
+}
+
+/** (Re)place the measurement dots: one THREE.Points (a vertex per reading), its geometry replaced on change. */
+function placeMeas(g, meas, mapper, k) {
+  const ms = g.userData.meas ??= { pts: null, labels: [], t: -Infinity };
+  // xy: dot positions in the overlay plane (e, -n); src: index into session.measurements (unplaceable ones skipped)
+  const xy = new Float32Array(2 * meas.length), vals = new Float32Array(meas.length), src = new Int32Array(meas.length);
+  let n = 0;
+  meas.forEach((m, j) => {
     const enu = mapper.toEnu(m.lat, m.lon);
-    if (!Number.isFinite(enu.e) || !Number.isFinite(enu.n)) continue;
-    const o = new THREE.Group();
-    o.name = `meas-${m.id}`;
-    o.userData = { id: m.id, uSv_h: m.uSv_h };
-    o.position.set(enu.e, 0.08 * k, -enu.n);
-    const b = new THREE.Mesh(ball, new THREE.MeshBasicMaterial({ color: MEAS_HEX, depthTest: false, depthWrite: false, transparent: true }));
-    b.renderOrder = 27;
-    const label = labelSprite([{ text: `${fmtDose(m.uSv_h)} µSv/h`, size: 30, weight: 600, color: MEAS_HEX }], { padX: 18, padY: 10 }, { k: 0.032, min: 0.025, max: 0.6 });
-    label.position.y = 0.1 * k;
-    label.renderOrder = 33;
-    o.add(b, label);
-    g.add(o);
+    if (!Number.isFinite(enu.e) || !Number.isFinite(enu.n)) return;
+    xy[2 * n] = enu.e; xy[2 * n + 1] = -enu.n; vals[n] = Number(m.uSv_h); src[n] = j;
+    n++;
+  });
+  Object.assign(ms, { xy, vals, src, n });
+  if (!ms.pts && n) {
+    // Points, not meshes: in the sim 10k instanced icosahedra ran at ~9 fps, 10k points at ~50 (4x throttle).
+    const mat = new THREE.PointsMaterial({ size: 0.14 * k, sizeAttenuation: true, vertexColors: true, map: dotTexture(),
+      alphaTest: 0.5, transparent: true, depthTest: false, depthWrite: false });
+    ms.pts = new THREE.Points(new THREE.BufferGeometry(), mat);
+    ms.pts.name = 'session-meas';
+    ms.pts.renderOrder = 27;
+    ms.pts.onBeforeRender = (renderer, scene, camera) => {
+      const now = performance.now();
+      if (now - ms.t < MEAS_LABEL_MS) return;
+      ms.t = now;
+      measLabels(g, ms, camera, k);
+    };
+    g.add(ms.pts);
   }
-  return g;
+  if (!ms.pts) return hideMeasLabels(ms);
+  const pos = new Float32Array(3 * n);
+  for (let i = 0; i < n; i++) { pos[3 * i] = xy[2 * i]; pos[3 * i + 1] = 0.08 * k; pos[3 * i + 2] = xy[2 * i + 1]; }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(3 * n), 3));
+  geo.computeBoundingSphere();
+  ms.pts.geometry.dispose();
+  ms.pts.geometry = geo;
+  ms.pts.material.size = 0.14 * k;
+  ms.pts.visible = n > 0;
+  colorMeas(g);
+}
+
+/** Dot colours (and label texts) from the values; with meas given, the values are re-read first (same order). */
+function colorMeas(g, meas = null) {
+  const ms = g.userData.meas;
+  if (!ms?.pts || !ms.n) return;
+  if (meas) for (let i = 0; i < ms.n; i++) ms.vals[i] = Number(meas[ms.src[i]].uSv_h);
+  const lut = measLut(), col = ms.pts.geometry.getAttribute('color'), a = col.array;
+  for (let i = 0; i < ms.n; i++) {
+    const j = 3 * Math.round(255 * doseT(ms.vals[i], ...MEAS_DOMAIN));
+    a[3 * i] = lut[j]; a[3 * i + 1] = lut[j + 1]; a[3 * i + 2] = lut[j + 2];
+  }
+  col.needsUpdate = true;
+  hideMeasLabels(ms);
+}
+
+function hideMeasLabels(ms) {
+  for (const s of ms.labels) { s.visible = false; s.userData.idx = -1; }
+  ms.t = -Infinity; // relabel on the next drawn frame
+}
+
+/** Value labels on the nearest dots: pooled sprites, a sprite keeps its dot while it stays in the set, canvases
+ *  are redrawn only when the text / colour changes. */
+function measLabels(g, ms, camera, k) {
+  _mInv.copy(g.matrixWorld).invert();
+  _mCam.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(_mInv);
+  const worldPerUnit = g.matrixWorld.getMaxScaleOnAxis() || 1;
+  const want = new Set(nearestWithin(ms.xy, ms.n, _mCam.x, _mCam.z, MEAS_LABEL_M / worldPerUnit, MEAS_LABELS));
+  const free = [];
+  for (const s of ms.labels) {
+    if (s.visible && want.has(s.userData.idx)) want.delete(s.userData.idx);
+    else free.push(s);
+  }
+  for (const i of want) {
+    const v = ms.vals[i], text = `${fmtDose(v)} µSv/h`, dot = measHex(v), key = `${text}|${dot}`;
+    const lines = [{ text, size: 30, weight: 600, color: '#ffffff' }], pad = { padX: 18, padY: 10, dot };
+    let s = free.pop();
+    if (!s) {
+      if (ms.labels.length >= MEAS_LABELS) break;
+      s = labelSprite(lines, pad, { k: 0.032, min: 0.025, max: 0.6 });
+      s.name = 'session-meas-label';
+      s.renderOrder = 33;
+      s.userData.key = key;
+      ms.labels.push(s);
+      g.add(s);
+    } else if (s.userData.key !== key) {
+      const mat = s.material, cv = mat.map.image, w = cv.width, h = cv.height;
+      s.userData.aspect = drawLabel(cv, lines, pad);
+      s.userData.key = key;
+      if (cv.width === w && cv.height === h) mat.map.needsUpdate = true;
+      else { mat.map.dispose(); mat.map = canvasTexture(cv); mat.needsUpdate = true; }
+    }
+    s.userData.idx = i;
+    s.position.set(ms.xy[2 * i], 0.18 * k, ms.xy[2 * i + 1]);
+    s.visible = true;
+  }
+  for (const s of free) { s.visible = false; s.userData.idx = -1; }
 }

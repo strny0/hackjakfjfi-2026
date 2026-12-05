@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
 import { loadResults, resultsUrlFromLocation } from './data.js';
 import { siteMapper, llToEnu, enuToLl } from './geo.js';
-import { guidance, nearestFirst, insideOffLimits, featuresToSite, hotspotsFromGeojson } from './guidance.js';
+import { guidance, nearestFirst, bufferRadiusM, offLimitsProximity, featuresToSite, hotspotsFromGeojson } from './guidance.js';
 import { buildOverlay, setLayerVisible, setLineResolution } from './overlay.js';
 import { createHud } from './ui.js';
 import { DRAG_DEG_PER_PX, GPS_SIGMA_M, WALK_KEYS, makeGpsSimulator, stepWalk, routeProject, clampToCorridor } from './walker.js';
@@ -239,7 +239,8 @@ async function main() {
       lastSlow = now;
       hud.setHotspots(nearestFirst(hotspots, pose), target?.id ?? null);
       listDirty = false;
-      hud.setOffLimits(Number.isFinite(offLevel) && insideOffLimits(pose, offFeatures, offLevel));
+      const bufR = bufferRadiusM(pose.accuracyM); // zone grown by the GPS 1-sigma
+      hud.setOffLimits(Number.isFinite(offLevel) && offLimitsProximity(pose, offFeatures, offLevel, bufR), bufR);
       if (statusDirty) {
         const notes = [sc.name, splatState, ...errors].filter(Boolean).join(' · ');
         status({ gpsAccuracyM: pose.accuracyM, tracking: 'simulated walk (splat)', message: notes, error: errors.length > 0 });

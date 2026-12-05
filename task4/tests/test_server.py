@@ -45,9 +45,11 @@ def test_web_and_results_served(env):
 
 
 def test_api_config_key(env, monkeypatch):
+    monkeypatch.delenv("HOTSPOTS_LIVE", raising=False)
     c = client(env)
     assert c.get("/api/config").json() == {
-        "googleMapsApiKey": None, "cesiumIonToken": None, "resultsUrl": "../results/"}
+        "googleMapsApiKey": None, "cesiumIonToken": None, "resultsUrl": "../results/",
+        "liveLink": "auto"}
     monkeypatch.setenv("GOOGLE_MAPS_API_KEY", "abc")
     monkeypatch.setenv("CESIUM_ION_TOKEN", "ion")
     j = c.get("/api/config").json()
@@ -653,3 +655,32 @@ def test_live_link_append_and_read(env, tmp_path, monkeypatch):
     assert [json.loads(l)["k"] for l in r2.text.splitlines()] == ["calib"]
     assert [i["name"] for i in c.get("/api/live", headers=ok).json()] == ["run-1"]
     assert c.get("/api/live/none", headers=ok).status_code == 404
+
+def test_live_link_server_setting(env, tmp_path, monkeypatch):
+    cfg, res, web = env
+    c = TestClient(create_app(cfg, res, web, logs_dir=tmp_path / "logs", dotenv_path=res.parent / "none.env"))
+    monkeypatch.delenv("HOTSPOTS_LIVE", raising=False)
+    assert c.get("/api/config").json()["liveLink"] == "auto"  # default: every AR run streams
+    monkeypatch.setenv("HOTSPOTS_LIVE", "OptIn")
+    assert c.get("/api/config").json()["liveLink"] == "optin"
+    monkeypatch.setenv("HOTSPOTS_LIVE", "bogus")
+    assert c.get("/api/config").json()["liveLink"] == "auto"
+    monkeypatch.setenv("HOTSPOTS_LIVE", "off")
+    assert c.get("/api/config").json()["liveLink"] == "off"
+    assert c.post("/api/live/run-1", json={"events": [{"k": "gps", "t": 1}]}).status_code == 403
+
+
+def test_live_link_drops_oldest_streams_when_full(env, tmp_path, monkeypatch):
+    import os
+    import hotspots.server as srv
+    monkeypatch.delenv("HOTSPOTS_LIVE", raising=False)
+    monkeypatch.setattr(srv, "MAX_LIVE_STREAMS", 2)
+    cfg, res, web = env
+    c = TestClient(create_app(cfg, res, web, logs_dir=tmp_path / "logs", dotenv_path=res.parent / "none.env"))
+    for i, name in enumerate(["a", "b"]):
+        assert c.post(f"/api/live/{name}", json={"events": [{"k": "gps", "t": 1}]}).status_code == 200
+        os.utime(tmp_path / "live" / f"{name}.jsonl", (1000 + i, 1000 + i))
+    assert c.post("/api/live/b", json={"events": [{"k": "gps", "t": 2}]}).status_code == 200  # existing: no drop
+    assert sorted(f.stem for f in (tmp_path / "live").glob("*.jsonl")) == ["a", "b"]
+    assert c.post("/api/live/c", json={"events": [{"k": "gps", "t": 1}]}).status_code == 200
+    assert sorted(f.stem for f in (tmp_path / "live").glob("*.jsonl")) == ["b", "c"]  # the oldest made room

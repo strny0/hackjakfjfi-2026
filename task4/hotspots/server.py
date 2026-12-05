@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import Config
 from .analytics import add_analytics_routes
+from .readings import add_readings_routes
 from .sessions import add_session_routes
 
 TASK_DIR = Path(__file__).resolve().parent.parent
@@ -73,6 +74,16 @@ def maps_api_key(dotenv_path: Path | None = None) -> str | None:
     return client_key("GOOGLE_MAPS_API_KEY", dotenv_path)
 
 
+LIVE_MODES = ("auto", "optin", "off")
+
+
+def live_mode(dotenv_path: Path | None = None) -> str:
+    """Server setting HOTSPOTS_LIVE (env or .env): auto (default) = every AR run streams its log to /api/live,
+    optin = only after the phone's "Start live link" button / ?live=1, off = no live link (appends refused)."""
+    v = (client_key("HOTSPOTS_LIVE", dotenv_path) or "auto").strip().lower()
+    return v if v in LIVE_MODES else "auto"
+
+
 def create_app(cfg: Config, results_dir: Path, web_dir: Path,
                dotenv_path: Path | None = None, realmap_dir: Path | None = None,
                logs_dir: Path | None = None, allow_run: bool = True,
@@ -89,7 +100,8 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
     def api_config():
         return {"googleMapsApiKey": maps_api_key(dotenv_path),
                 "cesiumIonToken": client_key("CESIUM_ION_TOKEN", dotenv_path),
-                "resultsUrl": "../results/"}
+                "resultsUrl": "../results/",
+                "liveLink": live_mode(dotenv_path)}
 
     @app.post("/api/run")
     def api_run():  # sync handler -> runs in FastAPI's threadpool
@@ -161,8 +173,9 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
         return sorted(items, key=lambda i: i["mtime"], reverse=True)
 
     # Live link (recorder.js startLiveLink): the phone appends its recorder events every few seconds so a
-    # developer can follow a field test as it happens. Appending needs no token (the user opts in on the phone;
-    # MAX_LIVE_* cap the disk it can use); listing and reading need the log token. <logs>/../live/<name>.jsonl,
+    # developer can follow a field test as it happens. HOTSPOTS_LIVE (live_mode) turns it on for every run (auto,
+    # default), behind the phone's button (optin) or off. Appending needs no token (MAX_LIVE_* cap the disk it
+    # can use; the oldest streams make room); listing and reading need the log token. <logs>/../live/<name>.jsonl,
     # one event a line: beside the logs, not under them, so the public /logs mount does not serve it.
     live_dir = logs_dir.parent / "live"
     live_lock = threading.Lock()
@@ -175,6 +188,8 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
     @app.post("/api/live/{name}")
     async def api_live_append(name: str, request: Request):
         path = live_path(name)
+        if live_mode(dotenv_path) == "off":
+            raise HTTPException(403, "the live link is disabled on this server")
         body = b""
         async for chunk in request.stream():
             body += chunk
@@ -191,10 +206,14 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
             live_dir.mkdir(parents=True, exist_ok=True)
             if path.exists() and path.stat().st_size + len(lines) > MAX_LIVE_FILE:
                 raise HTTPException(413, "stream full")
-            files = list(live_dir.glob("*.jsonl"))
-            if not path.exists() and len(files) >= MAX_LIVE_STREAMS:
-                raise HTTPException(507, "too many live streams")
-            if sum(f.stat().st_size for f in files) + len(lines) > MAX_LIVE_TOTAL:
+            # Every AR run streams by default (HOTSPOTS_LIVE=auto): make room by dropping the oldest other streams.
+            files = sorted((f for f in live_dir.glob("*.jsonl") if f != path), key=lambda f: f.stat().st_mtime)
+            total = sum(f.stat().st_size for f in files) + (path.stat().st_size if path.exists() else 0)
+            while files and (len(files) + 1 > MAX_LIVE_STREAMS or total + len(lines) > MAX_LIVE_TOTAL):
+                old = files.pop(0)
+                total -= old.stat().st_size
+                old.unlink(missing_ok=True)
+            if total + len(lines) > MAX_LIVE_TOTAL:
                 raise HTTPException(507, "live storage full")
             with path.open("a", encoding="utf-8") as f:
                 f.write(lines)
@@ -223,6 +242,8 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
     # Dig sessions (sessions.py): next to the logs unless given.
     sessions_dir = Path(sessions_dir) if sessions_dir else logs_dir.parent / "sessions"
     store = add_session_routes(app, sessions_dir, check_token, is_admin)
+    # Reading files -> measurements to add to a session (readings.py): parses only, stores nothing.
+    add_readings_routes(app, is_admin)
     # Anonymous usage events + admin overview (analytics.py), next to sessions/.
     add_analytics_routes(app, sessions_dir.parent / "analytics", check_token, store)
 

@@ -9,6 +9,7 @@ import { fmtBuild, loadedBuild, watchBuild } from './app-version.js';
 import { el, haptic, icon } from './glass.js';
 import { allSettled, permissionStates, showPermissionGuide } from './permissions.js';
 import { roleFromSearch } from './identity.js';
+import { PRESET_TITLE, noDataResults, presetSite, searchWithoutSession, sessionSite } from './site-picker.js';
 import { track } from './analytics.js';
 
 /** Ask for location now (from a tap), so the permission prompt cannot appear inside the AR session. */
@@ -23,13 +24,19 @@ function startToast(text, ms = 4000) {
 }
 
 const $ = (id) => document.getElementById(id);
-// Dig session (?session=ID from the planner's QR code, docs/handover.md): its site and hotspot order.
+const params = new URLSearchParams(location.search);
+// Dig session (?session=ID from the planner's QR code, docs/handover.md): its site and hotspot order. The link
+// replaces the three choices with the session's card and Start.
 const sessionId = sessionIdFromSearch(location.search);
 let digSession = null;
+// What Start loads (js/site-picker.js): the NTK site (default), the sandbox (AR at the GPS fix without data, test
+// markers: js/sandbox.js) or the indoor room test; a ?session= link loads its session.
+let pick = sessionId ? { kind: 'session', id: sessionId } : { kind: 'preset' };
+let siteOverride = null, siteParam = null; // ?site=<id> (automation, old links): wins over the pick's site
 // Role (identity.js): ?session=ID[&role=operator] is the crew (read-only plan); ?session=ID&edit=KEY is the
 // manager (toolbar in the views). The key is remembered in this browser and replaced by edit=1 in the URL.
 const role = roleFromSearch(location.search);
-if (role.role === 'manager' && new URLSearchParams(location.search).get('edit') !== '1') {
+if (role.role === 'manager' && params.get('edit') !== '1') {
   const u = new URL(location.href); u.searchParams.set('edit', '1'); history.replaceState(null, '', u);
 }
 track('page_view', { session: sessionId, props: { role: role.role || 'none' } });
@@ -40,85 +47,167 @@ let results = null;
 function store(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} }
 function fetchStored(k) { try { return localStorage.getItem(k); } catch { return null; } }
 
-// "Here (my location)": the data centred on one GPS fix; the fix and the choice survive a reload.
-const HERE = 'my-location';
-let here = null; // {lat, lon, accuracyM, rotation_deg}
-try { here = JSON.parse(fetchStored('hereSite')); } catch {}
-if (here) {
-  $('here-rot').value = here.rotation_deg;
-  say($('here-msg'), `Saved GPS fix ±${Math.round(here.accuracyM)} m.`);
+// One GPS fix per page, in memory: the sandbox's site (GPS_SITE) and ?site=my-location (HERE: the NTK data
+// around it, a site test away from the site). Landmarks saved around an earlier fix are dropped.
+const HERE = 'my-location', GPS_SITE = 'gps-fix';
+let gpsFix = null, gpsFixing = null, gpsMsg = '';
+// Coming back from AR (home button): the last sandbox / room pick again.
+if (!sessionId && params.has('back') && ['none', 'room'].includes(fetchStored('sitePick'))) pick = { kind: fetchStored('sitePick') };
+
+// Mode: AR (WebXR when supported, else camera AR: chooseArMode below). The simulator (?mode=sim) and REALMAP
+// (?mode=realmap) are URL-only; ?dev=1 shows the developer options (mode, results source, a Google key).
+const devOn = params.get('dev') === '1';
+$('dev').hidden = !devOn;
+{
+  const m = params.get('mode') === 'basic' ? 'ar' : params.get('mode');
+  const r = [...document.querySelectorAll('input[name=mode]')].find((x) => x.value === m);
+  if (r) r.checked = true;
+}
+const modeNow = () => document.querySelector('input[name=mode]:checked')?.value ?? 'ar';
+const START_TEXT = { ar: 'Start AR', sim: 'Start simulator', realmap: 'Open REALMAP' };
+const TITLES = { preset: PRESET_TITLE, none: 'Sandbox — free roam', room: 'Indoor test' };
+
+/** What Start loads for the current pick: {siteId, res (results), session}. */
+function launchPlan() {
+  const m = results.manifest;
+  if (pick.kind === 'room') return { siteId: 'room', res: results, session: null };
+  if (pick.kind === 'none') return { siteId: gpsFix ? GPS_SITE : presetSite(m), res: noDataResults(results), session: null };
+  const session = pick.kind === 'session' ? digSession : null;
+  return { siteId: siteOverride || (session ? sessionSite(session.site, m).siteId : presetSite(m)), res: results, session };
 }
 
-const modeNow = () => document.querySelector('input[name=mode]:checked')?.value ?? 'sim';
-const START_TEXT = { ar: 'Start AR', sim: 'Start simulator', realmap: 'Open REALMAP' };
-/** Start button label and the one-line summary on the collapsed "Site & mode" disclosure. */
+/** Start button label (mode) and sub line (pick, site). */
 function syncSummary() {
   const m = modeNow();
-  $('start-btn').textContent = START_TEXT[m] ?? 'Start';
-  const sel = $('site');
-  const site = sel.selectedOptions?.[0]?.textContent || '—';
-  $('opts-sum').textContent = `${site} · ${{ ar: 'AR', sim: 'Simulator', realmap: 'REALMAP' }[m] ?? m}`;
+  $('start-label').textContent = START_TEXT[m] ?? 'Start';
+  let where = '', siteId = null;
+  if (results && m !== 'realmap') {
+    siteId = launchPlan().siteId;
+    const waiting = gpsFixing ? 'waiting for GPS…' : null;
+    if (siteId === HERE) where = gpsFix ? 'at your GPS position' : waiting || 'no GPS fix';
+    else if (siteId === GPS_SITE) where = 'at your GPS position';
+    else if (pick.kind === 'none') where = waiting || `no GPS fix, at site ${siteId}`;
+    else if (pick.kind !== 'room' && siteId !== presetSite(results.manifest)) where = `site ${siteId}`;
+  }
+  $('start-sub').textContent = m === 'realmap' ? '' : [pick.kind === 'session' ? digSession?.title || 'Dig session' : TITLES[pick.kind], where].filter(Boolean).join(' · ');
   $('ar-mode').hidden = m !== 'ar';
+  gpsRetry.hidden = !(siteId === HERE && !gpsFix && !gpsFixing); // ?site=my-location: Start waits for a fix
+  if (siteId === HERE && gpsFix) { $('here-line').textContent = hereYaml(hereSite(gpsFix.lat, gpsFix.lon)); $('here-copy').hidden = false; }
+  $('start-btn').disabled = !results || (pick.kind === 'session' && !digSession)
+    || ((pick.kind === 'none' || siteId === HERE) && !!gpsFixing) || (siteId === HERE && !gpsFix);
 }
 
-function showHere() {
-  syncSummary();
-  const on = $('site').value === HERE;
-  $('here').hidden = !on;
-  store('hereChosen', on ? '1' : null);
-  $('start-btn').disabled = !results || (on && !here);
-  if (here) $('here-yaml').value = hereYaml(hereSite(here.lat, here.lon, here.rotation_deg));
+/** Best GPS fix (here.js bestFix) for the sandbox and my-location; one at a time. */
+function fixGps() {
+  if (gpsFixing) return gpsFixing;
+  gpsMsg = 'Waiting for GPS…';
+  const geo = navigator.geolocation;
+  gpsFixing = (geo ? bestFix(geo, { onFix: (b) => { gpsMsg = `GPS ±${Math.round(b.accuracyM)} m, waiting for ≤ 15 m…`; drawNone(); } })
+    : Promise.reject(new Error('no geolocation in this browser')))
+    .then((f) => {
+      gpsFix = f;
+      for (const k of [GPS_SITE, HERE]) store(storageKey(k), null);
+      gpsMsg = `GPS fix ±${Math.round(f.accuracyM)} m.`;
+    }, (e) => { gpsMsg = `Sandbox needs location: allow it and tap again (${e.message || e}).`; })
+    .finally(() => { gpsFixing = null; drawNone(); syncSummary(); });
+  drawNone(); syncSummary();
+  return gpsFixing;
 }
 
-async function fixHere() {
-  $('here-fix').disabled = $('start-btn').disabled = true;
-  say($('here-msg'), 'Waiting for GPS…');
-  try {
-    if (!navigator.geolocation) throw new Error('no geolocation in this browser');
-    const f = await bestFix(navigator.geolocation, {
-      onFix: (b) => say($('here-msg'), `GPS ±${Math.round(b.accuracyM)} m, waiting for ≤ 15 m…`),
-    });
-    here = { ...f, rotation_deg: Number($('here-rot').value) || 0 };
-    store('hereSite', JSON.stringify(here));
-    store(storageKey(HERE), null); // saved landmarks belong to the previous placement
-    say($('here-msg'), `GPS fix ±${Math.round(f.accuracyM)} m.`);
-  } catch (e) { say($('here-msg'), `No GPS fix: ${e.message || e}`, true); }
-  $('here-fix').disabled = false;
-  showHere();
+// ?dev=1 "Place the data here" (= ?site=my-location) and its config.yaml line (README "Sites").
+$('here-btn').onclick = () => { siteParam = HERE; choose({ kind: 'preset' }); if (!gpsFix) fixGps(); };
+$('here-copy').onclick = () => (navigator.clipboard?.writeText($('here-line').textContent) ?? Promise.reject())
+  .then(() => startToast('Copied'), () => startToast('Copy failed: select the line'));
+
+const gpsRetry = el('button', { type: 'button', className: 'start-link gps-retry', textContent: 'Retry GPS', hidden: true, onclick: () => fixGps() });
+$('start-msg').after(gpsRetry);
+
+// --- Where to go: three cards (or a ?session= link's card) ----------------------------------------------
+const sessCard = el('section', { className: 'sess-card glass' });
+let noneExtra = null; // the sandbox card's GPS line (drawNone)
+let pickMsg = ''; // a ?session= link that did not load
+
+function pickCard({ ic, cls, title, meta, badge = null, on, onPick }) {
+  return el('button', { type: 'button', className: `pick-card ${cls}${on ? ' on' : ''}`, role: 'radio', 'aria-checked': String(on),
+    onclick: () => { haptic(8); onPick(); } },
+  el('span', { className: 'pick-ic', 'aria-hidden': 'true', textContent: ic }),
+  el('span', { className: 'pick-txt' },
+    el('strong', {}, el('span', { textContent: title }), badge ? el('span', { className: 'pick-badge', textContent: badge }) : null),
+    el('span', { className: 'pick-meta', textContent: meta }),
+    el('span', { className: 'pick-extra' })),
+  el('span', { className: 'pick-check', 'aria-hidden': 'true' }));
 }
 
-$('site').onchange = () => { showHere(); if ($('site').value === HERE) fixHere(); };
-$('here-fix').onclick = fixHere;
-$('here-rot').oninput = () => {
-  if (!here) return;
-  here.rotation_deg = Number($('here-rot').value) || 0;
-  store(storageKey(HERE), null); // landmarks were saved under the old rotation
-  store('hereSite', JSON.stringify(here));
-  showHere();
-};
-$('here-copy').onclick = () => navigator.clipboard?.writeText($('here-yaml').value)
-  .then(() => say($('here-msg'), 'Copied. Paste it under sites: in config.yaml.'))
-  .catch(() => { $('here-yaml').select(); say($('here-msg'), 'Copy failed: select the text and copy it.', true); });
+function drawPick() {
+  const m = results?.manifest;
+  $('pick').hidden = pick.kind === 'session';
+  const size = Number(params.get('roomsize')) > 0 ? params.get('roomsize') : 3, ab = Number(params.get('roomab')) > 0 ? params.get('roomab') : 2;
+  const none = pickCard({ ic: '⌖', cls: 'k-none', title: TITLES.none, on: pick.kind === 'none', onPick: () => choose({ kind: 'none' }),
+    meta: 'No data: AR at your GPS position. Drop test markers to see if they stay put.' });
+  noneExtra = none.querySelector('.pick-extra');
+  $('pick-list').replaceChildren(
+    pickCard({ ic: '◎', cls: 'k-preset', title: TITLES.preset, badge: 'default', on: pick.kind === 'preset', onPick: () => choose({ kind: 'preset' }),
+      meta: 'The hackathon hotspots and dose map, on site.' }),
+    none,
+    ...(!m || m.sites?.room ? [pickCard({ ic: '⌂', cls: 'k-room', title: TITLES.room, on: pick.kind === 'room', onPick: () => choose({ kind: 'room' }),
+      meta: `The NTK data shrunk to ${size} m, between two tape marks ${ab} m apart.` })] : []));
+  $('pick-note').textContent = pickMsg;
+  drawNone();
+}
+
+/** The current pick on the drawn cards, in place (a redraw would drop keyboard focus). */
+function markPick() {
+  for (const c of $('pick-list').children) {
+    const on = c.classList.contains(`k-${pick.kind}`);
+    c.classList.toggle('on', on);
+    c.setAttribute('aria-checked', String(on));
+  }
+  $('pick-note').textContent = pickMsg;
+  drawNone();
+}
+
+function drawNone() {
+  if (noneExtra) noneExtra.textContent = pick.kind === 'none' ? gpsMsg : '';
+}
+
+function choose(p) {
+  pick = p;
+  siteOverride = p.kind === 'preset' ? siteParam : null; // ?site= picks the preset's site
+  pickMsg = '';
+  store('sitePick', p.kind);
+  markPick(); syncSummary();
+  if (p.kind === 'none' && !gpsFix) fixGps();
+}
+
+/** ?site=<id> (automation, old links): every manifest site, room and my-location; false for an unknown one. */
+function applySiteParam(site) {
+  if (!site) return true;
+  const sites = results.manifest.sites || {};
+  if (site === HERE) siteOverride = siteParam = HERE;
+  else if (site === 'room' && !sessionId && sites.room) pick = { kind: 'room' };
+  else if (sites[site]) siteOverride = siteParam = site;
+  else return false;
+  drawPick(); syncSummary();
+  return true;
+}
 
 function populate(r) {
   results = r;
-  const sel = $('site');
-  sel.replaceChildren();
-  for (const id of Object.keys(r.manifest.sites || {})) sel.add(new Option(id, id));
-  sel.add(new Option('Here (my location)', HERE));
   const sites = (r.manifest.sites ||= {});
   if (r.manifest.grid?.corners_wgs84 && !sites.room) sites.room = roomSite(r.manifest, params); // indoor test: data shrunk between two tape marks
-  sel.add(new Option('Room test (indoor)', 'room'));
-  sel.value = here && fetchStored('hereChosen') ? HERE : r.manifest.default_site || sel.options[0]?.value || '';
-  sel.disabled = false;
-  showHere();
+  if (pick.kind === 'room' && !sites.room) pick = { kind: 'preset' };
+  drawPick(); syncSummary();
+  say($('start-msg'), '');
   say($('results-msg'), `Loaded "${r.manifest.name ?? 'results'}" (${r.manifest.layers.length} layers).`);
 }
 
+const loadFailed = (e) => {
+  say($('results-msg'), String(e.message || e), true);
+  say($('start-msg'), `Site data not loaded: ${e.message || e}`, true);
+};
 async function fromUrl() {
   say($('results-msg'), 'Loading…');
-  try { populate(await loadResults($('results-url').value.trim())); }
-  catch (e) { say($('results-msg'), String(e.message || e), true); $('opts').open = $('adv').open = true; }
+  try { populate(await loadResults($('results-url').value.trim())); } catch (e) { loadFailed(e); }
 }
 
 $('results-url').value = resultsUrlFromLocation(location);
@@ -130,8 +219,7 @@ $('zip-file').onchange = async (e) => {
   if (!f) return;
   $('zip-name').textContent = f.name;
   say($('results-msg'), 'Reading zip…');
-  try { populate(await loadResultsZip(f)); }
-  catch (err) { say($('results-msg'), String(err.message || err), true); $('opts').open = $('adv').open = true; }
+  try { populate(await loadResultsZip(f)); } catch (err) { loadFailed(err); }
 };
 
 // REALMAP needs a splat scene (docs/REALMAP.md): offered only if the scene.json realmap.js loads is there.
@@ -139,14 +227,14 @@ const realmapOk = fetch(new URL('../realmap/scene.json', location.href), { metho
 realmapOk.then((ok) => {
   $('realmap-opt').hidden = !ok;
   if (!ok && document.querySelector('input[name=mode][value=realmap]').checked) {
-    document.querySelector('input[name=mode][value=sim]').checked = true;
+    document.querySelector('input[name=mode][value=ar]').checked = true;
   }
   syncSummary();
 });
 
+// Google key: the server's (/api/config, init, in memory only) unless one was typed in the ?dev=1 options (stored).
 $('gkey').value = fetchStored('googleKey') || '';
 $('gkey').onchange = () => store('googleKey', $('gkey').value.trim() || null);
-const params = new URLSearchParams(location.search);
 
 // AR flavour: WebXR (ARCore) when available, else camera AR (ar-basic.js). Decided before Start is
 // pressed, because the WebXR session must be requested synchronously inside the click.
@@ -200,14 +288,15 @@ async function startApp() {
     try { orientationPermission = DeviceOrientationEvent.requestPermission(); orientationPermission.catch(() => {}); } catch { /* no gesture */ }
   }
   const ar = mode === 'ar' ? (forceBasic ? 'basic' : arChoice.mode) : null;
-  if ($('site').value === HERE) {
-    if (!here) { say($('start-msg'), 'No GPS fix for "Here" yet.', true); return; }
-    (results.manifest.sites ||= {})[HERE] = hereSite(here.lat, here.lon, here.rotation_deg);
+  const plan = launchPlan();
+  if (plan.siteId === HERE || plan.siteId === GPS_SITE) {
+    if (!gpsFix) { say($('start-msg'), 'No GPS fix yet.', true); return; }
+    (results.manifest.sites ||= {})[plan.siteId] = hereSite(gpsFix.lat, gpsFix.lon, 0);
   }
   const opts = {
-    results, siteId: $('site').value, googleKey: $('gkey').value.trim() || null, root: $('start'),
+    results: plan.res, siteId: plan.siteId, googleKey: $('gkey').value.trim() || null, root: $('start'),
     view: params.get('view'), ionToken: params.get('ion') || fetchStored('ionToken') || null, orientationPermission,
-    digSession, editKey: digSession ? role.editKey : null,
+    digSession: plan.session, editKey: plan.session ? role.editKey : null,
   };
   // WebXR: the session request needs the click's user activation, so it happens here, before any await.
   // Its DOM-overlay root becomes the AR app container (HUD, minimap, calibration UI).
@@ -237,7 +326,7 @@ async function startApp() {
   say($('start-msg'), 'Starting…');
   try {
     await mod.start(opts);
-    track('mode_start', { session: digSession?.id, props: { mode, ar, site: opts.siteId, role: role.role || 'none' } });
+    track('mode_start', { session: plan.session?.id, props: { mode, ar, site: opts.siteId, role: role.role || 'none', pick: pick.kind } });
     say($('start-msg'), '');
     addExitButton(overlayRoot || document.querySelector('.app'), opts.xrSession);
   } catch (e) {
@@ -312,54 +401,44 @@ function markNewer() {
 for (const r of document.querySelectorAll('input[name=mode]')) {
   r.addEventListener('change', () => { syncSummary(); if (r.checked && r.value === 'ar' && arChoice.mode === 'webxr') primeLocation(); });
 }
-// Phones and tablets default to AR; desktops to the simulator.
-if (globalThis.matchMedia?.('(pointer: coarse)').matches) document.querySelector('input[name=mode][value=ar]').checked = true;
-syncSummary();
+drawPick(); syncSummary();
 
-/** Fetch the dig session, show it on the start screen and preselect its site (an explicit ?site= wins). */
-async function loadSession() {
-  const card = Object.assign(document.createElement('section'), { className: 'sess-card glass' });
+/** Fetch the ?session= link's dig session and show its card on the start screen (role as its link gives it). */
+async function loadSession(id) {
+  const card = sessCard;
+  card.className = 'sess-card glass';
   document.querySelector('#start .hero')?.after(card);
   card.textContent = 'Loading dig session…';
   try {
-    digSession = await fetchSession(sessionId);
+    digSession = await fetchSession(id);
     const n = digSession.hotspots?.length;
     const pits = (digSession.spots || []).filter((p) => p.kind === 'pit' || p.kind === 'source').length;
     const manager = role.role === 'manager';
+    const siteNote = sessionSite(digSession.site, results?.manifest).note;
     card.classList.toggle('mgr', manager);
     card.replaceChildren(
       el('div', { className: 'sess-card-cap', textContent: manager ? 'Dig session · manager' : 'Dig session · crew' }),
       el('strong', { textContent: digSession.title || 'Dig session' }),
       el('div', { className: 'sess-card-sub',
         textContent: `${n ? `${n} hotspot${n > 1 ? 's' : ''}: #${digSession.hotspots.join(', #')}` : 'all hotspots'}${pits ? ` + ${pits} marked spot${pits > 1 ? 's' : ''}` : ''}${digSession.site ? ` · site ${digSession.site}` : ''}` }),
+      ...(siteNote ? [el('div', { className: 'sess-card-sub', textContent: siteNote })] : []),
       manager
         ? el('div', { className: 'sess-card-sub' }, el('span', { textContent: 'You can mark spots and log measurements in the views. ' }),
           el('a', { href: `manage.html?session=${encodeURIComponent(digSession.id)}`, textContent: 'Back to editor' }))
         : el('div', { className: 'sess-card-sub', textContent: 'Follow the dig list; the plan updates live.' }));
-    const site = digSession.site;
-    if (site && !params.get('site') && [...$('site').options].some((o) => o.value === site)) { $('site').value = site; showHere(); }
   } catch (e) {
-    card.classList.add('err');
-    card.textContent = `Dig session not loaded: ${e.message || e}`;
+    // Unknown, deleted or unreachable: the three choices instead, with the reason; a 404 also leaves the URL (a
+    // reload after a network error tries the link again).
+    card.remove();
+    if (/not found/.test(e.message || '')) history.replaceState(null, '', `${location.pathname}${searchWithoutSession(location.search)}${location.hash}`);
+    choose({ kind: 'preset' });
+    const at = launchPlan().siteId;
+    pickMsg = `Dig session not loaded: ${e.message || e}. Showing ${at === presetSite(results.manifest) ? `the ${PRESET_TITLE}` : `site ${at}`} instead.`;
+    drawPick();
+    return;
   }
+  syncSummary();
 }
-
-// Two perspectives (no ?session / ?mode / ?back): plan dig sessions (manage.html) or go to the site (the start
-// controls below). A session link opens the crew card directly.
-function showChooser() {
-  const start = $('start');
-  start.classList.add('choose');
-  const card = (tag, props, ic, title, text) => el(tag, { className: 'persp-card glass', ...props },
-    el('span', { className: 'persp-ic', 'aria-hidden': 'true', textContent: ic }),
-    el('span', { className: 'persp-txt' }, el('strong', { textContent: title }), el('span', { textContent: text })),
-    el('span', { className: 'persp-go', 'aria-hidden': 'true', textContent: '›' }));
-  const box = el('nav', { className: 'persp', 'aria-label': 'Choose what to do' },
-    card('a', { href: 'manage.html' }, '◆', 'Manage dig sessions', 'Plan where to dig, mark spots and measurements, share the plan with the crew.'),
-    card('button', { type: 'button', onclick: () => { haptic(8); start.classList.remove('choose'); box.remove(); } }, '◎', 'Go to site',
-      'Walk the site in AR or the simulator and see where to dig.'));
-  document.querySelector('#start .hero')?.after(box);
-}
-if (!sessionId && !params.has('mode') && !params.has('back') && !params.has('xrsim')) showChooser();
 
 async function init() {
   const detected = detectAr();
@@ -369,13 +448,18 @@ async function init() {
       .then((rs) => { const n = rs.filter((r) => r.ok).length; if (n) startToast(`${n} log${n > 1 ? 's' : ''} uploaded`); })
       .catch(() => {});
   }
-  // /api/config: {googleMapsApiKey, cesiumIonToken, resultsUrl}; absent when the app is served statically.
+  // /api/config: {googleMapsApiKey, cesiumIonToken, resultsUrl}; absent when the app is served statically. The
+  // server's Google key wins over a stored one except in the ?dev=1 options (where it can be typed).
   const c = await fetch('/api/config').then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  if (c?.googleMapsApiKey && !$('gkey').value) { $('gkey').value = c.googleMapsApiKey; store('googleKey', c.googleMapsApiKey); }
+  // The server's key stays in memory (older versions stored it: dropped); only a key typed under ?dev=1 is stored.
+  if (c?.googleMapsApiKey && fetchStored('googleKey') === c.googleMapsApiKey) store('googleKey', null);
+  if (c?.googleMapsApiKey && !(devOn && fetchStored('googleKey'))) $('gkey').value = c.googleMapsApiKey;
   if (c?.cesiumIonToken && !fetchStored('ionToken')) store('ionToken', c.cesiumIonToken);
   if (c?.resultsUrl && !params.get('results')) $('results-url').value = c.resultsUrl;
   await fromUrl();
-  if (sessionId) await loadSession();
+  const siteOk = !results || applySiteParam(params.get('site'));
+  const fixing = results && (pick.kind === 'none' || launchPlan().siteId === HERE) ? fixGps() : null;
+  if (sessionId) await loadSession(sessionId);
   await detected;
   // Automation: ?mode=sim&site=<id>&view=tabletop auto-starts; ?xrsim=1 / ?mode=basic imply AR mode.
   let mode = params.get('mode');
@@ -384,12 +468,11 @@ async function init() {
   if (results && (mode === 'sim' || mode === 'ar' || mode === 'realmap')) {
     document.querySelector(`input[name=mode][value=${mode}]`).checked = true;
     syncSummary();
-    const site = params.get('site');
-    if (site && [...$('site').options].some((o) => o.value === site)) { $('site').value = site; syncSummary(); }
-    else if (site) { say($('start-msg'), `unknown site "${site}"`, true); return; }
+    if (!siteOk) { say($('start-msg'), `unknown site "${params.get('site')}"`, true); return; }
     // A WebXR session needs a tap: no auto-start.
     if (mode === 'ar' && arChoice.mode === 'webxr') { say($('start-msg'), 'Press Start to enter WebXR AR.'); return; }
     if (params.has('back')) return; // came back via the home button: stay on the start page
+    await fixing; // my-location / sandbox: the fix first (or its failure, then the sandbox opens at the NTK site)
     startApp();
   }
 }

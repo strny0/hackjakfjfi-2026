@@ -2,7 +2,7 @@
 // Cesium 1.123 is a classic script (global `Cesium`). No ion assets unless an ion token is given.
 
 import { rasterPlacement } from './geo.js';
-import { hotspotName } from './overlay-math.js';
+import { doseT, hotspotName, rampColor } from './overlay-math.js';
 
 const C = () => {
   const c = globalThis.Cesium;
@@ -78,6 +78,11 @@ export async function createViewer(container, { googleKey = null, minimal = fals
     msaaSamples: minimal ? 1 : 4,
     // Minimap: render at the device's pixel ratio (capped at 2x), not CSS pixels, so the small map stays sharp.
     useBrowserRecommendedResolution: !minimal,
+    // Minimal viewers (minimap, skyline model) handle render errors themselves: no full-size "Rendering has
+    // stopped" panel over a grey backdrop (what a lost WebGL context used to leave in the minimap).
+    showRenderLoopErrors: !minimal,
+    // ...and drive their own render (no default rAF loop, not even while the Google tileset is awaited).
+    useDefaultRenderLoop: !minimal,
   });
   viewer.cesiumWidget.screenSpaceEventHandler.removeInputAction(Cs.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
   viewer.scene.globe.depthTestAgainstTerrain = true;
@@ -272,6 +277,8 @@ export async function addDataLayers(viewer, results, mapper, { hotspots = [], li
 
 const SPOT_CSS = { source: '#ff375f', pit: '#bf5af2', note: '#e5e5ea' }; // = desk-map.js SPOT_COLORS
 const MEAS_CSS = '#5ac8fa';
+const MEAS_ENTITY_MAX = 500; // above: one PointPrimitiveCollection (addSessionMarks)
+const MEAS_DOMAIN = [0.1, 100]; // µSv/h, log colour scale = overlay.js / manage-core.js
 const KIND_CAP = { source: 'Suspected source', pit: 'Pit', note: 'Note' };
 const diamondCache = new Map();
 function diamondImage(color) {
@@ -289,8 +296,10 @@ function diamondImage(color) {
 
 /**
  * Dig-session items in the simulator: custom spots as coloured diamonds (kind colour, dashed ground ring at
- * radius_m, label) and measurements as small teal dots with their value. Spots are survey-data lat/lon, drawn
- * on the site via mapper.toSite. -> {update(session), source}
+ * radius_m, label) and measurements as small teal dots with their value. Above MEAS_ENTITY_MAX measurements
+ * (a walk-around log) they are one PointPrimitiveCollection instead: dose-coloured dots, no labels, at the
+ * ground height sampled once at their centre (thousands of clamped entities + labels stall the simulator).
+ * Spots are survey-data lat/lon, drawn on the site via mapper.toSite. -> {update(session), source}
  */
 export async function addSessionMarks(viewer, mapper) {
   const Cs = C();
@@ -302,8 +311,30 @@ export async function addSessionMarks(viewer, mapper) {
     heightReference: Cs.HeightReference.RELATIVE_TO_GROUND, verticalOrigin: Cs.VerticalOrigin.BOTTOM,
     pixelOffset: new Cs.Cartesian2(0, -30), disableDepthTestDistance: Number.POSITIVE_INFINITY, scaleByDistance: new Cs.NearFarScalar(20, 1.0, 400, 0.6),
   });
+  let points = null, pointsRun = 0;
+  const dropPoints = () => { if (points) { viewer.scene.primitives.remove(points); points = null; } }; // remove() destroys it
+  // Readings as primitives, built after one ground sample. Their pick id is an empty entity of `ds`, so callers
+  // that exclude ds.entities.values from height sampling (simulator.js walker) skip them too.
+  async function addPoints(list, run) {
+    const at = list.map((m) => ({ s: mapper.toSite(m.lat, m.lon), v: m.uSv_h }));
+    const lat = at.reduce((a, p) => a + p.s.lat, 0) / at.length, lon = at.reduce((a, p) => a + p.s.lon, 0) / at.length;
+    const h = (await groundHeight(viewer, lat, lon, ds.entities.values).catch(() => null)) ?? 0;
+    if (run !== pointsRun) return; // a newer update() replaced these
+    const host = ds.entities.add({ id: 'session-meas-points' });
+    const col = new Cs.PointPrimitiveCollection();
+    const white = Cs.Color.WHITE.withAlpha(0.9), shade = new Map();
+    for (const { s, v } of at) {
+      const k = Math.round(255 * doseT(v, ...MEAS_DOMAIN));
+      if (!shade.has(k)) shade.set(k, new Cs.Color(...rampColor(k / 255), 1));
+      col.add({ position: Cs.Cartesian3.fromDegrees(s.lon, s.lat, h + 0.3), pixelSize: 7, color: shade.get(k), outlineColor: white,
+        outlineWidth: 1, disableDepthTestDistance: Number.POSITIVE_INFINITY, id: host });
+    }
+    points = viewer.scene.primitives.add(col);
+  }
   function update(session) {
     ds.entities.removeAll();
+    dropPoints();
+    const run = ++pointsRun;
     for (const p of session?.spots || []) {
       const s = mapper.toSite(p.lat, p.lon), color = SPOT_CSS[p.kind] || SPOT_CSS.pit;
       const r = Number(p.radius_m) > 0 ? Number(p.radius_m) * (mapper.scale || 1) : 1, k = 111320 * Math.cos(s.lat * Math.PI / 180);
@@ -319,7 +350,12 @@ export async function addSessionMarks(viewer, mapper) {
         label: label(`${p.label || KIND_CAP[p.kind] || 'Spot'}${value}`, color),
       });
     }
-    for (const m of session?.measurements || []) {
+    const meas = session?.measurements || [];
+    if (meas.length > MEAS_ENTITY_MAX) {
+      addPoints(meas, run).catch((e) => console.error('session marks:', e));
+      return;
+    }
+    for (const m of meas) {
       const s = mapper.toSite(m.lat, m.lon);
       ds.entities.add({
         id: `meas-${m.id}`,

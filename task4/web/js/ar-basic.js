@@ -7,14 +7,16 @@ import { buildOverlay, setLayer, setLayerVisible, setLineResolution, setRoute, s
 import { fmtRoute, routeTracker } from './alara.js';
 import { pitRadius } from './overlay-math.js';
 import { siteMapper, llToEnu, enuToLl } from './geo.js';
-import { basicSigmaAt, digSigmaEff, digSpotControlled, guidance, nearestFirst, insideOffLimits, featuresToSite, hotspotsFromGeojson } from './guidance.js';
+import { basicSigmaAt, digSigmaEff, digSpotControlled, guidance, nearestFirst, bufferRadiusM, offLimitsProximity, featuresToSite, hotspotsFromGeojson } from './guidance.js';
 import { createHud, fmtDist } from './ui.js';
 import { sessionHotspots } from './session.js';
 import { setSessionMarks } from './overlay.js';
 import { followSession } from './manager-bar.js';
 import { attachSession } from './session-ui.js';
 import { createSkyline } from './skyline.js';
+import { coverFovDeg } from './skyline-core.js';
 import { createMinimap } from './minimap.js';
+import { createSandbox } from './sandbox.js';
 import {
   GpsCompassFusion, orientationQuaternion, poseQuaternion, quatMul, yawQuaternion, quatHeadingDeg, wrap360,
 } from './fusion.js';
@@ -158,8 +160,16 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
   view.append(renderer.domElement);
   renderer.domElement.style.touchAction = 'none';
   const scene = new THREE.Scene();
+  // fovDeg: the camera's FOV across the long side of its video (the vertical FOV in portrait on a phone). The
+  // canvas shows the video cropped to cover it, so its vertical FOV depends on the orientation (applyFov); a fixed
+  // vertical FOV made landscape ~2x too zoomed out (overlay and skyline). Before the video has a size: vertical.
   let fovDeg = Number(store.get(FOV_KEY)) || Number(m.ar_fov_deg) || 60;
   const camera = new THREE.PerspectiveCamera(fovDeg, 1, 0.1, 2000);
+  const applyFov = () => {
+    const w = app.clientWidth || innerWidth, h = app.clientHeight || innerHeight;
+    const f = coverFovDeg(fovDeg, video.videoWidth, video.videoHeight, w, h);
+    if (Math.abs(camera.fov - f) > 1e-6) { camera.fov = f; camera.updateProjectionMatrix(); }
+  };
   let overlay = null;
   try {
     overlay = await buildOverlay(results, siteId);
@@ -172,12 +182,16 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
     renderer.domElement.style.width = '100%'; renderer.domElement.style.height = '100%';
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    applyFov();
     if (overlay) setLineResolution(overlay, w, h);
   }
   resize();
   addEventListener('resize', resize);
   screen.orientation?.addEventListener?.('change', resize);
   addEventListener('orientationchange', () => setTimeout(resize, 200));
+  // iOS turns the camera frames with the device: the video's size swaps on rotation (after the page's resize).
+  video.addEventListener('loadedmetadata', applyFov);
+  video.addEventListener('resize', applyFov);
 
   // --- Data for guidance ---
   if (m.hotspots) {
@@ -242,7 +256,7 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
   const fov = el('input', { type: 'range', min: 30, max: 90, step: 1, value: String(Math.round(fovDeg)) });
   fov.addEventListener('input', () => {
     fovDeg = Number(fov.value); fovLabel.textContent = `${fovDeg}°`;
-    camera.fov = fovDeg; camera.updateProjectionMatrix(); store.set(FOV_KEY, String(fovDeg));
+    applyFov(); store.set(FOV_KEY, String(fovDeg));
   });
   const modeBtn = (mode, label) => {
     const b = el('button', { type: 'button', textContent: label });
@@ -273,9 +287,9 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
   const offTxt = el('small');
   const panel = el('div', { className: 'ar-align', hidden: true },
     el('div', { className: 'row' }, rotBtn, shiftBtn),
-    el('div', { className: 'row' }, snapBtn, hsSel),
+    ...(results.noData ? [] : [el('div', { className: 'row' }, snapBtn, hsSel)]), // sandbox: no known spot to stand on
     el('label', { htmlFor: 'ar-freeze' }, freeze, ' Freeze GPS (hold position)'),
-    el('label', {}, 'Camera FOV ', fovLabel, fov),
+    el('label', {}, 'Camera FOV (long side) ', fovLabel, fov),
     el('div', { className: 'row' }, reset, offTxt));
   const alignBtn = el('button', { type: 'button', textContent: 'Align…' });
   alignBtn.addEventListener('click', () => { panel.hidden = !panel.hidden; if (panel.hidden) alignMode = null; syncAlign(); });
@@ -414,7 +428,8 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
       // Only on the transition: note() marks the status dirty, which would force a redraw every frame.
       if (fusion.compassDisturbed()) { if (!messages.has('compass-disturbed')) note('compass-disturbed', 'Compass disturbed (steel nearby?): holding the last good heading', false); }
       else clear('compass-disturbed');
-      hud.setOffLimits(Number.isFinite(offLevel) && fp.e != null && insideOffLimits(pose, offFeatures, offLevel));
+      const bufR = bufferRadiusM(fp.accuracyM); // zone grown by the GPS 1-sigma
+      hud.setOffLimits(Number.isFinite(offLevel) && fp.e != null && offLimitsProximity(pose, offFeatures, offLevel, bufR), bufR);
       setSigmaRing(overlay, target, digSigmaEff(sigmaM), digSigmaEff(sigmaM) < pitR); // same gate as digCue
       if (statusDirty || now - lastFix?.t > 5000) {
         const live = orientationLive();
@@ -464,6 +479,10 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
       },
     });
   }
+  // Sandbox: test markers. No pose before the first GPS fix (display starts at a made-up spot south of the grid).
+  const sandbox = results.noData && overlay
+    ? createSandbox({ THREE, root: overlay, mount: (node) => app.querySelector('.hud-panel').prepend(node), getPose: () => (display.init ? pose : null) })
+    : null;
 
   const api = {
     fusion, camera, scene, overlay, renderer,
@@ -471,7 +490,7 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
     setTarget(hs) { target = hs; mini?.setTarget(hs); listDirty = true; },
     hotspots,
     session: () => sess,
-    stop() { skyline?.dispose(); sess?.follow?.stop(); sess?.destroy(); hud.destroy(); renderer.setAnimationLoop(null); sensors?.(); video.srcObject?.getTracks?.().forEach((t) => t.stop()); },
+    stop() { sandbox?.dispose(); skyline?.dispose(); sess?.follow?.stop(); sess?.destroy(); hud.destroy(); renderer.setAnimationLoop(null); sensors?.(); video.srcObject?.getTracks?.().forEach((t) => t.stop()); },
   };
   globalThis.hsAr = api; // automation / debugging
   return api;

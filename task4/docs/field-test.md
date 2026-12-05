@@ -47,8 +47,8 @@ Handing the dig plan to an excavator crew (QR code, live ops view): `docs/handov
 - [ ] Stand on the open forecourt in front of NTK with a clear sky (GPS), at least 15 m from the
       facade if possible. Keep away from parked cars and metal railings for the compass.
 - [ ] Mobile data on, Wi-Fi off (the DNS fallback, see section 7). Location on, battery saver off.
-- [ ] Open the app. Start screen: results loaded; open **Site & mode** (its summary line shows the
-      current choice): **Site = `ntk`**, mode = **AR (phone)**, the `AR mode:` line reads WebXR.
+- [ ] Open the app. Start screen: three cards; **NTK site** is selected (the default), the button reads
+      **Start AR** with `NTK site` under it, and the `AR mode:` line below reads WebXR.
       Press **Start AR**, allow camera and location.
 - [ ] If a notice under the pill asks for a compass check: wave the phone in a figure 8 for ~10 s, away from metal.
 - [ ] Hold the phone at chest height, point at the ground a few metres ahead, move slowly until the
@@ -61,12 +61,13 @@ building. Map with the numbered points: [img/ntk-landmarks.png](img/ntk-landmark
 keep it open on a second device. In the app they show up as the known-point buttons (nearest 6).
 Points 2 and 7 are faint in the photo, so prefer the others. Any other spot can still be picked on the map (section 3).
 
-- [ ] **Fallback if the `ntk` placement is unusable** (overlay far off, data over the building): pick
-      **Site = `Here (my location)`** while standing where the data area should be centred. The app waits
-      up to 10 s for a GPS fix of 15 m or better (the accuracy is shown), then centres the data there,
-      grid north = true north. Change **Rotation °** to turn the grid clockwise. The placement is kept
-      across reloads; **New GPS fix** re-places it. **Copy** gives a `here: {lat: ..., lon: ..., rotation_deg: ...}`
-      line for `sites:` in `task4/config.yaml`. This site has no predefined landmarks: mark your own (section 3).
+- [ ] **Fallback if the `ntk` placement is unusable** (overlay far off, data over the building): open
+      the app with `?dev=1` while standing where the data area should be centred, then under **Developer options**
+      press **Centre it on my GPS position** (the same as opening `?site=my-location`). The app waits up to 10 s for
+      a GPS fix of 15 m or better (the Start button says `waiting for GPS…`), then centres the data there, grid
+      north = true north (rotation is always 0). The fix is kept for this page only; **Retry GPS** under Start
+      takes a new one when none came. **Copy here: line** gives `here: {lat: ..., lon: ..., rotation_deg: 0}` for
+      `sites:` in `task4/config.yaml`. This site has no predefined landmarks: mark your own (section 3).
 
 ## 3. Calibration protocol
 
@@ -237,7 +238,7 @@ Film in landscape, steady, in daylight. Log the file names.
 | Banner "Tracking lost, move slowly, point at the ground" | Point at textured ground (paving, not a blank wall or sky), move slowly, wait. The overlay freezes and resumes. After 8 s the XR frame is not trusted: hold the pill (recalibrate) and re-mark landmarks. |
 | Overlay drifts or sits in the wrong place | Hold the pill (or **Recalibrate** in the sheet, tap twice), walk a few steps, mark 2+ landmarks 5 m or more apart. Notice "GPS disagrees": recalibrate. |
 | Compass banner, figure-8 | Wave the phone in a figure 8 away from cars and metal; or skip the compass and rely on landmarks. |
-| `ntk` placement unusable (data far off or over the building) | Site = `Here (my location)` at the spot that should be the data centre (section 2). Copy the `here:` line and note it on the results sheet. |
+| `ntk` placement unusable (data far off or over the building) | `?dev=1`, **Centre it on my GPS position** at the spot that should be the data centre (section 2). Copy the `here:` line and note it on the results sheet. |
 | GPS poor near buildings (large pill value, value jumping) | Move to the open forecourt, away from the facade; wait ~30 s for a fix. Landmarks matter more than GPS. Note the GPS accuracy. |
 | Site does not load, DNS error | Switch Wi-Fi off, use mobile data. Last resort: the laptop serves locally, `adb reverse tcp:8443 tcp:8443`, open `https://localhost:8443` (see `docs/dev-loop.md`). |
 | Save log says `Downloaded (...)` | No network or wrong token: the file is in the phone Downloads; a copy also stays in localStorage as a pending log. Note the file name. |

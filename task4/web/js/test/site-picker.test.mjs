@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { noDataResults, presetSite, searchWithoutSession, sessionSite } from '../site-picker.js';
+
+const manifest = { sites: { original: {}, field: {}, ntk: {}, realmap: {} }, default_site: 'ntk', layers: [{ id: 'dose' }], hotspots: 'hotspots.geojson', grid: { center_wgs84: [14, 50] } };
+
+test('presetSite: the default site, else ntk, else the first site', () => {
+  assert.equal(presetSite(manifest), 'ntk');
+  assert.equal(presetSite({ sites: { a: {}, b: {} }, default_site: 'b' }), 'b');
+  assert.equal(presetSite({ sites: { ntk: {}, field: {} }, default_site: 'field' }), 'field');
+  assert.equal(presetSite({ sites: { ntk: {}, field: {} }, default_site: 'gone' }), 'ntk');
+  assert.equal(presetSite({ sites: { a: {} }, default_site: 'zzz' }), 'a');
+  assert.equal(presetSite({}), 'ntk');
+});
+
+test('sessionSite: the session site when the results have it, else the preset site with a note', () => {
+  assert.deepEqual(sessionSite('field', manifest), { siteId: 'field', note: '' });
+  const r = sessionSite('elsewhere', manifest);
+  assert.equal(r.siteId, 'ntk');
+  assert.match(r.note, /"elsewhere".*ntk/);
+  assert.deepEqual(sessionSite(null, manifest), { siteId: 'ntk', note: '' });
+});
+
+test('noDataResults: no layers or hotspots, same grid, sites shared, original untouched', () => {
+  const results = { manifest, base: new URL('http://x/results/'), json: async () => ({}) };
+  const nd = noDataResults(results);
+  assert.deepEqual(nd.manifest.layers, []);
+  assert.equal(nd.manifest.hotspots, null);
+  assert.equal(nd.manifest.grid, manifest.grid);
+  assert.equal(nd.manifest.sites, manifest.sites); // a site added later (my-location) is seen by both
+  assert.equal(nd.json, results.json);
+  assert.equal(nd.noData, true);
+  assert.equal(manifest.layers.length, 1);
+  assert.equal(manifest.hotspots, 'hotspots.geojson');
+});
+
+test('searchWithoutSession: the session link params dropped, the rest kept', () => {
+  assert.equal(searchWithoutSession('?session=old&edit=1&back=1'), '?back=1');
+  assert.equal(searchWithoutSession('?session=old&edit=KEYKEYKEYKEYKEYKEYKEY&role=operator&site=ntk'), '?site=ntk');
+  assert.equal(searchWithoutSession(''), '');
+});

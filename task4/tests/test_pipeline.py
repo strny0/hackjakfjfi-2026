@@ -404,7 +404,8 @@ def test_report_md_contents_and_determinism(tmp_path, tiny_csv, monkeypatch):
 
     # (6) Links to other result files and decay projection section
     assert "## Decay projection" in rep1
-    assert "| #1 | Cs-137? (unconfirmed) | 30.08 y | 15.00 |" in rep1
+    # significant Cs-137 net signal confirms the hotspot despite its high H*(10)/cps -> projected
+    assert "| #1 | Cs-137 | 30.08 y | 15.00 |" in rep1
     for link in ("[nuclides.md](nuclides.md)", "[isolines.md](isolines.md)",
                  "[offlimits_band.geojson](offlimits_band.geojson)",
                  "[maps/](maps/)", "[spectra/](spectra/)", "[app/](app/)"):

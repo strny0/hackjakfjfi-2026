@@ -1,5 +1,5 @@
 // Pure guidance maths (Node-importable): distance/bearing to a target, hotspot ordering, off-limits test.
-import { bearingDeg, distanceM } from './geo.js';
+import { bearingDeg, distanceM, llToEnu } from './geo.js';
 import { fmtDose, fmtLen } from './overlay-math.js';
 
 export const ARRIVED_M = 2;
@@ -67,17 +67,61 @@ export function insideOffLimits(pose, isolineFeatures, level) {
   return inside;
 }
 
-/** Entry alarm for the off-limits zone: returns (inside, tMs) => true when the phone should buzz.
- *  Only on an outside -> inside step, and at most once per `quietMs`, so GPS jitter on the
- *  boundary does not buzz on every fix. */
+/** Entry alarm for the off-limits zone: returns (state, tMs) => true when the phone should buzz. state: false,
+ *  'buffer' (within the position uncertainty of the zone) or 'inside' (or true). Fires when the state escalates
+ *  (outside -> buffer, buffer -> inside, outside -> inside), at most once per `quietMs` per level, so GPS jitter
+ *  on either boundary does not buzz on every fix while stepping from the buffer into the zone always does. */
 export function offLimitsAlarm(quietMs = 15000) {
-  let was = false, last = -Infinity;
-  return (inside, tMs) => {
-    const fire = !!inside && !was && tMs - last >= quietMs;
-    was = !!inside;
-    if (fire) last = tMs;
+  const lvl = (s) => (s === 'buffer' ? 1 : s ? 2 : 0);
+  const last = [0, -Infinity, -Infinity];
+  let was = 0;
+  return (state, tMs) => {
+    const l = lvl(state);
+    const fire = l > was && tMs - last[l] >= quietMs;
+    was = l;
+    if (fire) last[l] = tMs;
     return fire;
   };
+}
+
+/** Off-limits buffer (m): the zone grows by the user's current position uncertainty. */
+export const BUFFER_MIN_M = 0.5, BUFFER_MAX_M = 15, BUFFER_STEP_M = 0.5;
+
+/** Buffer radius (m) for an effective 1-sigma position error sigmaM (calibrator sigmaPos, else GPS accuracy, ~68 %
+ *  radius): clamped to BUFFER_MIN_M..BUFFER_MAX_M and rounded up to BUFFER_STEP_M steps (few geometry rebuilds).
+ *  0 (no buffer) when sigmaM is not a finite positive number (?gpsacc=0: exact position). */
+export function bufferRadiusM(sigmaM) {
+  if (!(Number.isFinite(sigmaM) && sigmaM > 0)) return 0;
+  const r = Math.min(BUFFER_MAX_M, Math.max(BUFFER_MIN_M, sigmaM));
+  return Math.ceil(r / BUFFER_STEP_M - 1e-9) * BUFFER_STEP_M;
+}
+
+/** Distance (m) from pose {lat, lon} to the nearest edge of the `level` contours (open rings closed implicitly);
+ *  Infinity without such contours. Local ENU metres around the pose (geo.js llToEnu). */
+export function offLimitsEdgeM(pose, isolineFeatures, level) {
+  const feats = Array.isArray(isolineFeatures) ? isolineFeatures : isolineFeatures?.features || [];
+  const o = llToEnu(pose.lat + 1e-3, pose.lon + 1e-3, pose), kX = o.e / 1e-3, kY = o.n / 1e-3; // metres per degree
+  let best = Infinity;
+  for (const f of feats) {
+    if (Math.abs(featureLevel(f) - level) > 1e-9 * Math.max(1, Math.abs(level))) continue;
+    for (const ring of rings(f.geometry)) {
+      const n = ring.length;
+      for (let i = 0, j = n - 1; i < n; j = i++) {
+        const ax = (ring[j][0] - pose.lon) * kX, ay = (ring[j][1] - pose.lat) * kY;
+        const bx = (ring[i][0] - pose.lon) * kX, by = (ring[i][1] - pose.lat) * kY;
+        const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+        const t = L2 > 0 ? Math.min(1, Math.max(0, -(ax * dx + ay * dy) / L2)) : 0;
+        best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy));
+      }
+    }
+  }
+  return best;
+}
+
+/** 'inside' (insideOffLimits), 'buffer' (outside but within bufferM metres of the zone edge) or false. */
+export function offLimitsProximity(pose, isolineFeatures, level, bufferM = 0) {
+  if (insideOffLimits(pose, isolineFeatures, level)) return 'inside';
+  return bufferM > 0 && offLimitsEdgeM(pose, isolineFeatures, level) <= bufferM ? 'buffer' : false;
 }
 
 function mapCoords(c, f) {
@@ -135,7 +179,7 @@ export function digSigmaEff(sigmaM, rmsM) {
  * The one dig cue to show near a target, by priority: controlled area > off-limits unknown > uncertain
  * position > dig here.
  * {distanceM, pitRadiusM, sigmaM (1-sigma position error at the target), rmsM (fit RMS, optional),
- *  controlled (true | false | null = unknown), inOffLimits (user is inside the zone now), arrived (within
+ *  controlled (true | false | null = unknown), inOffLimits (user is inside the zone or within the GPS-uncertainty buffer around it), arrived (within
  *  ARRIVED_M; only callers without a pit-scale gate pass it)} ->
  *   null | {kind: 'controlled'|'uncertain'|'dig', title, sub}
  * Inside the pit radius a cue is always returned; only arrived (outside the pit) still gets the controlled /

@@ -1,6 +1,7 @@
 # Skyline: fully automatic, faster model · XR overlay performance on weaker devices
 
-Status 2026-12-05: task 1 done (01e3383), task 2 in progress (first part done: measurement + skyline work off the frame).
+Status 2026-12-05: task 1 done (01e3383), task 2 parts 1-2 done (part 1 7fe63fa: measurement + skyline work off the frame; part 2: async
+camera readback, device tier, fewer DOM writes, lazy layers + warm-up); remaining ideas listed at the end of section 2.
 
 ## 1. Skyline lock without user action
 
@@ -30,7 +31,7 @@ Until now the user had to open the panel and either drag or tap Auto and turn a 
   are cached in localStorage (within 3 m, 24 h, 20 entries), so reopening AR at the same spot is instant.
 - Recompute in the background when the user stands still (2 s, < 1 m) more than 3 m from the model's spot.
 
-## 2. XR overlay performance on weaker devices (in progress)
+## 2. XR overlay performance on weaker devices (parts 1-2 done)
 
 Goal: steady frame rate on mid/low-end Android (e.g. 4 GB RAM, Mali GPU) by doing less work overall, doing it
 lazily and streaming it in.
@@ -64,5 +65,40 @@ Done (first part):
 - Result at 4x throttle in the simulator: frame CPU p95 47 -> 21 ms, skyline section p95 45 -> 19 ms (the rest is
   the simulator-only synthetic frame); acceptance (p95 < 33 ms) met in the simulator; phone runs log `perf`.
 
-Next: the XR camera readback (`readPixels`, a sync GPU stall) as an async PBO read with a fence; device tier and
-framebuffer scale; lazy layers / minimap pause; progressive rasters.
+Done (second part; numbers are the simulator at 4x CPU throttle, SwiftShader GPU, so relative only):
+
+- Async camera readback (`xr-readback.js`, used by `skyline.js` `grabXr`): WebGL2 `readPixels` into a
+  PIXEL_PACK_BUFFER + `fenceSync`, polled with `clientWaitSync(0)` on later XR frames (one read in flight, dropped
+  after 1 s or a failed wait); the PIXEL_PACK_BUFFER binding is restored; the sync read stays as the fallback (WebGL1,
+  an error once logged as `skyline-bg` and then sync) and for manual Auto align. Start of a read 0.4 ms, the pixels
+  one frame later. Background lock unchanged: 34.8-35.0° (truth 35°); `skylineworld=7` still never locks. Unit tests
+  for the readback state machine (`xr-readback.test.mjs`, fake GL).
+- Device tier (`device-tier.js`, pure + tests): 'low' when cores <= 4, `deviceMemory` <= 2 GB or the unmasked
+  renderer is an older Mali (T, 4xx, G51/52, G71/72/76), Adreno 1xx-619 or PowerVR; `?tier=low|normal` overrides
+  (`normal` also clears a stored downgrade). Low: `setFramebufferScaleFactor(0.7)` and no antialias (both before
+  the session), contour label pills hidden (`overlay.setDetail`). Frame rule on the first 15 s perf window after
+  the warm-up (>= 60 frames): CPU p95 > 25 ms or interval p50 > 40 ms -> overlay detail lowered now; 'low' stored
+  (localStorage, 7 days) only after two slow sessions in a row, cleared again when a stored-low session runs with
+  CPU p95 < 12 ms; never stored from the desktop sim (`device-tier-check` events). Interval threshold 40 ms instead of 22: ARCore delivers 30 fps, so a healthy
+  phone already sits at 33 ms. `device-tier` recorder events (static result incl. renderer / cores / memory, and the
+  runtime downgrade). Calibration estimate was already at 2 Hz (no change). Turning in the sim: normal CPU p95
+  10-16 ms / 42 fps, low 7.5-9.5 ms / 44-49 fps (the 0.7 scale itself cannot be exercised in the simulator).
+- Fewer DOM writes: `xr-hud.js` status only on change, guidance text / badge throttled to 4 Hz (immediately on a
+  new target or kind), arrow rotation quantised to 2° and written on change, card / off-limits `hidden` only on
+  change; `ui.js` (ar-basic) guidance only on change; skyline status / chip writes only on change. DOM mutations
+  while turning 50/s -> 21-23/s (arrow style 100 -> ~50 per 10 s, skyline status + chip 121 -> 0, off-limits 58 -> 0);
+  the rest is `calib-ui.js` re-rendering its panel at 2 Hz (not touched here). HUD section p95 0.6-0.9 ms.
+- Lazy layers + warm-up: hidden raster layers get a 1x1 placeholder texture and load the image on first show; hidden
+  line layers are fetched / built on first show (the off-limits isoline stays eager, it feeds the HUD); off-limits
+  pegs are built when first enabled (6 rasters + 6 line layers + pegs no longer built at start). Realmap passes
+  `hd: false` and stays eager (it clips the geometry once after the build). On AR start `compileAsync` plus one
+  program link (`getUniforms`) and one texture upload (`initTexture`) per task, so the first frame that shows the
+  overlay no longer links shaders: that frame 390-1400 ms -> 80-230 ms (94 / 165 ms in the final runs); the
+  warm-up takes 1.6-3.7 s with single tasks up to ~400 ms in SwiftShader (between frames, not inside one).
+- Final steady-state runs (turning, 12 s): CPU p50 2.2-2.7 / p95 9.6-14.3 / max 31-32 ms, 45-47 fps (part 1 end:
+  p95 21, baseline before part 1: p95 47). Remaining > 50 ms frames in the simulator are the simulator-only
+  synthetic camera frame (`grabSimOrVideo`, skyline section) and SwiftShader render spikes.
+
+Remaining ideas: progressive (coarse-first) rasters; minimap pause while covered (minimap work is separate);
+`calib-ui.js` DOM writes only on change; field numbers from the S24 / a low-end phone via the `perf` and
+`device-tier` events.

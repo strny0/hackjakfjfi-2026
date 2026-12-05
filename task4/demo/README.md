@@ -17,14 +17,14 @@ https://kam-bagr.jastr.dev/web/ (results of the provided dataset, nothing to ins
 
 ## Reproduce the demo
 
-1. **Indoors, no GPS:** open https://kam-bagr.jastr.dev/web/?site=room on an Android phone with Chrome, mode **AR (phone)**, press **Start AR**.
+1. **Indoors, no GPS:** open https://kam-bagr.jastr.dev/web/?site=room on an Android phone with Chrome (the **Indoor test** card is selected), press **Start AR**.
    Put two tape marks 2 m apart, mark them with **Mark point** and the known points `A` and `B`. The data area (shrunk to 3 m) appears on the floor.
    Desktop check without a phone: `?xrsim=1&site=room`.
-2. **Outdoors, anywhere:** open the app, choose **Site > Here (my location)** while standing where the data should appear,
-   choose **AR (phone)**, press **Start AR**, walk, and mark two or more landmarks at least 5 m apart.
-3. **At NTK, Prague:** choose **Site > ntk**. The data is placed in front of the building; the site has 8 predefined landmarks
+2. **Outdoors, anywhere:** open https://kam-bagr.jastr.dev/web/?site=my-location while standing where the data should appear
+   (the data is centred on your GPS fix, rotation 0), press **Start AR**, walk, and mark two or more landmarks at least 5 m apart.
+3. **At NTK, Prague:** open the app (the **NTK site** card is the default). The data is placed in front of the building; the site has 8 predefined landmarks
    (`task4/config.yaml`, map in [../docs/img/ntk-landmarks.png](../docs/img/ntk-landmarks.png)).
-4. **On a computer:** mode **Simulator**, walk with WASD, `T` for the tabletop view.
+4. **On a computer:** open `?mode=sim` (the Simulator), walk with WASD, `T` for the tabletop view.
    Automatic start: `?mode=sim&site=ntk&view=tabletop`.
 
 iPhone and iPad have no WebXR and use the camera fallback (`?mode=basic` forces it); see [../README.md](../README.md#ar-on-site).

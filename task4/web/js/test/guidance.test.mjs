@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { enuToLl } from '../geo.js';
-import { guidance, nearestFirst, insideOffLimits, offLimitsAlarm } from '../guidance.js';
+import { guidance, nearestFirst, insideOffLimits, offLimitsAlarm, bufferRadiusM, offLimitsEdgeM, offLimitsProximity } from '../guidance.js';
 
 const O = { lat: 50.09659, lon: 14.41527 };
 const at = (e, n) => enuToLl(e, n, O);
@@ -73,4 +73,50 @@ test('offLimitsAlarm buzzes on entry only, at most once per quiet period', () =>
   assert.equal(a(true, 4000), false); // ...and back in within 15 s: silent
   assert.equal(a(false, 20000), false);
   assert.equal(a(true, 21000), true); // a real re-entry later buzzes again
+});
+
+test('offLimitsAlarm re-alarms on buffer -> inside, not on re-checks or boundary jitter', () => {
+  const a = offLimitsAlarm(15000);
+  assert.equal(a(false, 0), false);
+  assert.equal(a('buffer', 1000), true); // into the GPS-uncertainty buffer
+  assert.equal(a('buffer', 3000), false); // 2 s re-check, same state
+  assert.equal(a('inside', 5000), true); // escalation into the zone: buzz again despite the recent buffer buzz
+  assert.equal(a('inside', 7000), false);
+  assert.equal(a('buffer', 8000), false); // de-escalation is silent
+  assert.equal(a('inside', 9000), false); // jitter on the zone edge within 15 s: silent
+  assert.equal(a(false, 10000), false);
+  assert.equal(a('buffer', 11000), false); // jitter on the buffer edge within 15 s: silent
+  assert.equal(a('inside', 25000), true); // a later re-entry buzzes again
+  const b = offLimitsAlarm(15000);
+  assert.equal(b('inside', 0), true); // straight in (no buffer / fast walk)
+  assert.equal(b('buffer', 1000), false);
+});
+
+test('bufferRadiusM: clamped to 0.5..15 m, rounded up to 0.5 m; no (or zero) sigma -> no buffer', () => {
+  assert.equal(bufferRadiusM(0), 0);
+  assert.equal(bufferRadiusM(-1), 0);
+  assert.equal(bufferRadiusM(0.2), 0.5);
+  assert.equal(bufferRadiusM(3), 3);
+  assert.equal(bufferRadiusM(3.01), 3.5);
+  assert.equal(bufferRadiusM(4.6), 5);
+  assert.equal(bufferRadiusM(80), 15);
+  assert.equal(bufferRadiusM(undefined), 0);
+  assert.equal(bufferRadiusM(NaN), 0);
+  assert.equal(bufferRadiusM(Infinity), 0);
+});
+
+test('offLimitsProximity: inside, within the buffer of the zone edge, or outside', () => {
+  const sq = [at(-5, -5), at(5, -5), at(5, 5), at(-5, 5)].map((p) => [p.lon, p.lat]); // open ring: closed implicitly
+  const fc = [{ type: 'Feature', properties: { level_uSv_h: 10 }, geometry: { type: 'LineString', coordinates: sq } }];
+  near(offLimitsEdgeM(at(8, 0), fc, 10), 3, 0.01, 'east side');
+  near(offLimitsEdgeM(at(0, -9), fc, 10), 4, 0.01, 'closing edge (south)');
+  near(offLimitsEdgeM(at(8, 9), fc, 10), 5, 0.01, 'corner');
+  near(offLimitsEdgeM(O, fc, 10), 5, 0.01, 'inside: distance to the edge');
+  assert.equal(offLimitsEdgeM(O, fc, 100), Infinity);
+  assert.equal(offLimitsProximity(O, fc, 10, 5), 'inside');
+  assert.equal(offLimitsProximity(at(8, 0), fc, 10, 3.5), 'buffer');
+  assert.equal(offLimitsProximity(at(8, 0), fc, 10, 2.5), false);
+  assert.equal(offLimitsProximity(at(8, 0), fc, 10, 0), false);
+  assert.equal(offLimitsProximity(at(8, 9), fc, 10, 4.9), false);
+  assert.equal(offLimitsProximity(at(8, 9), fc, 10, 5.1), 'buffer');
 });

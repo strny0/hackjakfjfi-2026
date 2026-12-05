@@ -50,6 +50,7 @@ function legendEl(layer) {
  *  the "Low-dose route" toggle ('route'); the caller writes the route text via setRoute(text|null). */
 export function createHud(root, results, { onLayerToggle = () => {}, onTargetSelect = () => {}, pegs = false, route = false } = {}) {
   const layers = results.manifest.layers || [];
+  const noData = !!results.noData; // "No session - just AR" (site-picker.js): no hotspot list / safety panel
   const visible = new Map(layers.map((l) => [l.id, l.visible !== false]));
   visible.set('hotspots', true);
   let activeRaster = layers.find((l) => l.kind === 'raster' && visible.get(l.id) && l.legend)?.id
@@ -65,10 +66,12 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
   const gName = h('div', { class: 'guide-name' });
   const gRoute = h('div', { class: 'guide-name', hidden: true });
   const guide = h('div', { class: 'hud-guide', hidden: true }, arrow, h('div', {}, gDist, gName, gRoute));
-  const offl = h('div', { class: 'hud-offlimits', hidden: true },
-    h('span', {}, `Inside off-limits zone (≥ ${results.manifest.off_limits_uSv_h ?? '?'} µSv/h, site plan) — step back`));
+  const offInside = `Inside off-limits zone (≥ ${results.manifest.off_limits_uSv_h ?? '?'} µSv/h, site plan) — step back`;
+  const offText = h('span', {}, offInside);
+  const offl = h('div', { class: 'hud-offlimits', hidden: true }, offText);
   const safety = h('div', { class: 'hud-safety-lines' });
   const safetyBox = h('details', { class: 'hud-safety' }, h('summary', {}, 'Before digging'), safety);
+  safetyBox.hidden = noData;
 
   const toggle = (layer, absent) => {
     const id = `lt-${layer.id}`;
@@ -91,7 +94,7 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
   const layersBox = h('details', { class: 'hud-layers', open: !narrow },
     h('summary', {}, 'Layers'),
     main.map((l) => toggle(l, false)),
-    toggle({ id: 'hotspots', title: 'Hotspots', kind: 'points' }, false),
+    noData ? null : toggle({ id: 'hotspots', title: 'Hotspots', kind: 'points' }, false),
     pegs ? toggle({ id: 'pegs', title: 'Stake-out pegs (posts on the off-limits line)', kind: 'pegs' }, false) : null,
     route ? toggle({ id: 'route', title: 'Low-dose route (ALARA path to the target)', kind: 'route' }, false) : null,
     absent.length ? h('div', { class: 'absent-head' }, 'Not detected') : null,
@@ -126,13 +129,13 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
   renderLegend();
 
   const panel = h('div', { class: 'hud-panel' }, layersBox, legend,
-    h('details', { class: 'hud-list', open: !narrow }, h('summary', {}, 'Hotspots'), list),
+    h('details', { class: 'hud-list', open: !narrow, hidden: noData }, h('summary', {}, 'Hotspots'), list),
     safetyBox, controls);
   // Status above the guidance card in one column on phones (no overlap); display: contents on desktop.
   const hud = h('div', { class: 'hud' }, h('div', { class: 'hud-bottom' }, status, guide), panel, offl);
   root.append(hud);
 
-  let selectedId = null, offOn = false, cueKind = null, safetyKey = '', lastG = null;
+  let selectedId = null, offOn = false, cueKind = null, safetyKey = '', lastG = null, shown = {};
   const syncOffl = () => { const on = offOn && cueKind !== 'controlled'; offl.hidden = !on; hud.classList.toggle('off-limits', on); };
   // Stay time, stop rule, depth and (cue-aware callers) position sigma for the guided hotspot.
   function renderSafety(g) {
@@ -214,31 +217,42 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
      *  (guidance.js digCue) replaces "Arrived". Any caller: arrived at a controlled target (or inside the
      *  off-limits zone) shows the controlled cue, never a green "Arrived". */
     setGuidance(g) {
-      guide.hidden = !g;
+      if (guide.hidden !== !g) guide.hidden = !g;
       renderSafety(g);
       const cue = g ? digCue({ distanceM: g.distanceM, pitRadiusM: g.pitRadiusM, sigmaM: g.sigmaM, rmsM: g.rmsM,
         controlled: g.controlled !== undefined ? g.controlled : g.target?.controlled, inOffLimits: offOn, arrived: !!g.arrived }) : null;
       if ((cue?.kind ?? null) !== cueKind) { cueKind = cue?.kind ?? null; syncOffl(); }
       voice.update(g, cue, performance.now());
       if (!g) return;
+      // Called every frame: write the DOM only on change; the arrow turns in whole degrees.
       const arrived = cue ? cue.kind === 'dig' : !!g.arrived;
-      guide.classList.toggle('arrived', arrived);
-      guide.classList.toggle('controlled', cue?.kind === 'controlled');
-      guide.classList.toggle('uncertain', cue?.kind === 'uncertain');
-      arrow.style.transform = `rotate(${g.relativeDeg}deg)`;
-      gDist.textContent = cue ? cue.title : g.arrived ? 'Arrived' : fmtDist(g.distanceM);
+      const kind = `${arrived}|${cue?.kind}`;
+      if (kind !== shown.kind) {
+        guide.classList.toggle('arrived', arrived);
+        guide.classList.toggle('controlled', cue?.kind === 'controlled');
+        guide.classList.toggle('uncertain', cue?.kind === 'uncertain');
+      }
+      const rot = `rotate(${Math.round(g.relativeDeg)}deg)`;
+      if (rot !== shown.rot) arrow.style.transform = rot;
+      const dist = cue ? cue.title : g.arrived ? 'Arrived' : fmtDist(g.distanceM);
+      if (dist !== shown.dist) gDist.textContent = dist;
       const name = g.target ? hotspotLabel({ ...g.target, distanceM: undefined }) : '';
       const ringM = digSigmaEff(g.sigmaM, g.rmsM); // above SIGMA_RING_MAX_M the ring is hidden: show it here
       const tail = Number.isFinite(ringM) && ringM > SIGMA_RING_MAX_M ? ` · ±${fmtLen(ringM)} (2σ)` : '';
-      gName.textContent = (cue?.sub ? `${cue.sub} — ${name}` : name) + tail;
+      const nameText = (cue?.sub ? `${cue.sub} — ${name}` : name) + tail;
+      if (nameText !== shown.name) gName.textContent = nameText;
+      shown = { kind, rot, dist, name: nameText };
     },
     /** Low-dose route line under the guidance (alara.js fmtRoute text); null hides it. */
     setRoute(text) { if (text !== (gRoute.hidden ? null : gRoute.textContent)) { gRoute.textContent = text ?? ''; gRoute.hidden = !text; } },
-    /** Inside the off-limits zone; hidden while the guide shows the "Controlled area" cue (one message). */
-    setOffLimits(on) {
+    /** on: 'inside' (or true) the off-limits zone, 'buffer' = within bufferM (the position uncertainty) of it, or
+     *  false; hidden while the guide shows the "Controlled area" cue (one message). */
+    setOffLimits(on, bufferM = 0) {
       const was = offOn;
       offOn = !!on;
-      if (alarm(offOn, performance.now())) { haptic([200, 100, 200]); voice.say('Off-limits zone. Step back.'); }
+      const text = on === 'buffer' ? `Within GPS ±${fmtLen(bufferM)} of the off-limits zone — step back` : offInside;
+      if (offText.textContent !== text) offText.textContent = text;
+      if (alarm(on, performance.now())) { haptic([200, 100, 200]); voice.say(on === 'buffer' ? 'Near the off-limits zone. Step back.' : 'Off-limits zone. Step back.'); }
       if (offOn !== was && lastG) api.setGuidance(lastG); // re-gate the cue now: never "Dig here" + "step back"
       syncOffl();
     },

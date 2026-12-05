@@ -230,6 +230,8 @@ def _fmt_consistency(hs: dict) -> str:
     has_ratio = ratio is not None and math.isfinite(float(ratio))
     has_sigma = sigma is not None and math.isfinite(float(sigma))
     if consistent:
+        if has_ratio and float(ratio) >= 10.0:
+            return f"consistent, nuclide confirmed (high dose/cps, {float(ratio):.0f}x)"
         return f"consistent ({float(ratio):.2f}x)" if has_ratio else "consistent"
     if has_ratio and has_sigma:
         r = float(ratio)

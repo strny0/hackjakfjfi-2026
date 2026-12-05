@@ -146,7 +146,8 @@ The tabletop recording is `results/tabletop.mp4` (Level 4, 40 s, recorded from t
 
 The viewer is plain ES modules in `web/`. There is nothing to build. It loads three.js, JSZip and Cesium from the
 jsDelivr CDN, so the device needs internet access (ČÚZK and OpenStreetMap tiles are fetched too).
-Pick a mode on the start screen: **Simulator** (desktop, walk with WASD, tabletop view with `T`), **AR (phone)**.
+The start screen opens AR on the NTK site (other cards: **Sandbox — free roam**, **Indoor test**). The **Simulator**
+(desktop, walk with WASD, tabletop view with `T`) is `?mode=sim` or under **Developer options** (`?dev=1`).
 
 ### 1. Your own server (recommended for new results)
 
@@ -175,14 +176,14 @@ python -m hotspots pack --out results_hidden
 python -m hotspots pack --out results_hidden --zip results_hidden.zip
 ```
 
-Then on the start screen open **Advanced**, press **Open zip...** and choose the `.zip` file (manual zipping of
+Then open the start screen with `?dev=1`, under **Developer options** press **Open zip…** and choose the `.zip` file (manual zipping of
 the folder or its contents also works as long as `manifest.json`, `app/` and `maps/` are included). The zip is
 read in the browser, nothing is uploaded. REALMAP mode cannot use a zip.
 
 ### 3. `?results=` URL parameter
 
 `https://kam-bagr.jastr.dev/web/?results=<URL>` loads a results folder (a URL ending in `/`) or a
-`manifest.json` URL directly. The same field is **Advanced > Results > Load**. The server holding the results must
+`manifest.json` URL directly. The same field is **Developer options > Results > Load** (`?dev=1`). The server holding the results must
 allow cross-origin requests (or be the same origin as the viewer). The default is `../results/`, relative to `web/`.
 
 Automation parameters: `?mode=sim|ar|basic`, `?site=<id>`, `?view=tabletop`, `?nosw` (skip the service worker).
@@ -229,9 +230,10 @@ The whole data area is shrunk to 3 m. Put two tape marks A and B 2 m apart on th
 **Mark point** and the known points `A` and `B`. Desktop test: `?xrsim=1&site=room`. Table-top miniature for a meeting room: `?site=room&roomsize=1&roomab=0.6` (data area 1 m, marks 0.6 m apart).
 Details: `docs/dev-loop.md`.
 
-**Here (my location):** under **Site** choose `Here (my location)` while standing where the data should appear. The app
-takes a GPS fix (waits up to 10 s for 15 m or better), centres the data there and lets you set a rotation. **Copy**
-gives a `here:` line for `sites:` in `config.yaml`.
+**Here (my location):** open `?site=my-location` (or `?dev=1` and **Centre it on my GPS position**) while standing where
+the data should appear. The app takes a GPS fix (waits up to 10 s for 15 m or better) and centres the data there with
+grid north = true north (rotation is always 0). Under `?dev=1`, **Copy here: line** gives a `here:` line for `sites:`
+in `config.yaml`.
 
 Field-test procedure and the anchoring-error measurement: `docs/field-test.md`. The L5 on-site video is linked from `demo/README.md`.
 
@@ -246,7 +248,7 @@ means the real position. Results files are never changed by this, they stay in E
 sites:
   original: {}
   ntk: {lat: 50.1038874, lon: 14.3889236, rotation_deg: -90.9}   # hotspot peaks moved next to NTK, Dejvice (rigid, ≤ 2.4 m off the chosen points)
-  here: {lat: 50.1, lon: 14.4, rotation_deg: 30}           # example; the app's "Here" site writes this line
+  here: {lat: 50.1, lon: 14.4, rotation_deg: 30}           # example; "Copy here: line" (?dev=1) writes this line with rotation_deg: 0
 default_site: original
 ```
 
@@ -308,9 +310,10 @@ levels are reached, **100 µSv/h is not reached** (maximum 49.6 µSv/h). See `re
 5. Verdict on the provided data: **Cs-137 and Co-60 present, Co-57 and Ir-192 absent**
    (Compton continuum of Cs-137 only mimics them). The verdicts and the evidence are in `results/nuclides.md`.
 6. Every hotspot is checked for dose-vs-spectrum consistency (H\*(10) per total count rate against the site median).
-   **Hotspot #1 (49.6 µSv/h) fails it:** the spectrometer sees only ~712 cps there, 116× the site's dose-per-count
-   ratio, and only a weak Co-60 excess (~15 cps net). It is reported as "H\*(10) anomaly, not confirmed by spectrum",
-   kept off-limits as the conservative choice, and should be checked with a handheld dosimeter before digging.
+   A hotspot is flagged as "H\*(10) anomaly, not confirmed by spectrum" only when its dose per count is far above the
+   site median **and** no present nuclide has a significant (≥ 5 σ) local net signal there. **Hotspot #1 (49.6 µSv/h)**
+   has 116× the site's dose-per-count ratio (~712 cps), but the median is dominated by background and Cs-137, and the
+   Co-60 net signal there is 11 σ above its surroundings, so it is reported as Co-60 (and gets a decay projection).
 7. **Detection limits.** `results/nuclides.md` reports Currie decision thresholds L_C and detection limits L_D (ISO 11929
    style, with the 6 N variance) for the global test and for a single L3 map cell. One cell detects Cs-137 at about 3.8 cps
    net (95 %), which is about 0.009 µSv/h of H\*(10) for an unshielded source. That conversion is approximate for Co-60
@@ -338,7 +341,7 @@ photopeak profile (`depth_m` with a 68 % interval); surface-like or extended sou
 ### L4. Tabletop 3D
 
 The **Simulator** mode shows the layers on a 3D globe over the ČÚZK orthophoto (Czechia) or OpenStreetMap, or over Google
-Photorealistic 3D Tiles if you enter a Google Maps API key under **Advanced**. Press `T` (or **Tabletop view**) for
+Photorealistic 3D Tiles if the server has a Google Maps API key (or you type one under **Developer options**, `?dev=1`). Press `T` (or **Tabletop view**) for
 the orbiting overview shown at the top. The recording is [`results/tabletop.mp4`](results/tabletop.mp4): dose map and isolines, then the Co-60 and Cs-137 maps, over Google Photorealistic 3D Tiles at the original position.
 
 ### L5. AR on the real site

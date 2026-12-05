@@ -248,7 +248,8 @@ export function statusSender(id, { fetch: f = globalThis.fetch, base = '/', time
 /**
  * Live session updates: EventSource on /api/sessions/{id}/events, polling GET every pollMs when SSE is
  * unavailable or keeps failing. onSession(session) gets every new revision; with planOnly only plan edits
- * (plan_rev) are reported, not heartbeats. since: the rev (plan_rev with planOnly) the caller already has.
+ * (plan_rev) are reported, not heartbeats, and the stream asks for ?split=1 so heartbeats arrive as small `status`
+ * frames instead of the full session. since: the rev (plan_rev with planOnly) the caller already has.
  * Returns stop().
  */
 export function watchSession(id, onSession, { planOnly = false, since = null, pollMs = 10000, fetch: f = globalThis.fetch, base = '/', EventSource: ES = globalThis.EventSource } = {}) {
@@ -265,7 +266,7 @@ export function watchSession(id, onSession, { planOnly = false, since = null, po
     timer = setTimeout(poll, pollMs);
   };
   if (typeof ES === 'function') {
-    es = new ES(`${base}api/sessions/${encodeURIComponent(id)}/events`);
+    es = new ES(`${base}api/sessions/${encodeURIComponent(id)}/events${planOnly ? '?split=1' : ''}`);
     es.addEventListener('session', (e) => { errors = 0; try { seen(JSON.parse(e.data)); } catch { /* bad frame */ } });
     es.onerror = () => { if (++errors >= 5 && !timer) { es.close(); es = null; poll(); } };
   } else poll();

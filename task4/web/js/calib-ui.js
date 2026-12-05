@@ -92,6 +92,8 @@ export function logLabel({ mode, siteId, runName, ua }) {
 
 // --- DOM ------------------------------------------------------------------------------------------------
 
+const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+const setHidden = (node, hidden) => { if (node.hidden !== hidden) node.hidden = hidden; };
 const btn = (text, onclick, cls = '') => el('button', { type: 'button', textContent: text, className: cls, onclick });
 /** Destructive button: the first tap arms it ("Tap again …"), a second tap within 3 s runs the action.
  *  (Native confirm() dialogs are not shown inside an immersive WebXR session.) */
@@ -117,7 +119,8 @@ const SOURCE_TEXT = { compass: 'Compass', walk: 'Walk', landmarks: 'Landmarks', 
  * createCalibUi(app, opts) -> {update(est, cal), setTracking(state), setHit(hit|null), setPins(pins),
  *   promptRemark(n), markMode(): 'aim'|'map'|null, toast(text), addSection(node), topRight, sheet, refreshFab()}
  * opts: {getMini(), toEn({lat, lon}) -> [e, n], userEn() -> [e, n] | null, pins, runName, idleText (pill before
- *        the first estimate), hintKey (first-run gesture hint, localStorage key),
+ *        the first estimate), hintKey (first-run gesture hint, localStorage key), noMark (no known spots, the
+ *        sandbox: no Mark point button, in the sheet or floating, and no Clear landmarks),
  *        onLandmark({id, xrPoint, en, sigma, label}) -> optional warning text, onRemoveLandmark(id), onRecalibrate(), onClearLandmarks(),
  *        onSaveLog(runName) -> Promise<string>, onMarkMode(mode),
  *        nextHotspot() -> boolean (focus the next hotspot; false when there is none), hasHotspots() -> boolean}
@@ -181,13 +184,13 @@ export function createCalibUi(app, opts) {
       fabIcon.replaceChildren(icon(iconName));
       fab.dataset.kind = kind;
     }
-    fabText.textContent = text;
-    fabSub.textContent = sub;
-    fab.disabled = disabled;
+    setText(fabText, text);
+    setText(fabSub, sub);
+    if (fab.disabled !== disabled) fab.disabled = disabled;
   }
   function refreshFab() {
-    fabRow.hidden = mode === 'map';
-    cancelBtn.hidden = mode !== 'aim';
+    setHidden(fabRow, mode === 'map' || !!opts.noMark);
+    setHidden(cancelBtn, mode !== 'aim');
     if (mode === 'aim') {
       const ok = !!hit && tracking === 'ok';
       setFab('capture', 'scope', 'Mark here', ok ? 'cross is on the ground' : 'point at the ground', !ok);
@@ -213,6 +216,7 @@ export function createCalibUi(app, opts) {
   saveBtn.prepend(icon('save'));
   const markInSheet = btn('Mark point', () => startAim(), 'btn');
   markInSheet.prepend(icon('scope'));
+  markInSheet.hidden = !!opts.noMark;
   const recalBtn = armedBtn('Recalibrate', 'Tap again to reset', recalibrate, 'btn btn-danger');
   const extra = el('div', { className: 'sheet-extra' });
   sheet.body.append(
@@ -222,8 +226,8 @@ export function createCalibUi(app, opts) {
     extra,
     section('Session log',
       el('label', { className: 'field calib-run-row' }, el('span', { textContent: 'Run name' }), runInput),
-      el('div', { className: 'btn-row' }, saveBtn,
-        armedBtn('Clear landmarks', 'Tap again: also forgets saved ones', () => { opts.onClearLandmarks(); renderSheet(); }, 'btn btn-quiet')),
+      el('div', { className: 'btn-row' }, saveBtn, opts.noMark ? null
+        : armedBtn('Clear landmarks', 'Tap again: also forgets saved ones', () => { opts.onClearLandmarks(); renderSheet(); }, 'btn btn-quiet')),
       saveMsg));
   const toggleSheet = () => { sheet.toggle(); if (sheet.isOpen()) renderSheet(); };
   sheet.onChange((on) => { app.classList.toggle('sheet-open', on); if (on) renderSheet(); });
@@ -231,9 +235,8 @@ export function createCalibUi(app, opts) {
   const ui = el('div', { className: 'calib-ui' }, cross, top, banner, lost, toastEl, fabRow, sheet.el);
   app.append(ui);
 
-  firstRunHint(ui, opts.hintKey ?? 'hotspots.hint.v1', [
-    ['tap', 'Tap — main action'],
-    ['hold', 'Hold — the other action (ring fills)'],
+  firstRunHint(ui, `${opts.hintKey ?? 'hotspots.hint.v1'}${opts.noMark ? '.sandbox' : ''}`, [
+    ...(opts.noMark ? [] : [['tap', 'Tap — main action'], ['hold', 'Hold — the other action (ring fills)']]),
     ['pill', 'Status pill: tap for details, hold to recalibrate'],
   ]);
 
@@ -346,23 +349,28 @@ export function createCalibUi(app, opts) {
 
   // --- Sheet content ---
   const row = (k, v) => [el('dt', { textContent: k }), el('dd', { textContent: v })];
-  let listKey = '';
+  let listKey = '', sumKey = '';
   function renderSheet(force = true) {
     if (!sheet.isOpen()) return;
     const e = est;
-    summary.replaceChildren(
-      el('div', { className: `sum-val q-${e?.quality ?? 'none'}` }, e ? `± ${fmtM(e.sigmaPosM)} m` : (opts.idleText ?? 'Calibrating')),
-      el('div', { className: 'sum-sub' }, e
-        ? `${QUALITY_TEXT[e.quality] ?? e.quality} · ± ${fmtDeg(e.sigmaThetaDeg)}° · ${SOURCE_TEXT[e.source] ?? e.source}${e.locked ? ' · locked by landmarks' : ''}`
-        : 'No estimate yet: waiting for compass and GPS'));
-    details.replaceChildren(...(e ? [
-      ...row('Accuracy', `${fmtAccuracy(e)} (${e.quality})`),
-      ...row('Source', `${e.source}${e.locked ? ' — locked by landmarks' : ''}`),
-      ...row('Fit', `GPS pairs ${e.nGps}, landmarks ${e.nLandmarks}, RMS ${fmtM(e.rms)} m`),
-      ...row('Compass', e.compass ? `${e.compass.n} samples, spread ${fmtDeg(e.compass.spreadDeg)}°${e.compassIgnored ? ' (ignored)' : ''}` : 'no data'),
-      ...(e.skyline ? row('Skyline', `locked by skyline ± ${fmtDeg(e.skyline.sigmaDeg)}°${e.skyline.ignored ? ` — ignored, ${fmtDeg(Math.abs(e.skyline.conflictDeg))}° off the fit` : ''}`) : []),
-      ...(e.monitor?.offsetM != null ? row('GPS vs lock', `${fmtM(e.monitor.offsetM)} m${e.monitor.suspicious ? ' — suspicious, re-mark?' : ''}`) : []),
-    ] : []));
+    const sum = [`sum-val q-${e?.quality ?? 'none'}`, e ? `± ${fmtM(e.sigmaPosM)} m` : (opts.idleText ?? 'Calibrating'), e
+      ? `${QUALITY_TEXT[e.quality] ?? e.quality} · ± ${fmtDeg(e.sigmaThetaDeg)}° · ${SOURCE_TEXT[e.source] ?? e.source}${e.locked ? ' · locked by landmarks' : ''}`
+      : 'No estimate yet: waiting for compass and GPS'];
+    const rows = e ? [
+      ['Accuracy', `${fmtAccuracy(e)} (${e.quality})`],
+      ['Source', `${e.source}${e.locked ? ' — locked by landmarks' : ''}`],
+      ['Fit', `GPS pairs ${e.nGps}, landmarks ${e.nLandmarks}, RMS ${fmtM(e.rms)} m`],
+      ['Compass', e.compass ? `${e.compass.n} samples, spread ${fmtDeg(e.compass.spreadDeg)}°${e.compassIgnored ? ' (ignored)' : ''}` : 'no data'],
+      ...(e.skyline ? [['Skyline', `locked by skyline ± ${fmtDeg(e.skyline.sigmaDeg)}°${e.skyline.ignored ? ` — ignored, ${fmtDeg(Math.abs(e.skyline.conflictDeg))}° off the fit` : ''}`]] : []),
+      ...(e.monitor?.offsetM != null ? [['GPS vs lock', `${fmtM(e.monitor.offsetM)} m${e.monitor.suspicious ? ' — suspicious, re-mark?' : ''}`]] : []),
+    ] : [];
+    // Summary and details rebuilt only when their text changed (update() calls this at the estimate rate).
+    const sk = JSON.stringify([sum, rows]);
+    if (force || sk !== sumKey) {
+      sumKey = sk;
+      summary.replaceChildren(el('div', { className: sum[0] }, sum[1]), el('div', { className: 'sum-sub' }, sum[2]));
+      details.replaceChildren(...rows.flatMap(([k, v]) => row(k, v)));
+    }
     const lms = cal ? [...cal.landmarks] : [];
     const res = e && lms.length ? residuals(e.T, lms.map(([, l]) => l)) : [];
     // Rebuilt only on change, so a periodic update cannot swallow a tap on "Remove".
@@ -383,19 +391,20 @@ export function createCalibUi(app, opts) {
   return {
     update(e, c) {
       est = e; cal = c;
-      pill.classList.remove('rough', 'good', 'precise');
-      pill.classList.add(e?.quality ?? 'rough');
+      // DOM writes only on change (called at the estimate rate).
+      const q = e?.quality ?? 'rough';
+      if (!pill.classList.contains(q)) { pill.classList.remove('rough', 'good', 'precise'); pill.classList.add(q); }
       pill.classList.toggle('waiting', !e);
-      pillVal.textContent = e ? `± ${fmtM(e.sigmaPosM)} m` : opts.idleText ?? 'Calibrating';
-      pillSrc.textContent = e ? `${SOURCE_TEXT[e.source] ?? e.source}${c?.held ? ' · held' : ''}${e.monitor?.suspicious ? ' · GPS disagrees' : ''}` : '';
-      lock.hidden = !(e?.locked || c?.held);
+      setText(pillVal, e ? `± ${fmtM(e.sigmaPosM)} m` : opts.idleText ?? 'Calibrating');
+      setText(pillSrc, e ? `${SOURCE_TEXT[e.source] ?? e.source}${c?.held ? ' · held' : ''}${e.monitor?.suspicious ? ' · GPS disagrees' : ''}` : '');
+      setHidden(lock, !(e?.locked || c?.held));
       refreshPrompts();
       refreshFab();
       renderSheet(false);
     },
     setTracking(state) {
       tracking = state;
-      lost.hidden = state === 'ok';
+      setHidden(lost, state === 'ok');
       app.classList.toggle('lost', state !== 'ok');
       if (mode === 'aim') syncAim();
     },

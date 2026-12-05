@@ -252,7 +252,7 @@ test('watchSession: SSE frames, planOnly skips heartbeats, stop closes; poll fal
   }
   const got = [];
   const stop = watchSession(SID, (s) => got.push(s.plan_rev), { planOnly: true, since: 1, EventSource: FakeES });
-  assert.equal(inst.url, `/api/sessions/${SID}/events`);
+  assert.equal(inst.url, `/api/sessions/${SID}/events?split=1`);
   const frame = (s) => inst.h.session({ data: JSON.stringify(s) });
   frame({ plan_rev: 1, rev: 5 });
   frame({ plan_rev: 2, rev: 6 });

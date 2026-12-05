@@ -1,374 +1,1236 @@
-// manage.html: the manager's workspace. Without ?session: the sessions this browser manages (open, duplicate,
-// delete) and "New session". With ?session=ID (and an edit key, from this browser or a manager link
-// ?session=ID&edit=KEY): the editor. Map tools add / move / edit custom spots and measurements, the form and the
-// hotspot picker autosave with PATCH, and buttons open the same session in the simulator, AR, as the operator,
-// share it (operator link + QR) or watch it live (ops.html). Server: hotspots/sessions.py.
+// manage.html: the dig session manager (desktop). Left sidebar: every session on the server (GET
+// /api/sessions/all; this browser's own when the server is older) or, with ?session=ID, one session's form,
+// spots, readings and hotspot plan. Right: a MapLibre flat map (manage-map.js) with an optional Cesium 3D
+// view (manage-3d.js). Spots and readings are added, moved and deleted on the map or in the lists; every edit
+// is applied at once and PATCHed in order (session-edit.js). Readings import from CSV / GeoJSON files (POST
+// /api/readings/parse) and export as CSV / GeoJSON; whole sessions export and import as JSON files.
+// Server: hotspots/sessions.py, hotspots/readings.py.
 import { loadResults, resultsUrlFromLocation } from './data.js';
 import { el } from './glass.js';
 import { fmtValue } from './ui.js';
-import { hotspotName } from './overlay-math.js';
-import { createDeskMap, aggregateStates, SPOT_COLORS, MEAS_COLOR } from './desk-map.js';
+import { hotspotName, rampCss } from './overlay-math.js';
 import { fetchSession, watchSession, KIND_TEXT } from './session.js';
-import { getName, setName, mySessions, rememberSession, forgetSession, editKeyFor, roleFromSearch } from './identity.js';
+import { getName, setName, mySessions, rememberSession, forgetSession, editKeyFor, roleFromSearch, apiHeaders } from './identity.js';
 import {
-  SPOT_KINDS, makeSpot, makeMeasurement, applyLocal, operatorLink, managerLink, fieldLink, summarize, duplicateBody,
+  SPOT_KINDS, makeSpot, makeMeasurement, applyLocal, operatorLink, managerLink, fieldLink, duplicateBody,
   createSession, patchSession, deleteSession, fetchMine,
 } from './session-edit.js';
 import { track } from './analytics.js';
+import { createFlatMap, SPOT_COLORS, BASEMAPS } from './manage-map.js';
+import {
+  doseDomain, doseColor, decadeTicks, importBase, importMeasurements, thinEvery, chunkItems, boundsOf, doseRange, mergeSessionRows, withoutIds, validItems,
+  filterSessions, filterItems, readingsCsv, readingsGeoJSON, sessionFile, parseSessionFile, sameItems, DEFAULT_DOMAIN,
+} from './manage-core.js';
 
-const side = document.getElementById('side');
-const tools = document.getElementById('tools');
-const dialog = document.getElementById('dialog');
-const live = document.getElementById('live');
-const fmtTime = (t) => (t ? new Date(t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '–');
-const card = (h, ...kids) => el('section', { className: 'card' }, h ? el('h2', { textContent: h }) : null, ...kids);
-const field = (label, input) => el('label', { className: 'field' }, el('span', { textContent: label }), input);
+const MAX_READINGS = 20000; // per session, hotspots/sessions.py MAX_MEASUREMENTS
+const CHUNK = { maxCount: 2500, maxBytes: 1.5 * 1024 * 1024 }; // per PATCH (server: 6 MB)
+const ROW_H = 38; // readings list row height, px (virtual scroll)
+const PREFS_KEY = 'hotspots.digmap.prefs';
 
-const results = await loadResults(resultsUrlFromLocation(location));
-const m = results.manifest;
-document.getElementById('sub').textContent = m.name ?? '';
-const features = (await results.json(m.hotspots)).features ?? [];
-const map = await createDeskMap(document.getElementById('map'), results, features);
-const info = new Map(map.hotspots.map((h) => [h.id, h.p]));
-const siteIds = [...Object.keys(m.sites || {}), 'room'];
+const $ = (id) => document.getElementById(id);
+const sideBody = $('side-body'), titleEl = $('title'), live = $('live'), dialog = $('dialog'), stage = $('stage');
+const mapEl = $('map'), globeEl = $('globe'), modebar = $('modebar'), legend = $('legend'), panel = $('panel');
+const toastEl = $('toast'), dropEl = $('drop'), note3d = $('note3d');
 
-const { sessionId, editKey: linkKey } = roleFromSearch(location.search);
-track('page_view', { session: sessionId });
-if (linkKey) history.replaceState(null, '', `manage.html?session=${sessionId}`); // keep the key out of the address bar
-if (sessionId) openEditor(sessionId, linkKey || editKeyFor(sessionId));
-else showList();
+const fmtTime = (t) => (t ? new Date(t * 1000).toLocaleString([], { year: '2-digit', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '–');
+const field = (label, input, cls = 'field') => el('label', { className: cls }, el('span', { textContent: label }), input);
+const button = (text, onclick, cls = 'btn', props = {}) => el('button', { type: 'button', className: cls, textContent: text, onclick, ...props });
+const r7 = (v) => Math.round(v * 1e7) / 1e7;
+const slug = (s) => String(s || 'session').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'session';
+const diamond = (kind) => el('i', { className: 'dia', style: `background:${SPOT_COLORS[kind] || SPOT_COLORS.pit}`, 'aria-hidden': 'true' });
+
+// ---------- preferences ----------
+const prefs = (() => {
+  const d = { basemap: 'osm', overlays: { dose: false, iso: false, hotspots: true, landmarks: false }, side: true };
+  try { const p = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}'); return { ...d, ...p, overlays: { ...d.overlays, ...p.overlays } }; } catch { return d; }
+})();
+const savePrefs = () => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* storage off */ } };
+
+// ---------- toast ----------
+let toastTimer = null;
+/** actions: [[label, fn], …] as buttons after the text; a click hides the toast and calls fn. */
+function toast(msg, { err = false, ms = 4000, actions = [] } = {}) {
+  toastEl.replaceChildren(el('span', { textContent: msg }),
+    ...actions.map(([label, fn]) => button(label, () => { toastEl.hidden = true; clearTimeout(toastTimer); fn(); }, 'btn btn-s')));
+  toastEl.classList.toggle('err', err);
+  toastEl.hidden = false;
+  clearTimeout(toastTimer);
+  if (ms) toastTimer = setTimeout(() => { toastEl.hidden = true; }, ms);
+}
+
+// ---------- start-up: analysis results (optional) + flat map ----------
+let flat, analysis = null;
+const results = await loadResults(resultsUrlFromLocation(location)).catch(() => null);
+try {
+  flat = await createFlatMap(mapEl, { onPick: (ref) => pick(ref), onPlace, onMove, onHover, onHotspot });
+} catch (e) {
+  mapEl.append(el('div', { className: 'map-fail', textContent: `The map could not load (${e.message}). Check the network connection and reload.` }));
+  const noop = () => {};
+  flat = new Proxy({ getView: () => null }, { get: (t, k) => (k in t ? t[k] : noop) });
+}
+if (results) {
+  try {
+    const m = results.manifest;
+    const features = (await results.json(m.hotspots).catch(() => null))?.features ?? [];
+    const abs = (rel) => new URL(results.url(rel), location.href).href;
+    const layer = (id) => (m.layers || []).find((l) => l.id === id && l.present !== false);
+    const dose = layer('dose'), iso = layer('isolines');
+    analysis = {
+      m,
+      info: new Map(features.map((f) => [String(f.properties.id), f.properties])),
+      hotspots: features.map((f) => ({ id: String(f.properties.id), lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1],
+        title: `#${f.properties.id} ${hotspotName(f.properties, 'unknown')} · ${fmtValue(f.properties.peak_uSv_h)} µSv/h` })),
+      hasDose: !!(dose && m.grid?.corners_wgs84), hasIso: !!iso,
+    };
+    flat.setAnalysis({ corners: m.grid?.corners_wgs84, doseUrl: dose && abs(dose.file), isoUrl: iso && abs(iso.file), hotspots: analysis.hotspots });
+  } catch { analysis = null; }
+}
+const siteIds = () => (analysis ? [...Object.keys(analysis.m.sites || {}), 'room'] : ['room']);
+const landmarksOf = (site) => (analysis?.m.sites?.[site]?.calibration_points ?? []).map((c) => ({ lat: c.lat, lon: c.lon, label: c.label ?? '' }));
+
+// ---------- open session state ----------
+/** cur: {id, key, s, editable, selected, tab, q, minDose, sort, mode, saving, failed, chain, ...ui refs} or null */
+let cur = null, stopWatch = null, viewToken = 0, domain = [...DEFAULT_DOMAIN];
+let serverLists = true; // GET /api/sessions/all exists (newer server: also readings import / export)
+
+// ---------- routing ----------
+function route() {
+  const { sessionId, editKey } = roleFromSearch(location.search);
+  if (editKey) history.replaceState(null, '', `manage.html?session=${sessionId}`); // keep the key out of the address bar
+  if (sessionId) openSession(sessionId, editKey || editKeyFor(sessionId));
+  else showList();
+}
+function go(id) {
+  history.pushState(null, '', id ? `manage.html?session=${encodeURIComponent(id)}` : 'manage.html');
+  route();
+}
+addEventListener('popstate', route);
+
+function leaveSession() {
+  if (cur) flushPending(cur); // typed edits still go to the session they were made in
+  stopWatch?.(); stopWatch = null;
+  cur = null;
+  live.hidden = true; live.classList.remove('on');
+  closePlaceForm(); closePanel(); closeMenu();
+  flat.setPreview(null, null);
+  flat.setSelected(null);
+  flat.setEditable(false);
+  flat.setMode('select');
+  flat.setSession({ spots: [], measurements: [] });
+  flat.setPlan([]);
+  flat.setLandmarks(landmarksOf(analysis?.m.default_site));
+  renderModebar();
+  setDomain([]);
+  g3d?.update(null, null, domain);
+}
 
 // ---------- sessions list ----------
+const listState = { q: '', mine: false };
 async function showList() {
-  document.getElementById('title').textContent = 'Dig sessions';
-  tools.hidden = true;
-  map.set({ spots: [], measurements: [], order: [], states: {}, selectedItem: null });
-  const name = el('input', { type: 'text', maxLength: 60, placeholder: 'optional, shown as author', value: getName() });
+  leaveSession();
+  const token = ++viewToken;
+  titleEl.textContent = 'Dig sessions';
+  document.title = 'Hotspots · Dig sessions';
+  const q = el('input', { type: 'search', placeholder: 'Search title, site, author…', value: listState.q, 'aria-label': 'Search sessions' });
+  const mine = el('input', { type: 'checkbox', checked: listState.mine });
+  const list = el('ul', { className: 'sess-list' }, el('li', { className: 'muted pad', textContent: 'Loading…' }));
+  const note = el('p', { className: 'muted small', hidden: true });
+  const fileIn = el('input', { type: 'file', accept: '.json,application/json', hidden: true });
+  fileIn.addEventListener('change', () => { if (fileIn.files[0]) importSessionFile(fileIn.files[0]); fileIn.value = ''; });
+  const name = el('input', { type: 'text', maxLength: 60, placeholder: 'shown as author', value: getName() });
   name.addEventListener('change', () => { name.value = setName(name.value); });
-  const title = el('input', { type: 'text', maxLength: 120, value: `Dig ${new Date().toISOString().slice(0, 10)}` });
-  const site = siteSelect(m.default_site);
-  const msg = el('div', { className: 'muted' });
-  const create = el('button', { type: 'button', className: 'btn btn-primary btn-wide', textContent: 'New session' });
-  create.addEventListener('click', async () => {
-    create.disabled = true; msg.textContent = 'Creating…';
-    try {
-      const body = { title: title.value.trim(), site: site.value, created_by: setName(name.value), hotspots: [], notes: {}, landmarks: landmarksOf(site.value) };
-      const r = await createSession(body);
-      track('session_create', { session: r.id });
-      location.href = `manage.html?session=${r.id}`;
-    } catch (e) { msg.textContent = `Create failed: ${e.message}`; msg.classList.add('err'); create.disabled = false; }
-  });
-  const list = el('ul', { className: 'sess-rows' }, el('li', { className: 'muted', textContent: 'Loading…' }));
-  side.replaceChildren(
-    card('New dig session', field('Title', title), field('Site', site), field('Your name', name), create, msg),
-    card('My sessions', list));
+  const newBtn = button('New session', () => newSession(newBtn), 'btn btn-primary');
+  sideBody.replaceChildren(
+    el('div', { className: 'row2' }, newBtn, button('Import session file…', () => fileIn.click()), fileIn),
+    el('div', { className: 'filter-row' }, q, el('label', { className: 'chk', title: 'Only sessions this browser can edit' }, mine, el('span', { textContent: 'Mine' }))),
+    note,
+    list,
+    el('div', { className: 'side-foot' }, field('Your name', name, 'field inline')));
+
+  const { rows, scope } = await loadSessionRows();
+  if (token !== viewToken) return;
+  if (scope !== 'all') { note.hidden = false; note.textContent = 'This server lists only the sessions this browser created or holds a key for.'; }
+  const draw = () => {
+    const shown = filterSessions(rows, listState.q, { mine: listState.mine });
+    if (!rows.length) { list.replaceChildren(el('li', { className: 'muted pad', textContent: 'No sessions yet. Start one with “New session” or import a session file.' })); return; }
+    if (!shown.length) { list.replaceChildren(el('li', { className: 'muted pad', textContent: 'No session matches.' })); return; }
+    list.replaceChildren(...shown.map((r) => sessionRow(r, scope)));
+  };
+  q.addEventListener('input', () => { listState.q = q.value; draw(); });
+  mine.addEventListener('change', () => { listState.mine = mine.checked; draw(); });
+  draw();
+}
+
+async function loadSessionRows() {
   const local = mySessions();
+  try {
+    const r = await fetch('/api/sessions/all', { headers: apiHeaders() });
+    if (r.ok) { serverLists = true; return { rows: mergeSessionRows(await r.json(), local), scope: 'all' }; }
+    if (r.status === 404) serverLists = false;
+  } catch { /* offline: below */ }
   let server = [];
-  try { server = await fetchMine(); } catch { /* offline: local list only */ }
-  const rows = new Map(server.map((s) => [s.id, { ...s, editKey: local[s.id]?.editKey || null }]));
-  await Promise.all(Object.entries(local).filter(([id]) => !rows.has(id)).map(async ([id, v]) => {
-    try {
-      const s = await fetchSession(id);
-      const c = summarize(s);
-      rows.set(id, { id, title: s.title, site: s.site, updated: s.updated, n_spots: c.spots, n_measurements: c.measurements, n_hotspots: c.hotspots, editKey: v.editKey });
-    } catch (e) { rows.set(id, { id, title: v.title || id, updated: v.updated, missing: /not found/.test(e.message), editKey: v.editKey }); }
-  }));
-  const items = [...rows.values()].sort((a, b) => (b.updated || 0) - (a.updated || 0));
-  if (!items.length) { list.replaceChildren(el('li', { className: 'muted', textContent: 'No sessions yet. Create one above, or open a manager link.' })); return; }
-  list.replaceChildren(...items.map((s) => {
-    const meta = s.missing ? 'deleted on the server' : `${s.site || 'any site'} · ${fmtTime(s.updated)} · ${s.n_spots ?? 0} spots · ${s.n_measurements ?? 0} meas. · ${s.n_hotspots ?? 0} hotspots`;
-    const open = el('button', { type: 'button', className: 'btn btn-primary', textContent: s.editKey ? 'Open' : 'View' });
-    open.addEventListener('click', () => { location.href = s.editKey ? `manage.html?session=${s.id}` : fieldLink(s.id, { operator: true }); });
-    const dup = el('button', { type: 'button', className: 'btn', textContent: 'Duplicate' });
-    dup.addEventListener('click', async () => {
-      dup.disabled = true;
+  try { server = await fetchMine(); } catch { /* local list only */ }
+  return { rows: mergeSessionRows(server, local), scope: 'mine' };
+}
+
+function sessionRow(r, scope) {
+  const missing = r.localOnly && scope === 'all';
+  const meta = missing ? 'not on this server any more'
+    : [r.site || 'any site', fmtTime(r.updated), `${r.n_spots ?? '?'} ${r.n_spots === 1 ? 'spot' : 'spots'}`, `${r.n_measurements ?? '?'} ${r.n_measurements === 1 ? 'reading' : 'readings'}`, r.created_by].filter(Boolean).join(' · ');
+  const acts = el('div', { className: 'sr-acts' });
+  if (!missing) {
+    acts.append(button('Duplicate', async (e) => {
+      e.stopPropagation();
+      e.target.disabled = true;
       try {
-        const r = await createSession(duplicateBody(await fetchSession(s.id)));
-        track('session_create', { session: r.id, props: { duplicate: true } });
-        showList();
-      } catch (e) { alert(`Duplicate failed: ${e.message}`); dup.disabled = false; }
-    });
-    const del = el('button', { type: 'button', className: 'btn btn-danger', textContent: s.missing || !s.editKey ? 'Forget' : 'Delete' });
-    del.addEventListener('click', async () => {
-      if (s.missing || !s.editKey) { forgetSession(s.id); showList(); return; }
-      if (!confirm(`Delete "${s.title}" for everyone? Operators lose the plan.`)) return;
-      try { await deleteSession(s.id, s.editKey); showList(); } catch (e) { alert(`Delete failed: ${e.message}`); }
-    });
-    if (s.missing) open.disabled = dup.disabled = true;
-    return el('li', {},
-      el('div', { className: 'sr-title', textContent: s.title || 'Dig session' }),
-      el('div', { className: 'sr-meta muted', textContent: s.editKey ? meta : `${meta} · no edit key in this browser` }),
-      el('div', { className: 'btn-row' }, open, dup, del));
-  }));
+        const c = await createSession(duplicateBody(await fetchSession(r.id)));
+        track('session_create', { session: c.id, props: { duplicate: true } });
+        go(c.id);
+      } catch (err) { toast(`Duplicate failed: ${err.message}`, { err: true }); e.target.disabled = false; }
+    }, 'btn btn-quiet'));
+  }
+  if (r.editKey || missing) {
+    acts.append(button(missing ? 'Forget' : 'Delete', async (e) => {
+      e.stopPropagation();
+      if (missing) { forgetSession(r.id); showList(); return; }
+      if (!confirm(`Delete “${r.title || 'Dig session'}” for everyone? Operators lose the plan.`)) return;
+      try { await deleteSession(r.id, r.editKey); showList(); } catch (err) { toast(`Delete failed: ${err.message}`, { err: true }); }
+    }, 'btn btn-quiet btn-danger'));
+  }
+  const li = el('li', { className: `sess-row${missing ? ' gone' : ''}`, tabIndex: 0 },
+    el('div', { className: 'sr-top' },
+      el('span', { className: 'sr-title', textContent: r.title || 'Dig session' }),
+      r.editKey ? el('span', { className: 'badge', textContent: 'editor', title: 'This browser holds the edit key' }) : el('span', { className: 'badge ro', textContent: 'view only' })),
+    el('div', { className: 'sr-meta muted', textContent: meta }),
+    acts);
+  const open = () => { if (!missing) go(r.id); };
+  li.addEventListener('click', open);
+  li.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === li) open(); });
+  return li;
 }
 
-function siteSelect(value) {
-  const sel = el('select');
-  for (const id of siteIds) sel.add(new Option(id === 'room' ? 'Room test (indoor)' : id, id));
-  sel.value = siteIds.includes(value) ? value : siteIds[0];
-  return sel;
+async function newSession(btn) {
+  btn.disabled = true;
+  const site = analysis?.m.default_site || siteIds()[0];
+  const body = { title: `Dig ${new Date().toISOString().slice(0, 10)}`, site, created_by: getName(), hotspots: [], notes: {}, landmarks: landmarksOf(site) };
+  try {
+    const r = await createSession(body);
+    track('session_create', { session: r.id });
+    focusTitleOnOpen = true;
+    go(r.id);
+  } catch (e) { toast(`Create failed: ${e.message}`, { err: true }); btn.disabled = false; }
 }
-const landmarksOf = (site) => (m.sites?.[site]?.calibration_points ?? []).map((c) => ({ lat: c.lat, lon: c.lon, label: c.label ?? '' }));
+let focusTitleOnOpen = false;
 
-// ---------- editor ----------
-async function openEditor(id, key) {
+// ---------- session editor ----------
+async function openSession(id, key) {
+  leaveSession();
+  const token = ++viewToken;
+  titleEl.textContent = 'Dig session';
+  sideBody.replaceChildren(el('p', { className: 'muted pad', textContent: 'Loading…' }));
   let s;
   try { s = await fetchSession(id); } catch (e) {
-    side.replaceChildren(card('Session', el('div', { className: 'err', textContent: e.message }),
-      el('a', { className: 'btn btn-wide', href: 'manage.html', textContent: 'All sessions' })));
+    if (token !== viewToken) return;
+    sideBody.replaceChildren(backRow(), el('p', { className: 'err pad', textContent: `Could not open the session: ${e.message}` }));
     return;
   }
-  if (!key) {
-    side.replaceChildren(card(s.title || 'Dig session',
-      el('p', { className: 'muted', textContent: 'This browser has no edit key for the session. Ask its manager for the manager link, or open it as an operator.' }),
-      el('div', { className: 'btn-row' },
-        el('a', { className: 'btn btn-primary', href: fieldLink(id, { operator: true, site: s.site }), textContent: 'Open as operator' }),
-        el('a', { className: 'btn', href: 'manage.html', textContent: 'All sessions' }))));
-    map.set({ spots: s.spots || [], measurements: s.measurements || [], order: s.hotspots || [] });
-    return;
-  }
-  rememberSession(id, { editKey: key, title: s.title, updated: s.updated });
-  document.getElementById('title').textContent = s.title || 'Dig session';
-
-  let selected = null, tool = 'select', saving = 0, failed = null;
-  let chain = Promise.resolve();
-  const status = el('span', { className: 'save-state muted', textContent: 'Saved' });
-  const showStatus = () => {
-    status.textContent = failed ? `Not saved: ${failed}` : saving ? 'Saving…' : 'All changes saved';
-    status.classList.toggle('err', !!failed);
+  if (token !== viewToken) return;
+  if (key) rememberSession(id, { editKey: key, title: s.title, updated: s.updated });
+  const c = cur = {
+    id, key, s, editable: !!key, selected: null, tab: (s.measurements || []).length || !(s.spots || []).length ? 'readings' : 'spots',
+    q: '', minDose: 0, sort: 'added', mode: 'select', saving: 0, failed: null, chain: Promise.resolve(), pending: new Map(), drafts: new Map(),
   };
-  /** Apply locally now, PATCH in order; the server's answer replaces the local copy. */
-  function save(patch, what = 'session_edit') {
-    s = applyLocal(s, patch);
-    render();
-    saving++; showStatus();
-    chain = chain.then(() => patchSession(id, key, patch)).then((srv) => {
-      failed = null;
-      if (saving === 1) { s = srv; render(); }
-      if (what) track(what, { session: id });
-    }).catch((e) => { failed = e.message; }).finally(() => { saving--; showStatus(); });
-  }
-
-  // --- form ---
-  const title = el('input', { type: 'text', maxLength: 120, value: s.title || '' });
-  const site = siteSelect(s.site);
-  const desc = el('textarea', { rows: 3, maxLength: 2000, placeholder: 'Notes for the crew: access, PPE, where to tip spoil…', value: s.description || '' });
-  let formTimer = null;
-  const formChanged = () => {
-    clearTimeout(formTimer);
-    formTimer = setTimeout(() => {
-      document.getElementById('title').textContent = title.value.trim() || 'Dig session';
-      save({ title: title.value.trim(), site: site.value, description: desc.value });
-    }, 600);
-  };
-  for (const i of [title, desc]) i.addEventListener('input', formChanged);
-  site.addEventListener('change', () => { formChanged(); });
-
-  // --- actions ---
-  const a = (text, href, cls = 'btn') => el('a', { className: cls, href, textContent: text });
-  const shareBtn = el('button', { type: 'button', className: 'btn btn-primary', textContent: 'Share' });
-  shareBtn.addEventListener('click', () => openShare(id, key, s));
-  const actions = el('div', { className: 'btn-row act-row' },
-    a('Simulated view', fieldLink(id, { editKey: key, mode: 'sim', site: s.site })),
-    a('Open in AR', fieldLink(id, { editKey: key, mode: 'ar', site: s.site })),
-    a('Preview as operator', fieldLink(id, { operator: true, site: s.site })),
-    shareBtn,
-    a('Live ops', `ops.html?session=${id}`));
-
-  // --- items ---
-  const itemList = el('ul', { className: 'item-list' });
-  const detail = el('div', { className: 'item-detail' });
-  // --- hotspots ---
-  const pick = el('ol', { className: 'pick' });
-  const hsDetails = el('details', { className: 'disclosure inner' }, el('summary', { textContent: 'Pipeline hotspots in dig order' }), el('div', { className: 'group' }, pick));
-
-  side.replaceChildren(
-    el('div', { className: 'ed-top' }, el('a', { className: 'btn btn-quiet', href: 'manage.html', textContent: '‹ All sessions' }), status),
-    card('Session', field('Title', title), field('Site the crew digs on', site), field('Notes', desc)),
-    card('Views', actions),
-    card('Spots & measurements', el('p', { className: 'muted hint', textContent: 'Pick a tool on the map, then tap the map. Drag a spot to move it.' }), detail, itemList),
-    el('section', { className: 'card' }, hsDetails));
-
-  // --- map tools ---
-  const measVal = el('input', { type: 'number', min: '0', step: 'any', inputMode: 'decimal', placeholder: 'µSv/h', className: 'tool-val', 'aria-label': 'Dose rate for new measurements, µSv/h' });
-  const seg = el('div', { className: 'seg', role: 'radiogroup', 'aria-label': 'Map tool' }, ...[['select', 'Select'], ['spot', 'Add spot'], ['meas', 'Add measurement']].map(([v, t]) =>
-    el('label', {}, el('input', { type: 'radio', name: 'tool', value: v, checked: v === tool, onchange: () => { tool = v; measVal.hidden = v !== 'meas'; if (v === 'meas') measVal.focus(); } }), el('span', { textContent: t }))));
-  measVal.hidden = true;
-  tools.replaceChildren(seg, measVal);
-  tools.hidden = false;
-
-  map.onClick(({ lat, lon, item, hotspot }) => {
-    if (tool === 'spot') {
-      const p = makeSpot(s, { lat, lon, kind: 'pit', via: 'map' });
-      selected = p.id;
-      save({ spots: [p] }, 'spot_add');
-      return;
-    }
-    if (tool === 'meas') {
-      const mm = makeMeasurement(s, { lat, lon, uSv_h: measVal.value, via: 'map' });
-      if (!mm) { measVal.focus(); measVal.classList.add('need'); setTimeout(() => measVal.classList.remove('need'), 900); return; }
-      selected = mm.id;
-      save({ measurements: [mm] }, 'measurement_add');
-      return;
-    }
-    if (item) { selected = item.id; render(); return; }
-    if (hotspot) { toggleHotspot(hotspot); return; }
-    selected = null; render();
-  });
-  map.onMove((it, { lat, lon }) => {
-    const key2 = (s.spots || []).some((p) => p.id === it.id) ? 'spots' : 'measurements';
-    const cur = (s[key2] || []).find((p) => p.id === it.id);
-    if (cur) { selected = it.id; save({ [key2]: [{ ...cur, lat: Math.round(lat * 1e7) / 1e7, lon: Math.round(lon * 1e7) / 1e7 }] }); }
-  });
-
-  function toggleHotspot(hid) {
-    const order = s.hotspots || [];
-    save({ hotspots: order.includes(hid) ? order.filter((x) => x !== hid) : [...order, hid] });
-  }
-
-  function renderDetail() {
-    const sp = (s.spots || []).find((p) => p.id === selected);
-    const mm = !sp && (s.measurements || []).find((p) => p.id === selected);
-    if (!sp && !mm) { detail.replaceChildren(); detail.hidden = true; return; }
-    detail.hidden = false;
-    const del = el('button', { type: 'button', className: 'btn btn-danger', textContent: 'Delete' });
-    del.addEventListener('click', () => { const idd = selected; selected = null; save({ delete: [idd] }); });
-    const done = el('button', { type: 'button', className: 'btn', textContent: 'Close' });
-    done.addEventListener('click', () => { selected = null; render(); });
-    let t = null;
-    const upd = (fn) => { clearTimeout(t); t = setTimeout(fn, 500); };
-    if (sp) {
-      const label = el('input', { type: 'text', maxLength: 80, value: sp.label || '', placeholder: KIND_TEXT[sp.kind] });
-      const kind = el('select');
-      for (const k of SPOT_KINDS) kind.add(new Option(KIND_TEXT[k], k));
-      kind.value = sp.kind;
-      const val = el('input', { type: 'number', min: '0', step: 'any', inputMode: 'decimal', value: sp.uSv_h ?? '', placeholder: 'optional' });
-      const rad = el('input', { type: 'number', min: '0.1', max: '50', step: '0.1', inputMode: 'decimal', value: sp.radius_m ?? '', placeholder: '1' });
-      const note = el('textarea', { rows: 2, maxLength: 500, value: sp.note || '', placeholder: 'note for the crew' });
-      const push = () => {
-        const v = val.value === '' ? undefined : Number(val.value), r = rad.value === '' ? undefined : Number(rad.value);
-        const next = { ...sp, label: label.value.trim(), kind: kind.value, note: note.value };
-        delete next.uSv_h; delete next.radius_m;
-        if (Number.isFinite(v) && v >= 0) next.uSv_h = v;
-        if (Number.isFinite(r) && r >= 0.1 && r <= 50) next.radius_m = r;
-        save({ spots: [next] });
-      };
-      for (const i of [label, val, rad, note]) i.addEventListener('input', () => upd(push));
-      kind.addEventListener('change', push);
-      detail.replaceChildren(el('div', { className: 'det-head' }, diamond(sp.kind), el('strong', { textContent: `Spot ${sp.id}` }),
-        el('small', { className: 'muted', textContent: ` · ${sp.added_via}${sp.by ? ` · ${sp.by}` : ''}` })),
-      el('div', { className: 'grid2' }, field('Kind', kind), field('Label', label), field('Dose µSv/h', val), field('Radius m', rad)),
-      field('Note', note), el('div', { className: 'btn-row' }, done, del));
-    } else {
-      const val = el('input', { type: 'number', min: '0', step: 'any', inputMode: 'decimal', value: mm.uSv_h });
-      const note = el('input', { type: 'text', maxLength: 500, value: mm.note || '', placeholder: 'note' });
-      const push = () => { const v = Number(val.value); if (val.value !== '' && v >= 0) save({ measurements: [{ ...mm, uSv_h: v, note: note.value }] }); };
-      for (const i of [val, note]) i.addEventListener('input', () => upd(push));
-      detail.replaceChildren(el('div', { className: 'det-head' }, dot(), el('strong', { textContent: `Measurement ${mm.id}` }),
-        el('small', { className: 'muted', textContent: ` · ${mm.added_via}${mm.by ? ` · ${mm.by}` : ''}` })),
-      el('div', { className: 'grid2' }, field('Dose µSv/h', val), field('Note', note)), el('div', { className: 'btn-row' }, done, del));
-    }
-  }
-
-  function render() {
-    const focusIn = detail.contains(document.activeElement);
-    map.set({ spots: s.spots || [], measurements: s.measurements || [], order: s.hotspots || [], states: aggregateStates(s), selectedItem: selected });
-    const rows = [
-      ...(s.spots || []).map((p) => ({ id: p.id, icon: diamond(p.kind), text: p.label || KIND_TEXT[p.kind], sub: `${KIND_TEXT[p.kind]}${Number.isFinite(p.uSv_h) ? ` · ${fmtValue(p.uSv_h)} µSv/h` : ''}` })),
-      ...(s.measurements || []).map((mm) => ({ id: mm.id, icon: dot(), text: `${fmtValue(mm.uSv_h)} µSv/h`, sub: mm.note || 'measurement' })),
-    ];
-    itemList.replaceChildren(...(rows.length ? rows.map((r) => {
-      const li = el('li', { className: r.id === selected ? 'sel' : '', tabIndex: 0 }, r.icon, el('span', { className: 'it-main' }, r.text, el('small', { textContent: ` ${r.sub}` })), el('code', { textContent: r.id }));
-      li.addEventListener('click', () => { selected = r.id; render(); });
-      return li;
-    }) : [el('li', { className: 'muted', textContent: 'No custom spots yet.' })]));
-    if (!focusIn) renderDetail();
-    renderPick();
-  }
-
-  function renderPick() {
-    const order = (s.hotspots || []).map(String);
-    const notes = s.notes || {};
-    const all = [...order, ...[...info.keys()].filter((hid) => !order.includes(hid))];
-    hsDetails.firstChild.textContent = `Pipeline hotspots in dig order (${order.length} of ${info.size})`;
-    if (pick.contains(document.activeElement)) return;
-    pick.replaceChildren(...all.map((hid) => {
-      const p = info.get(hid) || {}, i = order.indexOf(hid), on = i >= 0;
-      const mv = (d) => { const j = i + d; if (j < 0 || j >= order.length) return; const o = [...order]; [o[i], o[j]] = [o[j], o[i]]; save({ hotspots: o }); };
-      const li = el('li', { className: on ? 'on' : '' },
-        el('span', { className: 'ord', textContent: on ? String(i + 1) : '–' }),
-        el('span', { className: 'name' }, `#${hid} ${hotspotName(p, 'unknown')}`, el('small', { textContent: ` · ${fmtValue(p.peak_uSv_h)} µSv/h` })),
-        el('span', { className: 'mv' }, ...(on ? [
-          el('button', { type: 'button', textContent: '↑', title: 'Earlier', onclick: (e) => { e.stopPropagation(); mv(-1); } }),
-          el('button', { type: 'button', textContent: '↓', title: 'Later', onclick: (e) => { e.stopPropagation(); mv(1); } }),
-        ] : [])));
-      li.addEventListener('click', (e) => { if (!e.target.closest('textarea, button')) toggleHotspot(hid); });
-      if (on) {
-        const ta = el('textarea', { rows: 1, maxLength: 500, placeholder: 'note for the crew (depth, access, PPE…)', value: notes[hid] ?? '' });
-        let t = null;
-        ta.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => save({ notes: { ...(s.notes || {}), [hid]: ta.value.trim() } }), 600); });
-        li.append(ta);
-      }
-      return li;
-    }));
-  }
-
-  render();
-  showStatus();
-  // Edits from the simulator / AR (or another manager) arrive here live.
+  document.title = `Hotspots · ${s.title || 'Dig session'}`;
+  titleEl.textContent = s.title || 'Dig session';
+  buildEditor(c);
+  flat.setEditable(c.editable);
+  renderModebar();
+  renderAll();
+  const b = boundsOf([...(s.spots || []), ...(s.measurements || [])]);
+  if (b) flat.fitBounds(b, { duration: 0 });
+  if (focusTitleOnOpen && c.editable) { c.ui.title.focus(); c.ui.title.select(); }
+  focusTitleOnOpen = false;
   live.hidden = false;
-  watchSession(id, (srv) => {
+  stopWatch = watchSession(id, (srv) => {
     live.classList.add('on');
-    if (saving) return;
-    s = srv;
-    if (document.activeElement !== title) title.value = s.title || '';
-    if (document.activeElement !== desc) desc.value = s.description || '';
-    render();
+    if (cur !== c || c.saving) return;
+    if (Number.isFinite(srv.plan_rev) && Number.isFinite(c.s.plan_rev) && srv.plan_rev <= c.s.plan_rev) return; // not newer
+    adopt(c, srv);
   }, { planOnly: true, since: s.plan_rev ?? 1 });
   live.classList.add('on');
 }
 
-function diamond(kind) { return el('i', { className: 'dia', style: `background:${SPOT_COLORS[kind] || SPOT_COLORS.pit}`, 'aria-hidden': 'true' }); }
-function dot() { return el('i', { className: 'mdot', style: `background:${MEAS_COLOR}`, 'aria-hidden': 'true' }); }
+const backRow = (...kids) => el('div', { className: 'ed-top' }, button('‹ All sessions', () => go(null), 'btn btn-quiet back'), ...kids);
+
+function buildEditor(c) {
+  const s = c.s, ro = !c.editable;
+  const status = el('span', { className: 'save-state muted', textContent: ro ? 'View only' : 'All changes saved' });
+  const title = el('input', { type: 'text', maxLength: 120, value: s.title || '', className: 'title-in', disabled: ro, 'aria-label': 'Session title', placeholder: 'Session title' });
+  const site = el('select', { disabled: ro });
+  for (const sid of new Set([...siteIds(), ...(s.site ? [s.site] : [])])) site.add(new Option(sid === 'room' ? 'Room test (indoor)' : sid, sid));
+  site.value = s.site || siteIds()[0];
+  const desc = el('textarea', { rows: 2, maxLength: 2000, disabled: ro, value: s.description || '', placeholder: 'Notes for the crew: access, PPE, where to tip spoil…' });
+  const formChanged = () => later(c, 'form', () => {
+    if (cur === c) titleEl.textContent = title.value.trim() || 'Dig session';
+    save(c, { title: title.value.trim(), site: site.value, description: desc.value });
+  }, 600);
+  title.addEventListener('input', formChanged);
+  desc.addEventListener('input', formChanged);
+  site.addEventListener('change', formChanged);
+
+  const link = (text, href, props = {}) => el('a', { className: 'btn btn-s', href, textContent: text, ...props });
+  const links = el('div', { className: 'link-row' },
+    ...(ro ? [link('Open as operator', fieldLink(c.id, { operator: true, site: s.site }))] : [
+      button('Share…', () => openShare(c), 'btn btn-s btn-primary'),
+      link('Open in AR', fieldLink(c.id, { editKey: c.key, mode: 'ar', site: s.site }), { target: '_blank', rel: 'noopener' }),
+      link('Simulator', fieldLink(c.id, { editKey: c.key, mode: 'sim', site: s.site }), { target: '_blank', rel: 'noopener' }),
+    ]),
+    link('Live ops', `ops.html?session=${encodeURIComponent(c.id)}`, { target: '_blank', rel: 'noopener' }));
+
+  const fileIn = el('input', { type: 'file', accept: '.csv,.txt,.json,.geojson,text/csv,application/json,application/geo+json', hidden: true });
+  fileIn.addEventListener('change', () => { if (fileIn.files[0]) importReadingsFile(fileIn.files[0]); fileIn.value = ''; });
+  const exportBtn = button('Export ▾', (e) => { e.stopPropagation(); openExportMenu(c, e.currentTarget); }, 'btn btn-s');
+  const dataRow = el('div', { className: 'link-row' },
+    ro ? null : button('Import readings…', () => fileIn.click(), 'btn btn-s', { title: 'CSV or GeoJSON with positions and dose rates; or drop the file on the map' }),
+    exportBtn, fileIn);
+
+  const tabs = el('div', { className: 'seg tabs', role: 'tablist' });
+  const tabBody = el('div', { className: 'tab-body' });
+  c.ui = { status, title, site, desc, tabs, tabBody, exportBtn };
+  sideBody.replaceChildren(...[
+    backRow(status),
+    ro ? el('p', { className: 'ro-note', textContent: 'View only: this browser has no edit key for the session. Ask its manager for the manager link.' }) : null,
+    el('div', { className: 'form' }, title, el('div', { className: 'grid2' }, field('Site', site), field('Author', el('input', { type: 'text', value: s.created_by || '–', disabled: true }))), desc),
+    links, dataRow, tabs, tabBody].filter(Boolean));
+}
+
+function showStatus(c) {
+  if (!c.editable) return;
+  c.ui.status.textContent = c.failed ? `Not saved: ${c.failed}` : c.saving ? 'Saving…' : 'All changes saved';
+  c.ui.status.classList.toggle('err', !!c.failed);
+}
+
+/** Queue fn after the session's earlier writes; returns its promise (the queue itself never rejects). */
+function enqueue(c, fn) {
+  const p = c.chain.then(fn);
+  c.chain = p.catch(() => {});
+  return p;
+}
+
+/** Run fn after ms unless called again with the same key first; flushPending(c) runs what is still waiting. */
+function later(c, key, fn, ms) {
+  clearTimeout(c.pending.get(key)?.timer);
+  c.pending.set(key, { fn, timer: setTimeout(() => { c.pending.delete(key); fn(); }, ms) });
+}
+function flushPending(c) {
+  const waiting = [...c.pending.values()];
+  c.pending.clear();
+  for (const p of waiting) { clearTimeout(p.timer); p.fn(); }
+}
+
+/** Apply to session c locally now, PATCH in order; the server's answer replaces the local copy; on failure re-read it. */
+function save(c, patch, what = 'session_edit') {
+  if (!c?.editable) return Promise.resolve();
+  const prev = c.s;
+  c.s = applyLocal(c.s, patch);
+  if (!('measurements' in patch) && !patch.delete?.length) c.s.measurements = prev.measurements; // same array: no map re-upload
+  c.saving++; c.failed = null;
+  if (cur === c) { showStatus(c); renderAll(); }
+  return enqueue(c, () => patchSession(c.id, c.key, patch)).then((srv) => {
+    if (c.saving === 1 && cur === c) adopt(c, srv);
+    if (what) track(what, { session: c.id });
+  }).catch(async (e) => {
+    c.failed = e.message;
+    toast(`Not saved${cur === c ? '' : ` in “${c.s.title || c.id}”`}: ${e.message}`, { err: true, ms: 7000 });
+    try { const srv = await fetchSession(c.id); if (cur === c && c.saving === 1) adopt(c, srv); } catch { /* keep the local copy */ }
+  }).finally(() => { c.saving--; if (cur === c) showStatus(c); });
+}
+
+/**
+ * Take a server copy of the session (keeps the old measurements array when nothing in it changed). A slim
+ * reply ({id, plan_rev, updated}, no item lists) only updates those fields of the local copy.
+ */
+function adopt(c, srv) {
+  if (!Array.isArray(srv.measurements) || !Array.isArray(srv.spots)) srv = { ...c.s, ...srv };
+  if (sameItems(c.s.measurements || [], srv.measurements || [])) srv.measurements = c.s.measurements;
+  c.s = srv;
+  const ui = c.ui;
+  if (document.activeElement !== ui.title) ui.title.value = srv.title || '';
+  if (document.activeElement !== ui.desc) ui.desc.value = srv.description || '';
+  if (document.activeElement !== ui.site && srv.site) ui.site.value = srv.site;
+  titleEl.textContent = srv.title || 'Dig session';
+  rememberSession(c.id, { title: srv.title, updated: srv.updated });
+  renderAll();
+}
+
+function setDomain(values) {
+  const d = doseDomain(values);
+  if (d[0] === domain[0] && d[1] === domain[1] && legend.childElementCount) return;
+  domain = d;
+  flat.setDomain(...d);
+  renderLegend();
+}
+
+let lastMeasForDomain = null;
+function renderAll() {
+  const c = cur;
+  if (!c) return;
+  const s = c.s, ms = s.measurements || [];
+  if (ms !== lastMeasForDomain) { lastMeasForDomain = ms; setDomain([...ms.map((m) => m.uSv_h), ...(s.spots || []).map((p) => p.uSv_h)]); }
+  flat.setSession({ spots: s.spots || [], measurements: ms });
+  flat.setSelected(c.selected);
+  flat.setPlan(s.hotspots || []);
+  flat.setLandmarks(s.landmarks?.length ? s.landmarks : landmarksOf(s.site));
+  if (is3d) g3d?.update(s, c.selected, domain);
+  renderTabs(c);
+  renderTab(c);
+}
+
+// ---------- tabs: spots / readings / plan ----------
+function renderTabs(c) {
+  const s = c.s;
+  const tabs = [['spots', `Spots ${(s.spots || []).length}`], ['readings', `Readings ${(s.measurements || []).length}`], ['plan', `Plan ${(s.hotspots || []).length}`]];
+  c.ui.tabs.replaceChildren(...tabs.map(([v, t]) => el('label', {},
+    el('input', { type: 'radio', name: 'tab', value: v, checked: c.tab === v, onchange: () => { c.tab = v; renderTab(c, true); } }),
+    el('span', { textContent: t }))));
+}
+
+function renderTab(c, fresh = false) {
+  const body = c.ui.tabBody;
+  if (fresh || body.dataset.tab !== c.tab) {
+    body.dataset.tab = c.tab;
+    body.replaceChildren();
+    c.ui.list = null;
+  }
+  if (c.tab === 'plan') renderPlan(c);
+  else renderItems(c);
+}
+
+function renderItems(c) {
+  const isSpots = c.tab === 'spots', body = c.ui.tabBody, s = c.s;
+  if (!c.ui.list) {
+    const q = el('input', { type: 'search', placeholder: isSpots ? 'Filter spots…' : 'Filter readings…', value: c.q, 'aria-label': 'Filter' });
+    q.addEventListener('input', () => { c.q = q.value; renderItems(c); });
+    const extra = [];
+    if (!isSpots) {
+      const min = el('input', { type: 'number', min: '0', step: 'any', placeholder: '≥ µSv/h', value: c.minDose || '', className: 'min-in', title: 'Show readings at or above this dose rate (map and list)' });
+      min.addEventListener('input', () => { c.minDose = Number(min.value) > 0 ? Number(min.value) : 0; flat.setMinDose(c.minDose); renderItems(c); });
+      const sort = el('select', { title: 'Order' });
+      sort.add(new Option('Added', 'added')); sort.add(new Option('Dose ↓', 'dose')); sort.add(new Option('Dose ↑', 'dose-asc'));
+      sort.value = c.sort;
+      sort.addEventListener('change', () => { c.sort = sort.value; renderItems(c); });
+      extra.push(min, sort);
+    }
+    const count = el('div', { className: 'list-count muted' });
+    const detail = el('div', { className: 'detail', hidden: true });
+    const scroller = el('div', { className: 'vlist', tabIndex: -1 });
+    const inner = el('div', { className: 'vl-inner' });
+    scroller.append(inner);
+    scroller.addEventListener('scroll', () => requestAnimationFrame(() => paintList(c)), { passive: true });
+    body.replaceChildren(el('div', { className: 'filter-row' }, q, ...extra), count, detail, scroller);
+    c.ui.list = { q, count, detail, scroller, inner, items: [], from: -1, to: -1, sig: '' };
+  }
+  const L = c.ui.list;
+  const all = isSpots ? (s.spots || []) : (s.measurements || []);
+  let items = filterItems(all, c.q);
+  if (!isSpots && c.minDose > 0) items = items.filter((m) => m.uSv_h >= c.minDose);
+  if (!isSpots && c.sort !== 'added') items = [...items].sort((a, b) => (c.sort === 'dose' ? b.uSv_h - a.uSv_h : a.uSv_h - b.uSv_h));
+  L.items = items;
+  L.count.textContent = !all.length ? (isSpots ? 'No spots yet.' : 'No readings yet.') + (c.editable ? (isSpots ? ' Use “Add spot” on the map.' : ' Use “Add reading” on the map or import a file.') : '')
+    : items.length === all.length ? `${all.length} ${isSpots ? 'spots' : 'readings'}` : `${items.length} of ${all.length} shown`;
+  L.inner.style.height = `${items.length * ROW_H}px`;
+  L.from = -1; // repaint
+  paintList(c);
+  renderDetail(c);
+}
+
+function paintList(c) {
+  const L = c.ui.list;
+  if (!L || !L.scroller.isConnected) return;
+  const top = L.scroller.scrollTop, h = L.scroller.clientHeight || 400;
+  const from = Math.max(0, Math.floor(top / ROW_H) - 6), to = Math.min(L.items.length, Math.ceil((top + h) / ROW_H) + 6);
+  if (from === L.from && to === L.to) return;
+  L.from = from; L.to = to;
+  const rows = [];
+  for (let i = from; i < to; i++) {
+    const r = itemRow(c, L.items[i]);
+    r.style.top = `${i * ROW_H}px`;
+    rows.push(r);
+  }
+  L.inner.replaceChildren(...rows);
+}
+
+function itemRow(c, it) {
+  const isSpot = c.tab === 'spots', id = String(it.id);
+  const icon = isSpot ? diamond(it.kind) : el('i', { className: 'mdot', style: `background:${doseColorCss(it.uSv_h)}`, 'aria-hidden': 'true' });
+  const main = isSpot
+    ? el('span', { className: 'it-main' }, it.label || KIND_TEXT[it.kind] || 'Spot',
+      el('small', { textContent: ` ${KIND_TEXT[it.kind] || ''}${Number.isFinite(it.uSv_h) ? ` · ${fmtValue(it.uSv_h)} µSv/h` : ''}${it.radius_m ? ` · r ${it.radius_m} m` : ''}` }))
+    : el('span', { className: 'it-main' }, el('b', { textContent: `${fmtValue(it.uSv_h)}` }), ' µSv/h', el('small', { textContent: it.note ? ` · ${it.note}` : '' }));
+  const row = el('div', { className: `vrow${id === c.selected ? ' sel' : ''}`, 'data-id': id, role: 'button', tabIndex: 0 },
+    icon, main, el('code', { textContent: id }));
+  if (c.editable) {
+    row.append(el('button', { type: 'button', className: 'x', title: 'Delete', 'aria-label': `Delete ${id}`,
+      onclick: (e) => { e.stopPropagation(); deleteItem(id); } }, '×'));
+  }
+  row.addEventListener('click', () => pick({ type: isSpot ? 'spot' : 'reading', id }, { fly: true }));
+  row.addEventListener('keydown', (e) => { if (e.key === 'Enter') pick({ type: isSpot ? 'spot' : 'reading', id }, { fly: true }); });
+  row.addEventListener('mouseenter', () => flat.setHover(id));
+  row.addEventListener('mouseleave', () => flat.setHover(null));
+  return row;
+}
+
+const doseColorCss = (v) => doseColor(v, ...domain);
+
+function scrollToSelected(c) {
+  const L = c.ui.list;
+  if (!L || !c.selected) return;
+  const i = L.items.findIndex((it) => String(it.id) === c.selected);
+  if (i < 0) return;
+  const top = i * ROW_H, h = L.scroller.clientHeight;
+  if (top < L.scroller.scrollTop || top + ROW_H > L.scroller.scrollTop + h) L.scroller.scrollTop = Math.max(0, top - h / 2 + ROW_H / 2);
+  L.from = -1;
+  paintList(c);
+}
+
+const findItem = (c, id) => {
+  if (id == null) return null;
+  const sp = (c.s.spots || []).find((p) => String(p.id) === id);
+  if (sp) return { type: 'spot', it: sp };
+  const m = (c.s.measurements || []).find((p) => String(p.id) === id);
+  return m ? { type: 'reading', it: m } : null;
+};
+
+function renderDetail(c) {
+  const L = c.ui.list, d = L?.detail;
+  if (!d) return;
+  const f = findItem(c, c.selected);
+  if (!f || (f.type === 'spot') !== (c.tab === 'spots')) { d.hidden = true; d.replaceChildren(); d.dataset.id = ''; return; }
+  if (d.dataset.id === c.selected && d.contains(document.activeElement)) return; // typing in it
+  d.dataset.id = c.selected;
+  d.hidden = false;
+  const it = f.it, ro = !c.editable, key = `item:${it.id}`;
+  const head = el('div', { className: 'det-head' },
+    f.type === 'spot' ? diamond(it.kind) : el('i', { className: 'mdot', style: `background:${doseColorCss(it.uSv_h)}` }),
+    el('strong', { textContent: f.type === 'spot' ? `Spot ${it.id}` : `Reading ${it.id}` }),
+    el('small', { className: 'muted', textContent: ` · ${it.added_via || ''}${it.by ? ` · ${it.by}` : ''}${it.t ? ` · ${fmtTime(it.t)}` : ''}` }),
+    el('span', { className: 'spacer' }),
+    button('×', () => pick(null), 'btn btn-quiet close', { title: 'Close (Esc)' }));
+  const pos = el('div', { className: 'pos muted', textContent: `${it.lat.toFixed(6)}, ${it.lon.toFixed(6)}${ro ? '' : ' · drag on the map to move'}` });
+  const del = ro ? null : button('Delete', () => deleteItem(String(it.id)), 'btn btn-s btn-danger', { title: 'Delete (Del)' });
+  if (f.type === 'spot') {
+    const label = el('input', { type: 'text', maxLength: 80, value: it.label || '', placeholder: KIND_TEXT[it.kind], disabled: ro });
+    const kind = el('select', { disabled: ro });
+    for (const k of SPOT_KINDS) kind.add(new Option(KIND_TEXT[k], k));
+    kind.value = it.kind;
+    const val = el('input', { type: 'number', min: '0', step: 'any', value: it.uSv_h ?? '', placeholder: 'optional', disabled: ro });
+    const rad = el('input', { type: 'number', min: '0.1', max: '50', step: '0.1', value: it.radius_m ?? '', placeholder: '–', disabled: ro });
+    const note = el('textarea', { rows: 2, maxLength: 500, value: it.note || '', placeholder: 'note for the crew', disabled: ro });
+    const push = () => {
+      const cur0 = findItem(c, String(it.id))?.it;
+      if (!cur0) return; // deleted meanwhile
+      const v = val.value === '' ? undefined : Number(val.value), r = rad.value === '' ? undefined : Number(rad.value);
+      const next = { ...cur0, label: label.value.trim(), kind: kind.value, note: note.value };
+      delete next.uSv_h; delete next.radius_m;
+      if (Number.isFinite(v) && v >= 0) next.uSv_h = v;
+      if (Number.isFinite(r) && r >= 0.1 && r <= 50) next.radius_m = r;
+      save(c, { spots: [next] });
+    };
+    for (const i of [label, val, rad, note]) i.addEventListener('input', () => later(c, key, push, 500));
+    kind.addEventListener('change', () => later(c, key, push, 0));
+    d.replaceChildren(head, el('div', { className: 'grid2' }, field('Kind', kind), field('Label', label), field('Dose µSv/h', val), field('Radius m', rad)),
+      field('Note', note), el('div', { className: 'det-foot' }, pos, del));
+  } else {
+    const val = el('input', { type: 'number', min: '0', step: 'any', value: it.uSv_h, disabled: ro });
+    const note = el('input', { type: 'text', maxLength: 500, value: it.note || '', placeholder: 'note', disabled: ro });
+    const push = () => {
+      const cur0 = findItem(c, String(it.id))?.it;
+      const v = Number(val.value);
+      if (cur0 && val.value !== '' && v >= 0) save(c, { measurements: [{ ...cur0, uSv_h: v, note: note.value }] });
+    };
+    for (const i of [val, note]) i.addEventListener('input', () => later(c, key, push, 500));
+    d.replaceChildren(head, el('div', { className: 'grid2' }, field('Dose µSv/h', val), field('Note', note)), el('div', { className: 'det-foot' }, pos, del));
+  }
+}
+
+function renderPlan(c) {
+  const body = c.ui.tabBody;
+  if (!analysis?.info.size) {
+    body.replaceChildren(el('p', { className: 'muted pad', textContent: 'No analysis hotspots on this server (results/ is not published). Spots of kind “source” or “pit” are dug as well.' }));
+    return;
+  }
+  const focus = document.activeElement;
+  if (focus?.tagName === 'TEXTAREA' && body.contains(focus)) return; // typing a note
+  const refocus = body.contains(focus) ? focus.dataset.mv : null; // keep the focus on a moved row's ↑ / ↓
+  const s = c.s, info = analysis.info;
+  const order = (s.hotspots || []).map(String), notes = s.notes || {};
+  const all = [...order, ...[...info.keys()].filter((hid) => !order.includes(hid))];
+  const pickEl = el('ol', { className: 'pick' });
+  pickEl.replaceChildren(...all.map((hid) => {
+    const p = info.get(hid) || {}, i = order.indexOf(hid), on = i >= 0;
+    const mv = (d) => { // the order as it is now, not as it was drawn
+      const o = (c.s.hotspots || []).map(String), a = o.indexOf(hid), b = a + d;
+      if (a < 0 || b < 0 || b >= o.length) return;
+      [o[a], o[b]] = [o[b], o[a]];
+      save(c, { hotspots: o });
+    };
+    const li = el('li', { className: on ? 'on' : '' },
+      el('span', { className: 'ord', textContent: on ? String(i + 1) : '–' }),
+      el('span', { className: 'name' }, `#${hid} ${hotspotName(p, 'unknown')}`, el('small', { textContent: ` · ${fmtValue(p.peak_uSv_h)} µSv/h` })),
+      el('span', { className: 'mv' }, ...(on && c.editable ? [
+        el('button', { type: 'button', textContent: '↑', title: 'Earlier', 'data-mv': `${hid}:-1`, onclick: (e) => { e.stopPropagation(); mv(-1); } }),
+        el('button', { type: 'button', textContent: '↓', title: 'Later', 'data-mv': `${hid}:1`, onclick: (e) => { e.stopPropagation(); mv(1); } }),
+      ] : [])));
+    li.addEventListener('click', (e) => {
+      if (e.target.closest('textarea, button')) return;
+      const h = analysis.hotspots.find((x) => x.id === hid);
+      if (h) flyTo(h.lat, h.lon);
+      if (c.editable) toggleHotspot(c, hid);
+    });
+    if (on) {
+      const ta = el('textarea', { rows: 1, maxLength: 500, placeholder: 'note for the crew (depth, access, PPE…)', value: c.drafts.get(hid) ?? notes[hid] ?? '', disabled: !c.editable });
+      const key = `note:${hid}`;
+      ta.addEventListener('input', () => {
+        const v = ta.value;
+        c.drafts.set(hid, v); // shown if the list is redrawn before the save
+        later(c, key, () => { c.drafts.delete(hid); save(c, { notes: { ...(c.s.notes || {}), [hid]: v.trim() } }); }, 600);
+      });
+      li.append(ta);
+    }
+    return li;
+  }));
+  body.replaceChildren(el('p', { className: 'muted small', textContent: c.editable ? 'Click a hotspot (here or on the map) to add it to the dig order or take it out.' : 'Dig order of the pipeline hotspots.' }),
+    el('div', { className: 'plan-scroll' }, pickEl));
+  if (refocus) pickEl.querySelector(`[data-mv="${CSS.escape(refocus)}"]`)?.focus();
+  if (!prefs.overlays.hotspots) { prefs.overlays.hotspots = true; savePrefs(); applyOverlays(); }
+}
+
+function toggleHotspot(c, hid) {
+  const order = (c.s.hotspots || []).map(String);
+  save(c, { hotspots: order.includes(hid) ? order.filter((x) => x !== hid) : [...order, hid] });
+}
+
+// ---------- selection / map callbacks ----------
+function pick(ref, { fly = false } = {}) {
+  const c = cur;
+  if (!c) return;
+  c.selected = ref ? String(ref.id) : null;
+  flat.setSelected(c.selected);
+  if (is3d) g3d?.update(c.s, c.selected, domain);
+  if (ref) {
+    const tab = ref.type === 'spot' ? 'spots' : 'readings';
+    if (c.tab !== tab) { c.tab = tab; renderTabs(c); renderTab(c, true); }
+  }
+  renderDetail(c);
+  if (c.ui.list) { c.ui.list.from = -1; paintList(c); scrollToSelected(c); }
+  if (ref && fly) {
+    const f = findItem(c, c.selected);
+    if (f) flyTo(f.it.lat, f.it.lon);
+  }
+}
+
+function flyTo(lat, lon) {
+  if (is3d && g3d) g3d.flyTo(lat, lon);
+  else flat.flyTo(lat, lon);
+}
+
+function onHover(id) {
+  const L = cur?.ui.list;
+  if (!L) return;
+  L.inner.querySelector('.vrow.hover')?.classList.remove('hover');
+  if (id) L.inner.querySelector(`.vrow[data-id="${CSS.escape(String(id))}"]`)?.classList.add('hover');
+}
+
+function onHotspot(hid) {
+  const c = cur;
+  const h = analysis?.hotspots.find((x) => x.id === hid);
+  if (!c) { if (h) toast(h.title); return; }
+  if (!c.editable) { if (h) toast(h.title); return; }
+  if (c.tab !== 'plan') { c.tab = 'plan'; renderTabs(c); renderTab(c, true); }
+  toggleHotspot(c, hid);
+}
+
+function onMove(ref, { lat, lon }) {
+  const c = cur;
+  if (!c?.editable) { renderAll(); return; }
+  const f = findItem(c, String(ref.id));
+  if (!f) return;
+  c.selected = String(ref.id);
+  const next = { ...f.it, lat: r7(lat), lon: r7(lon) };
+  save(c, f.type === 'spot' ? { spots: [next] } : { measurements: [next] });
+}
+
+/** Delete a spot or reading; the toast offers Undo (puts the same item back). */
+function deleteItem(id) {
+  const c = cur;
+  if (!c?.editable) return;
+  const f = findItem(c, id);
+  if (!f) return;
+  clearTimeout(c.pending.get(`item:${id}`)?.timer); // an edit still waiting would add it back
+  c.pending.delete(`item:${id}`);
+  if (c.selected === id) c.selected = null;
+  save(c, { delete: [id] });
+  const what = f.type === 'spot' ? `Spot “${f.it.label || KIND_TEXT[f.it.kind] || id}”` : `Reading ${fmtValue(f.it.uSv_h)} µSv/h`;
+  toast(`${what} deleted.`, { ms: 8000, actions: [['Undo', () => {
+    save(c, f.type === 'spot' ? { spots: [f.it] } : { measurements: [f.it] }, f.type === 'spot' ? 'spot_add' : 'measurement_add');
+    if (cur === c) pick({ type: f.type, id });
+  }]] });
+}
+
+// ---------- map modes: select / add spot / add reading ----------
+const lastPlace = { kind: 'pit', value: '' };
+function setMode(m) {
+  const c = cur;
+  if (!c) return;
+  c.mode = c.editable && !is3d ? m : 'select';
+  flat.setMode(c.mode);
+  closePlaceForm();
+  renderModebar();
+}
+
+function renderModebar() {
+  const c = cur;
+  if (!c?.editable) { modebar.hidden = true; return; }
+  modebar.hidden = false;
+  if (is3d) { modebar.replaceChildren(el('span', { className: 'muted mb-note', textContent: 'Switch to Map to add or move spots and readings' })); return; }
+  const opt = (v, t, key) => el('label', { title: `${t} (${key})` }, el('input', { type: 'radio', name: 'mode', value: v, checked: c.mode === v, onchange: () => setMode(v) }), el('span', { textContent: t }));
+  modebar.replaceChildren(el('div', { className: 'seg' }, opt('select', 'Select', 'V'), opt('spot', 'Add spot', 'S'), opt('reading', 'Add reading', 'R')),
+    ...(c.mode !== 'select' ? [el('span', { className: 'muted mb-note', textContent: 'Click the map to place · Esc to stop' })] : []));
+}
+
+let placeForm = null, placeMove = null;
+function closePlaceForm() {
+  placeForm?.remove(); placeForm = null;
+  if (placeMove) { flat.map?.off('move', placeMove); placeMove = null; }
+}
+
+function onPlace({ lat, lon }) {
+  const c = cur;
+  if (!c?.editable || c.mode === 'select') return;
+  closePlaceForm();
+  const isSpot = c.mode === 'spot';
+  const form = el('form', { className: 'place-form glass' });
+  const cancel = button('Cancel', () => closePlaceForm(), 'btn btn-s btn-quiet');
+  const add = el('button', { type: 'submit', className: 'btn btn-s btn-primary', textContent: isSpot ? 'Add spot' : 'Add reading' });
+  let first;
+  if (isSpot) {
+    const kind = el('select');
+    for (const k of SPOT_KINDS) kind.add(new Option(KIND_TEXT[k], k));
+    kind.value = lastPlace.kind;
+    const label = el('input', { type: 'text', maxLength: 80, placeholder: 'label (optional)' });
+    const val = el('input', { type: 'number', min: '0', step: 'any', placeholder: 'µSv/h (optional)' });
+    form.append(el('div', { className: 'pf-row' }, kind, label), el('div', { className: 'pf-row' }, val, cancel, add));
+    first = label;
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      lastPlace.kind = kind.value;
+      const p = makeSpot(c.s, { lat, lon, kind: kind.value, label: label.value.trim(), uSv_h: val.value, via: 'map' });
+      closePlaceForm();
+      c.selected = p.id;
+      save(c, { spots: [p] }, 'spot_add');
+      setMode('select');
+      pick({ type: 'spot', id: p.id });
+    });
+  } else {
+    const val = el('input', { type: 'number', min: '0', step: 'any', placeholder: 'µSv/h', value: lastPlace.value, required: true, 'aria-label': 'Dose rate µSv/h' });
+    const note = el('input', { type: 'text', maxLength: 500, placeholder: 'note (optional)' });
+    form.append(el('div', { className: 'pf-row' }, val, note), el('div', { className: 'pf-row end' }, cancel, add));
+    first = val;
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const m = makeMeasurement(c.s, { lat, lon, uSv_h: val.value, note: note.value.trim(), via: 'map' });
+      if (!m) { val.focus(); val.classList.add('need'); return; }
+      if ((c.s.measurements || []).length >= MAX_READINGS) { toast(`A session holds at most ${MAX_READINGS} readings.`, { err: true }); return; }
+      lastPlace.value = val.value;
+      closePlaceForm();
+      c.selected = m.id;
+      save(c, { measurements: [m] }, 'measurement_add');
+      pick({ type: 'reading', id: m.id }); // stays in "Add reading" for the next one
+    });
+  }
+  form.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closePlaceForm(); } });
+  const place = () => {
+    const p = flat.map.project([lon, lat]);
+    form.style.left = `${p.x}px`;
+    form.style.top = `${p.y}px`;
+  };
+  place();
+  placeMove = place;
+  flat.map.on('move', placeMove);
+  stage.append(form);
+  placeForm = form;
+  first.focus();
+}
+
+// ---------- legend + layers ----------
+function renderLegend() {
+  const ticks = decadeTicks(...domain);
+  legend.replaceChildren(
+    el('div', { className: 'lg-title' }, 'Dose rate ', el('small', { textContent: 'µSv/h' })),
+    el('div', { className: 'lg-bar', style: `background:${rampCss('to right')}` }),
+    el('div', { className: 'lg-ticks' }, ...ticks.map((v, i) => el('span', { style: `left:${(i / (ticks.length - 1)) * 100}%`, textContent: fmtValue(v) }))),
+    el('div', { className: 'lg-kinds' }, ...SPOT_KINDS.map((k) => el('span', {}, diamond(k), KIND_TEXT[k]))));
+}
+
+function applyOverlays() {
+  flat.setOverlays(prefs.overlays);
+}
+
+function renderLayers() {
+  const box = $('layers');
+  const radio = (id) => el('label', { className: 'opt' }, el('input', { type: 'radio', name: 'basemap', checked: prefs.basemap === id,
+    onchange: () => { prefs.basemap = id; savePrefs(); flat.setBasemap(id); } }), el('span', { textContent: BASEMAPS[id].name }));
+  const check = (key, text, enabled = true, sub = '') => el('label', { className: `opt${enabled ? '' : ' off'}`, title: enabled ? '' : 'Not available on this server' },
+    el('input', { type: 'checkbox', checked: prefs.overlays[key] && enabled, disabled: !enabled,
+      onchange: (e) => { prefs.overlays[key] = e.target.checked; savePrefs(); applyOverlays(); } }),
+    el('span', { textContent: text }), sub ? el('small', { textContent: sub }) : null);
+  box.replaceChildren(
+    el('h3', { textContent: 'Base map' }), ...Object.keys(BASEMAPS).map(radio),
+    el('h3', { textContent: 'Overlays' }),
+    check('dose', 'Analysis dose map', !!analysis?.hasDose),
+    check('iso', 'Isolines 1 / 10 / 100 µSv/h', !!analysis?.hasIso),
+    check('hotspots', 'Pipeline hotspots', !!analysis?.hotspots.length),
+    check('landmarks', 'Site landmarks'),
+    ...(analysis ? [] : [el('p', { className: 'muted small', textContent: 'No analysis results (results/) on this server.' })]));
+}
+
+$('layers-btn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  const box = $('layers');
+  box.hidden = !box.hidden;
+  if (!box.hidden) renderLayers();
+});
+document.addEventListener('click', (e) => { const box = $('layers'); if (!box.hidden && !box.contains(e.target)) box.hidden = true; });
+
+// ---------- 2D / 3D ----------
+let g3d = null, g3dLoad = null, is3d = false;
+async function set3d(on) {
+  if (on === is3d) return;
+  for (const i of document.querySelectorAll('input[name="view"]')) i.checked = (i.value === '3d') === on;
+  if (on) {
+    is3d = true;
+    if (cur) setMode('select');
+    renderModebar();
+    globeEl.hidden = false;
+    note3d.hidden = false;
+    try {
+      g3d ??= await (g3dLoad ??= import('./manage-3d.js').then((mod) => mod.open3d(globeEl, {
+        onPick: (ref) => pick(ref),
+        onStatus: (t) => { note3d.textContent = t; note3d.hidden = !t || !is3d; },
+      })));
+    } catch (e) {
+      g3dLoad = null;
+      toast(`3D view failed: ${e.message}`, { err: true, ms: 8000 });
+      return set3d(false);
+    }
+    if (!is3d) return;
+    g3d.update(cur?.s ?? null, cur?.selected ?? null, domain);
+    g3d.show(flat.getView()).catch(() => {});
+  } else {
+    is3d = false;
+    const v = g3d?.hide();
+    if (v && Number.isFinite(v.zoom)) flat.setView({ ...v, zoom: Math.min(22, Math.max(3, v.zoom)) });
+    globeEl.hidden = true;
+    note3d.hidden = true;
+    flat.resize();
+    renderModebar();
+  }
+}
+for (const i of document.querySelectorAll('input[name="view"]')) i.addEventListener('change', () => set3d(i.value === '3d'));
+
+// ---------- sidebar collapse ----------
+function setSide(open) {
+  prefs.side = open; savePrefs();
+  document.body.classList.toggle('side-off', !open);
+  $('expand').hidden = open;
+  setTimeout(() => flat.resize(), 230);
+}
+$('collapse').addEventListener('click', () => setSide(false));
+$('expand').addEventListener('click', () => setSide(true));
+
+// ---------- export ----------
+let menuEl = null;
+function closeMenu() { menuEl?.remove(); menuEl = null; }
+document.addEventListener('click', (e) => { if (menuEl && !menuEl.contains(e.target)) closeMenu(); });
+
+function openExportMenu(c, anchor) {
+  if (menuEl) { closeMenu(); return; }
+  const filtered = c.q || c.minDose > 0;
+  const item = (text, sub, fn) => el('button', { type: 'button', className: 'mi', onclick: () => { closeMenu(); fn(); } }, el('span', { textContent: text }), el('small', { textContent: sub }));
+  const n = (c.s.measurements || []).length;
+  menuEl = el('div', { className: 'menu glass', role: 'menu' },
+    item('Session file (JSON)', 'everything; import it again later', () => exportFile(c, 'session')),
+    item('Readings (CSV)', `${n} readings`, () => exportFile(c, 'csv')),
+    item('Readings (GeoJSON)', `${n} readings`, () => exportFile(c, 'geojson')),
+    filtered ? item('Filtered readings (CSV)', `${filteredReadings(c).length} shown in the list`, () => exportFiltered(c, 'csv')) : null,
+    filtered ? item('Filtered readings (GeoJSON)', `${filteredReadings(c).length} shown in the list`, () => exportFiltered(c, 'geojson')) : null);
+  const r = anchor.getBoundingClientRect();
+  menuEl.style.left = `${r.left}px`;
+  menuEl.style.top = `${r.bottom + 6}px`;
+  document.body.append(menuEl);
+  setTimeout(() => menuEl?.querySelector('button')?.focus(), 0);
+}
+
+const filteredReadings = (c) => {
+  let ms = filterItems(c.s.measurements || [], c.q);
+  if (c.minDose > 0) ms = ms.filter((m) => m.uSv_h >= c.minDose);
+  return ms;
+};
+
+function download(blob, name) {
+  const a = el('a', { href: URL.createObjectURL(blob), download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+async function exportFile(c, kind) {
+  const spec = {
+    session: { q: 'what=session&format=json', ext: 'json', type: 'application/json', local: () => JSON.stringify({ format: 'hotspots-session', version: 1, ...sessionFile(c.s) }) },
+    csv: { q: 'what=readings&format=csv', ext: 'csv', type: 'text/csv', local: () => readingsCsv(c.s.measurements || []), suffix: '-readings' },
+    geojson: { q: 'what=readings&format=geojson', ext: 'geojson', type: 'application/geo+json', local: () => JSON.stringify(readingsGeoJSON(c.s.measurements || [])), suffix: '-readings' },
+  }[kind];
+  const fallbackName = `${slug(c.s.title)}-${c.id.slice(0, 8)}${spec.suffix || ''}.${spec.ext}`;
+  flushPending(c); // edits still being typed, then every queued save
+  await c.chain;
+  let r = null;
+  try { r = await fetch(`/api/sessions/${encodeURIComponent(c.id)}/export?${spec.q}`, { headers: apiHeaders(c.key) }); } catch { /* network: below */ }
+  if (r?.ok) {
+    const name = /filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '')?.[1] || fallbackName;
+    download(await r.blob(), name);
+    return;
+  }
+  if (r && r.status !== 404 && r.status !== 405) { // the server has the export but refused: say why
+    let msg = `HTTP ${r.status}`;
+    try { msg = (await r.json()).detail || msg; } catch { /* not JSON */ }
+    toast(`Export failed: ${msg}`, { err: true, ms: 8000 });
+    return;
+  }
+  download(new Blob([spec.local()], { type: spec.type }), fallbackName);
+  toast(r ? 'Exported from this browser (the server has no export).' : 'Exported from this browser (the server could not be reached).');
+}
+
+function exportFiltered(c, kind) {
+  const ms = filteredReadings(c);
+  const name = `${slug(c.s.title)}-${c.id.slice(0, 8)}-readings-filtered.${kind === 'csv' ? 'csv' : 'geojson'}`;
+  download(kind === 'csv' ? new Blob([readingsCsv(ms)], { type: 'text/csv' }) : new Blob([JSON.stringify(readingsGeoJSON(ms))], { type: 'application/geo+json' }), name);
+}
+
+// ---------- import: readings ----------
+function closePanel() {
+  panel.hidden = true;
+  panel.replaceChildren();
+  flat.setPreview(null, null);
+}
+
+async function parseReadings(file, every = 1) {
+  const fd = new FormData();
+  fd.append('file', file, file.name);
+  if (every > 1) fd.append('every', String(every));
+  const r = await fetch('/api/readings/parse', { method: 'POST', body: fd, headers: apiHeaders() });
+  if (r.status === 404 || r.status === 405) throw new Error('Importing readings is not available on this server.');
+  if (!r.ok) {
+    let msg = `HTTP ${r.status}`;
+    try { msg = (await r.json()).detail || msg; } catch { /* not JSON */ }
+    throw new Error(msg);
+  }
+  return r.json();
+}
+
+async function importReadingsFile(file) {
+  const c = cur;
+  if (!c?.editable) { toast('Open a session you can edit to import readings.', { err: true }); return; }
+  if (is3d) await set3d(false);
+  setMode('select');
+  closePanel();
+  panel.hidden = false;
+  const close = button('×', () => closePanel(), 'btn btn-quiet close', { title: 'Cancel' });
+  const head = el('div', { className: 'det-head' }, el('strong', { textContent: 'Import readings' }), el('span', { className: 'spacer' }), close);
+  const fileLine = el('div', { className: 'muted small', textContent: `${file.name} · ${(file.size / 1024).toFixed(0)} kB` });
+  panel.replaceChildren(head, fileLine, el('p', { className: 'muted', textContent: 'Reading the file…' }));
+  let res1;
+  try { res1 = await parseReadings(file); } catch (e) {
+    if (cur !== c) return;
+    panel.replaceChildren(head, fileLine, el('p', { className: 'err', textContent: e.message }),
+      el('p', { className: 'muted small', textContent: 'Readable: the survey CSV (X, Y in EPSG:3045, H10 in Sv/h), CSV with lat / lon or X / Y and a dose column (uSv_h, nSv_h, Sv_h, H10), or GeoJSON points with a dose property.' }));
+    return;
+  }
+  if (cur !== c) return;
+  // n counts rows of the file. Thinned here when the server sent every row and skipped none (reading i is row
+  // i then); otherwise the server reads the file again with ?every=n, only on an explicit click.
+  const local = !res1.truncated && !res1.skipped;
+  const parsed = new Map([[1, res1]]);
+  const base = importBase(); // one id prefix per panel: a retry sends the same ids again, never new ones
+  const room = () => MAX_READINGS - (c.s.measurements || []).length;
+  const have = () => new Set((c.s.measurements || []).map((m) => String(m.id)));
+  const autoN = () => Math.max(1, Math.ceil((local ? res1.count : res1.total_rows) / Math.max(1, room())));
+  const every = el('input', { type: 'number', min: '1', max: '100000', step: '1', value: String(autoN()), className: 'every-in' });
+  const stats = el('div', { className: 'imp-stats' });
+  const warn = el('p', { className: 'warn', hidden: true });
+  const bar = el('div', { className: 'prog', hidden: true }, el('span', { style: 'width:0%' }));
+  const reparse = el('button', { type: 'button', className: 'btn btn-s', hidden: true });
+  const go2 = el('button', { type: 'button', className: 'btn btn-s btn-primary', textContent: 'Add readings' });
+  const cancel = button('Cancel', () => closePanel(), 'btn btn-s btn-quiet');
+  const alive = () => cur === c && panel.contains(go2);
+  const nOf = () => Math.max(1, Math.floor(Number(every.value) || 1));
+  let shown = null, prepared = null, landed = false, timer = null;
+
+  const show = (n, res) => {
+    const readings = local ? thinEvery(res1.readings, n) : res.readings || [];
+    shown = { n, res, readings };
+    const rng = doseRange(readings), b = boundsOf(readings);
+    const w = b ? Math.round((b.east - b.west) * 111320 * Math.cos(((b.north + b.south) / 2) * Math.PI / 180)) : 0;
+    const h = b ? Math.round((b.north - b.south) * 110574) : 0;
+    stats.replaceChildren(
+      el('div', {}, el('b', { textContent: String(readings.length) }), ` readings to add (${n > 1 ? `every ${nth(n)} of ` : ''}${res1.total_rows} rows${res.skipped ? `, ${res.skipped} skipped` : ''})`),
+      el('div', { className: 'muted small', textContent: `Format: ${res.format || '?'} · area ${w} × ${h} m · dose ${rng ? `${fmtValue(rng[0])} – ${fmtValue(rng[1])} µSv/h` : '–'}` }));
+    flat.setPreview(readings, b);
+    const need = landed ? withoutIds(prepared.ms, have()).length : readings.length;
+    const over = res.truncated || need > room();
+    warn.hidden = !over && readings.length > 0;
+    warn.textContent = !readings.length ? 'No readings in this file.' : `The session can take ${Math.max(0, room())} more readings (at most ${MAX_READINGS}). Keep fewer: raise n to ${autoN()} or more.`;
+    go2.disabled = over || !readings.length;
+  };
+  const update = () => {
+    const n = nOf();
+    if (local || parsed.has(n)) { reparse.hidden = true; show(n, parsed.get(local ? 1 : n)); return; }
+    go2.disabled = true;
+    reparse.hidden = false; reparse.disabled = false;
+    reparse.textContent = `Read the file again keeping every ${nth(n)} row`;
+    warn.hidden = false;
+    warn.textContent = `The preview shows ${shown.n > 1 ? `every ${nth(shown.n)} row` : 'every row'}${shown.res.truncated ? ', cut at the parse limit' : ''}. Read the file again to keep every ${nth(n)} row.`;
+  };
+  every.addEventListener('input', () => { go2.disabled = true; clearTimeout(timer); timer = setTimeout(update, 250); });
+  reparse.addEventListener('click', async () => {
+    const n = nOf();
+    reparse.disabled = true; reparse.textContent = 'Reading the file…';
+    try { parsed.set(n, await parseReadings(file, n)); } catch (e) {
+      if (!alive()) return;
+      reparse.disabled = false; reparse.textContent = 'Try again';
+      warn.hidden = false; warn.textContent = e.message;
+      return;
+    }
+    if (alive()) update();
+  });
+  go2.addEventListener('click', async () => {
+    const { n, readings } = shown;
+    if (prepared?.n !== n) prepared = { n, ms: importMeasurements(readings, { base, by: getName() }) };
+    const send = withoutIds(prepared.ms, have()); // a retry: only what has not landed yet
+    if (send.length > room()) { show(n, shown.res); return; }
+    go2.disabled = every.disabled = true;
+    reparse.hidden = true;
+    bar.hidden = false;
+    try {
+      await addReadings(c, send, (done, total) => { landed ||= done > 0; bar.firstChild.style.width = `${Math.round((done / total) * 100)}%`; go2.textContent = `Adding… ${done} / ${total}`; });
+      if (cur !== c) return;
+      closePanel();
+      toast(`Added ${prepared.ms.length} readings from ${file.name}.`);
+      track('measurement_add', { session: c.id, props: { import: true, n: prepared.ms.length } });
+      c.tab = 'readings'; renderTabs(c); renderTab(c, true);
+    } catch (e) {
+      if (!alive()) return;
+      const ids = have();
+      landed ||= prepared.ms.some((m) => ids.has(m.id)); // landed, though the answer was lost
+      every.disabled = landed; // the readings that landed belong to this n
+      show(n, shown.res);
+      go2.textContent = landed ? 'Add the rest' : 'Add readings';
+      warn.hidden = false;
+      warn.textContent = `Import stopped: ${e.message}.${landed ? ' “Add the rest” sends only the readings that are missing.' : ''}`;
+    }
+  });
+  panel.replaceChildren(head, fileLine, stats,
+    el('label', { className: 'field inline' }, el('span', { textContent: 'Keep every n-th row of the file' }), every),
+    warn, reparse, bar, el('div', { className: 'pf-row end' }, cancel, go2));
+  show(1, res1);
+  update();
+  const fb = boundsOf(shown.readings) || res1.bounds;
+  if (fb) flat.fitBounds(fb, { maxZoom: 19 });
+}
+
+const nth = (n) => {
+  const t = n % 100, u = n % 10;
+  return `${n}${t >= 11 && t <= 13 ? 'th' : u === 1 ? 'st' : u === 2 ? 'nd' : u === 3 ? 'rd' : 'th'}`;
+};
+
+/** PATCH the readings in chunks (after any earlier edits); progress(done, total). Adopts the final server copy. */
+async function addReadings(c, ms, progress) {
+  const chunks = chunkItems(ms, CHUNK);
+  let done = 0, last = null;
+  c.saving++; c.failed = null; showStatus(c);
+  try {
+    await enqueue(c, async () => {
+      for (const [i, ch] of chunks.entries()) {
+        // slim replies for all but the last chunk: the whole session (up to 20000 readings) comes back once
+        last = await patchSession(c.id, c.key, { measurements: ch }, { slim: i < chunks.length - 1 });
+        c.s = applyLocal(c.s, { measurements: ch }); // landed: a retry skips these even if the re-read below fails
+        done += ch.length;
+        progress(done, ms.length);
+      }
+    });
+  } catch (e) {
+    c.failed = e.message;
+    try { last = await fetchSession(c.id); } catch { /* keep */ }
+    throw new Error(done ? `${e.message} (${done} of ${ms.length} were added)` : e.message);
+  } finally {
+    c.saving--;
+    if (last && cur === c && !c.saving) adopt(c, last);
+    if (cur === c) showStatus(c);
+  }
+}
+
+// ---------- import: session file ----------
+async function importSessionFile(file) {
+  let parsed;
+  try { parsed = parseSessionFile(await file.text()); } catch (e) { toast(`${file.name}: ${e.message}`, { err: true }); return; }
+  const { body } = parsed;
+  // the server rejects a whole request for one bad item: leave those out here and say how many
+  const spots = validItems(body.spots, { measurement: false }), valid = validItems(parsed.measurements);
+  body.spots = spots.items;
+  if (!body.created_by) body.created_by = getName();
+  toast(`Importing ${file.name}…`, { ms: 0 });
+  let r;
+  try { r = await createSession(body); } catch (e) { toast(`Import failed: ${e.message}`, { err: true }); return; }
+  track('session_create', { session: r.id, props: { import: true } });
+  const ms = valid.items.slice(0, MAX_READINGS), chunks = chunkItems(ms, CHUNK);
+  let done = 0, lost = 0;
+  for (let i = 0; i < chunks.length;) {
+    try {
+      await patchSession(r.id, r.edit_key, { measurements: chunks[i] });
+      done += chunks[i].length; i++;
+      toast(`Importing ${file.name}… ${done} / ${ms.length} readings`, { ms: 0 });
+    } catch (e) {
+      const from = done + lost + 1, to = done + lost + chunks[i].length;
+      const choice = await ask('Adding readings failed', `Readings ${from}–${to} of ${ms.length} were not added: ${e.message}`,
+        [['Retry', 'retry'], [`Skip these ${chunks[i].length}`, 'skip'], ['Stop here', 'stop']]);
+      if (choice === 'skip') { lost += chunks[i].length; i++; } else if (choice === 'stop') { lost = ms.length - done; break; }
+    }
+  }
+  const left = [
+    spots.dropped + valid.dropped ? `${spots.dropped + valid.dropped} invalid items left out` : '',
+    valid.items.length > ms.length ? `${valid.items.length - ms.length} readings over the limit left out` : '',
+    lost ? `${lost} readings not added after an error` : ''].filter(Boolean);
+  toast(`Imported “${body.title}”${done ? ` with ${done} readings` : ''}${left.length ? ` (${left.join('; ')})` : ''}.`, { err: !!lost, ms: left.length ? 10000 : 4000 });
+  go(r.id);
+}
+
+// ---------- drag and drop ----------
+const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+document.addEventListener('dragover', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dropEl.textContent = cur?.editable ? 'Drop to import readings (CSV, GeoJSON) or a session file' : 'Drop a session file (JSON) to import it';
+  dropEl.hidden = false;
+});
+dropEl.addEventListener('dragleave', () => { dropEl.hidden = true; });
+document.addEventListener('drop', async (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dropEl.hidden = true;
+  const f = e.dataTransfer.files[0];
+  if (f) routeFile(f);
+});
+
+async function routeFile(f) {
+  const name = f.name.toLowerCase();
+  if (name.endsWith('.json')) {
+    let raw = null;
+    try { raw = JSON.parse(await f.text()); } catch { /* not JSON: let the parser report it */ }
+    if (raw && raw.type !== 'FeatureCollection') { importSessionFile(f); return; }
+  }
+  if (!cur?.editable) { toast('Open a session you can edit to import readings into it.', { err: true }); return; }
+  importReadingsFile(f);
+}
+
+// ---------- keyboard ----------
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (!dialog.hidden) { hideDialog(); return; }
+    if (menuEl) { closeMenu(); return; }
+    if (!$('layers').hidden) { $('layers').hidden = true; return; }
+    if (placeForm) { closePlaceForm(); return; }
+    if (cur && cur.mode !== 'select') { setMode('select'); return; }
+    if (cur?.selected && !e.target.closest?.('input, textarea, select')) { pick(null); return; }
+    return;
+  }
+  if (e.target.closest?.('input, textarea, select, [contenteditable="true"]') || e.ctrlKey || e.metaKey || e.altKey || !dialog.hidden) return;
+  const c = cur;
+  if (!c?.editable) return;
+  if ((e.key === 'Delete' || e.key === 'Backspace') && c.selected) {
+    // only with the focus on the page or the map: Delete on a focused button or list row is not a delete
+    if (e.target === document.body || e.target === document.documentElement || mapEl.contains(e.target) || globeEl.contains(e.target)) { e.preventDefault(); deleteItem(c.selected); }
+    return;
+  }
+  const k = e.key.toLowerCase();
+  if (k === 'v') setMode('select');
+  else if (k === 's' && !is3d) setMode('spot');
+  else if (k === 'r' && !is3d) setMode('reading');
+});
 
 // ---------- share ----------
-function openShare(id, key, s) {
+let dialogClosed = null; // ask(): what closing the dialog without a choice means
+function hideDialog() {
+  dialog.hidden = true; dialog.replaceChildren();
+  const f = dialogClosed; dialogClosed = null; f?.();
+}
+/** Modal question; resolves with the value of the chosen [label, value]; Esc counts as the last choice. */
+function ask(title, text, choices) {
+  return new Promise((resolve) => {
+    hideDialog();
+    const box = el('div', { className: 'dlg glass', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': title },
+      el('h2', { textContent: title }), el('p', { className: 'muted', textContent: text }),
+      el('div', { className: 'btn-row' }, ...choices.map(([label, v], i) => button(label, () => { dialogClosed = null; hideDialog(); resolve(v); }, i ? 'btn' : 'btn btn-primary'))));
+    dialogClosed = () => resolve(choices.at(-1)[1]);
+    dialog.onclick = null;
+    dialog.replaceChildren(box);
+    dialog.hidden = false;
+    box.querySelector('button').focus();
+  });
+}
+function openShare(c) {
+  const { id, key, s } = c;
   const originIn = el('input', { type: 'text', value: location.origin, 'aria-label': 'Address the phone uses' });
   const img = el('img', { alt: 'QR code: operator link', width: 260, height: 260 });
   const link = el('code', { className: 'share-link' });
-  const copyBtn = el('button', { type: 'button', className: 'btn btn-primary', textContent: 'Copy operator link' });
+  const copyBtn = button('Copy operator link', null, 'btn btn-primary');
   const mlink = el('code', { className: 'share-link' });
-  const mcopy = el('button', { type: 'button', className: 'btn', textContent: 'Copy manager link' });
-  const loc = () => { const o = originIn.value.trim().replace(/\/+$/, ''); return { origin: o, pathname: location.pathname }; };
+  const mcopy = button('Copy manager link', null);
+  const loc = () => ({ origin: originIn.value.trim().replace(/\/+$/, ''), pathname: location.pathname });
   const refresh = () => {
     const o = loc();
     img.src = `/api/sessions/${id}/qr.svg?origin=${encodeURIComponent(o.origin)}`;
     link.textContent = operatorLink(id, o);
     mlink.textContent = managerLink(id, key, o);
   };
-  const copy = async (btn, text) => {
+  const copy = async (btn, text, label) => {
     try { await navigator.clipboard.writeText(text); btn.textContent = 'Copied'; } catch { btn.textContent = 'Select and copy the text'; }
-    setTimeout(() => { btn.textContent = btn === copyBtn ? 'Copy operator link' : 'Copy manager link'; }, 1500);
+    setTimeout(() => { btn.textContent = label; }, 1500);
   };
-  copyBtn.addEventListener('click', () => copy(copyBtn, link.textContent));
-  mcopy.addEventListener('click', () => copy(mcopy, mlink.textContent));
+  copyBtn.addEventListener('click', () => copy(copyBtn, link.textContent, 'Copy operator link'));
+  mcopy.addEventListener('click', () => copy(mcopy, mlink.textContent, 'Copy manager link'));
   originIn.addEventListener('change', refresh);
   refresh();
-  const close = el('button', { type: 'button', className: 'btn', textContent: 'Close' });
+  track('share_open', { session: id });
   const box = el('div', { className: 'dlg glass', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Share session' },
     el('h2', { textContent: `Share “${s.title || 'Dig session'}”` }),
     el('p', { className: 'muted', textContent: 'The crew scans this with the phone camera. Operators see the plan and report progress; they cannot change it.' }),
     el('div', { className: 'qr' }, img, link),
-    el('div', { className: 'btn-row' }, copyBtn, close),
+    el('div', { className: 'btn-row' }, copyBtn, button('Close', hideDialog)),
     field('Phone opens (change to the LAN or public address)', originIn),
     el('details', { className: 'disclosure inner mgr' }, el('summary', { textContent: 'Manager link (can edit)' }),
       el('div', { className: 'group' },
         el('p', { className: 'warn', textContent: 'Anyone with this link can change or delete the session. Send it only to another manager, never to the crew.' }),
         mlink, mcopy)));
-  const hide = () => { dialog.hidden = true; dialog.replaceChildren(); };
-  close.addEventListener('click', hide);
-  dialog.onclick = (e) => { if (e.target === dialog) hide(); };
+  dialog.onclick = (e) => { if (e.target === dialog) hideDialog(); };
   dialog.replaceChildren(box);
   dialog.hidden = false;
   copyBtn.focus();
 }
+
+// ---------- go ----------
+flat.setBasemap(prefs.basemap);
+applyOverlays();
+renderLegend();
+if (!prefs.side) setSide(false);
+track('page_view', { session: roleFromSearch(location.search).sessionId });
+route();

@@ -23,7 +23,7 @@ Assumptions: per-cell Poisson counting uncertainty from total spectrum counts (m
 
 | ID | Lat, Lon (WGS84) | Peak H*(10) rate [uSv/h] | Off-limits area [m2] | Nuclide (net cps, site L2 sig.) | Dose-vs-spectrum | Depth |
 |---|---|---|---|---|---|---|
-| 1 | 50.096588, 14.415267 | 49.59 | 23.2 | Co-60? (unconfirmed, 14.9 cps, site L2 49.9 sigma) | ANOMALY (116x, +33.3 MAD-sigma) | not_estimated:extended |
+| 1 | 50.096588, 14.415267 | 49.59 | 23.2 | Co-60 (14.9 cps, site L2 49.9 sigma) | consistent, nuclide confirmed (high dose/cps, 116x) | not_estimated:extended |
 | 2 | 50.096391, 14.415423 | 9.50 | 0.0 | Cs-137 (4098.6 cps, site L2 254.1 sigma) | consistent (0.91x) | not_estimated:extended |
 | 3 | 50.096407, 14.415073 | 9.94 | 0.0 | Cs-137 (4102.3 cps, site L2 254.1 sigma) | consistent (0.97x) | not_estimated:extended |
 
@@ -33,7 +33,7 @@ Site natural background floor: **0.197 uSv/h** (median H*(10) rate of 5101 cold 
 
 | Hotspot | Nuclide | Half-life | Now [uSv/h] | +1 y [uSv/h] | +5 y [uSv/h] | +30 y [uSv/h] | Below 10 uSv/h |
 |---|---|---|---|---|---|---|---|
-| #1 | Co-60? (unconfirmed) | 5.271 y | 49.59 | - | - | - | not projected: nuclide not confirmed by spectrum |
+| #1 | Co-60 | 5.271 y | 49.59 | 43.51 | 25.79 | 1.15 | +12.3 y |
 | #2 | Cs-137 | 30.08 y | 9.50 | 9.29 | 8.49 | 4.86 | below nominally; inside outer k=2 band |
 | #3 | Cs-137 | 30.08 y | 9.94 | 9.72 | 8.88 | 5.08 | below nominally; inside outer k=2 band |
 

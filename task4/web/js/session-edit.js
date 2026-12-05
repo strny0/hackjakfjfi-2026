@@ -116,8 +116,9 @@ export async function createSession(body, { fetch: f = globalThis.fetch, storage
 }
 
 /** PATCH /api/sessions/{id} -> the session after the edit. */
-export async function patchSession(id, editKey, patch, { fetch: f = globalThis.fetch, storage = globalThis.localStorage } = {}) {
-  const s = await call(f, `/api/sessions/${encodeURIComponent(id)}`, {
+export async function patchSession(id, editKey, patch, { fetch: f = globalThis.fetch, storage = globalThis.localStorage, slim = false } = {}) {
+  // slim: the reply is a summary ({id, title, updated, plan_rev, rev, n_*}) instead of the whole session
+  const s = await call(f, `/api/sessions/${encodeURIComponent(id)}${slim ? '?slim=1' : ''}`, {
     method: 'PATCH', headers: { 'Content-Type': 'application/json', ...apiHeaders(editKey) }, body: JSON.stringify(patch),
   });
   rememberSession(id, { title: s.title, updated: s.updated }, storage);
