@@ -6,6 +6,9 @@ After=network.target
 User=hotspots
 Group=hotspots
 WorkingDirectory=/srv/hotspots/app/task4
+# The live link (phones streaming their AR log and positions) only after the phone's button or ?live=1.
+# A HOTSPOTS_LIVE line in /etc/hotspots.env (auto, optin or off) overrides this one.
+Environment=HOTSPOTS_LIVE=optin
 EnvironmentFile=/etc/hotspots.env
 # The hotspots user has no home: matplotlib (pipeline jobs for uploaded sites) caches here instead.
 CacheDirectory=hotspots

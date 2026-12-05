@@ -7,7 +7,7 @@ import { hotspotName } from './overlay-math.js';
 import { t } from './i18n.js';
 import {
   initState, reduce, progress, orderHotspots, buildStatus, HeartbeatQueue, deviceLabel, loadState, saveState, statusSender, siteToData,
-  KIND_TEXT,
+  KIND_TEXT, statusHeaders,
 } from './session.js';
 
 const HEARTBEAT_MS = 5000;
@@ -26,7 +26,8 @@ export function attachSession(o) {
   const device = deviceLabel(o.search ?? '', storage);
   let state = initState(o.session, loadState(storage, sid));
   let byId = new Map(o.hotspots.map((h) => [String(h.id), h]));
-  const queue = new HeartbeatQueue({ send: statusSender(sid, { fetch: o.fetch }), storage, key: `hotspots.sessionQueue.${sid}` });
+  const headers = statusHeaders(sid, o.search ?? '', storage); // the QR link's operator key (?op=), or a manager's
+  const queue = new HeartbeatQueue({ send: statusSender(sid, { fetch: o.fetch, headers }), storage, key: `hotspots.sessionQueue.${sid}` });
   let notes = o.session.notes || {};
   const noteOf = (id) => notes[id] || byId.get(id)?.note || '';
 

@@ -98,9 +98,9 @@ three.js ground overlays. It uses the same HUD, hotspot guidance, off-limits war
 fusion as the Cesium simulator. The attribution line "Prague REALMAP © Mosaic, CC BY-NC 4.0" is shown
 permanently in the bottom-right corner.
 
-![Start](img/realmap-start.png) ![After a few metres](img/realmap-walk.png) ![Overlay at hotspot 1](img/realmap-overlay.png)
-
-(Screenshots with the placeholder splat: orange wall = left of the walking direction, blue wall = right.)
+Screenshots are not kept in the repo: REALMAP imagery and anything rendered from it are CC BY-NC 4.0
+(`LICENSE-DATA.md`) and stay out of git. Run the viewer locally to see it (below). With the placeholder
+splat, the orange wall is left of the walking direction and the blue wall is right.
 
 ### Start
 

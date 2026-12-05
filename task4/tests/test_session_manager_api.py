@@ -70,7 +70,7 @@ def hackathon_slice(tmp_path, rows=200) -> bytes:
     return data
 
 
-def test_sessions_all_is_public_and_newest_first(c, monkeypatch):
+def test_sessions_all_is_admin_only_and_newest_first(c, monkeypatch):
     monkeypatch.setenv("HOTSPOTS_LOG_TOKEN", "s3cret")
     a, key = create(c, {"title": "A", "site": "ntk", "created_by": "Eva", "hotspots": [1, 2],
                         "measurements": [meas(1), meas(2)]})
@@ -78,7 +78,8 @@ def test_sessions_all_is_public_and_newest_first(c, monkeypatch):
     assert c.get("/api/sessions").status_code == 401  # the full records still need the token
     c.patch(f"/api/sessions/{a}", headers={"X-Edit-Key": key}, json={"spots": [
         {"id": "S1", "lat": 50.1, "lon": 14.4, "kind": "pit"}]})
-    r = c.get("/api/sessions/all")
+    assert c.get("/api/sessions/all").status_code == 403  # every id is a capability
+    r = c.get("/api/sessions/all", headers={"X-Log-Token": "s3cret"})
     assert r.status_code == 200
     rows = r.json()
     assert [x["id"] for x in rows] == [a, b]  # a was updated last
@@ -88,12 +89,6 @@ def test_sessions_all_is_public_and_newest_first(c, monkeypatch):
     assert (rows[0]["n_spots"], rows[0]["n_measurements"], rows[0]["n_hotspots"]) == (1, 2, 2)
     assert key not in r.text and "edit_key" not in r.text and "owner" not in r.text and UID not in r.text
     assert c.get("/api/my/sessions", headers={"X-Hotspots-User": UID}).json()[0]["id"] == a
-
-
-def test_sessions_all_rate_limited(tmp_path, monkeypatch):
-    monkeypatch.setattr(hs, "LIST_RATE", (2, 60.0))  # read when the routes are added
-    c = make_client(tmp_path)
-    assert [c.get("/api/sessions/all").status_code for _ in range(3)] == [200, 200, 429]
 
 
 def test_parse_hackathon_csv_slice(c, tmp_path):
@@ -259,7 +254,7 @@ def test_export_session_and_import_it(c):
                           "hotspots": [3, 1], "notes": {"3": "first"},
                           "landmarks": [{"lat": 50.1, "lon": 14.39, "label": "cover", "note": ""}],
                           "spots": [spot], "measurements": [meas(1), meas(2)]})
-    c.post(f"/api/sessions/{sid}/status", json={"device": "phone"})
+    c.post(f"/api/sessions/{sid}/status", json={"device": "phone"}, headers={"X-Edit-Key": key})
     r = c.get(f"/api/sessions/{sid}/export")  # what=session, format=json by default
     assert r.status_code == 200 and r.headers["content-type"].startswith("application/json")
     assert r.headers["content-disposition"] == f'attachment; filename="grid-a-{sid[:8]}.json"'
@@ -283,7 +278,7 @@ def test_full_grid_fits_one_session(c, tmp_path, monkeypatch):
     body = {"title": "Full grid", "measurements": grid}
     assert len(json.dumps(body)) < hs.MAX_CREATE_BYTES and len(json.dumps(body)) < hs.MAX_PATCH_BYTES
     sid, key = create(c, body)
-    assert c.get("/api/sessions/all").json()[0]["n_measurements"] == 20000
+    assert c.get("/api/my/sessions", headers={"X-Hotspots-User": UID}).json()[0]["n_measurements"] == 20000
     # a PATCH upsert of the whole grid, and one measurement too many
     assert c.patch(f"/api/sessions/{sid}", headers={"X-Edit-Key": key}, json=body).status_code == 200
     r = c.patch(f"/api/sessions/{sid}", headers={"X-Edit-Key": key}, json={"measurements": [meas(20001)]})
@@ -291,7 +286,8 @@ def test_full_grid_fits_one_session(c, tmp_path, monkeypatch):
     assert create_status(c, {"title": "x", "measurements": grid + [meas(20001)]}) == 400
     # heartbeats leave the stored grid intact; ?split=1 streams them without re-sending the grid
     timer = threading.Timer(0.2, lambda: TestClient(c.app).post(f"/api/sessions/{sid}/status",
-                                                                json={"device": "phone"}))
+                                                                json={"device": "phone"},
+                                                                headers={"X-Edit-Key": key}))
     timer.start()
     text = c.get(f"/api/sessions/{sid}/events?split=1").text
     timer.join()

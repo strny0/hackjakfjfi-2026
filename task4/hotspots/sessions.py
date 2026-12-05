@@ -2,20 +2,25 @@
 (QR code) and a supervisor watches live status (heartbeats, Server-Sent Events).
 
 Storage: one JSON file per session in sessions_dir (gitignored). The session id is a random capability:
-anyone holding it may read the session and post status (the operator view). Anyone may create a session;
-the creator gets a secret edit_key (only its sha256 is stored) that PATCH / DELETE need, and the session
-records owner = the creator's anonymous uid (X-Hotspots-User header or hs_uid cookie). GET /api/sessions/all
-lists every session's summary (title, counts) to anyone; the full records of all sessions (GET /api/sessions)
-need X-Log-Token when HOTSPOTS_LOG_TOKEN is set (same as /api/logs); the token also edits any.
+anyone holding it may read the plan (the operator view). Anyone may create a session; the creator gets a secret
+edit_key (only its sha256 is stored) that PATCH / DELETE need, and the session records owner = the creator's
+anonymous uid (X-Hotspots-User header or hs_uid cookie). The operators' phones post status with the session's
+operator key (X-Operator-Key; the QR link carries it as &op=, see operator_key): HMAC of the session id under a
+per-server secret (sessions_dir/.operator-secret), so nothing per session is stored and any manager can re-issue it.
+Where the phones are (device pos / heading / readings) is shown only to a manager: the edit key (X-Edit-Key, or
+?key= for an EventSource), the owner uid or the admin. GET /api/sessions/all (every session's summary) and the full
+records of all sessions (GET /api/sessions) need X-Log-Token (HOTSPOTS_LOG_TOKEN); the token also edits any.
 """
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import hmac
 import ipaddress
 import json
 import math
+import os
 import re
 import secrets
 import threading
@@ -45,7 +50,6 @@ MAX_SPOTS = 300
 MAX_MEASUREMENTS = 20000  # an imported survey grid (the hackathon CSV has 10 201 points)
 MAX_PATCH_BYTES = 6 * 1024 * 1024
 CREATE_RATE = (30, 3600.0)  # sessions per client address per window (creation is open now)
-LIST_RATE = (120, 60.0)     # GET /api/sessions/all per client address per window
 SPOT_KINDS = ("source", "pit", "note")
 ADDED_VIA = ("map", "sim", "ar", "import")
 HS_STATES = ("pending", "arrived", "digging", "done", "skipped")
@@ -232,11 +236,21 @@ def key_hash(key: str) -> str:
 
 
 SECRET_KEYS = ("edit_key_hash", "owner")
+DEVICE_PRIVATE = ("pos", "data_pos", "heading", "data_heading", "readings")  # where a phone is: managers only
 
 
-def public(s: dict) -> dict:
-    """What anyone holding the session id may see: no edit key hash, no owner uid."""
-    return {k: v for k, v in s.items() if k not in SECRET_KEYS}
+def without_positions(devices: dict | None) -> dict:
+    """The devices as anyone holding the session id sees them: name, progress, calibration; no positions."""
+    return {d: {k: v for k, v in st.items() if k not in DEVICE_PRIVATE} for d, st in (devices or {}).items()}
+
+
+def public(s: dict, full: bool = True) -> dict:
+    """What anyone holding the session id may see: no edit key hash, no owner uid; full=False (not a manager):
+    no device positions either."""
+    out = {k: v for k, v in s.items() if k not in SECRET_KEYS}
+    if not full and "devices" in out:
+        out["devices"] = without_positions(out["devices"])
+    return out
 
 
 def uid_of(request: Request) -> str | None:
@@ -346,8 +360,34 @@ class SessionStore:
         self._lock = threading.Lock()
         self._cache: dict[str, dict] = {}
         self._meas_json: dict[str, tuple[list, str]] = {}  # sid -> (measurements list, its JSON)
-        self._frames: dict[str, tuple[int, int, str]] = {}  # sid -> (rev, plan_rev, public JSON)
+        self._frames: dict[str, dict[bool, tuple[int, int, str]]] = {}  # sid -> {full: (rev, plan_rev, JSON)}
         self._deltas: dict[str, deque] = {}  # sid -> recent (rev, plan_rev, delta JSON) of PATCHes, oldest first
+        self._op_secret = self._operator_secret()
+
+    def _operator_secret(self) -> bytes:
+        """The per-server secret operator keys derive from, created once (mode 0600) beside the session files."""
+        p = self.dir / ".operator-secret"
+        try:
+            fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            return p.read_bytes()
+        with os.fdopen(fd, "wb") as f:
+            f.write(secrets.token_bytes(32))
+        return p.read_bytes()
+
+    def operator_key(self, sid: str) -> str:
+        """The session's operator key: what the crew's phones present to post status (the QR link's &op=)."""
+        mac = hmac.new(self._op_secret, sid.encode(), hashlib.sha256).digest()
+        return base64.urlsafe_b64encode(mac).decode().rstrip("=")[:32]
+
+    def is_operator(self, sid: str, key: str | None) -> bool:
+        return bool(key) and hmac.compare_digest(key.encode(), self.operator_key(sid).encode())
+
+    def is_owner(self, sid: str, uid: str | None) -> bool:
+        with self._lock:
+            s = self._load(sid)
+            owner = s.get("owner") if s else None
+        return bool(uid and isinstance(owner, str)) and hmac.compare_digest(owner.encode(), uid.encode())
 
     def _path(self, sid: str) -> Path:
         return self.dir / f"{sid}.json"
@@ -436,26 +476,31 @@ class SessionStore:
             self._path(sid).unlink(missing_ok=True)
             return True
 
-    def frame(self, sid: str) -> tuple[int, int, str] | None:
-        """(rev, plan_rev, public session JSON), encoded once per revision, shared by every reader and stream."""
+    def frame(self, sid: str, full: bool = True) -> tuple[int, int, str] | None:
+        """(rev, plan_rev, public session JSON), encoded once per revision, shared by every reader and stream.
+        full=False (not a manager): the devices without their positions (public(s, full=False))."""
         with self._lock:
             s = self._load(sid)
             if s is None:
                 return None
-            hit = self._frames.get(sid)
+            frames = self._frames.setdefault(sid, {})
+            hit = frames.get(full)
             if hit is None or hit[0] != s["rev"]:
-                hit = (s["rev"], s.get("plan_rev", 1), self._dumps(s, skip=SECRET_KEYS))
-                self._frames[sid] = hit
+                src = s if full else {**s, "devices": without_positions(s.get("devices"))}
+                hit = (s["rev"], s.get("plan_rev", 1), self._dumps(src, skip=SECRET_KEYS))
+                frames[full] = hit
             return hit
 
-    def status_frame(self, sid: str) -> str | None:
+    def status_frame(self, sid: str, full: bool = True) -> str | None:
         """The live part of a session (devices, events) as JSON: what a heartbeat changes."""
         with self._lock:
             s = self._load(sid)
             if s is None:
                 return None
-            return json.dumps({k: s.get(k) for k in ("id", "rev", "plan_rev", "updated", "devices", "events")},
-                              separators=(",", ":"))
+            out = {k: s.get(k) for k in ("id", "rev", "plan_rev", "updated", "devices", "events")}
+            if not full:
+                out["devices"] = without_positions(out["devices"])
+            return json.dumps(out, separators=(",", ":"))
 
     def deltas_since(self, sid: str, base: int) -> list[tuple[int, int, str]] | None:
         """The logged PATCH deltas that take plan_rev base to the current one, oldest first ([] when base is
@@ -628,7 +673,7 @@ def add_session_routes(app: FastAPI, sessions_dir: Path, check_token: Callable[[
     """site_results(session site) -> the results URL of an uploaded site (None for a built-in placement)."""
     store = SessionStore(sessions_dir)
     streams: dict[str, int] = {}
-    create_limit, list_limit = RateLimiter(*CREATE_RATE), RateLimiter(*LIST_RATE)
+    create_limit = RateLimiter(*CREATE_RATE)
 
     def get_or_404(sid: str) -> dict:
         s = store.get(sid)
@@ -640,11 +685,16 @@ def add_session_routes(app: FastAPI, sessions_dir: Path, check_token: Callable[[
         if store.revs(sid) is None:  # no deep copy of a session holding thousands of measurements
             raise HTTPException(404, "no such session")
 
-    def frame_response(sid: str) -> Response:
-        f = store.frame(sid)
+    def frame_response(sid: str, full: bool = True) -> Response:
+        f = store.frame(sid, full)
         if f is None:
             raise HTTPException(404, "no such session")
         return Response(f[2], media_type="application/json")
+
+    def is_manager(sid: str, request: Request) -> bool:
+        """The admin, the owner device, or the edit key (X-Edit-Key, or ?key= where headers cannot be set)."""
+        return (is_admin(request) or store.is_owner(sid, uid_of(request))
+                or store.can_edit(sid, request.headers.get("X-Edit-Key") or request.query_params.get("key")))
 
     def require_edit(sid: str, request: Request) -> None:
         exists_or_404(sid)
@@ -660,7 +710,8 @@ def add_session_routes(app: FastAPI, sessions_dir: Path, check_token: Callable[[
         fields = clean_create(await _read_json(request, MAX_CREATE_BYTES))
         key = secrets.token_urlsafe(24)
         s = await run_in_threadpool(store.create, fields, uid_of(request), key_hash(key))
-        return {"id": s["id"], "url": session_url(_origin(request, None), s["id"]), "edit_key": key}
+        return {"id": s["id"], "url": session_url(_origin(request, None), s["id"]), "edit_key": key,
+                "operator_key": store.operator_key(s["id"])}
 
     @app.get("/api/sessions")
     def sessions_list(request: Request):
@@ -676,14 +727,27 @@ def add_session_routes(app: FastAPI, sessions_dir: Path, check_token: Callable[[
 
     @app.get("/api/sessions/all")  # before /api/sessions/{sid}, which would take "all" for an id
     def sessions_all(request: Request):
-        """Every session's summary, newest updated first; no token (no edit keys, owners or contents)."""
-        if not is_admin(request) and not list_limit.allow(client_addr(request)):
-            raise HTTPException(429, "too many requests, try again later")
+        """Every session's summary, newest updated first (no edit keys, owners or contents); the admin only:
+        the ids are capabilities. A device lists its own with GET /api/my/sessions."""
+        if not is_admin(request):
+            raise HTTPException(403, "the list of all sessions needs the admin token")
         return store.summaries()
 
     @app.get("/api/sessions/{sid}")
-    def sessions_get(sid: str):
-        return frame_response(sid)
+    def sessions_get(sid: str, request: Request):
+        """The session; device positions only for a manager (is_manager)."""
+        exists_or_404(sid)
+        return frame_response(sid, is_manager(sid, request))
+
+    @app.get("/api/sessions/{sid}/operator")
+    def sessions_operator(sid: str, request: Request):
+        """The operator key and the crew's link carrying it (what the QR encodes); managers only."""
+        exists_or_404(sid)
+        if not is_manager(sid, request):
+            raise HTTPException(403, "bad or missing X-Edit-Key")
+        op = store.operator_key(sid)
+        return {"operator_key": op,
+                "url": chooser_url(session_url(_origin(request, None), sid) + f"&role=operator&op={op}")}
 
     @app.patch("/api/sessions/{sid}")
     async def sessions_patch(sid: str, request: Request, slim: int = 0):
@@ -697,7 +761,8 @@ def add_session_routes(app: FastAPI, sessions_dir: Path, check_token: Callable[[
         return out if slim else await run_in_threadpool(frame_response, sid)
 
     @app.get("/api/sessions/{sid}/export")
-    def sessions_export(sid: str, what: str = "session", fmt: str | None = Query(None, alias="format")):
+    def sessions_export(request: Request, sid: str, what: str = "session",
+                        fmt: str | None = Query(None, alias="format")):
         """A download: what=session (format=json, re-importable via POST /api/sessions) or what=readings
         (the measurements, format=csv or geojson; POST /api/readings/parse reads both back)."""
         if what not in ("session", "readings"):
@@ -707,7 +772,8 @@ def add_session_routes(app: FastAPI, sessions_dir: Path, check_token: Callable[[
         if what == "session":
             if fmt != "json":
                 raise HTTPException(400, "a session exports as format=json")
-            body, media = json.dumps({"format": "hotspots-session", "version": 1, **public(s)},
+            body, media = json.dumps({"format": "hotspots-session", "version": 1,
+                                      **public(s, is_manager(sid, request))},
                                      separators=(",", ":")), "application/json"
         elif fmt == "csv":
             body, media = readings_csv(s.get("measurements") or []), "text/csv; charset=utf-8"
@@ -727,21 +793,28 @@ def add_session_routes(app: FastAPI, sessions_dir: Path, check_token: Callable[[
 
     @app.post("/api/sessions/{sid}/status")
     async def sessions_status(sid: str, request: Request):
+        """A phone's heartbeat: the operator key (X-Operator-Key, from the QR link), or a manager."""
         ids = await run_in_threadpool(store.dig_ids, sid)
         if ids is None:
             raise HTTPException(404, "no such session")
+        if not (store.is_operator(sid, request.headers.get("X-Operator-Key"))
+                or await run_in_threadpool(is_manager, sid, request)):
+            raise HTTPException(403, "bad or missing X-Operator-Key: scan the session's QR code again")
         status, events = clean_status(await _read_json(request, MAX_STATUS_BYTES), ids)
         return await run_in_threadpool(store.post_status, sid, status, events)
 
     @app.get("/api/sessions/{sid}/qr.svg")
     def sessions_qr(sid: str, request: Request, origin: str | None = None):
+        """The crew's QR code. For a manager (is_manager: the owner's cookie, ?key=<edit key>) it carries the
+        operator key (&op=), so the phones that scan it may post status; otherwise it is a view-only link."""
         site = store.site(sid)
         if site is None:
             raise HTTPException(404, "no such session")
         import qrcode
         import qrcode.image.svg
         results = site_results(site)  # an uploaded site: the field app loads its results
-        img = qrcode.make(chooser_url(session_url(_origin(request, origin), sid) + "&role=operator"
+        op = f"&op={store.operator_key(sid)}" if is_manager(sid, request) else ""
+        img = qrcode.make(chooser_url(session_url(_origin(request, origin), sid) + "&role=operator" + op
                                       + (f"&results={results}" if results else "")),
                           image_factory=qrcode.image.svg.SvgPathImage, border=2)
         return Response(img.to_string(encoding="unicode"), media_type="image/svg+xml",
@@ -765,6 +838,7 @@ def add_session_routes(app: FastAPI, sessions_dir: Path, check_token: Callable[[
             m = re.fullmatch(r"\d{1,12}\.(\d{1,12})", request.headers.get("last-event-id", "").strip())
             since = int(m.group(1)) if m else since
         await run_in_threadpool(exists_or_404, sid)
+        full = await run_in_threadpool(is_manager, sid, request)  # device positions for managers only
         if streams.get(sid, 0) >= MAX_STREAMS:
             raise HTTPException(429, "too many open streams for this session")
         streams[sid] = streams.get(sid, 0) + 1
@@ -782,13 +856,13 @@ def add_session_routes(app: FastAPI, sessions_dir: Path, check_token: Callable[[
                     if revs[0] != last_rev:
                         frames = None  # [(rev, plan_rev the client then holds, event, data)]
                         if split and revs[1] == last_plan:
-                            data = await run_in_threadpool(store.status_frame, sid)
+                            data = await run_in_threadpool(store.status_frame, sid, full)
                             frames = data and [(revs[0], last_plan, "status", data)]
                         elif delta and last_plan is not None:
                             ds = await run_in_threadpool(store.deltas_since, sid, last_plan)
                             frames = ds and [(r, p, "delta", d) for r, p, d in ds]
                         if not frames:
-                            f = await run_in_threadpool(store.frame, sid)
+                            f = await run_in_threadpool(store.frame, sid, full)
                             if f is None:
                                 break
                             frames = [(f[0], f[1], "session", f[2])]
