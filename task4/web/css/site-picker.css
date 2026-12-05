@@ -25,6 +25,13 @@
   content: ''; position: absolute; left: 8px; top: 4px; width: 5px; height: 10px;
   border-right: 2px solid #fff; border-bottom: 2px solid #fff; transform: rotate(45deg);
 }
+/* Links to other pages (Site management, 3D site): same cards, a chevron instead of the check */
+.pick.more { margin-top: 6px; animation-delay: .11s; }
+a.pick-card { text-decoration: none; }
+.pick-card[hidden] { display: none; }
+.k-manage .pick-ic { background: rgba(191, 90, 242, .2); color: var(--purple, #bf5af2); }
+.k-3d .pick-ic { background: rgba(10, 132, 255, .2); color: var(--accent); }
+.pick-go { flex: none; font-size: 26px; line-height: 1; color: var(--fg3); }
 .pick-note { padding: 0 4px; font-size: 13px; color: var(--orange); }
 .pick-note:empty { display: none; }
 
@@ -41,7 +48,7 @@
   .pick { width: min(100%, 820px); }
   .pick-list { flex-direction: row; }
   .pick-card { flex: 1; flex-direction: column; align-items: flex-start; gap: 6px; min-height: 0; position: relative; }
-  .pick-check { position: absolute; top: 12px; right: 12px; }
+  .pick-check, .pick-go { position: absolute; top: 12px; right: 12px; }
   .pick-ic { width: 38px; height: 38px; font-size: 19px; }
   .pick-txt strong { flex-wrap: wrap; gap: 2px 8px; font-size: 16px; }
   .pick-meta { font-size: 12.5px; }

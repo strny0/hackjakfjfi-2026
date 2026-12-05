@@ -21,6 +21,10 @@ The app is at `/web/`.
   at 15 m or better), grid north = true north (rotation is always 0). The fix is kept for this page only;
   **Retry GPS** under Start takes a new one. Under `?dev=1`, **Copy here: line** gives the matching
   `config.yaml` line (`here: {lat, lon, rotation_deg: 0}`, lat/lon = data-area centre). Logic in `web/js/here.js`.
+- Below Start: big cards for **Site management** (`manage.html`) and **Explore the site in 3D** (`site3d.html`, hidden for
+  the indoor test and zipped results). In the simulator, zooming in past the closest tabletop range (two more wheel notches
+  or a further pinch) stands you there in first person, zooming out goes back; `?at=lat,lon,heading` starts the simulator or the 3D
+  walk at a point, and both pages pass it along when switching to the other.
 - The REALMAP mode is listed only if `HEAD /realmap/scene.json` succeeds (no splat on the public server).
 
 ## Phone over USB (fastest loop)

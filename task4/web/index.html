@@ -46,8 +46,25 @@
     <div id="start-msg" class="msg" role="status"></div>
     <p id="ar-mode" class="ar-mode">Checking AR support…</p>
     <p id="app-version" class="ar-mode app-version" role="status"></p>
-    <a class="start-link" href="manage.html">Site management (desktop) ›</a>
   </div>
+
+  <!-- Other pages, as big as the choices above (js/start.js sets the 3D link for the loaded results and site). -->
+  <nav class="pick more" aria-label="More">
+    <div class="pick-list">
+      <a class="pick-card k-manage" href="manage.html">
+        <span class="pick-ic" aria-hidden="true">▦</span>
+        <span class="pick-txt"><strong><span>Site management</span><span class="pick-badge">computer</span></strong>
+          <span class="pick-meta">Add sites from survey files, plan dig sessions, open a site in the simulator or in 3D.</span></span>
+        <span class="pick-go" aria-hidden="true">›</span>
+      </a>
+      <a class="pick-card k-3d" id="site3d-link" href="site3d.html" hidden>
+        <span class="pick-ic" aria-hidden="true">◭</span>
+        <span class="pick-txt"><strong><span>Explore the site in 3D</span></strong>
+          <span class="pick-meta">Zoom in from the map and walk the photo scan, with the dose painted on.</span></span>
+        <span class="pick-go" aria-hidden="true">›</span>
+      </a>
+    </div>
+  </nav>
 
   <!-- Developer options, only with ?dev=1 (js/start.js): mode, results source, a hand-entered Google key. -->
   <details id="dev" class="disclosure" hidden>

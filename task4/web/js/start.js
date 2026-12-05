@@ -11,6 +11,7 @@ import { allSettled, permissionStates, showPermissionGuide } from './permissions
 import { roleFromSearch } from './identity.js';
 import { PRESET_TITLE, noDataResults, presetSite, searchWithoutSession, sessionSite, uploadedSiteId } from './site-picker.js';
 import { track } from './analytics.js';
+import { site3dHref } from './site3d-core.js';
 
 /** Ask for location now (from a tap), so the permission prompt cannot appear inside the AR session. */
 function primeLocation() {
@@ -95,6 +96,16 @@ function syncSummary() {
   if (siteId === HERE && gpsFix) { $('here-line').textContent = hereYaml(hereSite(gpsFix.lat, gpsFix.lon)); $('here-copy').hidden = false; }
   $('start-btn').disabled = !results || (pick.kind === 'session' && !digSession)
     || ((pick.kind === 'none' || siteId === HERE) && !!gpsFixing) || (siteId === HERE && !gpsFix);
+  // 3D site (map that turns into the photo scan, dose painted on): the loaded results and the picked site.
+  const link3d = $('site3d-link');
+  if (link3d) {
+    const base = results?.base;
+    link3d.hidden = !base || base.protocol === 'zip:' || pick.kind === 'room';
+    if (!link3d.hidden) {
+      const s3 = siteId && siteId !== 'room' && results.manifest.sites?.[siteId] ? siteId : null;
+      link3d.href = site3dHref({ resultsHref: new URL('./', base).href, siteId: s3, back: location.href });
+    }
+  }
 }
 
 /** Best GPS fix (here.js bestFix) for the sandbox and my-location; one at a time. */
