@@ -99,8 +99,8 @@ Set them in the environment or in `task4/.env`. Never commit that file. Only the
 | `GOOGLE_MAPS_API_KEY` | No Google Photorealistic 3D Tiles. The simulator, tabletop and minimap use the ČÚZK orthophoto or OSM on flat ground, and the Google skyline is unavailable. A key can also be typed in under `?dev=1`. |
 | `CESIUM_ION_TOKEN` | No Cesium world terrain or OSM buildings. |
 | `HOTSPOTS_ADMIN_TOKEN` | Creating and deleting uploaded sites answers 403. Listing and viewing still work. |
-| `HOTSPOTS_LOG_TOKEN` | Log upload and listing and the full session records are open to anyone. **Set it on any public server.** |
-| `HOTSPOTS_LIVE` | Default `auto`: every AR run streams its GPS log to the server. Use `optin` or `off` on a public server. |
+| `HOTSPOTS_LOG_TOKEN` | With `--public-host` (a public server) the admin routes are closed: log upload and listing, the session list, live streams and stats. On a local server without `--public-host` they are open. |
+| `HOTSPOTS_LIVE` | Default `auto`: every AR run streams its GPS log to the server. The deployed unit and docker-compose set `optin` (the user starts the live link). `off` disables it. |
 | `HOTSPOTS_UPLOAD_LIMIT_GB` | Default 10 GB. When an upload would go over the limit, the oldest uploaded sites are deleted first. |
 | `DISCORD_WEBHOOK` | Deploy script only: no deploy notification. |
 
@@ -132,8 +132,9 @@ port 8443, and accept the self-signed certificate.
 Linux VM. It builds a Python 3.12 venv with uv, re-runs the pipeline, installs
 [hotspots.service](task4/deploy/hotspots.service) (systemd, `serve --http --host 127.0.0.1 --port 8000`) and
 the [Caddyfile](task4/deploy/Caddyfile) (TLS reverse proxy), then swaps the new app in. The secrets live in
-`/etc/hotspots.env` on the server. To deploy to your own server, change `HOST`, `DOMAIN` and `KEY` in `deploy.sh`,
-the site name in the Caddyfile and `--public-host` in the unit file.
+`/etc/hotspots.env` on the server. To deploy to your own server, set `DEPLOY_HOST`, `DEPLOY_DOMAIN` and `DEPLOY_KEY`;
+the steps are in [Redeploy on your own server](task4/README.md#redeploy-on-your-own-server). What the server stores
+about phones and sessions is listed in [Privacy](task4/README.md#privacy-what-the-server-receives).
 
 ## Repository structure
 
@@ -159,7 +160,7 @@ task4/
   deploy/                     deploy.sh, systemd unit, Caddyfile
   tools/                      tabletop recorder, AR log replay
   realmap/                    optional splat pipeline scripts (no data; the data is CC BY-NC)
-  LICENSE-DATA.md             REALMAP licence note (CREDITS.md points to THIRD_PARTY.md)
+  CREDITS.md, LICENSE-DATA.md third-party notices, REALMAP licence note
 task4-manual-levels1-3/       notebook that recomputes Levels 1 to 3 by hand, a sanity check of the pipeline
 ```
 
@@ -213,7 +214,7 @@ Details: [docs/task4-solution.md](docs/task4-solution.md).
 - Code: MIT ([LICENSE](LICENSE)).
 - Documentation and results: CC BY-SA 4.0 ([LICENSE-docs-results.md](LICENSE-docs-results.md)), because they are
   derived from the CC BY-SA 4.0 dataset.
-- Third-party material keeps its own terms: [THIRD_PARTY.md](THIRD_PARTY.md). That covers CesiumJS, three.js and the
+- Third-party material keeps its own terms: [task4/CREDITS.md](task4/CREDITS.md) (pointer: [THIRD_PARTY.md](THIRD_PARTY.md)). That covers CesiumJS, three.js and the
   other CDN libraries, Google 3D Tiles terms, OpenStreetMap (ODbL), ČÚZK and Esri imagery, the organizers' survey
   data, Basta's splat captures (CC BY-SA, not in this repository) and Prague REALMAP (CC BY-NC, not in this
   repository).

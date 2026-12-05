@@ -111,10 +111,10 @@ Each one only tightens the estimate:
    compass and gyro for heading, corrected for magnetic declination. In WebXR, `web/js/calib.js` (`Calibrator`)
    fits a rigid transform (rotation and shift, no scale) between the ARCore track and the GPS fixes as you walk. The
    compass is the rotation prior. The accuracy pill shows `± m` and the source (`compass`, `walk`, `landmarks`).
-2. **Single-point anchor.** Stand on a known point and tap once. Camera AR: **Align**, then "I'm standing on" with
-   the hotspot (`web/js/ar-basic.js`). On the FJFI site, hotspot #1 is placed exactly on the statue, so standing at
-   the statue fixes the position. The heading still comes from the compass or the skyline. In WebXR, one marked
-   landmark does the same.
+2. **Anchor at the site's known points.** Camera AR (`web/js/ar-basic.js`): **Align**, then "I'm standing at" a
+   calibration point snaps the position to it; aiming the cross at the second point fixes the heading. On the FJFI
+   site, hotspot #1 is placed exactly on the statue, and the alternative anchor is the second point. In WebXR,
+   **Mark point** walks you through the same known points, and two of them lock position and heading.
 3. **Two-marker landmarks.** `web/js/calib-ui.js`: **Mark point**, aim the cross at a ground feature, then tap it on
    the map or pick a listed point (`calibration_points` of the site in `config.yaml`, such as the statue and the
    alternative anchor at FJFI, or eight points at NTK). Two landmarks at least 5 m apart (`lockSpanM`) lock the
