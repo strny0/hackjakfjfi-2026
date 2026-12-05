@@ -26,7 +26,7 @@ test('live link: meta + sync first, then only new events', async () => {
   rec.events.push({ k: 'gps', t: 2 });
   await link.flush();
   assert.equal(fetch.calls[0].url, '/api/live/s1');
-  assert.equal(fetch.calls[0].token, 'tok');
+  assert.equal(fetch.calls[0].token, undefined); // no token needed
   assert.deepEqual(fetch.calls[0].body.events.map((e) => e.k), ['meta', 'sync', 'gps']);
   assert.equal(fetch.calls[0].body.events[1].wall, 5);
   await link.flush(); // nothing new: no POST

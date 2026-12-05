@@ -639,10 +639,11 @@ def test_live_link_append_and_read(env, tmp_path, monkeypatch):
     cfg, res, web = env
     c = TestClient(create_app(cfg, res, web, logs_dir=tmp_path / "logs", dotenv_path=res.parent / "none.env"))
     ok = {"X-Log-Token": "s3cret"}
-    assert c.post("/api/live/run-1", json={"events": [{"k": "gps"}]}).status_code == 401
+    assert c.get("/api/live").status_code == 401  # reading needs the token, appending does not
+    assert c.get("/api/live/run-1").status_code == 401
     assert c.post("/api/live/Bad_Name", json={"events": []}, headers=ok).status_code == 400
     assert c.post("/api/live/run-1", json={"events": "x"}, headers=ok).status_code == 400
-    assert c.post("/api/live/run-1", json={"events": [{"k": "gps", "t": 1}]}, headers=ok).json() == {"n": 1}
+    assert c.post("/api/live/run-1", json={"events": [{"k": "gps", "t": 1}]}).json() == {"n": 1}
     assert c.post("/api/live/run-1", json={"events": [{"k": "pose", "t": 2}, {"k": "flag", "t": 3}]}, headers=ok).json() == {"n": 2}
     r = c.get("/api/live/run-1", headers=ok)
     assert [json.loads(l)["k"] for l in r.text.splitlines()] == ["gps", "pose", "flag"]

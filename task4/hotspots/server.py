@@ -22,6 +22,8 @@ _RUN_LOCK = threading.Lock()  # pyproj transformers are shared: one run at a tim
 MAX_LOG_BYTES = 25 * 1024 * 1024
 MAX_LIVE_CHUNK = 512 * 1024        # one live-link POST
 MAX_LIVE_FILE = 64 * 1024 * 1024   # one live stream file
+MAX_LIVE_TOTAL = 512 * 1024 * 1024  # all live streams (appends are open: this bounds the disk they can use)
+MAX_LIVE_STREAMS = 300
 
 
 class _NoStoreStatic(StaticFiles):
@@ -159,8 +161,9 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
         return sorted(items, key=lambda i: i["mtime"], reverse=True)
 
     # Live link (recorder.js startLiveLink): the phone appends its recorder events every few seconds so a
-    # developer can follow a field test as it happens. Log token only; <logs>/../live/<name>.jsonl, one event a
-    # line: beside the logs, not under them, so the public /logs mount does not serve it.
+    # developer can follow a field test as it happens. Appending needs no token (the user opts in on the phone;
+    # MAX_LIVE_* cap the disk it can use); listing and reading need the log token. <logs>/../live/<name>.jsonl,
+    # one event a line: beside the logs, not under them, so the public /logs mount does not serve it.
     live_dir = logs_dir.parent / "live"
     live_lock = threading.Lock()
 
@@ -171,7 +174,6 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
 
     @app.post("/api/live/{name}")
     async def api_live_append(name: str, request: Request):
-        check_token(request)
         path = live_path(name)
         body = b""
         async for chunk in request.stream():
@@ -189,6 +191,11 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
             live_dir.mkdir(parents=True, exist_ok=True)
             if path.exists() and path.stat().st_size + len(lines) > MAX_LIVE_FILE:
                 raise HTTPException(413, "stream full")
+            files = list(live_dir.glob("*.jsonl"))
+            if not path.exists() and len(files) >= MAX_LIVE_STREAMS:
+                raise HTTPException(507, "too many live streams")
+            if sum(f.stat().st_size for f in files) + len(lines) > MAX_LIVE_TOTAL:
+                raise HTTPException(507, "live storage full")
             with path.open("a", encoding="utf-8") as f:
                 f.write(lines)
         return {"n": len(events)}

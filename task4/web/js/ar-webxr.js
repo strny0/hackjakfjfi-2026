@@ -531,20 +531,17 @@ export async function startXrAr(app, results, siteId, opts) {
   ui.addSection(section('Stability', holdStatus, el('div', { className: 'btn-row' }, holdBtn)));
   renderHold();
   // Live link (recorder.js startLiveLink): stream this run's log to the server while testing with a developer.
-  // Needs the log token on this phone; ?live=1 starts it with the page.
+  // Opt-in, no token needed (the server only takes appends; reading needs the log token); ?live=1 starts it.
   let live = null;
   const liveStatus = el('div', { className: 'skyline-status' });
   const liveBtn = el('button', { type: 'button', className: 'chip-btn' });
   const flagBtn = el('button', { type: 'button', className: 'chip-btn', hidden: true }, 'Flag this moment');
   let liveText = '';
   const renderLive = () => {
-    const tok = !!globalThis.localStorage?.getItem('hotspots.logToken');
     liveBtn.textContent = live ? 'Stop live link' : 'Start live link';
-    liveBtn.disabled = !tok && !live;
     liveBtn.classList.toggle('chip-primary', !!live);
     flagBtn.hidden = !live;
-    liveStatus.textContent = !tok && !live ? 'Live link: needs the log token on this phone (open the page once with ?logtoken=…).'
-      : live ? `Live: ${live.name} · ${liveText || 'connecting…'}` : 'Live link: stream this run to the developer while you test.';
+    liveStatus.textContent = live ? `Live: ${live.name} · ${liveText || 'connecting…'}` : 'Live link: stream this run to the developer while you test.';
   };
   const startLive = () => {
     const name = `${runName}-${Math.random().toString(36).slice(2, 6)}`.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+/, '').slice(0, 60);
@@ -566,7 +563,7 @@ export async function startXrAr(app, results, siteId, opts) {
   });
   ui.addSection(section('Live link', liveStatus, el('div', { className: 'btn-row' }, liveBtn, flagBtn)));
   renderLive();
-  if (params.get('live') === '1' && globalThis.localStorage?.getItem('hotspots.logToken')) startLive();
+  if (params.get('live') === '1') startLive();
   if (opts.digSession) {
     sess = attachSession({
       session: opts.digSession, manifest: m, siteId, hotspots, search: opts.search,

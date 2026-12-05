@@ -172,14 +172,14 @@ export class Recorder {
 }
 
 /**
- * Live link: POST the recorder's new events every intervalMs to {url}/{name} (X-Log-Token), so a developer
+ * Live link: POST the recorder's new events every intervalMs to {url}/{name} (no token), so a developer
  * can follow a field test as it happens (server: logs/live/<name>.jsonl). Each batch starts with a
  * {k: 'sync', t, wall} event mapping recorder time to the wall clock; a backlog above maxBatch (no network
  * for a while) is cut to its newest events behind a {k: 'gap', dropped} marker.
  * @returns {{stop(), flush(): Promise<void>, name, readonly sent}}
  */
 export function startLiveLink(rec, { name, intervalMs = 2000, maxBatch = 3000, fetch = globalThis.fetch,
-                                     storage = globalThis.localStorage, url = '/api/live', onState = () => {},
+                                     url = '/api/live', onState = () => {},
                                      now = () => Date.now() } = {}) {
   let idx = rec.events.length, busy = false, stopped = false, sent = 0, fails = 0, first = true;
   async function flush() {
@@ -194,7 +194,7 @@ export function startLiveLink(rec, { name, intervalMs = 2000, maxBatch = 3000, f
     try {
       const r = await fetch(`${url}/${name}`, {
         method: 'POST', body: JSON.stringify({ events: [...head, ...events] }),
-        headers: { 'Content-Type': 'application/json', 'X-Log-Token': storage?.getItem(LS_TOKEN) || '' },
+        headers: { 'Content-Type': 'application/json' },
       });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       idx = end; first = false; sent += events.length; fails = 0;
