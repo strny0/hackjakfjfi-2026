@@ -171,6 +171,30 @@ export function siteViewLinks(site, here, { at = null, splat = false } = {}) {
   };
 }
 
+/**
+ * The two tabletops of a ready site (Level 4), for this device. xr: WebXR AR here (Chrome on Android).
+ *   map   the site map with the survey layers: the AR tabletop (start page ?site=room&table=<site>, the map laid
+ *         onto a real table between two marked corners) with AR, else the simulator's tabletop (Google 3D / orthophoto
+ *         and terrain, no photo scan).
+ *   scan  where a Gaussian-splat photo scan lies near the site (sceneNear): the scan with the dose painted on it
+ *         (splat.html: orbit and walk; with AR the diorama on a real table), else null.
+ */
+export function siteTabletopLinks(site, here, scenes, { xr = false } = {}) {
+  const results = new URL(site.resultsUrl, here).href;
+  const sid = site.startSite || site.id;
+  const map = xr ? new URLSearchParams({ results, site: 'room', table: sid, mode: 'ar' })
+    : new URLSearchParams({ mode: 'sim', results, site: sid, view: 'tabletop', splat: '0' });
+  // the first scan in the index (best capture first, publish_splats.py) within reach of the site
+  const scene = site.center ? (Array.isArray(scenes) ? scenes : []).find((x) => sceneNear(site.center, [x])) ?? null : null;
+  let scan = null;
+  if (scene) {
+    const q = new URLSearchParams({ scene: scene.id, results, site: sid });
+    if (xr) q.set('ar', '1');
+    scan = new URL(`splat.html?${q}`, here).href;
+  }
+  return { map: new URL(`./?${map}`, here).href, scan, scene: scene?.id ?? null };
+}
+
 // placement presets (New site wizard)
 const THREE_POINTS = [
   { lat: 50.10289, lon: 14.40281, label: 'Point 1' },

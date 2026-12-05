@@ -472,6 +472,11 @@ else over the ČÚZK orthophoto (Czechia) or OpenStreetMap with terrain. The bar
 - Drag to turn, scroll or pinch to zoom; zooming in all the way stands you on the ground (first person, `T` switches
   back). **Walk in 3D** opens the scan walk-through (`site3d.html`).
 
+From the site list (**Site management**), every ready site has **Tabletop: map** (the simulator's tabletop at that
+site; on Android with WebXR the AR tabletop on a real table) and, where a 3D photo scan lies near the site,
+**Tabletop: 3D scan** (`splat.html`: the Gaussian splat with the dose painted on it, orbit and walk; on Android the
+splat diorama on a real table, `&ar=1`).
+
 The recording is [`results/tabletop.mp4`](results/tabletop.mp4): dose map and isolines, then the Co-60 and Cs-137 maps, over Google Photorealistic 3D Tiles at the original position.
 
 ### L5. AR on the real site

@@ -1081,4 +1081,8 @@ export const CS = {
   'Tabletop 3D': 'Model na stole (3D)',
   'The survey results as a 3D model over terrain and aerial imagery, where they were measured and on our 3D scan.': 'Výsledky průzkumu jako 3D model nad terénem a leteckým snímkem, na místě měření i na našem 3D skenu.',
   'Tabletop 3D shows the results as a model on the table: where they were measured, or on our 3D photo scan with the dose painted on. Zoom in all the way to walk it; on Android you can put it on a real table in AR.': 'Model na stole ukazuje výsledky jako 3D model: na místě měření, nebo na našem 3D fotoskenu s vykreslenou dávkou. Po úplném přiblížení jím můžete projít; na Androidu ho můžete v AR položit na skutečný stůl.',
+  'Tabletop: map': 'Na stole: mapa',
+  'Tabletop: 3D scan': 'Na stole: 3D sken',
+  'The site as a 3D model on the table: the map with the survey layers (on Android: on a real table in AR)': 'Lokalita jako 3D model na stole: mapa s vrstvami průzkumu (na Androidu: v AR na skutečném stole)',
+  'Our Gaussian-splat photo scan of the site with the dose painted on it (on Android: on a real table in AR)': 'Náš fotosken lokality (Gaussian splatting) s vykreslenou dávkou (na Androidu: v AR na skutečném stole)',
 };

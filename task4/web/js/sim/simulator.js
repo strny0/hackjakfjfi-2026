@@ -347,7 +347,8 @@ export async function startSimulator(root, results, siteId, opts = {}) {
     else app.append(places);
     const goSite = (id) => {
       const u = new URL(location.href);
-      u.searchParams.set('site', id); u.searchParams.delete('at'); u.searchParams.set('view', 'tabletop');
+      u.searchParams.set('site', id); u.searchParams.set('view', 'tabletop');
+      for (const k of ['at', 'splat']) u.searchParams.delete(k);   // another place: its scan (if any) on
       location.href = u.href;
     };
     (async () => {
@@ -358,23 +359,20 @@ export async function startSimulator(root, results, siteId, opts = {}) {
           return scanNearSite(index, m.grid.corners_wgs84.map(([lo, la]) => mp.toSite(la, lo)));
         } catch { return null; }
       };
-      const seen = new Set(), opts = [];
-      const placeKey = (id) => { const x = m.sites?.[id] || {}; return JSON.stringify([x.lat, x.lon, x.rotation_deg, x.scale]); };
-      const add = (id, label) => {
-        if (!m.sites?.[id] && id !== siteId) return;
-        const k = placeKey(id);
-        if (seen.has(k) && id !== siteId) return;
-        seen.add(k);
-        opts.push({ id, label });
-      };
-      if (m.sites?.original) add('original', t('Where it was measured'));
-      for (const id of Object.keys(m.sites || {})) {
-        const sc = id === 'original' ? null : scanAt(id);
-        if (sc) add(id, t('{site} · with our 3D scan', { site: t(siteTitle(id) || m.sites[id].name || id) }));
-      }
-      if (!opts.some((o) => o.id === siteId)) {
-        const sc = scanAt(siteId);
-        opts.push({ id: siteId, label: sc ? t('{site} · with our 3D scan', { site: t(siteTitle(siteId) || m.sites?.[siteId]?.name || siteId) }) : t(siteTitle(siteId) || m.sites?.[siteId]?.name || siteId) });
+      // Places: where it was measured, then every site with a scan; placements that are the same (ntk / ntk_site)
+      // count once, as the open site when it is one of them.
+      const placeKey = (id) => { const x = m.sites?.[id] || {}; return JSON.stringify([x.lat, x.lon, x.rotation_deg, x.scale, x.center_lat, x.center_lon]); };
+      const scanOff = new URLSearchParams(location.search).get('splat') === '0';
+      const nameOf = (id) => t(siteTitle(id) || m.sites?.[id]?.name || id);
+      const label = (id, scan) => (id === 'original' ? t('Where it was measured')
+        : scan && !(id === siteId && scanOff) ? t('{site} · with our 3D scan', { site: nameOf(id) }) : nameOf(id));
+      const ids = [...(m.sites?.original ? ['original'] : []), ...Object.keys(m.sites || {}).filter((id) => id !== 'original' && scanAt(id))];
+      const seen = new Map(), opts = [];
+      for (const id0 of [...ids, siteId]) {
+        const k = placeKey(id0), id = k === placeKey(siteId) ? siteId : id0;
+        if (seen.has(k) || (!m.sites?.[id] && id !== siteId)) continue;
+        seen.set(k, id);
+        opts.push({ id, label: label(id, !!scanAt(id)) });
       }
       for (const o of opts) {
         const b = Object.assign(document.createElement('button'), { type: 'button', className: `btn btn-s${o.id === siteId ? ' on' : ''}`, textContent: o.label });

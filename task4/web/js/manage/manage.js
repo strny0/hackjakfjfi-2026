@@ -19,7 +19,7 @@ import {
 import { track } from './analytics.js';
 import {
   BUILTIN_ID, FORMATS, ADMIN_TOKEN_KEY, shapeSites, siteViewLinks, siteViewReason, siteOfSession, sessionsOfSite, siteStateText, siteArLink, makeFrame, framedMap,
-  siteShareUrl, siteFootprint, siteAt, sitesBounds, sceneNear, ZOOM_3D_OFFER, deliverablesZipUrl, deliverablesView, filterSites, evictedNotice,
+  siteShareUrl, siteFootprint, siteAt, sitesBounds, sceneNear, siteTabletopLinks, ZOOM_3D_OFFER, deliverablesZipUrl, deliverablesView, filterSites, evictedNotice,
   deliverablesRunUrl, exportRunView,
 } from './manage-sites.js';
 import { copyLink, downloadFile, emailLink, makeQrFile, shareQr, shareSupport } from '../share/share-qr.js';
@@ -345,7 +345,11 @@ function fitAll() {
 }
 
 let scenes = []; // splat scans (splat-source.js): the simulator offers one near its start (?splat=1)
-listScenes().then((x) => { scenes = Array.isArray(x) ? x : []; onMapView(); }).catch(() => {});
+// The site cards' Tabletop (3D scan) button needs the scans: redraw the list once they are in.
+listScenes().then((x) => { scenes = Array.isArray(x) ? x : []; onMapView(); if (scenes.length && !cur) showList(); }).catch(() => {});
+// WebXR AR here (Chrome on Android): the cards' tabletops open in AR on a real table, else on the screen.
+let xrAr = false;
+(navigator.xr?.isSessionSupported?.('immersive-ar') ?? Promise.resolve(false)).then((ok) => { xrAr = !!ok; }).catch(() => {});
 queueMicrotask(() => { overviewOn = true; });
 
 /** The map position as a simulator start (real world, heading = the map's bearing), or null. */
@@ -582,6 +586,20 @@ function watchSites(token) {
   }, 5000);
 }
 
+/** The site's two tabletops (Level 4): the map, and our 3D photo scan where one lies near the site. With WebXR AR
+ *  (Android) both open on a real table, else on the screen; the links are resolved at the click (AR known by then). */
+function tabletopRow(x, stop) {
+  if (!x.ready) return null;
+  const here = new URL(`manage.html?site=${encodeURIComponent(x.id)}`, location.href).href;
+  const go = siteTabletopLinks(x, here, scenes, { xr: xrAr });
+  const open = (k) => (e) => { stop(e); e.currentTarget.href = siteTabletopLinks(x, here, scenes, { xr: xrAr })[k] || e.currentTarget.href; };
+  return el('span', { className: 'sc-go sc-table' },
+    el('a', { className: 'btn btn-s', href: go.map, target: '_blank', rel: 'noopener', textContent: t('Tabletop: map'),
+      title: t('The site as a 3D model on the table: the map with the survey layers (on Android: on a real table in AR)'), onclick: open('map') }),
+    go.scan ? el('a', { className: 'btn btn-s', href: go.scan, target: '_blank', rel: 'noopener', textContent: t('Tabletop: 3D scan'),
+      title: t('Our Gaussian-splat photo scan of the site with the dose painted on it (on Android: on a real table in AR)'), onclick: open('scan') }) : null);
+}
+
 function siteCard(x, on, nSessions, scope) {
   const where = x.center ? `${x.center.lat.toFixed(5)}, ${x.center.lon.toFixed(5)}${x.rotationDeg ? ` · ${t('turned {deg}°', { deg: x.rotationDeg })}` : ''}` : t('survey coordinates');
   const count = x.ready ? (scope === 'all' ? tn(nSessions, '{n} session', '{n} sessions') : tn(nSessions, '{n} session here', '{n} sessions here')) : '';
@@ -596,6 +614,7 @@ function siteCard(x, on, nSessions, scope) {
         : el('button', { type: 'button', className: 'btn btn-s', disabled: true, textContent: t('Walk in 3D') }),
       x.ready ? el('a', { className: 'btn btn-s sc-sel', href: siteArLink(x, './', 'ar'), target: '_blank', rel: 'noopener', textContent: t('Open in AR'), title: t('Starts AR on this site. On a phone with full AR (WebXR), tap Start AR once more.'), onclick: stop }) : null,
       why ? el('span', { className: 'sc-why muted', textContent: t(why) }) : null),
+    tabletopRow(x, stop),
     el('span', { className: 'sc-more' },
     x.ready ? button(t('Share'), (e) => { stop(e); shareSite(x); }, 'btn btn-s sc-sel', { title: t('A link and QR code that open this site on another phone') }) : null,
     x.ready ? button(t('Export deliverables'), (e) => { stop(e); exportSite(x); }, 'btn btn-s sc-sel', { title: t('Run the pipeline for this site and download the files the assignment asks for (zip)') }) : null,

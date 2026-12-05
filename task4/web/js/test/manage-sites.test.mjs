@@ -4,7 +4,7 @@ import {
   BUILTIN_ID, shapeSites, siteOfSession, sessionsOfSite, siteStateText, siteArLink, checkDatasetFiles, parseCrs,
   parseNuclides, validateWizard, firstInvalidStep, wizardFields, jobView, siteViewLinks, siteViewReason, planReport, makeFrame, framedMap, manifestSite,
   siteShareUrl, PLACEMENT_PRESETS, presetPlacement, centroid, siteFootprint, inRing, siteAt, sitesBounds, sceneNear,
-  deliverablesZipUrl, deliverablesView, deliverablesRunUrl, exportRunView, filterSites, evictedNotice, startSiteRows,
+  deliverablesZipUrl, deliverablesView, deliverablesRunUrl, exportRunView, filterSites, evictedNotice, startSiteRows, siteTabletopLinks,
 } from '../manage/manage-sites.js';
 import { siteMapper } from '../core/geo.js';
 
@@ -426,4 +426,28 @@ test('exportRunView: the export dialog follows the pipeline run', () => {
   assert.ok(f.failed && f.finished && !f.active && f.label.includes('exit code 3'));
   assert.ok(exportRunView({ state: 'done' }).finished && !exportRunView({ state: 'done' }).failed);
   assert.equal(exportRunView({ state: 'weird' }).state, null);
+});
+
+test('siteTabletopLinks: map tabletop (simulator or AR table) and the 3D scan one only near a scan', () => {
+  const here = 'https://x/web/manage.html?site=ntk_site';
+  const scenes = [{ id: 'dlouhej-3-difix', origin: { lat: 50.10389, lon: 14.38892 } }];
+  const ntk = { id: 'ntk_site', builtin: true, placement: 'ntk_site', resultsUrl: '../results/', center: { lat: 50.1038874, lon: 14.3889236 } };
+  const far = { id: 'u1', builtin: false, resultsUrl: '/results/sites/u1/', center: { lat: 50.0700, lon: 14.4498 } };
+  const a = siteTabletopLinks(ntk, here, scenes);
+  const m = new URL(a.map);
+  assert.equal(m.searchParams.get('mode'), 'sim');
+  assert.equal(m.searchParams.get('view'), 'tabletop');
+  assert.equal(m.searchParams.get('site'), 'ntk_site');
+  assert.equal(m.searchParams.get('results'), 'https://x/results/');
+  const sc = new URL(a.scan);
+  assert.equal(sc.pathname, '/web/splat.html');
+  assert.equal(sc.searchParams.get('scene'), 'dlouhej-3-difix');
+  assert.equal(sc.searchParams.get('ar'), null);
+  const x = siteTabletopLinks(ntk, here, scenes, { xr: true });
+  const mx = new URL(x.map);
+  assert.deepEqual([mx.searchParams.get('site'), mx.searchParams.get('table'), mx.searchParams.get('mode')], ['room', 'ntk_site', 'ar']);
+  assert.equal(new URL(x.scan).searchParams.get('ar'), '1');
+  const f = siteTabletopLinks(far, here, scenes);
+  assert.equal(f.scan, null);
+  assert.equal(new URL(f.map).searchParams.get('results'), 'https://x/results/sites/u1/');
 });
