@@ -31,6 +31,7 @@ def site_transform(site: dict, grid: Grid) -> dict:
 
     {} = original location; {lat, lon, rotation_deg} = explicit centre;
     {shift_e, shift_n, rotation_deg} = grid centre shifted in metres.
+    name: a placement with a name is listed in site management as a site of its own (same results).
     """
     rot = site.get("rotation_deg", 0)
     if "lat" in site and "lon" in site:
@@ -41,6 +42,8 @@ def site_transform(site: dict, grid: Grid) -> dict:
     out = {"center_lat": lat, "center_lon": lon, "rotation_deg": rot}
     if "calibration_points" in site:
         out["calibration_points"] = _calibration_points(site["calibration_points"])
+    if isinstance(site.get("name"), str) and site["name"].strip():
+        out["name"] = site["name"].strip()
     return out
 
 

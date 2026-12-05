@@ -273,8 +273,8 @@ async function showList() {
   (async () => { // the site's results on the map
     const a = site.ready ? await loadSite(site.resultsUrl) : null;
     if (token !== viewToken) return;
-    showSite(a, null);
-    flat.setLandmarks(landmarksOf(analysis?.m.default_site));
+    showSite(a, site.placement ?? null); // a named placement: the built-in results drawn where it puts them
+    flat.setLandmarks(landmarksOf(site.placement ?? analysis?.m.default_site));
     drawOverview();
     const first = !overviewFitted; // only the page's first list shows every site; a picked site is fitted after that
     overviewFitted = true;
@@ -328,7 +328,7 @@ let pendingPlace = null; // the New site wizard's placement {lat, lon, landmarks
 async function loadFootprints() {
   await Promise.all(sites.filter((x) => x.ready && !(x.id in footprints)).map(async (x) => {
     const a = await loadSite(x.resultsUrl);
-    footprints[x.id] = a ? siteFootprint(a.m) : null;
+    footprints[x.id] = a ? siteFootprint(a.m, x.placement) : null;
   }));
 }
 const ringMid = (r) => { const n = r.length - 1; return { lat: r.slice(0, n).reduce((a, p) => a + p[1], 0) / n, lon: r.slice(0, n).reduce((a, p) => a + p[0], 0) / n }; };
@@ -657,7 +657,7 @@ async function loadSessionRows() {
 function sessionRow(r, scope) {
   const missing = r.localOnly && scope === 'all';
   const meta = missing ? t('not on this server any more')
-    : [r.site && !uploadedSite(r) && r.site !== BUILTIN_ID ? (PLACEMENT_TEXT[r.site] ? t(PLACEMENT_TEXT[r.site]) : r.site) : '', fmtTime(r.updated), r.n_spots == null ? `? ${t('spots')}` : tn(r.n_spots, '{n} spot', '{n} spots'), r.n_measurements == null ? `? ${t('readings')}` : tn(r.n_measurements, '{n} reading', '{n} readings'), r.created_by].filter(Boolean).join(' · ');
+    : [r.site && !uploadedSite(r) && r.site !== BUILTIN_ID ? (PLACEMENT_TEXT[r.site] ? t(PLACEMENT_TEXT[r.site]) : sites.find((x) => x.placement === r.site)?.name ?? r.site) : '', fmtTime(r.updated), r.n_spots == null ? `? ${t('spots')}` : tn(r.n_spots, '{n} spot', '{n} spots'), r.n_measurements == null ? `? ${t('readings')}` : tn(r.n_measurements, '{n} reading', '{n} readings'), r.created_by].filter(Boolean).join(' · ');
   const acts = el('div', { className: 'sr-acts' });
   if (!missing) {
     acts.append(button(t('Duplicate'), async (e) => {
@@ -694,7 +694,7 @@ async function newSession(btn) {
   btn.disabled = true;
   const st = curSite();
   const a = st.ready ? await loadSite(st.resultsUrl) : null;
-  const placed = a?.m.default_site || BUILTIN_ID;
+  const placed = st.placement || a?.m.default_site || BUILTIN_ID;
   const site = st.builtin ? placed : st.id; // an uploaded site's sessions carry its id (siteOfSession)
   const body = { title: `${st.name} ${new Date().toISOString().slice(0, 10)}`, site, created_by: getName(), hotspots: [], notes: {}, landmarks: landmarksOf(placed, a) };
   try {

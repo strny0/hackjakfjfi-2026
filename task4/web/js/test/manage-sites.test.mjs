@@ -54,6 +54,45 @@ test('shapeSites: API sites after the built-in one, newest first, states normali
   assert.equal(s[3].name, 'odd');
 });
 
+test('shapeSites: named placements of the built-in results are built-in sites of their own', () => {
+  const m = { ...manifest, sites: { ...manifest.sites, mentor: { center_lat: 50.1028686, center_lon: 14.4027801, rotation_deg: -155.7, name: 'Mentor site' }, plain: { center_lat: 50.1, center_lon: 14.4 } } };
+  const s = shapeSites({ sites: [{ id: 'abc', state: 'done' }] }, m, '/results/');
+  assert.deepEqual(s.map((x) => x.id), [BUILTIN_ID, 'mentor', 'abc'], 'named placement after NTK, unnamed ones not listed');
+  const p = s[1];
+  assert.equal(p.name, 'Mentor site');
+  assert.equal(p.builtin, true);
+  assert.equal(p.placement, 'mentor');
+  assert.equal(p.resultsUrl, '/results/');
+  assert.deepEqual(p.center, { lat: 50.1028686, lon: 14.4027801 });
+  assert.equal(p.rotationDeg, -155.7);
+  assert.equal(p.ready, true);
+  assert.equal(siteStateText(p), 'Built in');
+  assert.equal(siteOfSession({ site: 'mentor' }, s), 'mentor', 'sessions placed there belong to it');
+  assert.equal(siteOfSession({ site: 'ntk' }, s), BUILTIN_ID);
+  assert.equal(new URL(siteArLink(p), 'https://x/web/').searchParams.get('site'), 'mentor');
+  assert.equal(new URL(siteArLink(p), 'https://x/web/').searchParams.has('results'), false, 'the built-in results');
+  const f0 = siteFootprint(m), f1 = siteFootprint(m, 'mentor');
+  assert.notDeepEqual(f0, f1, 'footprint drawn where the placement puts the data');
+  assert.ok(inRing(50.1028686, 14.4027801, f1));
+});
+
+test('shapeSites: built-in site at default_site fjfi, the NTK placement listed by its named alias', () => {
+  const ntk = { center_lat: 50.1038874, center_lon: 14.3889236, rotation_deg: -90.9 };
+  const m = { ...manifest, default_site: 'fjfi', sites: { ntk, ntk_site: { ...ntk, name: 'NTK site' }, fjfi: { center_lat: 50.10287, center_lon: 14.4029233, rotation_deg: 0 } } };
+  const s = shapeSites(null, m, '/results/');
+  assert.deepEqual(s.map((x) => x.id), [BUILTIN_ID, 'ntk_site']);
+  assert.deepEqual(s[0].center, { lat: 50.10287, lon: 14.4029233 }, 'the built-in card is at the default site');
+  assert.equal(s[0].startSite, 'fjfi');
+  assert.equal(s[1].name, 'NTK site');
+  assert.deepEqual(s[1].center, { lat: 50.1038874, lon: 14.3889236 });
+  assert.equal(new URL(siteArLink(s[1]), 'https://x/web/').searchParams.get('site'), 'ntk_site');
+  assert.equal(siteOfSession({ site: 'ntk_site' }, s), 'ntk_site');
+  const v0 = siteViewLinks(s[0], 'https://x/web/manage.html'), v1 = siteViewLinks(s[1], 'https://x/web/manage.html');
+  assert.equal(new URL(v0.view).searchParams.get('site'), 'fjfi', 'View of the built-in card: its default placement');
+  assert.equal(new URL(v1.view).searchParams.get('site'), 'ntk_site');
+  assert.equal(new URL(v0.walk, 'https://x/').searchParams.get('site'), 'fjfi');
+});
+
 test('siteOfSession / sessionsOfSite: uploaded id, else the built-in site', () => {
   const sites = shapeSites({ sites: [{ id: 'abc', state: 'done' }] }, manifest);
   const rows = [{ id: '1', site: 'ntk' }, { id: '2', site: 'abc' }, { id: '3', site: 'room' }, { id: '4' }, { id: '5', site: 'gone' }];
@@ -77,6 +116,10 @@ test('siteStateText / siteArLink', () => {
 test('siteShareUrl: absolute start-page link, same as the server QR (sites.py site_start_url)', () => {
   const page = 'https://h.example/web/manage.html?site=x';
   assert.equal(siteShareUrl({ builtin: true, id: 'ntk' }, page), 'https://h.example/web/?site=ntk');
+  const [f] = shapeSites(null, { default_site: 'fjfi', sites: { ntk: { center_lat: 50.1, center_lon: 14.39 }, fjfi: { center_lat: 50.10287, center_lon: 14.4029233 } } });
+  assert.equal(f.id, BUILTIN_ID);
+  assert.equal(siteShareUrl(f, page), 'https://h.example/web/?site=fjfi', 'built in shown at fjfi: ?site=ntk would open the NTK placement');
+  assert.equal(siteArLink(f), './?site=fjfi');
   assert.equal(siteShareUrl({ builtin: false, id: 'abc', resultsUrl: '/results/sites/abc/' }, page),
     'https://h.example/web/?results=%2Fresults%2Fsites%2Fabc%2F&site=abc');
 });
@@ -251,7 +294,7 @@ test('siteViewLinks: simulator and 3D walk links, both with ?site=', () => {
   assert.equal(new URL(siteViewLinks({ id: 'ntk', builtin: true, resultsUrl: '/results/' }, here, { at }).view).searchParams.has('splat'), false);
 });
 
-test('placement presets: NTK from the built-in manifest, Stavárna, three points as centroid + landmarks', () => {
+test('placement presets: NTK from the built-in manifest, Stavárna, three points fitted + landmarks', () => {
   assert.deepEqual(PLACEMENT_PRESETS.map((p) => p.id), ['ntk', 'stavarna', 'three', 'own', 'custom']);
   const withLm = { ...manifest, sites: { ...manifest.sites, ntk: { ...manifest.sites.ntk, calibration_points: [{ lat: 50.104, lon: 14.389, label: 'Lamp' }, { lat: 'x', lon: 1 }] } } };
   const n = presetPlacement('ntk', withLm);
@@ -259,10 +302,8 @@ test('placement presets: NTK from the built-in manifest, Stavárna, three points
   assert.deepEqual(presetPlacement('ntk', null), { lat: '50.1038874', lon: '14.3889236', rotation: '-90.9', landmarks: [] }, 'no manifest: config.yaml values');
   assert.deepEqual(presetPlacement('stavarna'), { lat: '50.10412', lon: '14.38811', rotation: '0', landmarks: [] });
   const t = presetPlacement('three');
-  const c = centroid([{ lat: 50.10289, lon: 14.40281 }, { lat: 50.10296759071703, lon: 14.40305029104932 }, { lat: 50.10308281093881, lon: 14.402756662687136 }]);
-  assert.equal(t.lat, String(Math.round(c.lat * 1e7) / 1e7));
-  assert.equal(t.lon, String(Math.round(c.lon * 1e7) / 1e7));
-  assert.equal(t.rotation, '0');
+  assert.deepEqual([t.lat, t.lon, t.rotation], ['50.1028686', '14.4027801', '-155.7'], 'config.yaml sites.mentor fit');
+  assert.deepEqual(centroid([{ lat: 0, lon: 0 }, { lat: 2, lon: 4 }]), { lat: 1, lon: 2 });
   assert.deepEqual(t.landmarks.map((p) => p.label), ['Point 1', 'Point 2', 'Point 3']);
   assert.equal(t.landmarks[1].lat, 50.10296759071703);
   assert.deepEqual(presetPlacement('own'), { lat: '', lon: '', rotation: '0', landmarks: [] });

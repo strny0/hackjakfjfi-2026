@@ -366,6 +366,32 @@ class SiteStore:
         return {"id": BUILTIN_ID, "name": BUILTIN_NAME, "builtin": True, "results_url": "/results/",
                 "center": center, "rotation_deg": rot, "created": None, "state": "done"}
 
+    def default_placement(self) -> str:
+        """The manifest site the built-in results are shown at (default_site, e.g. fjfi): what a link to the
+        built-in site names as ?site=. The start page reads ?site= as a manifest site, so the built-in id would
+        put the data at the NTK placement whatever the default is."""
+        try:
+            m = json.loads((self.results_dir / "manifest.json").read_text(encoding="utf-8"))
+            if isinstance(m.get("default_site"), str) and m["default_site"] in m.get("sites", {}):
+                return m["default_site"]
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass
+        return self.cfg.default_site or BUILTIN_ID
+
+    def placements(self) -> dict[str, str]:
+        """Named placements of the built-in results (manifest sites with a name, config.yaml sites.<id>.name):
+        id -> name. Site management lists each as a built-in site of its own (same results, other place)."""
+        try:
+            m = json.loads((self.results_dir / "manifest.json").read_text(encoding="utf-8"))
+            return {sid: s["name"] for sid, s in m["sites"].items()
+                    if sid != BUILTIN_ID and isinstance(s, dict) and isinstance(s.get("name"), str)}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return {}
+
+    def is_builtin(self, sid: str) -> bool:
+        """The built-in site or one of its named placements (no site.json, no share key)."""
+        return sid == BUILTIN_ID or sid in self.placements()
+
     def is_owner(self, sid: str, uid: str | None, meta: dict | None = None) -> bool:
         """uid (the caller's sessions.uid_of) uploaded site sid."""
         owner = (meta if meta is not None else self.meta(sid) or {}).get("owner")
@@ -677,11 +703,14 @@ class SiteStore:
             self._sizes.pop(sid, None)
 
 
-def site_start_url(origin: str, sid: str, key: str | None = None) -> str:
-    """The field app's start page with site sid preselected (manage-sites.js siteStartUrl builds the same link);
-    key: the site's share key (the page joins the site with it)."""
-    if sid == BUILTIN_ID:
-        return f"{origin}/web/?" + urlencode({"site": sid})
+def site_start_url(origin: str, sid: str, key: str | None = None, builtin: bool | None = None,
+                   place: str | None = None) -> str:
+    """The field app's start page with site sid preselected (manage-sites.js siteShareUrl builds the same link);
+    key: the site's share key (the page joins the site with it); builtin: sid is the built-in site or one of its
+    named placements (default: sid is the built-in id); place: the manifest site to name instead of sid (the
+    built-in site's default placement, SiteStore.default_placement)."""
+    if sid == BUILTIN_ID if builtin is None else builtin:
+        return f"{origin}/web/?" + urlencode({"site": place or sid})
     return f"{origin}/web/?" + urlencode({"results": f"/results/sites/{sid}/", "site": sid,
                                           **({"key": key} if key else {})})
 
@@ -715,7 +744,8 @@ def add_site_routes(app: FastAPI, cfg: Config, sites_dir: Path, results_dir: Pat
     store.check_owner, store.check_edit = check_owner, check_edit  # for site edit routes elsewhere
 
     def share_reply(request: Request, sid: str, key: str | None, origin: str | None) -> dict:
-        start = site_start_url(_origin(request, origin), sid, key)
+        start = site_start_url(_origin(request, origin), sid, key, builtin=store.is_builtin(sid),
+                               place=store.default_placement() if sid == BUILTIN_ID else None)
         return {"id": sid, "key": key, "url": chooser_url(start), "start_url": start,
                 "qr": f"/api/sites/{sid}/qr.svg" + ("?" + urlencode({"key": key}) if key else "")}
 
@@ -805,8 +835,9 @@ def add_site_routes(app: FastAPI, cfg: Config, sites_dir: Path, results_dir: Pat
     def sites_qr(sid: str, request: Request, origin: str | None = None, key: str | None = None):
         """QR code of the landing chooser on this site (manage.html's Share): no login, no install. It carries the
         share key for the owner, the admin, or a caller giving the current key (?key=)."""
-        meta = None if sid == BUILTIN_ID else store.meta(sid)
-        if sid != BUILTIN_ID and meta is None:
+        builtin = store.is_builtin(sid)
+        meta = None if builtin else store.meta(sid)
+        if not builtin and meta is None:
             raise HTTPException(404, "no such site")
         if meta is not None:
             h = meta.get("share_key_hash")
@@ -829,7 +860,7 @@ def add_site_routes(app: FastAPI, cfg: Config, sites_dir: Path, results_dir: Pat
     @app.get("/api/sites/{sid}/share")
     def sites_share(sid: str, request: Request, origin: str | None = None):
         """The share key and the link carrying it (owner or admin); the built-in site needs none."""
-        if sid == BUILTIN_ID:
+        if store.is_builtin(sid):
             return share_reply(request, sid, None, origin)
         check_owner(request, sid)
         return share_reply(request, sid, store.share_key(sid), origin)
@@ -837,7 +868,7 @@ def add_site_routes(app: FastAPI, cfg: Config, sites_dir: Path, results_dir: Pat
     @app.post("/api/sites/{sid}/share/rotate")
     def sites_share_rotate(sid: str, request: Request, origin: str | None = None, revoke: int = 0):
         """A new share key: earlier links stop working; with ?revoke=1 the joined devices lose access too."""
-        if sid == BUILTIN_ID:
+        if store.is_builtin(sid):
             raise HTTPException(400, "the built-in site has no share key")
         check_owner(request, sid)
         return share_reply(request, sid, store.share_key(sid, rotate=True, revoke=bool(revoke)), origin)
@@ -849,7 +880,7 @@ def add_site_routes(app: FastAPI, cfg: Config, sites_dir: Path, results_dir: Pat
         uid = uid_of(request)
         if uid is None:
             raise HTTPException(400, "X-Hotspots-User header (or the hs_uid cookie) required")
-        if sid == BUILTIN_ID:
+        if store.is_builtin(sid):
             return {"ok": True, "site": store.builtin()}
         key = request.headers.get("X-Share-Key") or ""
         if not key and int(request.headers.get("content-length") or 0) <= MAX_FIELD_BYTES:

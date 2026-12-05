@@ -42,8 +42,9 @@ const when = (t) => (typeof t === 'number' ? t * 1000 : Date.parse(t ?? '') || 0
 
 /**
  * Sites for the sidebar: the built-in site first (from the API's builtin entry, else the local results
- * manifest), then the uploaded ones, newest first. api: GET /api/sites body or null (404 / offline).
- * builtinUrl: the built-in results URL as this page reaches it (resultsUrlFromLocation).
+ * manifest), then the built-in results' named placements (manifest sites with a name: same results shown
+ * elsewhere, placement = their manifest site id), then the uploaded ones, newest first. api: GET /api/sites body
+ * or null (404 / offline). builtinUrl: the built-in results URL as this page reaches it (resultsUrlFromLocation).
  */
 export function shapeSites(api, manifest, builtinUrl = '../results/') {
   const list = Array.isArray(api?.sites) ? api.sites.filter((s) => s && typeof s.id === 'string' && s.id) : [];
@@ -52,10 +53,17 @@ export function shapeSites(api, manifest, builtinUrl = '../results/') {
   const center = (c) => (c && isLat(Number(c.lat)) && isLon(Number(c.lon)) ? { lat: Number(c.lat), lon: Number(c.lon) } : null);
   const builtin = {
     id: BUILTIN_ID, name: BUILTIN_NAME, builtin: true, resultsUrl: builtinUrl,
+    startSite: manifest?.sites?.[manifest?.default_site] ? manifest.default_site : BUILTIN_ID, // ?site= of its links
     center: ms?.center ?? center(b?.center), rotationDeg: ms?.rotationDeg ?? (Number(b?.rotation_deg) || 0),
     created: null, state: 'done', ready: true, mine: false, shared: false,
   };
-  const others = list.filter((s) => s !== b).map((s) => {
+  const placed = Object.keys(manifest?.sites || {}).filter((id) => id !== BUILTIN_ID && id !== manifest.default_site
+    && typeof manifest.sites[id]?.name === 'string' && manifestSite(manifest, id)).map((id) => {
+    const ms2 = manifestSite(manifest, id);
+    return { id, name: t(manifest.sites[id].name), builtin: true, placement: id, resultsUrl: builtinUrl,
+      center: ms2.center, rotationDeg: ms2.rotationDeg, created: null, state: 'done', ready: true, mine: false, shared: false };
+  });
+  const others = list.filter((s) => s !== b && !placed.some((p) => p.id === s.id)).map((s) => {
     const state = JOB_STATES.includes(s.state) ? s.state : 'unknown';
     return {
       id: s.id, name: String(s.name || s.id), builtin: false, resultsUrl: s.results_url || `/results/sites/${encodeURIComponent(s.id)}/`,
@@ -63,7 +71,7 @@ export function shapeSites(api, manifest, builtinUrl = '../results/') {
       mine: s.mine === true, shared: s.shared === true, // uploaded by this device / joined with the site's share key
     };
   }).sort((x, y) => when(y.created) - when(x.created));
-  return [builtin, ...others];
+  return [builtin, ...placed, ...others];
 }
 
 /** Site list filter: 'mine' (this device's uploads), 'shared' (joined with a share key), else every site. */
@@ -94,15 +102,16 @@ export function startSiteRows(sites, loadedId = null) {
     const id = encodeURIComponent(x.id);
     return {
       id: x.id, name: x.name, ready: x.ready, state: x.state, kind: x.shared ? 'shared' : x.mine ? 'mine' : '',
-      ar: x.builtin ? './' : siteArLink(x), manage: `manage.html?site=${id}`, share: `manage.html?site=${id}&share=1`,
-      current: x.builtin ? !loadedId : x.id === loadedId,
+      ar: x.builtin && !x.placement ? './' : siteArLink(x), manage: `manage.html?site=${id}`, share: `manage.html?site=${id}&share=1`,
+      current: x.placement ? false : x.builtin ? !loadedId : x.id === loadedId,
     };
   });
 }
 
-/** Id of the site a session belongs to: an uploaded site whose id is the session's site, else the built-in one. */
+/** Id of the site a session belongs to: an uploaded site or a named placement whose id is the session's site,
+ *  else the built-in one. */
 export function siteOfSession(row, sites) {
-  const s = sites.find((x) => !x.builtin && x.id === row?.site);
+  const s = sites.find((x) => (!x.builtin || x.placement) && x.id === row?.site);
   return s ? s.id : BUILTIN_ID;
 }
 
@@ -111,12 +120,15 @@ export const sessionsOfSite = (rows, sites, siteId) => rows.filter((r) => siteOf
 
 /** Short state text of a site for its card. */
 export function siteStateText(site) {
+  if (site.placement) return 'Built in';
   if (site.builtin) return 'Built in · default';
   return { queued: 'Waiting to process…', running: 'Processing…', done: 'Ready', failed: 'Processing failed' }[site.state] || 'Unknown state';
 }
 
-/** Start-page query of a site: ?site=<id> (built in: its results are the default) plus ?results= for an uploaded one. */
-const startQuery = (site) => new URLSearchParams(site.builtin ? { site: site.id } : { results: site.resultsUrl, site: site.id });
+/** Start-page query of a site: ?site=<id> (built in: its results are the default) plus ?results= for an uploaded one.
+ *  The start page reads ?site= as a manifest site, so the built-in site names its default placement (startSite,
+ *  e.g. fjfi), not its id ntk (= the NTK placement). */
+const startQuery = (site) => new URLSearchParams(site.builtin ? { site: site.startSite || site.id } : { results: site.resultsUrl, site: site.id });
 
 /** The field app (start screen) on this site's results, the site preselected (one tap from Start AR). base: the
  *  web/ folder URL ('./' from manage.html). */
@@ -145,13 +157,14 @@ export function siteViewReason(site) {
 export function siteViewLinks(site, here, { at = null, splat = false } = {}) {
   const results = new URL(site.resultsUrl, here).href;
   const place = !site.builtin && site.center ? { center_lat: site.center.lat, center_lon: site.center.lon, rotation_deg: site.rotationDeg || 0 } : null;
-  const q = new URLSearchParams({ mode: 'sim', results, site: site.id });
+  const sid = site.startSite || site.id; // the built-in site names its default placement (startQuery)
+  const q = new URLSearchParams({ mode: 'sim', results, site: sid });
   const a = atParam(at);
   if (a) q.set('at', a);
   if (splat) q.set('splat', '1');
   return {
     view: new URL(`./?${q}`, here).href,
-    walk: new URL(site3dHref({ resultsHref: results, siteId: site.id, place, back: here, at }), here).href,
+    walk: new URL(site3dHref({ resultsHref: results, siteId: sid, place, back: here, at }), here).href,
   };
 }
 
@@ -162,12 +175,14 @@ const THREE_POINTS = [
   { lat: 50.10308281093881, lon: 14.402756662687136, label: 'Point 3' },
 ];
 const NTK_FALLBACK = { lat: 50.1038874, lon: 14.3889236, rotation: -90.9 }; // config.yaml sites.ntk
-/** Where a new site can go. ntk: the built-in site's placement (and its landmarks); three: centred on the three
- *  points' centroid, not turned, the points kept as landmarks; own: the dataset's coordinates; custom: typed in. */
+/** Where a new site can go. ntk: the built-in site's placement (and its landmarks); three: the Letná hotspots fitted
+ *  onto the three points (config.yaml sites.mentor), the points kept as landmarks; a preset with points but no
+ *  lat/lon is centred on their centroid, not turned; own: the dataset's coordinates; custom: typed in. */
 export const PLACEMENT_PRESETS = [
   { id: 'ntk', name: t('NTK forecourt'), hint: t("The forecourt of the National Technical Library, Dejvice, with the NTK site's placement and landmarks.") },
   { id: 'stavarna', name: t('Dejvice: in front of Stavárna'), hint: t('FSv ČVUT, Thákurova 7: 50.10412, 14.38811. Centre of the data there, not turned.'), lat: 50.10412, lon: 14.38811 },
-  { id: 'three', name: t('Three points'), hint: t('Centre of the data on the middle of the three points, not turned. The points are kept as landmarks on the map.'), points: THREE_POINTS },
+  { id: 'three', name: t('Three points'), hint: t('The three hotspots of the data on the three points (shift and rotation, no scaling; within 3.2 m). The points are kept as landmarks on the map.'),
+    lat: 50.1028686, lon: 14.4027801, rotation: -155.7, points: THREE_POINTS }, // config.yaml sites.mentor
   { id: 'own', name: t('The dataset\'s own coordinates'), hint: t('Where the survey was measured (the hackathon data: Letná).') },
   { id: 'custom', name: t('Custom'), hint: t('Type the centre and rotation on the Placement step, or pick it on the map.') },
 ];
@@ -194,16 +209,17 @@ export function presetPlacement(id, builtin = null) {
   const p = PLACEMENT_PRESETS.find((x) => x.id === id);
   if (!p || id === 'custom') return null;
   if (id === 'own') return { lat: '', lon: '', rotation: '0', landmarks: [] };
-  if (p.points) { const c = centroid(p.points); return { lat: r7(c.lat), lon: r7(c.lon), rotation: '0', landmarks: p.points.map((x) => ({ ...x })) }; }
-  return { lat: r7(p.lat), lon: r7(p.lon), rotation: '0', landmarks: [] };
+  if (p.points && p.lat == null) { const c = centroid(p.points); return { lat: r7(c.lat), lon: r7(c.lon), rotation: '0', landmarks: p.points.map((x) => ({ ...x })) }; }
+  return { lat: r7(p.lat), lon: r7(p.lon), rotation: String(p.rotation ?? 0), landmarks: (p.points ?? []).map((x) => ({ ...x })) };
 }
 
 // ---------- overview map ----------
-/** Outline of a site's data area where the site shows it: [[lon, lat] x5] (closed), or null. m: its manifest. */
-export function siteFootprint(m) {
+/** Outline of a site's data area where the site shows it: [[lon, lat] x5] (closed), or null. m: its manifest;
+ *  placement: the manifest site it is shown at (default: the manifest's default site). */
+export function siteFootprint(m, placement = m?.default_site) {
   const cs = m?.grid?.corners_wgs84;
   if (!Array.isArray(cs) || cs.length < 3) return null;
-  const f = makeFrame(m, m.default_site);
+  const f = makeFrame(m, placement);
   const ring = cs.map(([lon, lat]) => { const v = f.toView(lat, lon); return [v.lon, v.lat]; });
   return [...ring, ring[0]];
 }

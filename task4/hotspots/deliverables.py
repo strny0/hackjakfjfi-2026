@@ -20,7 +20,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 
-from .sites import BUILTIN_ID, BUILTIN_NAME, SiteStore
+from .sites import BUILTIN_NAME, SiteStore
 
 CHUNK = 1 << 20
 STORED = (".png", ".mp4", ".zip", ".kmz")  # already compressed
@@ -201,8 +201,8 @@ def public(info: dict) -> dict:
 
 def add_deliverables_routes(app: FastAPI, store: SiteStore) -> None:
     def site(sid: str) -> tuple[str, dict]:
-        if sid == BUILTIN_ID:
-            return BUILTIN_NAME, collect(store.results_dir, None)
+        if store.is_builtin(sid):  # a named placement shows the same results elsewhere
+            return store.placements().get(sid, BUILTIN_NAME), collect(store.results_dir, None)
         meta = store.meta(sid)  # store.path: 404 unless sid is a well-formed id (no path traversal)
         if meta is None:
             raise HTTPException(404, "no such site")

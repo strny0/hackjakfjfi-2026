@@ -110,3 +110,13 @@ def test_isoline_interpolation_default_and_validation(tmp_path):
         c.write_text(f"name: t\ninput: a\nout_dir: o\nisoline_interpolation: {bad}\n")
         with pytest.raises(ValueError, match="log.*linear|linear.*log"):
             load_config(c)
+
+
+def test_repo_config_lists_the_ntk_placement_as_a_named_site():
+    """config.yaml: the built-in site is shown at default_site (fjfi); the NTK placement stays listed in site
+    management as ntk_site, a YAML merge of the ntk placement plus a name."""
+    from pathlib import Path
+    cfg = load_config(Path(__file__).resolve().parents[1] / "config.yaml")
+    ntk, alias = cfg.sites["ntk"], cfg.sites["ntk_site"]
+    assert alias["name"] == "NTK site" and "name" not in ntk
+    assert {k: v for k, v in alias.items() if k != "name"} == ntk
