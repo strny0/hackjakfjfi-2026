@@ -318,6 +318,9 @@ function fitSite(site, a) {
   if (cs?.length) {
     flat.fitBounds({ west: Math.min(...cs.map((c) => c[0])), east: Math.max(...cs.map((c) => c[0])), south: Math.min(...cs.map((c) => c[1])), north: Math.max(...cs.map((c) => c[1])) }, { duration: 0 });
   } else if (site.center) flat.map?.jumpTo?.({ center: [site.center.lon, site.center.lat], zoom: 17 });
+  else return;
+  // 3D on: aim it where the map now looks, as switching to 3D does (Google tile failures switch the 3D view to open data)
+  if (is3d && g3d) g3d.show(rawMap.getView()).catch(() => {});
 }
 
 // overview: every site on the map, the site under the map centre, 3D at the map centre
