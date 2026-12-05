@@ -1,4 +1,4 @@
-# Chi tau upsilon: Show Me the Hotspots
+# Show Me the Hotspots
 
 HackFJFI 2026, Task 4 ([assignment](assignments/4/ASSIGNMENT.md)). A Python pipeline analyses a gamma-spectrometric
 survey, and a browser app shows the results in AR on site.
@@ -22,6 +22,24 @@ survey, and a browser app shows the results in AR on site.
 Videos: [TODO: Level 5 on-site AR video](media/videos/ar-on-site.mp4) |
 [Level 4 tabletop recording](task4/results/tabletop.mp4). The expected media files are listed in
 [media/README.md](media/README.md).
+
+## Quickstart
+
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/), which downloads Python 3.12 if it is missing,
+and internet access, because the web app loads its libraries from a CDN.
+
+```sh
+cd task4
+uv venv --python 3.12
+uv pip install -r requirements.txt
+uv run --no-sync python -m hotspots run --config config.yaml     # recompute results/ from the provided dataset
+uv run --no-sync python -m hotspots serve --config config.yaml   # https://<LAN IP>:8443/, QR code in the console
+```
+
+Open the printed URL on this computer or on a phone on the same Wi-Fi, and accept the self-signed certificate warning.
+`--no-sync` stops uv from syncing the venv against `pyproject.toml`, which lists no dependencies. With Docker instead:
+`docker compose up --build`, then <http://localhost:8000/web/>. More options are in
+[How to install and run it](#how-to-install-and-run-it).
 
 ## What it does
 
