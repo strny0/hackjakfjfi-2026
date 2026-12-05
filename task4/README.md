@@ -467,8 +467,8 @@ else over the ČÚZK orthophoto (Czechia) or OpenStreetMap with terrain. The bar
 - **Where it was measured** / **NTK site · with our 3D scan**: the second place lays the same layers onto our
   Gaussian-splat photo scan of the NTK forecourt (`splats/`), drawn in the same Cesium scene with the dose painted on
   it. The scan layer is on wherever a site has a scan (`&splat=0` starts it off).
-- **Put it on a real table (AR)** (Chrome on Android, where the site has a scan): the same scan as a diorama on a real
-  table (`splat.html?ar=1`).
+- **Put it on a real table (AR)** (Chrome on Android with WebXR): the AR tabletop (`?site=room&table=<site>&mode=ar`),
+  the same site map laid onto a real table between two marked corners.
 - Drag to turn, scroll or pinch to zoom; zooming in all the way stands you on the ground (first person, `T` switches
   back). **Walk in 3D** opens the scan walk-through (`site3d.html`).
 
