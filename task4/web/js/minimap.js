@@ -65,11 +65,14 @@ export async function createMinimap(container, results, mapper, opts = {}) {
     setVisible(id, on) { layers.setVisible(id, on); viewer.scene.requestRender(); },
     update(pose, force = false) {
       last = pose;
-      // requestRenderMode: render at most ~15 Hz and only when the pose actually changed.
+      // requestRenderMode: render only on a visible change (the thumbnail is ~1 m/px: 0.25 m / 1 deg is sub-pixel at
+      // the centre), at most ~15 Hz expanded and ~8 Hz as a thumbnail. Every render is a second WebGL context
+      // competing with the XR frame on the phone GPU.
       const now = performance.now();
-      const moved = !shown || Math.abs(pose.lat - shown.lat) * 111e3 > 0.05 || Math.abs(pose.lon - shown.lon) * 71e3 > 0.05
-        || Math.abs((pose.headingDeg || 0) - (shown.headingDeg || 0)) > 0.5 || pose.groundM !== shown.groundM;
-      if (!force && (!moved || now - shownAt < 66)) return;
+      const dh = Math.abs((((pose.headingDeg || 0) - (shown?.headingDeg || 0)) % 360 + 540) % 360 - 180);
+      const moved = !shown || Math.abs(pose.lat - shown.lat) * 111e3 > 0.25 || Math.abs(pose.lon - shown.lon) * 71e3 > 0.25
+        || dh > 1 || pose.groundM !== shown.groundM;
+      if (!force && (!moved || now - shownAt < (expanded ? 66 : 125))) return;
       shown = pose; shownAt = now;
       const ground = Number.isFinite(pose.groundM) ? pose.groundM : 0;
       const pos = Cs.Cartesian3.fromDegrees(pose.lon, pose.lat, ground + 1);

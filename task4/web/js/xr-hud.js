@@ -89,7 +89,7 @@ export function createXrHud(app, results, ui, opts) {
   const statusBox = el('div', { className: 'status-lines' });
   ui.addSection(section('Status', statusBox));
 
-  let hotspots = [], selectedId = null, wasDig = false;
+  let hotspots = [], selectedId = null, wasDig = false, shownGuide = {};
   const byId = () => [...hotspots].sort((a, b) => (a.id > b.id ? 1 : a.id < b.id ? -1 : 0));
   const pickTarget = (hs) => { selectedId = hs.id; opts.onTarget(hs); renderList(); };
   pressable(card, {
@@ -142,11 +142,17 @@ export function createXrHud(app, results, ui, opts) {
       const dig = g.distanceM <= (opts.pitRadiusM?.(hs) ?? 0); // not g.arrived (2 m): a 3 m room site would always say Dig here
       if (dig && !wasDig) haptic([20, 60, 20]);
       wasDig = dig;
-      card.classList.toggle('dig', dig);
-      arrow.style.transform = `rotate(${g.relativeDeg}deg)`;
-      dist.textContent = dig ? 'Dig here' : fmtDist(g.distanceM);
-      meta.textContent = `#${hs.id} · ${hs.nuclide && hs.nuclide !== 'unknown' ? hs.nuclide : 'unknown'} · ${fmtValue(hs.peak_uSv_h)} µSv/h`;
-      badge.replaceChildren(dig ? icon('shovel') : el('span', { textContent: `${byId().findIndex((h) => h.id === hs.id) + 1 || '–'}/${hotspots.length}` }));
+      // Called every XR frame: touch the DOM only on change (each write re-rasterises the DOM overlay).
+      const rot = `rotate(${Math.round(g.relativeDeg)}deg)`;
+      const distText = dig ? 'Dig here' : fmtDist(g.distanceM);
+      const metaText = `#${hs.id} · ${hs.nuclide && hs.nuclide !== 'unknown' ? hs.nuclide : 'unknown'} · ${fmtValue(hs.peak_uSv_h)} µSv/h`;
+      const badgeKey = dig ? 'dig' : `${byId().findIndex((h) => h.id === hs.id) + 1 || '–'}/${hotspots.length}`;
+      if (dig !== shownGuide.dig) card.classList.toggle('dig', dig);
+      if (rot !== shownGuide.rot) arrow.style.transform = rot;
+      if (distText !== shownGuide.dist) dist.textContent = distText;
+      if (metaText !== shownGuide.meta) meta.textContent = metaText;
+      if (badgeKey !== shownGuide.badge) badge.replaceChildren(dig ? icon('shovel') : el('span', { textContent: badgeKey }));
+      shownGuide = { dig, rot, dist: distText, meta: metaText, badge: badgeKey };
     },
     setOffLimits(on) { offl.hidden = !on; app.classList.toggle('off-limits', !!on); },
     hasHotspots: () => hotspots.length > 0,

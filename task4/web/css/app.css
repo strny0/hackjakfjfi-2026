@@ -459,6 +459,11 @@ button.primary:active { transform: scale(.97); }
 @media (min-width: 700px) {
   .app.xr .minimap:not(.expanded) { width: 180px; height: 180px; }
 }
+/* Immersive AR (DOM overlay): the camera image is composited below the overlay, so backdrop-filter has nothing
+   to blur, yet still costs a full-screen blur pass per change on the phone GPU. Same tint, no filter. */
+:xr-overlay .glass, :xr-overlay .pill, :xr-overlay .round-btn, :xr-overlay .notice, :xr-overlay .popover, :xr-overlay .sheet,
+:xr-overlay .calib-banner, :xr-overlay .calib-toast, :xr-overlay .calib-lost, :xr-overlay .hs-card, :xr-overlay .hint,
+:xr-overlay .hud-panel, :xr-overlay .hud-status, :xr-overlay .hud-guide, :xr-overlay .touch-stick { -webkit-backdrop-filter: none; backdrop-filter: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
 }
