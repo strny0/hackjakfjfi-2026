@@ -230,6 +230,9 @@ def _fmt_consistency(hs: dict) -> str:
     has_ratio = ratio is not None and math.isfinite(float(ratio))
     has_sigma = sigma is not None and math.isfinite(float(sigma))
     if consistent:
+        if hs.get("dose_unexplained"):
+            r_s = f", {float(ratio):.0f}x" if has_ratio else ""
+            return f"nuclide confirmed; H*(10) not explained by spectrum{r_s}"
         if has_ratio and float(ratio) >= 10.0:
             return f"consistent, nuclide confirmed (high dose/cps, {float(ratio):.0f}x)"
         return f"consistent ({float(ratio):.2f}x)" if has_ratio else "consistent"
@@ -538,6 +541,11 @@ def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dic
                 f"| {_fmt_consistency(hs)} "
                 f"| {_fmt_depth(hs)} |"
             )
+        dose_notes = [hs for hs in hotspots if hs.get("dose_note")]
+        if dose_notes:
+            lines.append("")
+            lines += [f"- **Note (#{hs['id']}, {hs['nuclide']}):** {hs['dose_note']}"
+                      for hs in dose_notes]
 
         bg_floor, n_cold = estimate_background_h10_uSv_h(survey, cfg)
         lines += [

@@ -61,6 +61,8 @@ def run(cfg: Config) -> Path:
         f"#{h['id']} {h['nuclide']} {h['peak_uSv_h']:.1f} uSv/h r={h['radius_m']:.1f} m"
         + (f" d={h['depth_m']:.2f} m" if h.get("depth_m") is not None else "")
         + ("" if h.get("spectrum_consistent", True) else " [H10/spectrum anomaly]")
+        + (" [H10 not explained by spectrum]" if h.get("spectrum_consistent", True)
+           and h.get("dose_unexplained") else "")
         for h in hotspots[:5]) + (f" (+{len(hotspots) - 5} more)" if len(hotspots) > 5 else ""))
     log.info("done in %.1f s -> %s", time.time() - t0, out)
     return manifest_path
