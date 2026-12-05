@@ -1,0 +1,208 @@
+// "+ New site" wizard (manage.html): files (survey data for the pipeline, or finished results) -> name -> placement
+// (+ CSV coordinate system, nuclides) -> admin token and Run, then the job's progress (GET /api/sites/{id}/job every
+// 2 s) and, when done, "Open in AR" / "Plan a session". Server: POST /api/sites (multipart files[] + fields, header
+// X-Hotspots-Admin), hotspots/sites.py. Checks: manage-sites.js.
+import { el } from './glass.js';
+import {
+  WIZARD_STEPS, FORMATS, ADMIN_TOKEN_KEY, validateWizard, checkDatasetFiles, wizardFields, jobView, siteArLink, planReport,
+} from './manage-sites.js';
+
+const button = (text, onclick, cls = 'btn') => el('button', { type: 'button', className: cls, textContent: text, onclick });
+const field = (label, input, hint) => el('label', { className: 'field' }, el('span', { textContent: label }), input, hint ? el('small', { className: 'muted', textContent: hint }) : null);
+const mb = (n) => `${(n / 1048576).toFixed(n < 10 * 1048576 ? 1 : 0)} MB`;
+
+/**
+ * o: {show(box), close(), pickOnMap(): Promise<{lat, lon} | null>, defaults: {lat, lon} (map centre, a hint only),
+ *     server: GET /api/sites body or null ({creation_enabled, nuclides}), jobId (show this site's job only),
+ *     plan: that site's GET /api/sites entry ({kind, files}: the recognised-files report),
+ *     onCreated(id), onOpenSite(id), onPlanSession(id), fetch?, storage? (sessionStorage)}
+ */
+export function openSiteWizard(o) {
+  const doFetch = o.fetch || ((...a) => globalThis.fetch(...a));
+  const store = o.storage || globalThis.sessionStorage;
+  let token = '';
+  try { token = store.getItem(ADMIN_TOKEN_KEY) || ''; } catch { /* storage off */ }
+  const v = { files: [], kind: 'auto', name: '', lat: '', lon: '', rotation: '0', crs: '', nuclides: '', token };
+  let step = 0, pollTimer = null, closed = false, plan = planReport(o.plan); // what the server recognised per file
+
+  // inputs (kept across steps)
+  const fileIn = el('input', { type: 'file', multiple: true, accept: '.zip,.tif,.tiff,.csv,.txt,.geojson,.json,.kml,.kmz' });
+  const fileList = el('ul', { className: 'wz-files muted small' });
+  fileIn.addEventListener('change', () => { v.files = [...fileIn.files]; render(); });
+  const name = el('input', { type: 'text', maxLength: 60, placeholder: 'e.g. Campus north field' });
+  const lat = el('input', { type: 'number', step: 'any', placeholder: 'dataset\'s own' });
+  const lon = el('input', { type: 'number', step: 'any', placeholder: 'dataset\'s own' });
+  const rot = el('input', { type: 'number', step: 'any', value: '0' });
+  const known = Array.isArray(o.server?.nuclides) ? o.server.nuclides : [];
+  const nucl = el('input', { type: 'text', placeholder: known.length ? `blank: all (${known.join(', ')})` : 'optional, e.g. Cs-137, Co-60, Am-241' });
+  const crs = el('input', { type: 'text', placeholder: 'EPSG:3045' });
+  const kinds = [['auto', 'Detect from the files'], ['dataset', 'Survey data (run the pipeline)'], ['results', 'Finished results (no pipeline)']];
+  const kindSel = el('select', {}, ...kinds.map(([k, t]) => new Option(t, k)));
+  kindSel.addEventListener('change', () => { v.kind = kindSel.value; render(); });
+  const tok = el('input', { type: 'password', autocomplete: 'off', value: token, placeholder: 'HOTSPOTS_ADMIN_TOKEN' });
+  const sync = () => {
+    Object.assign(v, { name: name.value, lat: lat.value, lon: lon.value, rotation: rot.value, crs: crs.value, nuclides: nucl.value, token: tok.value });
+  };
+  for (const i of [name, lat, lon, rot, crs, nucl, tok]) i.addEventListener('input', () => { sync(); i.classList.remove('need'); });
+
+  const box = el('div', { className: 'dlg wz glass', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'New site' });
+  const close = () => { closed = true; clearTimeout(pollTimer); o.close(); };
+
+  function stepper() {
+    return el('ol', { className: 'wz-steps' }, ...WIZARD_STEPS.map((s, i) => el('li', { className: i === step ? 'on' : i < step ? 'done' : '', textContent: s.title })));
+  }
+  function errLine(errors, key, input) {
+    if (input) input.classList.toggle('need', !!errors[key]);
+    return errors[key] ? el('p', { className: 'err small', textContent: errors[key] }) : null;
+  }
+  function body(errors) {
+    const id = WIZARD_STEPS[step].id;
+    if (id === 'data') {
+      const d = v.files.length ? checkDatasetFiles(v.files, v.kind) : null;
+      fileList.replaceChildren(...v.files.map((f) => el('li', { textContent: `${f.name} · ${mb(f.size)}` })));
+      const okText = {
+        zip: 'Zip archive: the server looks inside (survey data or finished results) and reports what it found.', pair: 'GeoTIFF + spectra CSV: the full pipeline.',
+        tif: 'GeoTIFF only: dose map, isolines and dose hotspots; no nuclide maps (they need the spectra CSV).',
+        csv: 'CSV only: the dose map is gridded from the CSV\'s H10 values.', files: 'Finished results: converted for AR, no pipeline run.',
+      };
+      return [
+        el('p', { textContent: 'A site is made from one survey. Upload either kind:' }),
+        el('ul', { className: 'wz-help small' },
+          el('li', {}, el('strong', { textContent: 'Survey data' }), ' (the server runs the hotspot pipeline): ', el('strong', { textContent: 'Dataset.zip' }),
+            ' as handed out, or its files: the ', el('strong', { textContent: 'GeoTIFF' }), ' dose-rate map (.tif, values in ', el('strong', { textContent: 'Sv/h' }),
+            ', ', el('strong', { textContent: 'EPSG:3045' }), ' or any CRS with an EPSG code) and the ', el('strong', { textContent: 'spectra CSV' }),
+            ' (Hackathon_data.csv: X, Y, H10, spectrum). One of the two alone also works.'),
+          el('li', {}, el('strong', { textContent: 'Finished results' }), ' (no pipeline, shown as they are): GeoJSON (isolines, hotspots, per-nuclide maps), KML / KMZ, GeoTIFF rasters. Name a per-nuclide raster after its nuclide (Cs-137.tif). A lone GeoTIFF counts as survey data unless you pick “Finished results”.')),
+        field('Files (at most 300 MB)', fileIn), fileList,
+        field('Kind', kindSel),
+        d?.ok ? el('p', { className: 'ok small', textContent: `${v.kind === 'auto' && d.form !== 'zip' ? (d.kind === 'results' ? 'Detected: finished results. ' : 'Detected: survey data. ') : ''}${okText[d.form]}` }) : null,
+        errLine(errors, 'files'),
+        o.server && o.server.creation_enabled === false ? el('p', { className: 'warn small', textContent: 'Site creation is off on this server (HOTSPOTS_ADMIN_TOKEN is not set): Run will be refused.' }) : null,
+        el('p', { className: 'muted small', textContent: `Not here: ${FORMATS.readings}` }),
+      ];
+    }
+    if (id === 'name') return [field('Site name', name, 'Shown in the site list and on the phones\' start screen.'), errLine(errors, 'name', name)];
+    if (id === 'place') {
+      const isResults = checkDatasetFiles(v.files, v.kind).kind === 'results';
+      const hasCsv = !isResults && v.files.some((f) => /\.(csv|zip)$/i.test(f.name));
+      const pick = button('Pick the centre on the map', async () => {
+        const p = await o.pickOnMap();
+        if (closed) return;
+        if (p) { lat.value = p.lat.toFixed(7); lon.value = p.lon.toFixed(7); sync(); }
+        render();
+      }, 'btn btn-s');
+      return [
+        el('p', { className: 'small', textContent: 'Where the site is shown in AR: the centre of the dataset goes to this point and the map turns by the rotation (clockwise, degrees). No scaling. Leave the position blank to keep the dataset\'s own coordinates.' }),
+        el('div', { className: 'grid2' }, field('Latitude', lat), field('Longitude', lon)),
+        errLine(errors, 'lat', lat), errLine(errors, 'lon', lon),
+        el('div', { className: 'pf-row' }, pick, o.defaults ? button('Use the map centre', () => { lat.value = o.defaults.lat.toFixed(7); lon.value = o.defaults.lon.toFixed(7); sync(); render(); }, 'btn btn-s btn-quiet') : null),
+        field('Rotation (°)', rot), errLine(errors, 'rotation', rot),
+        hasCsv ? field('Coordinate system of the CSV', crs, 'EPSG code of its X / Y columns. Blank: EPSG:3045 (as in the hackathon data).') : null, hasCsv ? errLine(errors, 'crs', crs) : null,
+        isResults ? null : field('Nuclides to look for', nucl, 'Optional, comma separated. Blank: all the pipeline knows.'), isResults ? null : errLine(errors, 'nuclides', nucl),
+      ];
+    }
+    const kindText = () => {
+      const c = checkDatasetFiles(v.files, v.kind);
+      if (c.form === 'zip' && v.kind === 'auto') return 'detected by the server from the zip';
+      return c.kind === 'results' ? 'Finished results (no pipeline)' : 'Survey data (pipeline run)';
+    };
+    const pos = v.lat !== '' && v.lon !== '' ? `${Number(v.lat).toFixed(5)}, ${Number(v.lon).toFixed(5)}` : 'the dataset\'s own coordinates';
+    return [
+      el('dl', { className: 'wz-sum small' },
+        el('dt', { textContent: 'Files' }), el('dd', { textContent: v.files.map((f) => f.name).join(', ') }),
+        el('dt', { textContent: 'Kind' }), el('dd', { textContent: kindText() }),
+        el('dt', { textContent: 'Name' }), el('dd', { textContent: v.name.trim() }),
+        el('dt', { textContent: 'Placement' }), el('dd', { textContent: `${pos} · rotation ${Number(v.rotation) || 0}°` }),
+        el('dt', { textContent: 'Nuclides' }), el('dd', { textContent: v.nuclides.trim() || 'default' })),
+      field('Admin token', tok, 'The server\'s HOTSPOTS_ADMIN_TOKEN. Kept in this tab only (sessionStorage).'), errLine(errors, 'token', tok),
+      el('p', { className: 'muted small', textContent: 'A pipeline run takes a few minutes; one site is processed at a time.' }),
+    ];
+  }
+  function render(errors = {}) {
+    if (closed) return;
+    const last = step === WIZARD_STEPS.length - 1;
+    const nav = el('div', { className: 'btn-row wz-nav' },
+      button('Cancel', close, 'btn btn-quiet'), el('span', { className: 'spacer' }),
+      step ? button('Back', () => { step--; render(); }) : null,
+      button(last ? 'Run' : 'Next', () => (last ? run() : next()), 'btn btn-primary'));
+    box.replaceChildren(el('h2', { textContent: 'New site' }), stepper(), ...body(errors).filter(Boolean), nav);
+  }
+  function next() {
+    sync();
+    const r = validateWizard(WIZARD_STEPS[step].id, v);
+    if (!r.ok) { render(r.errors); return; }
+    step++;
+    render();
+    box.querySelector('input:not([type=file])')?.focus();
+  }
+
+  async function run() {
+    sync();
+    for (let i = 0; i < WIZARD_STEPS.length; i++) {
+      const r = validateWizard(WIZARD_STEPS[i].id, v);
+      if (!r.ok) { step = i; render(r.errors); return; }
+    }
+    try { store.setItem(ADMIN_TOKEN_KEY, v.token.trim()); } catch { /* storage off */ }
+    const fd = new FormData();
+    for (const f of v.files) fd.append('files[]', f, f.name);
+    for (const [k, x] of wizardFields(v)) fd.append(k, x);
+    progress({ label: 'Uploading…', log: '' });
+    let res;
+    try {
+      const r = await doFetch('/api/sites', { method: 'POST', body: fd, headers: { 'X-Hotspots-Admin': v.token.trim() } });
+      const j = await r.json().catch(() => ({}));
+      if (r.status === 404) throw new Error('this server cannot create sites (no /api/sites). Update the server.');
+      if (r.status === 401 || r.status === 403) {
+        try { store.removeItem(ADMIN_TOKEN_KEY); } catch { /* storage off */ }
+        throw new Error(j.detail || 'the admin token was not accepted (or site creation is off on this server).');
+      }
+      if (!r.ok) throw new Error(j.detail || `HTTP ${r.status}`);
+      res = j;
+      plan = planReport(j);
+    } catch (e) {
+      step = WIZARD_STEPS.length - 1;
+      render({ token: `Could not start: ${e.message}` });
+      return;
+    }
+    o.onCreated?.(res.id);
+    poll(res.id);
+  }
+  function progress(view, id = null) {
+    if (closed) return;
+    const done = view.state === 'done', failed = view.failed;
+    const acts = done
+      ? [button('Close', close, 'btn btn-quiet'), el('span', { className: 'spacer' }),
+        el('a', { className: 'btn', href: siteArLink({ builtin: false, resultsUrl: `/results/sites/${encodeURIComponent(id)}/` }), target: '_blank', rel: 'noopener', textContent: 'Open in AR' }),
+        button('Plan a session', () => { close(); o.onPlanSession?.(id); }, 'btn btn-primary')]
+      : [button(failed ? 'Close' : id ? 'Close (keeps running)' : 'Cancel', close, 'btn btn-quiet'), el('span', { className: 'spacer' }),
+        failed ? button('Back to the form', () => { step = 0; render(); }) : null,
+        id && !failed ? button('Show the site', () => { close(); o.onOpenSite?.(id); }) : null];
+    box.replaceChildren(...[el('h2', { textContent: done ? 'Site ready' : failed ? 'Site failed' : 'Creating the site' }),
+      el('p', { className: failed ? 'err' : done ? 'ok' : '', textContent: view.label }),
+      plan ? el('div', { className: 'wz-plan small' },
+        el('p', { className: 'muted', textContent: `The server recognised${plan.kind ? ` (${plan.kind}${plan.crs ? `, ${plan.crs}` : ''})` : ''}:` }),
+        el('ul', {}, ...plan.files.map((f) => el('li', {}, el('strong', { textContent: f.name }), `: ${f.text}`)))) : null,
+      done || failed ? null : el('div', { className: 'wz-bar' }, el('i')),
+      view.log ? el('pre', { className: 'wz-log', textContent: view.log }) : null,
+      el('div', { className: 'btn-row wz-nav' }, ...acts.filter(Boolean))].filter(Boolean));
+  }
+  async function poll(id) {
+    if (closed) return;
+    let view;
+    try {
+      const r = await doFetch(`/api/sites/${encodeURIComponent(id)}/job`, { cache: 'no-store' });
+      if (r.ok) {
+        const j = await r.json();
+        plan = planReport(j) || plan;
+        view = jobView(j);
+      } else view = { state: 'unknown', label: `Job status: HTTP ${r.status}`, log: '' };
+    } catch (e) { view = { state: 'unknown', label: `Job status not reachable (${e.message}); retrying…`, log: '' }; }
+    progress(view, id);
+    if (view.finished) { o.onCreated?.(id); return; }
+    pollTimer = setTimeout(() => poll(id), 2000);
+  }
+
+  if (o.jobId) poll(o.jobId); else render();
+  o.show(box);
+  return { close };
+}

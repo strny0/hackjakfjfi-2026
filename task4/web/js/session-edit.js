@@ -88,7 +88,7 @@ export function summarize(s) {
 /** Body for a copy of session s (plan, spots and measurements; no progress, devices or owner). */
 export function duplicateBody(s) {
   return {
-    title: `${s.title || 'Dig session'} (copy)`.slice(0, 120), site: s.site || '', description: s.description || '',
+    title: `${s.title || 'Session'} (copy)`.slice(0, 120), site: s.site || '', description: s.description || '',
     hotspots: s.hotspots || [], notes: s.notes || {}, landmarks: s.landmarks || [], spots: s.spots || [],
     measurements: s.measurements || [], created_by: getName(),
   };
@@ -111,7 +111,7 @@ export async function createSession(body, { fetch: f = globalThis.fetch, storage
   const res = await call(f, '/api/sessions', {
     method: 'POST', headers: { 'Content-Type': 'application/json', ...apiHeaders() }, body: JSON.stringify(body),
   });
-  rememberSession(res.id, { editKey: res.edit_key, title: body.title || 'Dig session', updated: Date.now() / 1000 }, storage);
+  rememberSession(res.id, { editKey: res.edit_key, title: body.title || 'Session', updated: Date.now() / 1000 }, storage);
   return res;
 }
 

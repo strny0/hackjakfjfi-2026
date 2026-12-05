@@ -9,7 +9,7 @@ import { fmtBuild, loadedBuild, watchBuild } from './app-version.js';
 import { el, haptic, icon } from './glass.js';
 import { allSettled, permissionStates, showPermissionGuide } from './permissions.js';
 import { roleFromSearch } from './identity.js';
-import { PRESET_TITLE, noDataResults, presetSite, searchWithoutSession, sessionSite } from './site-picker.js';
+import { PRESET_TITLE, noDataResults, presetSite, searchWithoutSession, sessionSite, uploadedSiteId } from './site-picker.js';
 import { track } from './analytics.js';
 
 /** Ask for location now (from a tap), so the permission prompt cannot appear inside the AR session. */
@@ -89,7 +89,7 @@ function syncSummary() {
     else if (pick.kind === 'none') where = waiting || `no GPS fix, at site ${siteId}`;
     else if (pick.kind !== 'room' && siteId !== presetSite(results.manifest)) where = `site ${siteId}`;
   }
-  $('start-sub').textContent = m === 'realmap' ? '' : [pick.kind === 'session' ? digSession?.title || 'Dig session' : TITLES[pick.kind], where].filter(Boolean).join(' · ');
+  $('start-sub').textContent = m === 'realmap' ? '' : [pick.kind === 'session' ? digSession?.title || 'Session' : TITLES[pick.kind], where].filter(Boolean).join(' · ');
   $('ar-mode').hidden = m !== 'ar';
   gpsRetry.hidden = !(siteId === HERE && !gpsFix && !gpsFixing); // ?site=my-location: Start waits for a fix
   if (siteId === HERE && gpsFix) { $('here-line').textContent = hereYaml(hereSite(gpsFix.lat, gpsFix.lon)); $('here-copy').hidden = false; }
@@ -178,13 +178,15 @@ function choose(p) {
   if (p.kind === 'none' && !gpsFix) fixGps();
 }
 
-/** ?site=<id> (automation, old links): every manifest site, room and my-location; false for an unknown one. */
+/** ?site=<id> (automation, old links): every manifest site, room and my-location; the uploaded site the results
+ *  come from (manage.html's View) is their default site; false for an unknown one. */
 function applySiteParam(site) {
   if (!site) return true;
   const sites = results.manifest.sites || {};
   if (site === HERE) siteOverride = siteParam = HERE;
   else if (site === 'room' && !sessionId && sites.room) pick = { kind: 'room' };
   else if (sites[site]) siteOverride = siteParam = site;
+  else if (site === uploadedSiteId(results.base?.href)) return true;
   else return false;
   drawPick(); syncSummary();
   return true;
@@ -407,22 +409,33 @@ for (const r of document.querySelectorAll('input[name=mode]')) {
 }
 drawPick(); syncSummary();
 
+/** A session on an uploaded site opened without ?results= (the QR code's link): load that site's results. */
+async function loadUploadedSite(id) {
+  if (!id || !results || results.manifest.sites?.[id]) return;
+  const api = await fetch('/api/sites').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const s = Array.isArray(api?.sites) ? api.sites.find((x) => x?.id === id && !x.builtin && x.state === 'done') : null;
+  if (!s?.results_url) return;
+  $('results-url').value = s.results_url;
+  await fromUrl();
+}
+
 /** Fetch the ?session= link's dig session and show its card on the start screen (role as its link gives it). */
 async function loadSession(id) {
   const card = sessCard;
   card.className = 'sess-card glass';
   document.querySelector('#start .hero')?.after(card);
-  card.textContent = 'Loading dig session…';
+  card.textContent = 'Loading session…';
   try {
     digSession = await fetchSession(id);
+    if (!params.get('results')) await loadUploadedSite(digSession.site);
     const n = digSession.hotspots?.length;
     const pits = (digSession.spots || []).filter((p) => p.kind === 'pit' || p.kind === 'source').length;
     const manager = role.role === 'manager';
-    const siteNote = sessionSite(digSession.site, results?.manifest).note;
+    const siteNote = sessionSite(digSession.site, results?.manifest, results?.base?.href).note;
     card.classList.toggle('mgr', manager);
     card.replaceChildren(
-      el('div', { className: 'sess-card-cap', textContent: manager ? 'Dig session · manager' : 'Dig session · crew' }),
-      el('strong', { textContent: digSession.title || 'Dig session' }),
+      el('div', { className: 'sess-card-cap', textContent: manager ? 'Session · manager' : 'Session · crew' }),
+      el('strong', { textContent: digSession.title || 'Session' }),
       el('div', { className: 'sess-card-sub',
         textContent: `${n ? `${n} hotspot${n > 1 ? 's' : ''}: #${digSession.hotspots.join(', #')}` : 'all hotspots'}${pits ? ` + ${pits} marked spot${pits > 1 ? 's' : ''}` : ''}${digSession.site ? ` · site ${digSession.site}` : ''}` }),
       ...(siteNote ? [el('div', { className: 'sess-card-sub', textContent: siteNote })] : []),
@@ -437,7 +450,7 @@ async function loadSession(id) {
     if (/not found/.test(e.message || '')) history.replaceState(null, '', `${location.pathname}${searchWithoutSession(location.search)}${location.hash}`);
     choose({ kind: 'preset' });
     const at = launchPlan().siteId;
-    pickMsg = `Dig session not loaded: ${e.message || e}. Showing ${at === presetSite(results.manifest) ? `the ${PRESET_TITLE}` : `site ${at}`} instead.`;
+    pickMsg = `Session not loaded: ${e.message || e}. Showing ${at === presetSite(results.manifest) ? `the ${PRESET_TITLE}` : `site ${at}`} instead.`;
     drawPick();
     return;
   }

@@ -1,0 +1,327 @@
+// Site management (manage.html), DOM-free parts (node tests): the site list from GET /api/sites (built-in NTK site
+// first, always there, also when the server has no /api/sites), which site a session belongs to, the New site
+// wizard's checks and request fields, the pipeline job view, and the map frame: the manager draws a site's data
+// where the site is placed (manifest sites[id]: centre + rotation), while sessions keep their spots and readings in
+// the survey-data frame (session.js, geo.js siteMapper), so map input goes back through toData.
+import { llToEnu, enuToLl } from './geo.js';
+import { site3dHref } from './site3d-core.js';
+
+export const BUILTIN_ID = 'ntk';
+export const BUILTIN_NAME = 'NTK site';
+export const MAX_UPLOAD_BYTES = 300 * 1024 * 1024; // server limit (POST /api/sites)
+export const ADMIN_TOKEN_KEY = 'hotspots.siteAdminToken'; // sessionStorage only
+export const JOB_STATES = ['queued', 'running', 'done', 'failed'];
+
+/** What each import takes (shown in the sidebar and the wizard). */
+export const FORMATS = {
+  dataset: 'Survey data (the server runs the hotspot pipeline): Dataset.zip as handed out, or its files: the '
+    + 'dose-rate map as a GeoTIFF (.tif, Sv/h, EPSG:3045 or any CRS with an EPSG code) and/or the spectra CSV '
+    + '(Hackathon_data.csv: X, Y, H10 and the gamma spectrum per row). One of the two alone also works.',
+  results: 'Finished results (no pipeline, e.g. another team’s or a GIS export): GeoJSON (isolines, hotspots, '
+    + 'per-nuclide maps), KML / KMZ, GeoTIFF rasters (dose or per-nuclide). The server converts them for AR.',
+  readings: 'Readings (into a session): CSV or GeoJSON of measured dose rates with positions (lat/lon or '
+    + 'EPSG:3045 x/y), KML / KMZ points, or a GeoTIFF (cells become readings). Drop the file on the map or use '
+    + '“Import readings…” in a session.',
+  session: 'Session file (a whole plan): the JSON that “Export ▾ › Session file” writes.',
+};
+
+const num = (v) => (v === '' || v == null ? NaN : Number(v));
+const isLat = (v) => Number.isFinite(v) && v >= -90 && v <= 90;
+const isLon = (v) => Number.isFinite(v) && v >= -180 && v <= 180;
+
+/** Centre {lat, lon} and rotation of a manifest site (default_site when siteId is not given), or null. */
+export function manifestSite(manifest, siteId = manifest?.default_site) {
+  const s = manifest?.sites?.[siteId];
+  if (!s || !isLat(s.center_lat) || !isLon(s.center_lon)) return null;
+  return { id: siteId, center: { lat: s.center_lat, lon: s.center_lon }, rotationDeg: s.rotation_deg || 0 };
+}
+
+/** created (ISO text or epoch seconds) -> ms, 0 when unknown. */
+const when = (t) => (typeof t === 'number' ? t * 1000 : Date.parse(t ?? '') || 0);
+
+/**
+ * Sites for the sidebar: the built-in NTK site first (from the API's builtin entry, else the local results
+ * manifest), then the uploaded ones, newest first. api: GET /api/sites body or null (404 / offline).
+ * builtinUrl: the built-in results URL as this page reaches it (resultsUrlFromLocation).
+ */
+export function shapeSites(api, manifest, builtinUrl = '../results/') {
+  const list = Array.isArray(api?.sites) ? api.sites.filter((s) => s && typeof s.id === 'string' && s.id) : [];
+  const b = list.find((s) => s.builtin || s.id === BUILTIN_ID);
+  const ms = manifestSite(manifest);
+  const center = (c) => (c && isLat(Number(c.lat)) && isLon(Number(c.lon)) ? { lat: Number(c.lat), lon: Number(c.lon) } : null);
+  const builtin = {
+    id: BUILTIN_ID, name: b?.name || BUILTIN_NAME, builtin: true, resultsUrl: builtinUrl,
+    center: ms?.center ?? center(b?.center), rotationDeg: ms?.rotationDeg ?? (Number(b?.rotation_deg) || 0),
+    created: null, state: 'done', ready: true,
+  };
+  const others = list.filter((s) => s !== b).map((s) => {
+    const state = JOB_STATES.includes(s.state) ? s.state : 'unknown';
+    return {
+      id: s.id, name: String(s.name || s.id), builtin: false, resultsUrl: s.results_url || `/results/sites/${encodeURIComponent(s.id)}/`,
+      center: center(s.center), rotationDeg: Number(s.rotation_deg) || 0, created: s.created ?? null, state, ready: state === 'done',
+    };
+  }).sort((x, y) => when(y.created) - when(x.created));
+  return [builtin, ...others];
+}
+
+/** Id of the site a session belongs to: an uploaded site whose id is the session's site, else the built-in one. */
+export function siteOfSession(row, sites) {
+  const s = sites.find((x) => !x.builtin && x.id === row?.site);
+  return s ? s.id : BUILTIN_ID;
+}
+
+/** Sessions of one site (rows from mergeSessionRows). */
+export const sessionsOfSite = (rows, sites, siteId) => rows.filter((r) => siteOfSession(r, sites) === siteId);
+
+/** Short state text of a site for its card. */
+export function siteStateText(site) {
+  if (site.builtin) return 'Built in · default';
+  return { queued: 'Waiting to process…', running: 'Processing…', done: 'Ready', failed: 'Processing failed' }[site.state] || 'Unknown state';
+}
+
+/** The field app (start screen) on this site's results. base: the web/ folder URL ('./' from manage.html). */
+export function siteArLink(site, base = './') {
+  return site.builtin ? base : `${base}?results=${encodeURIComponent(site.resultsUrl)}`;
+}
+
+/** Why a site's View / Walk in 3D are off ('' when the site is ready). */
+export function siteViewReason(site) {
+  if (site.ready) return '';
+  return site.state === 'failed' ? 'Processing failed' : 'Ready once processed';
+}
+
+/**
+ * "View" (the simulator, auto-started by the start page) and "Walk in 3D" (site3d.html, site3d-core site3dHref) for a
+ * ready site, both with ?site=<id>. here: this page's URL (absolute; also where site3d's Back returns). An uploaded
+ * site's manifest names its sites placed / original: the start page takes the id for its default site
+ * (site-picker uploadedSiteId), site3d gets the site's placement as ?place=.
+ */
+export function siteViewLinks(site, here) {
+  const results = new URL(site.resultsUrl, here).href;
+  const place = !site.builtin && site.center ? { center_lat: site.center.lat, center_lon: site.center.lon, rotation_deg: site.rotationDeg || 0 } : null;
+  return {
+    view: new URL(`./?${new URLSearchParams({ mode: 'sim', results, site: site.id })}`, here).href,
+    walk: new URL(site3dHref({ resultsHref: results, siteId: site.id, place, back: here }), here).href,
+  };
+}
+
+/**
+ * What the server recognised in the uploaded files (site_import.plan_site; POST /api/sites returns its {kind, mode,
+ * crs, files} at the top level, a GET /api/sites entry has {kind, files}, `plan` is read too): {kind, mode, crs,
+ * files: [{name, text}]} for the wizard, or null when the response has none (an older server).
+ */
+export function planReport(res) {
+  const p = res?.plan && typeof res.plan === 'object' ? res.plan : res;
+  const files = Array.isArray(p?.files) ? p.files.filter((f) => f && typeof f === 'object' && f.name) : [];
+  if (!files.length) return null;
+  const kind = p.kind === 'results' ? 'Finished results' : p.kind === 'dataset' ? 'Survey data' : '';
+  const mode = p.mode === 'pipeline' ? 'pipeline run' : p.mode === 'convert' ? 'converted, no pipeline run' : '';
+  return {
+    kind: [kind, mode].filter(Boolean).join(': '), crs: p.crs ? String(p.crs) : '',
+    files: files.map((f) => ({ name: String(f.name), text: String(f.recognised || f.format || 'not recognised') })),
+  };
+}
+
+// ---------- New site wizard ----------
+export const WIZARD_STEPS = [
+  { id: 'data', title: 'Dataset' },
+  { id: 'name', title: 'Name' },
+  { id: 'place', title: 'Placement' },
+  { id: 'run', title: 'Run' },
+];
+
+const ext = (name) => (String(name).toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || '';
+const RESULT_ONLY = ['geojson', 'json', 'kml', 'kmz'];
+const UPLOAD_EXTS = ['zip', 'tif', 'tiff', 'csv', 'txt', ...RESULT_ONLY];
+
+/**
+ * files: [{name, size}], kind: 'auto' | 'dataset' | 'results' -> {ok, kind: 'dataset' | 'results' | null,
+ * form: 'zip' | 'pair' | 'tif' | 'csv' | 'files' | null, error}. Dataset: a zip alone, or one GeoTIFF and / or one
+ * CSV (+ readme). Results: GeoJSON / KML / KMZ / GeoTIFF files in any mix (or a zip of them).
+ */
+export function checkDatasetFiles(files, kind = 'auto') {
+  const fs = [...(files || [])];
+  const no = (error, k = null, form = null) => ({ ok: false, kind: k, form, error });
+  if (!fs.length) return no(kind === 'results' ? 'Choose the results files (GeoJSON, KML / KMZ, GeoTIFF).' : 'Choose Dataset.zip, or the GeoTIFF and / or the CSV.');
+  const total = fs.reduce((a, f) => a + (f.size || 0), 0);
+  if (total > MAX_UPLOAD_BYTES) return no(`Too large: ${Math.round(total / 1048576)} MB (at most 300 MB).`);
+  const by = (...xs) => fs.filter((f) => xs.includes(ext(f.name)));
+  const zips = by('zip'), tifs = by('tif', 'tiff'), csvs = by('csv'), res = by(...RESULT_ONLY);
+  const other = fs.find((f) => !UPLOAD_EXTS.includes(ext(f.name)));
+  if (other) return no(`Not a file this takes: ${other.name}. Use .zip, .tif, .csv, .geojson, .kml or .kmz.`);
+  if (zips.length) {
+    if (fs.length > 1) return no('Upload the zip on its own (it already holds the files).', null, 'zip');
+    return { ok: true, kind: kind === 'results' ? 'results' : 'dataset', form: 'zip', error: null };
+  }
+  const k = kind !== 'auto' ? kind : res.length || (tifs.length > 1 && !csvs.length) ? 'results' : 'dataset';
+  if (k === 'results') {
+    if (csvs.length) return no('A spectra CSV is survey data, not results: choose “Survey data”, or leave the CSV out.', 'results', 'files');
+    if (!res.length && !tifs.length) return no('No results file: GeoJSON, KML / KMZ or GeoTIFF.', 'results', 'files');
+    return { ok: true, kind: 'results', form: 'files', error: null };
+  }
+  if (res.length) return no(`${res[0].name} is a results file: choose “Finished results”.`, 'dataset');
+  if (tifs.length > 1) return no('Only one GeoTIFF with survey data (several rasters: choose “Finished results”).', 'dataset');
+  if (csvs.length > 1) return no('Only one CSV, please.', 'dataset');
+  if (!tifs.length && !csvs.length) return no('The GeoTIFF dose-rate map (.tif) or the spectra CSV (.csv) is missing.', 'dataset');
+  return { ok: true, kind: 'dataset', form: tifs.length && csvs.length ? 'pair' : tifs.length ? 'tif' : 'csv', error: null };
+}
+
+/** "EPSG:5514" / "5514" / "" -> "EPSG:5514" / "" (blank: the server default, EPSG:3045), or null when invalid. */
+export function parseCrs(text) {
+  const t = String(text ?? '').trim();
+  if (!t) return '';
+  const m = t.match(/^(?:epsg:?\s*)?(\d{4,6})$/i);
+  return m ? `EPSG:${m[1]}` : null;
+}
+
+/** "Cs-137, co60 ,Am-241" -> ['Cs-137', 'Co-60', 'Am-241'], or null when one does not look like a nuclide. */
+export function parseNuclides(text) {
+  const parts = String(text || '').split(/[,;\s]+/).filter(Boolean);
+  const out = [];
+  for (const p of parts) {
+    const m = p.match(/^([A-Za-z]{1,2})-?(\d{1,3})(m?)$/);
+    if (!m) return null;
+    out.push(`${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()}-${m[2]}${m[3]}`);
+  }
+  return [...new Set(out)];
+}
+
+/**
+ * Check one wizard step. v: {files, kind ('auto' | 'dataset' | 'results'), name, lat, lon, rotation, crs, nuclides,
+ * token} (form strings / file list).
+ * Returns {ok, errors: {field: message}}. Blank lat and lon = keep the dataset's own coordinates.
+ */
+export function validateWizard(step, v) {
+  const errors = {};
+  if (step === 'data') {
+    const d = checkDatasetFiles(v.files, v.kind || 'auto');
+    if (!d.ok) errors.files = d.error;
+  } else if (step === 'name') {
+    const n = String(v.name || '').trim();
+    if (!n) errors.name = 'Give the site a name.';
+    else if (n.length > 60) errors.name = 'At most 60 characters.';
+  } else if (step === 'place') {
+    const blank = (x) => x === '' || x == null;
+    if (!(blank(v.lat) && blank(v.lon))) {
+      if (!isLat(num(v.lat))) errors.lat = 'Latitude: a number from -90 to 90 (or leave both blank).';
+      if (!isLon(num(v.lon))) errors.lon = 'Longitude: a number from -180 to 180 (or leave both blank).';
+    }
+    if (!blank(v.rotation) && !(Number.isFinite(num(v.rotation)) && Math.abs(num(v.rotation)) <= 360)) errors.rotation = 'Rotation: degrees, -360 to 360.';
+    if (parseCrs(v.crs) === null) errors.crs = 'Coordinate system: an EPSG code like 3045 or EPSG:5514 (or blank).';
+    if (parseNuclides(v.nuclides) === null) errors.nuclides = 'Nuclides like Cs-137, Co-60, Am-241, separated by commas.';
+  } else if (step === 'run') {
+    if (!String(v.token || '').trim()) errors.token = 'The admin token is needed to start the pipeline.';
+  }
+  return { ok: !Object.keys(errors).length, errors };
+}
+
+/** First wizard step that does not pass (index), or -1 when all do. */
+export function firstInvalidStep(v) {
+  return WIZARD_STEPS.findIndex((s) => !validateWizard(s.id, v).ok);
+}
+
+/** Form fields for POST /api/sites (the files go as files[]). kind: the detected one (dataset / results). */
+export function wizardFields(v) {
+  const f = [['name', String(v.name).trim()]];
+  const c = checkDatasetFiles(v.files || [], v.kind || 'auto'), kind = c.kind;
+  if (kind && !(c.form === 'zip' && (v.kind || 'auto') === 'auto')) f.push(['kind', kind]); // a zip: the server looks inside
+  if (String(v.lat ?? '') !== '' && String(v.lon ?? '') !== '') f.push(['lat', String(num(v.lat))], ['lon', String(num(v.lon))]);
+  f.push(['rotation_deg', String(Number.isFinite(num(v.rotation)) ? num(v.rotation) : 0)]);
+  const crs = parseCrs(v.crs);
+  if (crs) f.push(['crs', crs]);
+  const nucl = kind === 'results' ? [] : parseNuclides(v.nuclides) || [];
+  if (nucl.length) f.push(['nuclides', nucl.join(',')]);
+  return f;
+}
+
+/** GET /api/sites/{id}/job body -> {state, label, finished, failed, log}. */
+export function jobView(job) {
+  const state = JOB_STATES.includes(job?.state) ? job.state : 'unknown';
+  const label = {
+    queued: 'Queued: waiting for its turn (one site at a time)…', running: 'Processing: the hotspot pipeline or the conversion runs…',
+    done: 'Done: the site is ready.', failed: `Failed${job?.error ? `: ${job.error}` : '.'}`,
+  }[state] || 'Unknown state';
+  return { state, label, finished: state === 'done' || state === 'failed', failed: state === 'failed', log: String(job?.log_tail || '') };
+}
+
+// ---------- map frame ----------
+const D2R = Math.PI / 180;
+const IDENTITY = { id: null, identity: true, toView: (lat, lon) => ({ lat, lon }), toData: (lat, lon) => ({ lat, lon }) };
+
+/**
+ * Survey-data frame <-> where site siteId shows it (geo.js siteMapper: rotate about the grid centre, scale,
+ * move). Identity when the manifest has no such site (room test, no results).
+ */
+export function makeFrame(manifest, siteId) {
+  const site = manifest?.sites?.[siteId], c0 = manifest?.grid?.center_wgs84;
+  if (!site || !Array.isArray(c0) || !isLat(site.center_lat) || !isLon(site.center_lon)) return { ...IDENTITY, id: siteId ?? null };
+  const src = { lat: c0[1], lon: c0[0] }, origin = { lat: site.center_lat, lon: site.center_lon };
+  const th = (site.rotation_deg || 0) * D2R, k = site.scale > 0 ? site.scale : 1;
+  const cs = Math.cos(th), sn = Math.sin(th);
+  return {
+    id: siteId, identity: false,
+    toView(lat, lon) {
+      const { e, n } = llToEnu(lat, lon, src);
+      return enuToLl(k * (e * cs + n * sn), k * (-e * sn + n * cs), origin);
+    },
+    toData(lat, lon) {
+      const { e: E, n: N } = llToEnu(lat, lon, origin);
+      return enuToLl((E * cs - N * sn) / k, (E * sn + N * cs) / k, src);
+    },
+  };
+}
+
+/**
+ * Wrap the flat map (manage-map.js) so it draws in getFrame()'s view frame: points, previews, bounds, the
+ * analysis (corners, hotspots, isoData GeoJSON) and the camera go through toView; getView() answers in the data frame. Landmarks are real-world
+ * positions already and pass through. Mapped arrays are cached per array and frame.
+ */
+export function framedMap(raw, getFrame) {
+  const cache = new WeakMap();
+  const pt = (f, o) => { const v = f.toView(o.lat, o.lon); return { ...o, lat: v.lat, lon: v.lon }; };
+  const pts = (arr) => {
+    const f = getFrame();
+    if (!Array.isArray(arr) || f.identity) return arr;
+    const hit = cache.get(arr);
+    if (hit && hit.f === f) return hit.out;
+    const out = arr.map((o) => pt(f, o));
+    cache.set(arr, { f, out });
+    return out;
+  };
+  const coords = (f, c) => (typeof c[0] === 'number' ? (({ lat, lon }) => [lon, lat, ...c.slice(2)])(f.toView(c[1], c[0])) : c.map((x) => coords(f, x)));
+  const geo = (fc) => { // GeoJSON FeatureCollection (isolines), cached like the point arrays
+    const f = getFrame();
+    if (f.identity) return fc;
+    const hit = cache.get(fc);
+    if (hit && hit.f === f) return hit.out;
+    const out = { ...fc, features: (fc.features || []).map((ft) => (ft.geometry ? { ...ft, geometry: { ...ft.geometry, coordinates: coords(f, ft.geometry.coordinates) } } : ft)) };
+    cache.set(fc, { f, out });
+    return out;
+  };
+  const bounds = (b) => {
+    const f = getFrame();
+    if (!b || f.identity) return b;
+    const cs = [[b.south, b.west], [b.south, b.east], [b.north, b.east], [b.north, b.west]].map(([la, lo]) => f.toView(la, lo));
+    return { west: Math.min(...cs.map((p) => p.lon)), east: Math.max(...cs.map((p) => p.lon)), south: Math.min(...cs.map((p) => p.lat)), north: Math.max(...cs.map((p) => p.lat)) };
+  };
+  const over = {
+    setAnalysis(a) {
+      const f = getFrame();
+      if (!a || f.identity) return raw.setAnalysis(a);
+      const corners = a.corners?.map(([lo, la]) => { const v = f.toView(la, lo); return [v.lon, v.lat]; });
+      return raw.setAnalysis({ ...a, corners, hotspots: pts(a.hotspots), isoData: a.isoData && geo(a.isoData) });
+    },
+    setSession(s = {}) { return raw.setSession({ ...s, spots: pts(s.spots || []), measurements: pts(s.measurements || []) }); },
+    setPreview(readings, b) { return raw.setPreview(pts(readings), bounds(b)); },
+    fitBounds(b, o) { return raw.fitBounds(bounds(b), o); },
+    flyTo(lat, lon, o) { const v = getFrame().toView(lat, lon); return raw.flyTo(v.lat, v.lon, o); },
+    getView() {
+      const v = raw.getView();
+      if (!v) return v;
+      const d = getFrame().toData(v.lat, v.lon);
+      return { ...v, lat: d.lat, lon: d.lon };
+    },
+    setView(v) { const p = getFrame().toView(v.lat, v.lon); return raw.setView({ ...v, lat: p.lat, lon: p.lon }); },
+  };
+  return new Proxy(raw, { get: (t, k) => (k in over ? over[k] : t[k]) });
+}

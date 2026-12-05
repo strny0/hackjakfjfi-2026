@@ -1,0 +1,256 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  BUILTIN_ID, shapeSites, siteOfSession, sessionsOfSite, siteStateText, siteArLink, checkDatasetFiles, parseCrs,
+  parseNuclides, validateWizard, firstInvalidStep, wizardFields, jobView, siteViewLinks, siteViewReason, planReport, makeFrame, framedMap, manifestSite,
+} from '../manage-sites.js';
+import { siteMapper } from '../geo.js';
+
+const manifest = {
+  default_site: 'ntk',
+  grid: { center_wgs84: [14.4152, 50.0966], corners_wgs84: [[14.414, 50.096], [14.416, 50.096], [14.416, 50.097], [14.414, 50.097]] },
+  sites: {
+    original: { center_lat: 50.0966, center_lon: 14.4152, rotation_deg: 0 },
+    ntk: { center_lat: 50.1038874, center_lon: 14.3889236, rotation_deg: -90.9 },
+  },
+};
+const f = (name, size = 10) => ({ name, size });
+
+test('shapeSites: no API (404 / offline) gives the built-in NTK site from the manifest', () => {
+  const s = shapeSites(null, manifest, '../results/');
+  assert.equal(s.length, 1);
+  assert.equal(s[0].id, BUILTIN_ID);
+  assert.equal(s[0].name, 'NTK site');
+  assert.deepEqual(s[0].center, { lat: 50.1038874, lon: 14.3889236 });
+  assert.equal(s[0].rotationDeg, -90.9);
+  assert.equal(s[0].ready, true);
+  assert.equal(s[0].resultsUrl, '../results/');
+  assert.equal(shapeSites(null, null)[0].center, null);
+  assert.equal(shapeSites({ detail: 'Not Found' }, null).length, 1);
+});
+
+test('shapeSites: API sites after the built-in one, newest first, states normalised', () => {
+  const api = { sites: [
+    { id: 'old', name: 'Old', results_url: '/results/sites/old/', center: { lat: 50, lon: 14 }, rotation_deg: 10, created: '2026-12-01T10:00:00Z', state: 'done' },
+    { id: 'ntk', name: 'NTK site', builtin: true, results_url: '/results/', center: null, state: 'done' },
+    { id: 'new', name: 'New', center: null, created: '2026-12-05T10:00:00Z', state: 'running' },
+    { id: 'odd', created: 1764000000, state: 'weird' },
+    { name: 'no id' },
+  ] };
+  const s = shapeSites(api, manifest, '/results/');
+  assert.deepEqual(s.map((x) => x.id), ['ntk', 'new', 'old', 'odd']);
+  assert.equal(s[0].builtin, true);
+  assert.deepEqual(s[0].center, { lat: 50.1038874, lon: 14.3889236 }, 'the manifest placement wins for the built-in site');
+  const nw = s[1];
+  assert.equal(nw.ready, false);
+  assert.equal(nw.state, 'running');
+  assert.equal(nw.resultsUrl, '/results/sites/new/');
+  assert.equal(s[2].rotationDeg, 10);
+  assert.deepEqual(s[2].center, { lat: 50, lon: 14 });
+  assert.equal(s[3].state, 'unknown');
+  assert.equal(s[3].name, 'odd');
+});
+
+test('siteOfSession / sessionsOfSite: uploaded id, else the built-in site', () => {
+  const sites = shapeSites({ sites: [{ id: 'abc', state: 'done' }] }, manifest);
+  const rows = [{ id: '1', site: 'ntk' }, { id: '2', site: 'abc' }, { id: '3', site: 'room' }, { id: '4' }, { id: '5', site: 'gone' }];
+  assert.equal(siteOfSession(rows[1], sites), 'abc');
+  assert.equal(siteOfSession(rows[2], sites), BUILTIN_ID);
+  assert.equal(siteOfSession(null, sites), BUILTIN_ID);
+  assert.deepEqual(sessionsOfSite(rows, sites, 'ntk').map((r) => r.id), ['1', '3', '4', '5']);
+  assert.deepEqual(sessionsOfSite(rows, sites, 'abc').map((r) => r.id), ['2']);
+});
+
+test('siteStateText / siteArLink', () => {
+  const [b, u] = shapeSites({ sites: [{ id: 'a b', state: 'failed' }] }, manifest);
+  assert.match(siteStateText(b), /Built in/);
+  assert.equal(siteStateText(u), 'Processing failed');
+  assert.equal(siteStateText({ state: 'queued' }), 'Waiting to process…');
+  assert.equal(siteArLink(b), './');
+  assert.equal(siteArLink(u), './?results=%2Fresults%2Fsites%2Fa%2520b%2F');
+});
+
+test('manifestSite: default site or null', () => {
+  assert.equal(manifestSite(manifest).id, 'ntk');
+  assert.equal(manifestSite(manifest, 'room'), null);
+  assert.equal(manifestSite(null), null);
+});
+
+test('checkDatasetFiles: survey data forms', () => {
+  assert.deepEqual(checkDatasetFiles([f('Dataset.zip')]), { ok: true, kind: 'dataset', form: 'zip', error: null });
+  assert.equal(checkDatasetFiles([f('Dataset.zip')], 'results').kind, 'results');
+  assert.equal(checkDatasetFiles([f('a.tif'), f('b.csv'), f('readme.txt')]).form, 'pair');
+  assert.equal(checkDatasetFiles([f('a.TIFF')]).form, 'tif');
+  assert.equal(checkDatasetFiles([f('Hackathon_data.csv')]).form, 'csv');
+  assert.equal(checkDatasetFiles([f('a.zip'), f('b.tif')]).ok, false);
+  assert.equal(checkDatasetFiles([f('a.csv'), f('b.csv')]).ok, false);
+  assert.equal(checkDatasetFiles([f('readme.txt')]).ok, false);
+  assert.equal(checkDatasetFiles([]).ok, false);
+  assert.match(checkDatasetFiles([f('x.exe')]).error, /x\.exe/);
+  assert.match(checkDatasetFiles([f('a.zip', 400 * 1048576)]).error, /Too large/);
+  assert.match(checkDatasetFiles([f('a.tif'), f('b.geojson')], 'dataset').error, /results file/);
+  assert.match(checkDatasetFiles([f('a.tif'), f('b.tif')], 'dataset').error, /one GeoTIFF/);
+});
+
+test('checkDatasetFiles: finished results, auto-detected', () => {
+  assert.deepEqual(checkDatasetFiles([f('iso.geojson'), f('hs.json'), f('maps.kmz')]), { ok: true, kind: 'results', form: 'files', error: null });
+  assert.equal(checkDatasetFiles([f('dose.tif'), f('cs137.tif')]).kind, 'results', 'several rasters without a CSV');
+  assert.equal(checkDatasetFiles([f('dose.tif'), f('iso.kml')]).kind, 'results');
+  assert.equal(checkDatasetFiles([f('dose.tif')], 'results').ok, true);
+  const bad = checkDatasetFiles([f('iso.geojson'), f('b.csv')]);
+  assert.equal(bad.ok, false);
+  assert.equal(bad.kind, 'results');
+  assert.match(bad.error, /CSV/);
+  assert.equal(checkDatasetFiles([f('readme.txt')], 'results').ok, false);
+});
+
+test('parseCrs / parseNuclides', () => {
+  assert.equal(parseCrs(''), '');
+  assert.equal(parseCrs(' 3045 '), 'EPSG:3045');
+  assert.equal(parseCrs('epsg:5514'), 'EPSG:5514');
+  assert.equal(parseCrs('EPSG 32633'), 'EPSG:32633');
+  assert.equal(parseCrs('WGS84'), null);
+  assert.deepEqual(parseNuclides('Cs-137, co60 ,Am241; Tc-99m cs137'), ['Cs-137', 'Co-60', 'Am-241', 'Tc-99m']);
+  assert.deepEqual(parseNuclides(''), []);
+  assert.equal(parseNuclides('Cs-137, banana'), null);
+});
+
+test('validateWizard: per step', () => {
+  const v = { files: [f('Dataset.zip')], kind: 'auto', name: 'Test', lat: '', lon: '', rotation: '0', crs: '', nuclides: '', token: 'x' };
+  for (const s of ['data', 'name', 'place', 'run']) assert.equal(validateWizard(s, v).ok, true, s);
+  assert.ok(validateWizard('data', { ...v, files: [] }).errors.files);
+  assert.ok(validateWizard('name', { ...v, name: '  ' }).errors.name);
+  assert.ok(validateWizard('name', { ...v, name: 'x'.repeat(61) }).errors.name);
+  const e = validateWizard('place', { ...v, lat: '91', lon: '14', rotation: '400', crs: 'abc', nuclides: 'zz-zz' }).errors;
+  assert.deepEqual(Object.keys(e).sort(), ['crs', 'lat', 'nuclides', 'rotation']);
+  assert.ok(validateWizard('place', { ...v, lat: '50' }).errors.lon, 'one of lat / lon alone is not enough');
+  assert.equal(validateWizard('place', { ...v, lat: '50.1', lon: '14.39', rotation: '-90' }).ok, true);
+  assert.ok(validateWizard('run', { ...v, token: ' ' }).errors.token);
+  assert.equal(firstInvalidStep(v), -1);
+  assert.equal(firstInvalidStep({ ...v, name: '' }), 1);
+});
+
+test('wizardFields: the POST /api/sites form', () => {
+  const v = { files: [f('a.tif'), f('b.csv')], kind: 'auto', name: ' Test ', lat: '50.1', lon: '14.39', rotation: '', crs: '5514', nuclides: 'cs137, Co-60', token: 'x' };
+  assert.deepEqual(wizardFields(v), [['name', 'Test'], ['kind', 'dataset'], ['lat', '50.1'], ['lon', '14.39'], ['rotation_deg', '0'], ['crs', 'EPSG:5514'], ['nuclides', 'Cs-137,Co-60']]);
+  const r = wizardFields({ ...v, files: [f('iso.geojson')], lat: '', crs: '', nuclides: 'Cs-137', rotation: '12.5' });
+  assert.deepEqual(r, [['name', 'Test'], ['kind', 'results'], ['rotation_deg', '12.5']], 'results: no placement override, no nuclides');
+  const z = { ...v, files: [f('Dataset.zip')], lat: '', crs: '', nuclides: '' };
+  assert.deepEqual(wizardFields(z), [['name', 'Test'], ['rotation_deg', '0']], 'a zip on auto: the server detects the kind');
+  assert.deepEqual(wizardFields({ ...z, kind: 'results' })[1], ['kind', 'results'], 'an explicit kind is sent');
+});
+
+test('jobView', () => {
+  assert.deepEqual(jobView({ state: 'running', log_tail: 'step 2' }), { state: 'running', label: 'Processing: the hotspot pipeline or the conversion runs…', finished: false, failed: false, log: 'step 2' });
+  const fail = jobView({ state: 'failed', error: 'no CRS' });
+  assert.equal(fail.finished, true);
+  assert.equal(fail.failed, true);
+  assert.match(fail.label, /no CRS/);
+  assert.equal(jobView({ state: 'done' }).finished, true);
+  assert.equal(jobView(null).state, 'unknown');
+});
+
+const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} vs ${b}`);
+
+test('makeFrame: matches geo.js siteMapper and round-trips', () => {
+  const fr = makeFrame(manifest, 'ntk');
+  const sm = siteMapper(manifest, 'ntk');
+  for (const [lat, lon] of [[50.0966, 14.4152], [50.0969, 14.4141], [50.0958, 14.416]]) {
+    const v = fr.toView(lat, lon), w = sm.toSite(lat, lon);
+    near(v.lat, w.lat); near(v.lon, w.lon);
+    const d = fr.toData(v.lat, v.lon);
+    near(d.lat, lat); near(d.lon, lon);
+  }
+  const c = fr.toView(50.0966, 14.4152);
+  near(c.lat, 50.1038874); near(c.lon, 14.3889236);
+  assert.equal(makeFrame(manifest, 'room').identity, true);
+  assert.equal(makeFrame(null, null).identity, true);
+});
+
+test('framedMap: draws in the view frame, answers in the data frame', () => {
+  const calls = {};
+  const raw = {
+    map: { tag: 'maplibre' },
+    setAnalysis: (a) => { calls.analysis = a; },
+    setSession: (s) => { calls.session = s; },
+    setPreview: (r, b) => { calls.preview = [r, b]; },
+    fitBounds: (b) => { calls.fit = b; },
+    flyTo: (lat, lon) => { calls.fly = [lat, lon]; },
+    getView: () => ({ lat: 50.1038874, lon: 14.3889236, zoom: 17 }),
+    setView: (v) => { calls.view = v; },
+    setLandmarks: (l) => { calls.landmarks = l; },
+  };
+  let fr = makeFrame(manifest, 'ntk');
+  const flat = framedMap(raw, () => fr);
+  assert.equal(flat.map.tag, 'maplibre', 'other members pass through');
+  const spots = [{ id: 's1', lat: 50.0966, lon: 14.4152, kind: 'pit' }];
+  flat.setSession({ spots, measurements: [] });
+  near(calls.session.spots[0].lat, 50.1038874);
+  assert.equal(calls.session.spots[0].kind, 'pit');
+  flat.setSession({ spots, measurements: [] });
+  const first = calls.session.spots;
+  flat.setSession({ spots, measurements: [] });
+  assert.equal(calls.session.spots, first, 'cached per array and frame');
+  const iso = { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { level: 1 }, geometry: { type: 'Polygon', coordinates: [[[14.4152, 50.0966], [14.416, 50.0966], [14.4152, 50.0966]]] } }] };
+  flat.setAnalysis({ corners: manifest.grid.corners_wgs84, hotspots: spots, isoData: iso, doseUrl: 'd.png' });
+  const ring = calls.analysis.isoData.features[0].geometry.coordinates[0];
+  near(ring[0][0], 14.3889236); near(ring[0][1], 50.1038874);
+  assert.equal(calls.analysis.isoData.features[0].properties.level, 1);
+  assert.equal(calls.analysis.corners.length, 4);
+  assert.equal(calls.analysis.doseUrl, 'd.png');
+  near(calls.analysis.hotspots[0].lat, 50.1038874);
+  const v = flat.getView();
+  near(v.lat, 50.0966); near(v.lon, 14.4152);
+  assert.equal(v.zoom, 17);
+  flat.setView({ lat: 50.0966, lon: 14.4152, zoom: 18 });
+  near(calls.view.lat, 50.1038874);
+  flat.flyTo(50.0966, 14.4152);
+  near(calls.fly[0], 50.1038874);
+  flat.fitBounds({ west: 14.414, east: 14.416, south: 50.096, north: 50.097 });
+  assert.ok(calls.fit.west < 14.39 && calls.fit.east > 14.388, 'bounds moved to the NTK placement');
+  const lm = [{ lat: 1, lon: 2 }];
+  flat.setLandmarks(lm);
+  assert.equal(calls.landmarks, lm, 'landmarks are real-world positions');
+  fr = makeFrame(null, null);
+  flat.setSession({ spots, measurements: [] });
+  assert.equal(calls.session.spots, spots, 'identity frame: unchanged');
+  flat.setAnalysis(null);
+  assert.equal(calls.analysis, null);
+});
+
+test('siteViewLinks: simulator and 3D walk links, both with ?site=', () => {
+  const here = 'https://h.example/web/manage.html?site=up1';
+  const b = siteViewLinks({ id: 'ntk', builtin: true, resultsUrl: '/results/', center: { lat: 50.1, lon: 14.4 } }, 'https://h.example/web/manage.html');
+  const v = new URL(b.view), w = new URL(b.walk);
+  assert.equal(v.pathname, '/web/');
+  assert.deepEqual(Object.fromEntries(v.searchParams), { mode: 'sim', results: 'https://h.example/results/', site: 'ntk' });
+  assert.equal(w.pathname, '/web/site3d.html');
+  assert.deepEqual(Object.fromEntries(w.searchParams), { results: 'https://h.example/results/', site: 'ntk', back: 'https://h.example/web/manage.html' }, 'built in: its manifest placement, no ?place=');
+  const u = siteViewLinks({ id: 'up1', builtin: false, resultsUrl: '/results/sites/up1/', center: { lat: 50.09659, lon: 14.41527 }, rotationDeg: 12 }, here);
+  assert.deepEqual(Object.fromEntries(new URL(u.view).searchParams), { mode: 'sim', results: 'https://h.example/results/sites/up1/', site: 'up1' });
+  assert.deepEqual(Object.fromEntries(new URL(u.walk).searchParams),
+    { results: 'https://h.example/results/sites/up1/', site: 'up1', place: '50.09659,14.41527,12', back: here }, 'uploaded: its placement as ?place=');
+  assert.equal(new URL(siteViewLinks({ id: 'up2', builtin: false, resultsUrl: '/results/sites/up2/', center: null }, here).walk).searchParams.has('place'), false);
+});
+
+test('siteViewReason: empty when ready, else why View / Walk in 3D are off', () => {
+  assert.equal(siteViewReason({ builtin: true, state: 'done', ready: true }), '');
+  assert.equal(siteViewReason({ state: 'queued', ready: false }), 'Ready once processed');
+  assert.equal(siteViewReason({ state: 'running', ready: false }), 'Ready once processed');
+  assert.equal(siteViewReason({ state: 'failed', ready: false }), 'Processing failed');
+});
+
+test('planReport: what the server recognised per file', () => {
+  assert.equal(planReport(null), null);
+  assert.equal(planReport({ id: 'x', job: '/api/sites/x/job' }), null, 'an older server: no report');
+  assert.equal(planReport({ state: 'done', plan: { kind: 'dataset', mode: 'pipeline', crs: 'EPSG:3045', files: [] } }), null,
+    'a job reply for an old site: empty plan, the wizard keeps the report it has');
+  const p = { kind: 'dataset', mode: 'pipeline', crs: 'EPSG:3045 (S-JTSK)', files: [
+    { name: 'Hackathon_data.csv', format: 'CSV', roles: ['survey'], recognised: 'survey CSV (X, Y, H10, 1024 spectrum channels)' },
+    { name: 'map.tif', format: 'GeoTIFF', roles: ['dose'] }, null, { recognised: 'no name' }] };
+  assert.deepEqual(planReport({ id: 'x', plan: p }), {
+    kind: 'Survey data: pipeline run', crs: 'EPSG:3045 (S-JTSK)',
+    files: [{ name: 'Hackathon_data.csv', text: 'survey CSV (X, Y, H10, 1024 spectrum channels)' }, { name: 'map.tif', text: 'GeoTIFF' }],
+  });
+  assert.equal(planReport({ ...p, kind: 'results', mode: 'convert' }).kind, 'Finished results: converted, no pipeline run', 'a top-level report');
+});

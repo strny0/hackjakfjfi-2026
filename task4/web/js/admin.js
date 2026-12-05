@@ -54,7 +54,7 @@ function render(d) {
   document.getElementById('logout').hidden = false;
   const kpi = (n, label) => el('div', { className: 'kpi glass' }, el('b', { textContent: String(n ?? 0) }), el('span', { textContent: label }));
   const kpis = el('div', { className: 'kpis' }, kpi(t.users, 'users, all time'), kpi(t.users_24h, 'users, last 24 h'),
-    kpi(t.sessions, 'dig sessions'), kpi(t.spots, 'spots'), kpi(t.measurements, 'measurements'), kpi(t.events, 'events logged'));
+    kpi(t.sessions, 'sessions'), kpi(t.spots, 'spots'), kpi(t.measurements, 'measurements'), kpi(t.events, 'events logged'));
   const types = Object.entries(d.event_types || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(' · ');
 
   const users = table([['User'], ['Name'], ['Last seen'], ['Events', 1], ['Sessions', 1], ['Spots', 1], ['Meas.', 1], ['Pages']],
@@ -63,7 +63,7 @@ function render(d) {
       td(Object.entries(u.pages || {}).map(([p, n]) => `${p} ${n}`).join(', ')))), 'No users yet.');
 
   const sessions = table([['Title'], ['Owner'], ['Site'], ['Hotspots', 1], ['Spots', 1], ['Meas.', 1], ['Devices', 1], ['Updated'], ['Open']],
-    (d.sessions || []).map((s) => el('tr', {}, td(s.title || 'Dig session'), td(s.created_by || shortUid(s.owner)), td(s.site || '-'),
+    (d.sessions || []).map((s) => el('tr', {}, td(s.title || 'Session'), td(s.created_by || shortUid(s.owner)), td(s.site || '-'),
       td(s.n_hotspots, 'num'), td(s.n_spots, 'num'), td(s.n_measurements, 'num'), td(s.n_devices, 'num'), td(fmtTime(s.updated)),
       el('td', {}, el('a', { href: `ops.html?session=${encodeURIComponent(s.id)}`, textContent: 'live' }), ' · ',
         el('a', { href: operatorLink(s.id), textContent: 'crew' }), ' · ',
@@ -84,7 +84,7 @@ function render(d) {
     el('div', { className: 'admin-grid' },
       card('All spots and measurements', mapBox, el('p', { className: 'muted hint', textContent: `${(d.spots || []).length} spots and ${(d.measurements || []).length} measurements from every session.` })),
       card('Recent events', el('p', { className: 'muted hint', textContent: types || 'No events yet.' }), events)),
-    card('Dig sessions', sessions), card('Users', users),
+    card('Sessions', sessions), card('Users', users),
     el('div', { className: 'btn-row' }, el('button', { type: 'button', className: 'btn', textContent: 'Refresh', onclick: load })));
   drawMap(canvas, d).catch((e) => mapBox.replaceChildren(el('p', { className: 'err', textContent: `Map failed: ${e.message || e}` })));
 }

@@ -30,10 +30,10 @@ export function attachSession(o) {
   const noteOf = (id) => notes[id] || byId.get(id)?.note || '';
 
   // --- chip ---
-  const chipTitle = el('span', { className: 'sess-title', textContent: o.session.title || 'Dig session' });
+  const chipTitle = el('span', { className: 'sess-title', textContent: o.session.title || 'Session' });
   const chipProg = el('span', { className: 'sess-prog' });
   const chipDot = el('span', { className: 'sess-dot', 'aria-hidden': 'true' });
-  const chip = el('button', { type: 'button', className: 'sess-chip glass', 'aria-label': 'Dig session: tap for the list, hold to mark the current hotspot done' },
+  const chip = el('button', { type: 'button', className: 'sess-chip glass', 'aria-label': 'Session: tap for the list, hold to mark the current hotspot done' },
     chipDot, chipTitle, chipProg);
   pressable(chip, { onTap: () => o.openSheet(), onHold: () => act('done'), canHold: () => !!state.current });
   o.chipParent?.append(chip);
@@ -55,7 +55,7 @@ export function attachSession(o) {
   val.addEventListener('keydown', (e) => { if (e.key === 'Enter') logReading(); });
   const list = el('ol', { className: 'list sess-list' });
   const sync = el('div', { className: 'sess-sync muted' });
-  o.addSection(section(`Session · ${o.session.title || 'Dig session'}`,
+  o.addSection(section(`Session · ${o.session.title || 'Session'}`,
     bar, el('div', { className: 'sess-cur' }, curName, curNote),
     el('div', { className: 'btn-row' }, btnDone, btnDig, btnSkip),
     el('div', { className: 'row sess-read' }, val, rnote, btnRead),
@@ -162,7 +162,7 @@ export function attachSession(o) {
     update(session, hotspots) {
       byId = new Map(hotspots.map((h) => [String(h.id), h]));
       notes = session.notes || {};
-      chipTitle.textContent = session.title || 'Dig session';
+      chipTitle.textContent = session.title || 'Session';
       const prevCur = state.current;
       state = initState(session, state);
       saveState(storage, state);

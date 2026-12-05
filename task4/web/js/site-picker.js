@@ -13,10 +13,19 @@ export function presetSite(manifest) {
   return Object.keys(sites)[0] || PRESET_SITE;
 }
 
-/** Site a session is shown on: {siteId, note}; its own site when the manifest has it, else the preset site. */
-export function sessionSite(site, manifest) {
+/** Id of the uploaded site these results belong to (/results/sites/<id>/, manage.html's links), else null. Its
+ *  manifest names its sites placed / original, so that id stands for the manifest's default site. */
+export function uploadedSiteId(resultsHref) {
+  const m = /\/results\/sites\/([^/?#]+)\/(?:manifest\.json)?(?:[?#].*)?$/.exec(String(resultsHref ?? ''));
+  return m ? decodeURIComponent(m[1]) : null;
+}
+
+/** Site a session is shown on: {siteId, note}; its own site when the manifest has it, else the preset site (no note
+ *  when the session's site is the uploaded site these results come from). */
+export function sessionSite(site, manifest, resultsHref = null) {
   const fallback = presetSite(manifest);
   if (site && manifest?.sites?.[site]) return { siteId: site, note: '' };
+  if (site && site === uploadedSiteId(resultsHref)) return { siteId: fallback, note: '' };
   return { siteId: fallback, note: site ? `Site "${site}" is not in these results; shown on ${fallback}.` : '' };
 }
 

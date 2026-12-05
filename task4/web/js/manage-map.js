@@ -54,13 +54,14 @@ const readingsFc = (ms) => ({
 
 /**
  * createFlatMap(container, handlers) -> Promise<api>. handlers: onPick({type: 'spot'|'reading', id} | null),
- * onPlace({lat, lon}), onMove({type, id}, {lat, lon}), onHover(id | null), onHotspot(id), onView().
+ * onPlace({lat, lon}), onMove({type, id}, {lat, lon}), onHover(id | null), onHotspot(id), onView(); center: [lon, lat]
+ * where the map starts without a saved view (the selected site).
  */
 export async function createFlatMap(container, handlers = {}) {
   const ml = await loadMapLibre();
   const saved = (() => { try { return JSON.parse(localStorage.getItem(VIEW_KEY) || 'null'); } catch { return null; } })();
   const map = new ml.Map({
-    container, style: style(), center: saved?.center || [14.4153, 50.0966], zoom: saved?.zoom ?? 17, bearing: saved?.bearing || 0,
+    container, style: style(), center: saved?.center || handlers.center || [14.3889, 50.1039], zoom: saved?.zoom ?? 17, bearing: saved?.bearing || 0,
     pitch: saved?.pitch || 0, maxZoom: 22.5, maxPitch: 80, attributionControl: { compact: true }, dragRotate: true,
     pitchWithRotate: true, cooperativeGestures: false, fadeDuration: 150,
   });
@@ -232,7 +233,7 @@ export async function createFlatMap(container, handlers = {}) {
       map.addLayer({ id: 'dose-img', type: 'raster', source: 'dose-img', paint: { 'raster-opacity': 0.7, 'raster-fade-duration': 0 } }, 'rings');
     }
     if (analysis?.isoUrl && !map.getSource('iso') && overlays.iso) {
-      map.addSource('iso', { type: 'geojson', data: analysis.isoUrl });
+      map.addSource('iso', { type: 'geojson', data: analysis.isoData || analysis.isoUrl });
       map.addLayer({ id: 'iso', type: 'line', source: 'iso',
         paint: { 'line-color': ['match', ['to-string', ['get', 'level_uSv_h']], ...Object.entries(ISO_COLORS).flat(), '#ffffff'], 'line-width': 2 } }, 'rings');
     }
@@ -322,8 +323,16 @@ export async function createFlatMap(container, handlers = {}) {
       const on = new Set((BASEMAPS[id] || BASEMAPS.osm).layers);
       for (const l of ['bm-osm', 'bm-sat', 'bm-ortho']) map.setLayoutProperty(l, 'visibility', on.has(l) ? 'visible' : 'none');
     },
-    /** analysis: {corners: [[lon,lat] SW, SE, NE, NW], doseUrl, isoUrl, hotspots: [{id, lat, lon, title}]} */
-    setAnalysis(a) { analysis = a; applyOverlays(); },
+    /** analysis: {corners: [[lon,lat] SW, SE, NE, NW], doseUrl, isoUrl | isoData (GeoJSON), hotspots: [{id, lat, lon, title}]} */
+    setAnalysis(a) {
+      if (a !== analysis) { // another site or placement: drop the old overlays, they are added again from a
+        for (const id of ['dose-img', 'iso']) { if (map.getLayer(id)) map.removeLayer(id); if (map.getSource(id)) map.removeSource(id); }
+        for (const m of hsMarkers.values()) m.marker.remove();
+        hsMarkers.clear();
+      }
+      analysis = a;
+      applyOverlays();
+    },
     setOverlays(o) { Object.assign(overlays, o); applyOverlays(); },
     setLandmarks(l) { landmarks = l || []; renderLandmarks(); },
     setPlan(ids) { planIds = (ids || []).map(String); renderHotspots(); },
