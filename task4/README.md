@@ -54,7 +54,7 @@ basemap and the run continues.
 ## Running on a new dataset
 
 The input must have the same format as the provided one: a CSV with the columns `X`, `Y`, `Z`, `H10`, `ch_0` ... `ch_1023`
-(see `assignments/4/readme.txt`), given as a zip (the CSV inside it is found automatically), a directory or the CSV
+(see `readme.txt` inside `assignments/4/Dataset.zip`), given as a zip (the CSV inside it is found automatically), a directory or the CSV
 itself. The grid spacing, the extent and the north-up or south-up orientation are read from the data, nothing is hard-coded.
 The pipeline needs **no code edit**:
 
@@ -81,7 +81,7 @@ The defaults live in `hotspots/config.py`.
 | `live_time_s`, `fwhm_rel_662`, `fwhm_power` | 180, 0.07, 0.5 | detector: live time, FWHM at 662 keV (relative), FWHM growth with energy |
 | `window_k`, `significance_sigma` | 1.25, 5.0 | peak window half-width in FWHM, detection threshold |
 | `smoothing_sigma_cells`, `l3_smoothing_sigma_cells` | 1.0 | Gaussian smoothing of the dose map and of the nuclide maps (cells) |
-| `hotspot_threshold_uSv_h`, `hotspot_min_separation_m`, `off_limits_uSv_h` | 1, 5, 10 | hotspot detection and the "off limits" level shown in the app |
+| `hotspot_threshold_uSv_h`, `hotspot_min_separation_m`, `off_limits_uSv_h` | 1, 5, 10 | hotspot detection and the "off limits" level shown in the app; `off_limits_uSv_h` must be one of `isoline_levels_uSv_h` |
 | `sites`, `default_site` | `original` | AR placement, see [Relocation](#relocating-the-site) |
 
 ### Nuclides and manual verdicts (InterSpec)
@@ -124,6 +124,7 @@ Everything is written to `out_dir` (`results/` by default). `results/manifest.js
 | `maps/<nuclide>_err.tif` | GeoTIFF, float32 | EPSG:3045 | L3: 1-sigma error of the smoothed map |
 | `maps/<nuclide>_cps.geojson` | GeoJSON polygons | WGS 84 | L3: contours at 10, 25, 50, 75 % of the maximum (empty if absent) |
 | `maps/<nuclide>_cps.png` | PNG | | L3: figure of the map |
+| `maps/excess_100_150_kev_cps.tif` | GeoTIFF, float32 | EPSG:3045 | L2 check: cold-subtracted 100–150 keV count-rate excess (scattered photons), see `nuclides.md` |
 | `hotspots.geojson` | GeoJSON points | WGS 84 | detected hotspots: nuclide, peak H\*(10), radius |
 | `app/*.png`, `app/dose_grid.json` | PNG, JSON | | layers prepared for the viewer (including `<nuclide>-mdl.png` "not proven clean" Currie L_D hatch layers for present nuclides) |
 | `manifest.json` | JSON | EPSG:3045 | grid bounds, layer list, legends, hotspots, relocation sites |
@@ -250,18 +251,18 @@ maximum of this dataset from 49.6 to 28.8 µSv/h and moves the 10 µSv/h contour
 every cell is an independent measurement and the jury compares polygons against the true field. The 1 and 10 µSv/h
 levels are reached, **100 µSv/h is not reached** (maximum 49.6 µSv/h). See `results/isolines.md`.
 
-![Hotspots, spectra](../docs/report/figures/t4_hotspots.png)
-
 ### L2. Which nuclides are present (`l2_nuclides.py`, `spectra.py`)
 
 1. All spectra are summed into the summary spectrum (`summary_spectrum.png`). Natural K-40, U and Th lines dominate it.
 2. A weak source hides in that sum, so presence is tested on **hot minus cold** mean spectra (hot: H\*(10) at or above the 90th
-   percentile, cold: at or below the median). Natural lines cancel. A second test uses a local hot set around the
-   brightest spot of each nuclide, selected on one half of the counts (binomial thinning) and tested on the independent other half.
-3. Peak windows are the line energy ± 1.25 FWHM, with FWHM(E) = 0.07 · 662 keV · √(E / 662 keV).
+   percentile, cold: at or below the median). Natural lines cancel. A second test uses a local hot set for each nuclide:
+   a disk around the maximum of its net-peak significance map. The look-elsewhere bias of that spatial search is
+   calibrated with null-injected Poisson scans (point 4).
+3. Peak windows are the line energy ± 1.25 FWHM, with FWHM(E) = r · 662 keV · (E / 662 keV)^p. r and p are fitted to strong natural and survey peaks
+   (r = 0.068, p = 0.5 on the provided data; `fwhm_rel_662` = 0.07 in the config is the fallback).
    Continuum from one-FWHM side windows. The decision uses a Gaussian peak fit of known width on a quadratic continuum
    (the straight side-band continuum fails under Compton edges), a centroid check, a peak-width test and a second-line check.
-4. The threshold is the larger of 5 σ and the largest value of the same statistic at about 23 control energies without
+4. The threshold is the larger of 5 σ and the largest value of the same statistic at peak-free control energies (20 on the provided data) without
    lines, which accounts for the look-elsewhere effect. Every count in this dataset is a multiple of 6, so all
    variances are 6 N, not N. The spatial scan is calibrated on 100 null-injected trials per candidate; the empirical
    false-positive rate at 5 σ is 0/100 for Co-60, Cs-137 and Ir-192 and 1/100 for Co-57 (table in `results/nuclides.md`).
@@ -306,7 +307,7 @@ the orbiting overview shown at the top. The recording is [`results/tabletop.mp4`
 WebXR (ARCore) tracking fused with GPS and compass: the compass gives a first heading, walking refines it, marked landmarks give the
 final fit with an error estimate. The dose map is drawn on the ground (`web/js/overlay.js`), with contours, per-nuclide
 layers and dig pits at the hotspots. Method and measured error: `docs/specs/2026-12-04-hotspots-ar-design.md`,
-`docs/field-test.md`, and `../docs/report/task4.pdf`. Video: `demo/README.md`.
+and `docs/field-test.md`. Video: `demo/README.md`.
 
 ## Known limits
 
@@ -348,7 +349,7 @@ task4/
 CREDITS.md                       third-party software and data
 ```
 
-The repository root also holds other material (see `../README.md`). `../task4-data-science/` has the first exploratory plots.
+The repository root also holds other material (see `../README.md`).
 
 ## Licences, credits and AI use
 
