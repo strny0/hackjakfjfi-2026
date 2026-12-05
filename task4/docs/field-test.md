@@ -48,8 +48,11 @@ table, timer, notes), **camera** (films, second phone or tripod).
       overlay appears.
 - [ ] Fix the **start point S** with chalk or tape. All runs start and end here.
 
-The `ntk` site has no predefined `calibration_points` yet (`task4/config.yaml`). Landmarks are marked
-on the fly (section 3).
+The `ntk` site has 8 predefined `calibration_points` (`task4/config.yaml`), picked on the ČÚZK
+orthophoto to about 0.3 m: manhole covers, a lawn corner, a bench end and a zebra-stripe end around the
+building. Map with the numbered points: [img/ntk-landmarks.png](img/ntk-landmarks.png). Print it or
+keep it open on a second device. In the app they show up as the known-point buttons (nearest 6).
+Points 2 and 7 are faint in the photo, so prefer the others. Any other spot can still be picked on the map (section 3).
 
 ## 3. Calibration protocol
 
