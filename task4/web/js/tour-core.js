@@ -7,7 +7,7 @@ export const TOUR_RESTART = 'Tour';
 
 export const TOUR_STEPS = [
   { id: 'what', target: '', title: 'What this app does',
-    text: 'Hotspots AR shows where to dig. It reads radiation survey maps and draws the dose on the ground around you, on your phone, so you can see it while you walk the site.' },
+    text: 'Hotspots AR shows the results of a gamma survey on the site itself. The measured dose rates and spectra are analysed into a dose rate map, isolines and a map for each radionuclide found. Walk the site with a phone or tablet and see on the ground where the dose rate is high, which radionuclide causes it, where it is safe to work and what is off limits for now.' },
   { id: 'upload', target: '.k-manage', title: 'Upload a zone',
     text: 'Open Site management on a computer to add a zone from survey files. Pick a location preset or place it on the map. The server turns the files into hotspots and a dose map.' },
   { id: 'overview', target: '.k-manage', title: 'The map of all zones',
