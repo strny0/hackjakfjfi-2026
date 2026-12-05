@@ -62,6 +62,22 @@ Synthetic point sources (candidate photopeak lines with NNDC branching ratios, L
 - **Co-57 absent means:** a point source giving >= 14.3 net main-line peak cps in the cell above it (H*(10) conversion omitted: not defensible at 122.1 keV) would have been found with 95% probability.
 - **Ir-192 absent means:** a point source giving >= 7.9 net main-line peak cps in the cell above it (~0.023 uSv/h at 1 m, approx.) would have been found with 95% probability.
 
+## Uncertainty budget
+
+| Quantity | Source | Type (A/B) | Value (1 sigma) | How it propagates / where it shows |
+|---|---|---|---|---|
+| H*(10) dose rate | Dosimeter calibration & energy/angular response (IEC 60846-1) | B | 15% rel. | Uniform scale on H*(10); combined in quadrature with counting noise (k = 2) in offlimits_band.geojson |
+| Per-cell H*(10) & spectra | Poisson counting statistics (total counts, quantum q = 6) | A | 0.90% median rel. | Per-cell random error; combined in quadrature in offlimits_band.geojson and propagated into L3 `*_err.tif` & `*-mdl.png` |
+| Survey reading position | Survey GNSS / positioning of each grid reading | B | not given in dataset | Shifts sample coordinates before gridding; proxied by +/-1-cell (1 m) erosion/dilation in offlimits_band.geojson |
+| Grid discretisation | Grid cell size (1 x 1 m) & contour interpolation | B | +/-0.5 m half-cell (0.29 m rect. 1-sigma) | Quantises hotspot peak coordinates and contour vertices in isolines_total.geojson & hotspots.geojson |
+| Peak H*(10) & contour bias | Smoothing choice (raw vs Gaussian sigma = 1 cell) | B | -42% peak (49.59 -> 28.75 uSv/h); off-limits 23.9 vs 26.5 m2 | Raw grid kept for isolines_total.geojson to preserve peaks; smoothed check reported in isolines.md |
+| Off-limits boundary (>10 uSv/h) | Combined dose (k = 2) + 1-cell positional band | A+B | inner 3.5 / nom. 23.9 / outer 153.4 m2 (k = 2 band) | Sets safety-zone margin in offlimits_band.geojson & AR `offlimits-band` layer; outer boundary recommended |
+| Nuclide identification | Spectral peak fit & local-hot scan (Currie L_D, null calibration) | A | single-cell Currie L_D 2.04-6.51 cps (k = 1.645); null-cal FP 0.0-1.0% (n = 100) | Controls detection verdicts & not-proven-clean masks in nuclides.md, nuclides.json & `app/*-mdl.png` |
+| Decay projection | Evaluated nuclear half-lives (NNDC ENSDF / DDEP) | B | <= 0.3% rel. (negligible) | Negligible in Decay projection table; dominated by calibration error and unmodelled weathering/migration |
+| AR display position | Phone compass heading + GNSS (+ optional landmarks; task4/docs calibration SOTA/plan & REALMAP.md) | B | heading >= 8 deg (10-30 deg near steel), GPS ~3 m (AR(1), tau = 20 s); landmarks 0.3-0.4 m (assumed, not field-measured) | Shifts/rotates AR ground overlay (lever arm d * sigma_theta); dominates dig placement until locked with >= 2 landmarks |
+
+For the off-limits line, the **15%** Type B dosimeter calibration/response uncertainty dominates over the **0.90%** median per-cell Poisson counting uncertainty (and, combined with the 1-cell positional buffer, expands the nominal 23.9 m2 zone to 153.4 m2). For the AR dig position in the field, phone heading and GNSS errors (compass >= 8 deg, 10-30 deg near steel, and ~3 m correlated GPS; assumed, not field-measured) dominate over all pipeline dose and gridding uncertainties until locked with >= 2 surveyed landmarks.
+
 ## Result files
 
 - [nuclides.md](nuclides.md) / [nuclides.json](nuclides.json) - nuclide identification, Currie limits, null calibration, low-energy excess
