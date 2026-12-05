@@ -40,6 +40,7 @@ export const CS = {
   'NTK site': 'Lokalita NTK',
   'Freeroam AR': 'Volné AR',
   'Indoor test': 'Test v interiéru',
+  'Tabletop': 'Na stole',
   'default': 'výchozí',
   'Enter AR mode and load site information later.': 'Spustí AR a data lokality načtete později.',
   'Dataset hotspots adapted to a location near where the hackathon takes place.': 'Hotspoty z datové sady přenesené na místo poblíž konání hackathonu.',
