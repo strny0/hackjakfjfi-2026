@@ -17,6 +17,7 @@ from pathlib import Path
 import numpy as np
 
 A, E2 = 6378137.0, 6.69437999014e-3
+CESIUM_SCALE_FIX = 1.5  # see write_tiles
 ROUTE_GROUND_M = 15.0   # haze splats below 1.5 m within this distance of the walked route are dropped
 
 
@@ -89,7 +90,11 @@ def write_tiles(raw, sc, out: Path, glb_name: str, ts_name: str):
     g0 = float(sc.get("ground_z", 0.0))
     E, N, U = raw["p"][:, 0], raw["p"][:, 1], raw["p"][:, 2] - g0
     pos = np.stack([E, U, -N], 1).astype(np.float32)                         # ENU -> glTF y-up
-    scale = raw["s"].astype(np.float32)
+    # CesiumJS (checked 1.148) draws a splat on a quad of half-size sqrt(2)*sigma with weight exp(-4 c^2), c in [-1, 1]:
+    # that is a Gaussian of sigma/2, cut off at 1.4 sigma, so every splat renders at half its trained size and
+    # buildings and the street turn see-through (the base map shows through). x2 restores the math but looks
+    # blurry; x1.5 was solid and sharp side by side at eye level (base map off).
+    scale = raw["s"].astype(np.float32) * CESIUM_SCALE_FIX
     q = (raw["r"].astype(np.float32) - 128) / 128                            # wxyz (antimatter15 .splat)
     nq = np.linalg.norm(q, axis=1, keepdims=True)
     q = np.where(nq > 1e-6, q / np.maximum(nq, 1e-6), np.array([1, 0, 0, 0], np.float32))
