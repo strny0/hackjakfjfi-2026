@@ -82,7 +82,7 @@ if (params.get('mode') === 'ar' && !params.has('back')) {
   $('launch-back').hidden = false;
 }
 const modeNow = () => document.querySelector('input[name=mode]:checked')?.value ?? 'ar';
-// A PC: the AR picks and Start AR are shown off under "Open on a mobile phone" (they stay visible, so the AR modes
+// A PC: the AR picks and Start AR are shown off under "Open on a phone or tablet" (they stay visible, so the AR modes
 // can be seen on a PC too); a PC is for Site management. The simulator (?mode=sim), ?xrsim=1 and ?dev=1 keep them.
 const pcOnly = isDesktop({ ua: navigator.userAgent, touch: navigator.maxTouchPoints, coarse: !!globalThis.matchMedia?.('(pointer: coarse)').matches })
   && !devOn && !params.has('xrsim') && params.get('mode') !== 'sim';
@@ -206,8 +206,8 @@ function drawPick() {
   drawNone();
 }
 if (pcOnly) $('pick-list').before(el('p', { className: 'pick-phone' },
-  el('strong', { textContent: t('Open on a mobile phone') }),
-  el('span', { textContent: t('Freeroam AR and the indoor test need a phone\'s camera, GPS and motion sensors. On a PC, use Site management.') })));
+  el('strong', { textContent: t('Open on a phone or tablet') }),
+  el('span', { textContent: t('Freeroam AR and the indoor test need the camera, GPS and motion sensors of a phone or tablet. On a PC, use Site management.') })));
 
 /** The current pick on the drawn cards, in place (a redraw would drop keyboard focus). */
 function markPick() {

@@ -106,6 +106,8 @@ test('isDesktop: a PC by user agent and pointer; phones, tablets and iPadOS are 
   assert.equal(isDesktop({ ua: mac }), true);
   assert.equal(isDesktop({ ua: mac, touch: 5 }), false, 'iPadOS asks for the desktop site');
   assert.equal(isDesktop({ ua: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) Chrome/140.0 Mobile Safari/537.36' }), false);
+  assert.equal(isDesktop({ ua: 'Mozilla/5.0 (Linux; Android 14; SM-X710) Chrome/140.0 Safari/537.36' }), false, 'an Android tablet (no Mobi)');
+  assert.equal(isDesktop({ ua: 'Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)' }), false, 'an iPad');
   assert.equal(isDesktop({ ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' }), false);
   assert.equal(isDesktop({ ua: 'Mozilla/5.0 (X11; Linux x86_64)', coarse: true }), false, 'a finger as the primary pointer');
   assert.equal(isDesktop(), true);
