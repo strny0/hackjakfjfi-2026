@@ -1,5 +1,18 @@
 # Task 4 — data exploration
 
+## Analysis notebook (Levels 0–3)
+
+`task4_analysis.ipynb` is the first step of the pipeline: it reads the dataset and writes the deliverables to `results/` (`rough.png`, `isolines_total.geojson`, `summary_spectrum.png`, `nuclides.md`, `maps/<nuclide>_cps.geojson` + `.tif`). Methods, justifications and the calculations behind every chosen number are in the notebook cells.
+
+```sh
+uv pip install --python ../task4/.venv/bin/python nbclient ipykernel   # once; or open it in Jupyter / VS Code
+../task4/.venv/bin/jupyter execute --inplace task4_analysis.ipynb
+```
+
+All dataset-specific settings sit in the first code cell (tagged `parameters`). For another survey, change `DATA` (a zip or a folder with `Hackathon_data.csv` + `Complete_dose_map.tif`).
+
+## Exploration script
+
 Exploratory plots of the Task 4 dataset (`assignments/4/Dataset.zip`): what the dose rate, the GeoTIFF and the spectra actually capture.
 
 ```sh
