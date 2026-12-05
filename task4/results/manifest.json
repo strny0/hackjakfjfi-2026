@@ -280,6 +280,7 @@
     }
   ],
   "hotspots": "hotspots.geojson",
+  "report": "REPORT.md",
   "off_limits_uSv_h": 10.0,
   "sites": {
     "original": {
@@ -350,5 +351,5 @@
   },
   "default_site": "original",
   "eye_height_m": 1.6,
-  "generated": "2026-12-05T04:11:38Z"
+  "generated": "2026-12-05T04:32:46Z"
 }

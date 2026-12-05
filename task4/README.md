@@ -6,6 +6,9 @@ maps. A browser app (no install, no build step) shows those files over a 3D glob
 guides a person to the hotspots. The two parts only talk through plain files in `results/`, so the viewer
 loads new results without a rebuild.
 
+**One-page summary of the results:** [`results/REPORT.md`](results/REPORT.md) (off-limits area, hotspots with nuclide,
+dose-vs-spectrum check and depth, detection coverage per nuclide). The pipeline writes it on every run.
+
 ![Dose rate over the aerial basemap (Level 0)](results/rough.png)
 
 ![Simulator tabletop view with isolines and hotspots](docs/img/sim-real-tabletop.png)
@@ -43,8 +46,8 @@ No `pip install -e .` is needed: `python -m hotspots` works from `task4/`.
 python -m hotspots run --config config.yaml
 ```
 
-The committed `results/` holds an earlier output of this command, so the viewer works without running it. A fresh
-run rewrites it (the verdicts stay the same, significance values and the `maps/*_err.tif` files can differ from the committed copy).
+The committed `results/` is the output of this command, so the viewer works without running it. A fresh run
+reproduces it: in a fresh clone, only the `generated` timestamp in `manifest.json` changed (line endings aside).
 Level 0 downloads aerial tiles (Esri World Imagery) for `rough.png`; offline, the plot is written without a
 basemap and the run continues.
 
@@ -109,6 +112,7 @@ Everything is written to `out_dir` (`results/` by default). `results/manifest.js
 
 | File | Format | CRS | Content |
 |---|---|---|---|
+| `REPORT.md` | Markdown | WGS 84 for positions | one-page summary: off-limits area, hotspot table, nuclide detection coverage, links to the detailed files |
 | `rough.png` | PNG | Web Mercator axes | L0: H\*(10) raster over an aerial basemap |
 | `dose_smoothed.tif` | GeoTIFF, float32 | EPSG:3045 | smoothed H\*(10) rate in Sv/h (same unit as the input) |
 | `isolines_total.geojson` | GeoJSON polygons, property `level_uSv_h` | WGS 84 lon/lat (RFC 7946) | L1: area at or above each reached level, from the raw grid |
