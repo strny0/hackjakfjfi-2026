@@ -1,4 +1,4 @@
-"""Command line entry point: python -m hotspots {run,synth,serve}."""
+"""Command line entry point: python -m hotspots {run,synth,serve,pack}."""
 import argparse
 
 
@@ -33,6 +33,11 @@ def build_parser() -> argparse.ArgumentParser:
                             help="extra host/IP clients use (e.g. the Windows LAN IP when "
                                  "serving from WSL behind a port relay); goes in the cert "
                                  "and the printed URL. Repeatable.")
+    sp_pack = sub.add_parser("pack", help="zip a results directory for the viewer's Open zip")
+    sp_pack.add_argument("--out", required=True,
+                         help="results directory containing manifest.json")
+    sp_pack.add_argument("--zip", default=None, metavar="FILE",
+                         help="output zip path (default: <out>.zip)")
     return p
 
 
@@ -46,6 +51,9 @@ def main(argv=None) -> None:
         return
     if args.cmd == "synth":
         _synth(args)
+        return
+    if args.cmd == "pack":
+        _pack(args)
         return
     raise SystemExit("not implemented")
 
@@ -90,6 +98,16 @@ def _run(args) -> None:
         overrides["out_dir"] = os.path.abspath(args.out)
     manifest = pipeline.run(load_config(args.config, overrides))
     print(f"Wrote {manifest}")
+
+
+def _pack(args) -> None:
+    import os
+
+    from .export_app import pack_results
+
+    zpath = pack_results(os.path.abspath(args.out),
+                         os.path.abspath(args.zip) if args.zip else None)
+    print(f"Wrote {zpath}")
 
 
 def _serve(args) -> None:

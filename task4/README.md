@@ -121,7 +121,7 @@ Everything is written to `out_dir` (`results/` by default). `results/manifest.js
 | `maps/<nuclide>_cps.geojson` | GeoJSON polygons | WGS 84 | L3: contours at 10, 25, 50, 75 % of the maximum (empty if absent) |
 | `maps/<nuclide>_cps.png` | PNG | | L3: figure of the map |
 | `hotspots.geojson` | GeoJSON points | WGS 84 | detected hotspots: nuclide, peak H\*(10), radius |
-| `app/*.png`, `app/dose_grid.json` | PNG, JSON | | layers prepared for the viewer |
+| `app/*.png`, `app/dose_grid.json` | PNG, JSON | | layers prepared for the viewer (including `<nuclide>-mdl.png` "not proven clean" Currie L_D hatch layers for present nuclides) |
 | `manifest.json` | JSON | EPSG:3045 | grid bounds, layer list, legends, hotspots, relocation sites |
 
 Each GeoTIFF has the grid of the input data and is written north-up. The provided GeoTIFF is stored south-up; the
@@ -155,10 +155,17 @@ python -m hotspots serve --config config.yaml --results results_hidden
 ### 2. The public site and "Open zip"
 
 Open https://kam-bagr.jastr.dev/web/ (it shows the results of the provided dataset). To look at **your**
-results there without running a server: zip the results folder (the zip must contain `manifest.json` and `app/`,
-`maps/`; zipping the folder itself or its contents both work), then on the start screen open **Advanced**,
-press **Open zip...** and choose the file. The zip is read in the browser, nothing is uploaded. REALMAP mode
-cannot use a zip.
+results there without running a server, pack the output folder into a zip with `manifest.json` at the root:
+
+```sh
+python -m hotspots pack --out results_hidden
+# or choose the output path explicitly:
+python -m hotspots pack --out results_hidden --zip results_hidden.zip
+```
+
+Then on the start screen open **Advanced**, press **Open zip...** and choose the `.zip` file (manual zipping of
+the folder or its contents also works as long as `manifest.json`, `app/` and `maps/` are included). The zip is
+read in the browser, nothing is uploaded. REALMAP mode cannot use a zip.
 
 ### 3. `?results=` URL parameter
 

@@ -146,3 +146,116 @@ def test_flat_survey_no_hotspots(tmp_path, tiny_csv, monkeypatch):
     assert {round(v, 3) for v in grid["values"] if v is not None} == {-1.0}  # 1e-7 Sv/h = 0.1 uSv/h
     for f in MANDATED:
         assert (res / f).exists(), f
+
+
+def test_cell_currie_ld_matches_scalar_currie_limits():
+    import numpy as np
+    from hotspots.export_app import cell_currie_ld_cps
+    from hotspots.spectra import CURRIE_K_95, currie_limits
+
+    errs = np.array([0.0, 0.15, 0.43, 1.85, 4.2])
+    lds = cell_currie_ld_cps(errs, live_time_s=180.0, quantum=6.0, gamma=1.86)
+    expected = [currie_limits(e * 180.0, 6.0, 1.86, 180.0, CURRIE_K_95, CURRIE_K_95)[1] for e in errs]
+    np.testing.assert_allclose(lds, expected, rtol=1e-12)
+
+
+def test_present_nuclide_mdl_hatch_layer_and_no_dose_err(tmp_path, tiny_csv, monkeypatch):
+    import numpy as np
+    import pandas as pd
+    from PIL import Image
+    from hotspots.export_app import MDL_HATCH_SCALE
+    from hotspots.spectra import fwhm_kev
+
+    _quiet(monkeypatch)
+    # Add a clear Cs-137 661.7 keV photopeak at hot cell (i=3, j=2) so Cs-137 is present
+    df = pd.read_csv(tiny_csv)
+    e_mid = 3.0 * np.arange(1024) + 1.5
+    s_kev = fwhm_kev(661.7, 0.07) / 2.355
+    cs_peak = np.round(25_000 * 3.0 * np.exp(-0.5 * ((e_mid - 661.7) / s_kev) ** 2)
+                       / (s_kev * np.sqrt(2.0 * np.pi))).astype(int)
+    hot_row = (df["X"] == 458128.0 + 6) & (df["Y"] == 5549483.0 + 4)
+    ch_cols = [f"ch_{k}" for k in range(1024)]
+    df.loc[hot_row, ch_cols] = df.loc[hot_row, ch_cols].to_numpy() + cs_peak
+    # Slight H10 variation across cold cells so global hot/cold split activates cleanly
+    df.loc[~hot_row, "H10"] = 1e-7 * (1.0 + 0.02 * np.linspace(-1, 1, int((~hot_row).sum())))
+    cs_csv = tmp_path / "cs.csv"
+    df.to_csv(cs_csv, index=False)
+    cs_zip = _zip_of(cs_csv, tmp_path / "cs.zip")
+
+    res = tmp_path / "res"
+    pipeline.run(_cfg(tmp_path, cs_zip))
+    m = json.loads((res / "manifest.json").read_text(encoding="utf-8"))
+    by_id = {layer["id"]: layer for layer in m["layers"]}
+
+    # No dose-err layer (no dosimeter error column or noise model in input survey)
+    assert "dose-err" not in by_id
+
+    # Only present nuclides (Cs-137) get a '<name>-mdl' layer
+    assert "Cs-137-mdl" in by_id
+    for absent in ("Co-57", "Co-60", "Ir-192"):
+        assert f"{absent}-mdl" not in by_id
+
+    mdl = by_id["Cs-137-mdl"]
+    assert mdl["title"] == "Cs-137 not proven clean"
+    assert mdl["kind"] == "raster"
+    assert mdl["file"] == "app/Cs-137-mdl.png"
+    assert mdl["visible"] is False
+    assert mdl["present"] is True
+    lg = mdl["legend"]
+    assert lg["max"] > lg["min"] and len(lg["stops"]) == 2
+    assert "Currie L_D" in lg["description"]
+
+    img = np.asarray(Image.open(res / mdl["file"]))
+    s = MDL_HATCH_SCALE
+    assert img.shape == (5 * s, 7 * s, 4)
+    # Missing cell (iy=0, ix=0) -> SW = bottom-left block is transparent
+    assert (img[4 * s:5 * s, 0:s, 3] == 0).all()
+    # Strong Cs-137 hot cell (iy=2, ix=3) -> middle block is detected -> transparent
+    assert (img[2 * s:3 * s, 3 * s:4 * s, 3] == 0).all()
+    # Cold corner cell (iy=4, ix=6) -> NE = top-right block is undetected -> grey diagonal hatch
+    ne = img[0:s, 6 * s:7 * s]
+    assert ne[..., 3].min() > 0 and ne[..., 3].max() < 255
+    assert ne[..., 3].max() > ne[..., 3].min()  # distinct stripe vs gap alphas (hatch pattern)
+    assert np.array_equal(ne[..., 0], ne[..., 1]) and np.array_equal(ne[..., 1], ne[..., 2])
+
+
+def test_cli_pack_results_zip(tmp_path, tiny_zip, monkeypatch):
+    from hotspots import __main__ as cli
+    from hotspots.export_app import pack_results
+
+    _quiet(monkeypatch)
+    res = tmp_path / "res"
+    pipeline.run(_cfg(tmp_path, tiny_zip))
+
+    # Default output path: <out>.zip next to out_dir
+    cli.main(["pack", "--out", str(res)])
+    default_zip = tmp_path / "res.zip"
+    assert default_zip.is_file()
+
+    # Explicit --zip path (even inside out_dir must not self-include)
+    inside_zip = res / "bundle.zip"
+    cli.main(["pack", "--out", str(res), "--zip", str(inside_zip)])
+    assert inside_zip.is_file()
+
+    m = json.loads((res / "manifest.json").read_text(encoding="utf-8"))
+    for zpath in (default_zip, inside_zip):
+        with zipfile.ZipFile(zpath) as zf:
+            names = set(zf.namelist())
+            assert "manifest.json" in names
+            assert all("\\" not in n for n in names)
+            assert "bundle.zip" not in names
+            for layer in m["layers"]:
+                assert layer["file"] in names
+                if isinstance(layer.get("data"), dict) and layer["data"].get("file"):
+                    assert layer["data"]["file"] in names
+            assert m["hotspots"] in names
+
+    # Missing manifest or missing referenced file raises FileNotFoundError
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    with pytest.raises(FileNotFoundError, match="manifest.json"):
+        pack_results(empty)
+
+    (res / "app" / "dose.png").unlink()
+    with pytest.raises(FileNotFoundError, match="app/dose.png"):
+        pack_results(res, tmp_path / "bad.zip")
