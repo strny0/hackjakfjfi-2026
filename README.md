@@ -23,7 +23,7 @@ Everything needed to install, run and judge it is in **[task4/](task4/)**. Start
 | `docs/` | notes, research and the written reports (`docs/report/`, Typst sources and PDFs) |
 | `knowledge-base/` | research briefs and mentor-interview summaries used to choose and scope the tasks |
 | `src/task2-impl/` | exploratory code for Task 2, not part of the Task 4 submission |
-| `task4-data-science/` | first exploratory plots of the Task 4 data (`explore.py`) |
+| `task4-manual-levels1-3/` | analysis notebook that recomputes the Level 1 to 3 deliverables by hand, a sanity check of the pipeline's algorithms (not used by the app) |
 | `examples/` | small prototype scripts from the early exploration |
 
 ## Licences
