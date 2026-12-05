@@ -229,12 +229,17 @@ def write_manifest(cfg: Config, survey: Survey, l1: dict, l2: dict, l3: dict,
                ((xmin, ymin), (xmax, ymin), (xmax, ymax), (xmin, ymax))]  # SW, SE, NE, NW
     clon, clat = to_wgs84(cx, cy)
 
+    interp = cfg.isoline_interpolation
+    other_interp = "linear" if interp == "log" else "log"
     layers = [{"id": "dose", "title": "H*(10) rate", "kind": "raster", "file": "app/dose.png",
                "unit": "µSv/h", "legend": dose_overlay(survey, out / "app" / "dose.png"),
                "data": dose_grid(survey, out / "app" / "dose_grid.json"), "visible": True},
-              {"id": "isolines", "title": "Isolines", "kind": "lines",
+              {"id": "isolines", "title": f"Isolines ({interp} interp.)", "kind": "lines",
                "file": "isolines_total.geojson", "property": "level_uSv_h",
                "colors": ISO_COLORS, "visible": True},
+              {"id": f"isolines-{other_interp}", "title": f"Isolines ({other_interp} interp.)",
+               "kind": "lines", "file": f"isolines_{other_interp}.geojson",
+               "property": "level_uSv_h", "colors": ISO_COLORS, "visible": False},
               {"id": "offlimits-band", "title": "Off-limits uncertainty band", "kind": "lines",
                "file": "offlimits_band.geojson", "property": "band",
                "colors": {"inner": "#d7191c", "outer": "#ffae42"}, "visible": False}]

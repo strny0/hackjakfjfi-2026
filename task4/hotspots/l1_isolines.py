@@ -113,9 +113,9 @@ def compute_off_limits_band(survey: Survey, cfg: Config) -> dict:
     lvl = float(cfg.off_limits_uSv_h)
     raw = survey.h10 * 1e6
 
-    p_inner = contour_polygons(info["lo_field"], grid, lvl)
-    p_nom = contour_polygons(raw, grid, lvl)
-    p_outer = contour_polygons(info["hi_field"], grid, lvl)
+    p_inner = contour_polygons(info["lo_field"], grid, lvl, interpolation=cfg.isoline_interpolation)
+    p_nom = contour_polygons(raw, grid, lvl, interpolation=cfg.isoline_interpolation)
+    p_outer = contour_polygons(info["hi_field"], grid, lvl, interpolation=cfg.isoline_interpolation)
 
     return {
         "level_uSv_h": lvl,
@@ -137,8 +137,39 @@ def compute_off_limits_band(survey: Survey, cfg: Config) -> dict:
     }
 
 
-def contour_polygons(arr: np.ndarray, grid: Grid, level: float) -> MultiPolygon:
-    """Region arr >= level as EPSG:3045 polygons (NaN counts as below level)."""
+INTERPOLATIONS = ("log", "linear")
+_LOG_FLOOR = 1e-6  # uSv/h; non-positive values are clamped here before log10
+
+
+def _check_interpolation(interpolation: str) -> None:
+    if interpolation not in INTERPOLATIONS:
+        raise ValueError(f"interpolation must be one of {INTERPOLATIONS}, got {interpolation!r}")
+
+
+def crossing_fraction(v0: float, v1: float, level: float, interpolation: str) -> float:
+    """Where the level crosses the edge v0 -> v1, as a fraction of the way from v0.
+
+    linear: (L - v0) / (v1 - v0); log: the same in log10, e.g. 0.5 -> 1.5 at L = 1
+    gives ln 2 / ln 3 = 0.63 instead of 0.5.
+    """
+    _check_interpolation(interpolation)
+    if interpolation == "log":
+        v0, v1, level = (math.log10(max(v, _LOG_FLOOR)) for v in (v0, v1, level))
+    return (level - v0) / (v1 - v0)
+
+
+def contour_polygons(arr: np.ndarray, grid: Grid, level: float,
+                     interpolation: str = "linear") -> MultiPolygon:
+    """Region arr >= level as EPSG:3045 polygons (NaN counts as below level).
+
+    Crossings sit between neighbouring grid points, placed linearly in the value
+    ("linear") or in log10 of the value ("log"); segments are straight, no smoothing.
+    """
+    _check_interpolation(interpolation)
+    if interpolation == "log":
+        with np.errstate(invalid="ignore"):
+            arr = np.where(np.isfinite(arr), np.log10(np.clip(arr, _LOG_FLOOR, None)), np.nan)
+        level = math.log10(level)
     a = np.where(np.isfinite(arr), arr, _LOW).astype(float)
     padded = np.pad(a, 1, constant_values=_LOW)  # closes regions at the edge
     rings = []
@@ -214,6 +245,28 @@ def _justification(sigma: float, rows: list, max_raw: float, max_sm: float) -> s
         + "\n\n" + parts[-1]
 
 
+def _interpolation_section(method: str, method_rows: list) -> list[str]:
+    """isolines.md section: the interpolation rule and log vs linear areas per level."""
+    other = "linear" if method == "log" else "log"
+    t_log = crossing_fraction(0.5, 1.5, 1.0, "log")
+    md = ["## Interpolation", "",
+          "Isolines are traced on the measured grid only (no resampling, no smoothing): each "
+          "crossing of a level sits on the edge between two neighbouring grid points and the "
+          "crossings are joined by straight segments. With logarithmic interpolation the crossing "
+          "is placed linearly in log10(H*(10)): between 0.5 and 1.5 uSv/h the 1 uSv/h line sits "
+          f"{t_log * 100:.0f} % of the way from the 0.5 uSv/h point (ln 2 / ln 3), against 50 % "
+          "with linear interpolation. Dose rate falls off roughly exponentially / as 1/r^2 around "
+          "a source, so neighbouring values are better interpolated in log space.", "",
+          f"Configured method (`isoline_interpolation`): **{method}** -> isolines_total.geojson; "
+          f"the {other} version is written to isolines_{other}.geojson for comparison.", "",
+          "| level [uSv/h] | area log [m2] | area linear [m2] |", "|---|---|---|"]
+    for lvl, a_main, a_other in method_rows:
+        a = {method: a_main, other: a_other}
+        md.append(f"| {_fmt(lvl)} | {a['log']:.1f} | {a['linear']:.1f} |")
+    md.append("")
+    return md
+
+
 def run_l1(survey: Survey, cfg: Config) -> dict:
     """Write isolines_total.geojson, isolines.md, dose_smoothed.tif; return summary."""
     out = Path(cfg.out_dir)
@@ -226,21 +279,33 @@ def run_l1(survey: Survey, cfg: Config) -> dict:
     max_raw = float(np.nanmax(raw)) if np.isfinite(raw).any() else float("nan")
     max_sm = float(np.nanmax(smooth)) if np.isfinite(smooth).any() else float("nan")
 
-    features, rows, reached, not_reached = [], [], [], []
+    method = cfg.isoline_interpolation
+    other = "linear" if method == "log" else "log"
+    comparison_file = f"isolines_{other}.geojson"
+    features, comp_features, rows, reached, not_reached = [], [], [], [], []
+    method_rows = []  # (level, area with configured method, area with the other method)
     off_limits_polys: list[Polygon] = []
     for lvl in cfg.isoline_levels_uSv_h:
-        pr = contour_polygons(raw, grid, lvl)
-        ps = contour_polygons(smooth, grid, lvl)
+        pr = contour_polygons(raw, grid, lvl, interpolation=method)
+        po = contour_polygons(raw, grid, lvl, interpolation=other)
+        ps = contour_polygons(smooth, grid, lvl, interpolation=method)
         has_r, has_s = not pr.is_empty, not ps.is_empty
         (reached if has_r else not_reached).append(lvl)
         rows.append((lvl, has_r, has_s, pr.area, ps.area))
+        method_rows.append((lvl, pr.area, po.area))
         if math.isclose(lvl, cfg.off_limits_uSv_h, rel_tol=1e-9, abs_tol=1e-12):
             off_limits_polys = list(pr.geoms)
         if has_r:
             features.append(polygon_feature(pr, {"level_uSv_h": lvl, "area_m2": round(pr.area, 2),
-                                                  "smoothed": False}))
+                                                  "smoothed": False, "interpolation": method}))
+        if not po.is_empty:
+            comp_features.append(polygon_feature(po, {"level_uSv_h": lvl,
+                                                      "area_m2": round(po.area, 2),
+                                                      "smoothed": False, "interpolation": other}))
     (out / "isolines_total.geojson").write_text(
         json.dumps({"type": "FeatureCollection", "features": features}))
+    (out / comparison_file).write_text(
+        json.dumps({"type": "FeatureCollection", "features": comp_features}))
 
     band = compute_off_limits_band(survey, cfg)
     k_lbl = f"{band['k_sigma']:g}"
@@ -274,9 +339,11 @@ def run_l1(survey: Survey, cfg: Config) -> dict:
     md += ["", f"Maximum raw: {max_raw:.3f} uSv/h; maximum smoothed "
            f"(sigma = {cfg.smoothing_sigma_cells:g} cells): {max_sm:.3f} uSv/h.", "",
            _justification(cfg.smoothing_sigma_cells, rows, max_raw, max_sm), ""]
+    md += _interpolation_section(method, method_rows)
     (out / "isolines.md").write_text("\n".join(md))
     return {"reached": reached, "not_reached": not_reached,
             "max_raw_uSv_h": max_raw, "max_smoothed_uSv_h": max_sm,
             "areas": {r[0]: {"raw": r[3], "smoothed": r[4]} for r in rows},
             "off_limits_polys": off_limits_polys,
+            "interpolation": method, "comparison_file": comparison_file,
             "off_limits_band": band}

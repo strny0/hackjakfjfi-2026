@@ -79,7 +79,7 @@
     },
     {
       "id": "isolines",
-      "title": "Isolines",
+      "title": "Isolines (log interp.)",
       "kind": "lines",
       "file": "isolines_total.geojson",
       "property": "level_uSv_h",
@@ -89,6 +89,19 @@
         "100": "#d7191c"
       },
       "visible": true
+    },
+    {
+      "id": "isolines-linear",
+      "title": "Isolines (linear interp.)",
+      "kind": "lines",
+      "file": "isolines_linear.geojson",
+      "property": "level_uSv_h",
+      "colors": {
+        "1": "#ffd400",
+        "10": "#ff7f00",
+        "100": "#d7191c"
+      },
+      "visible": false
     },
     {
       "id": "offlimits-band",
@@ -368,5 +381,5 @@
   },
   "default_site": "original",
   "eye_height_m": 1.6,
-  "generated": "2026-12-05T09:53:55Z"
+  "generated": "2026-12-05T10:27:28Z"
 }

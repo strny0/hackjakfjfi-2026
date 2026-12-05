@@ -1,4 +1,5 @@
 import json
+import math
 
 import numpy as np
 import pytest
@@ -14,6 +15,7 @@ from hotspots.l1_isolines import (
     classify_off_limits_cells,
     compute_off_limits_band,
     contour_polygons,
+    crossing_fraction,
     run_l1,
 )
 from hotspots.rasterio_io import write_geotiff
@@ -255,3 +257,96 @@ def test_off_limits_band_config_validation(tmp_path):
                                off_limits_pos_cells=-1))
     repo_cfg = Path(__file__).resolve().parents[1] / "config.yaml"
     assert load_config(repo_cfg).dose_cal_rel_uncertainty == pytest.approx(0.15)
+
+
+# --- logarithmic interpolation -------------------------------------------------
+
+def _ramp(n_rows=5, west=0.5, east=1.5):
+    g = Grid(xs=X0 + np.arange(2, dtype=float), ys=Y0 + np.arange(n_rows, dtype=float), dx=1.0, dy=1.0)
+    a = np.empty((n_rows, 2))
+    a[:, 0], a[:, 1] = west, east
+    return a, g
+
+
+def test_crossing_fraction_user_example():
+    assert crossing_fraction(0.5, 1.5, 1.0, "linear") == pytest.approx(0.5)
+    assert crossing_fraction(0.5, 1.5, 1.0, "log") == pytest.approx(math.log(2) / math.log(3))
+
+
+@pytest.mark.parametrize("method,t", [("log", math.log(2) / math.log(3)), ("linear", 0.5)])
+def test_log_contour_on_ramp(method, t):
+    a, g = _ramp()
+    mp = contour_polygons(a, g, 1.0, interpolation=method)
+    assert not mp.is_empty
+    assert mp.bounds[0] == pytest.approx(X0 + t, abs=0.01)
+
+
+def test_log_contour_nonpositive_values():
+    a, g = _ramp()
+    a[1, 0], a[2, 0] = 0.0, -1.0
+    mp = contour_polygons(a, g, 1.0, interpolation="log")
+    assert mp.is_valid and mp.area > 0
+
+
+def test_level_equal_to_grid_value():
+    a = np.full((5, 5), 1.0)
+    a[2, 2] = 10.0
+    g = make_grid(5)
+    log_reached = not contour_polygons(a, g, 10.0, interpolation="log").is_empty
+    lin_reached = not contour_polygons(a, g, 10.0, interpolation="linear").is_empty
+    assert log_reached == lin_reached
+
+
+def test_contour_unknown_interpolation():
+    a, g = _ramp()
+    with pytest.raises(ValueError, match="log"):
+        contour_polygons(a, g, 1.0, interpolation="cubic")
+
+
+def _features(path):
+    return json.loads(path.read_text())["features"]
+
+
+@pytest.mark.parametrize("method,other", [("log", "linear"), ("linear", "log")])
+def test_run_l1_writes_both_methods(tmp_path, method, other):
+    grid = make_grid()
+    cfg = Config(name="t", input=tmp_path, out_dir=tmp_path / "out", isoline_levels_uSv_h=[1, 10],
+                 isoline_interpolation=method)
+    res = run_l1(make_survey(gauss(amp=20.0), grid), cfg)
+    main = _features(tmp_path / "out" / "isolines_total.geojson")
+    comp = _features(tmp_path / "out" / f"isolines_{other}.geojson")
+    assert main and {f["properties"]["interpolation"] for f in main} == {method}
+    assert comp and {f["properties"]["interpolation"] for f in comp} == {other}
+    assert all("level_uSv_h" in f["properties"] for f in main + comp)
+    assert res["interpolation"] == method and res["comparison_file"] == f"isolines_{other}.geojson"
+
+
+@pytest.mark.parametrize("method", ["log", "linear"])
+def test_off_limits_polygon_follows_method(tmp_path, method):
+    grid = make_grid()
+    arr = gauss(amp=20.0)
+    cfg = Config(name="t", input=tmp_path, out_dir=tmp_path / "out", isoline_levels_uSv_h=[1, 10],
+                 off_limits_uSv_h=10, isoline_interpolation=method)
+    res = run_l1(make_survey(arr, grid), cfg)
+    expected = contour_polygons(arr, grid, 10, interpolation=method).area
+    assert sum(p.area for p in res["off_limits_polys"]) == pytest.approx(expected, abs=1e-6)
+
+
+def test_isolines_md_compares_methods(tmp_path):
+    grid = make_grid()
+    cfg = Config(name="t", input=tmp_path, out_dir=tmp_path / "out", isoline_levels_uSv_h=[1, 10])
+    run_l1(make_survey(gauss(amp=20.0), grid), cfg)
+    md = (tmp_path / "out" / "isolines.md").read_text()
+    assert "## Interpolation" in md
+    assert "63" in md and "0.5" in md and "1.5" in md
+    assert "area log [m2]" in md and "area linear [m2]" in md
+
+
+@pytest.mark.parametrize("method", ["log", "linear"])
+def test_off_limits_band_follows_method(tmp_path, method):
+    grid = make_grid()
+    cfg = Config(name="t", input=tmp_path, out_dir=tmp_path / "out", isoline_levels_uSv_h=[1, 10],
+                 off_limits_uSv_h=10, isoline_interpolation=method)
+    res = run_l1(_survey_with_counts(gauss(amp=20.0), grid), cfg)
+    main = sum(p.area for p in res["off_limits_polys"])
+    assert res["off_limits_band"]["nominal_area_m2"] == pytest.approx(main, abs=1e-6)

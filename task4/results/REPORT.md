@@ -5,7 +5,7 @@
 ## Off-limits zone
 
 - **Off-limits level:** 10 uSv/h
-- **Total area above off-limits:** 23.9 m2 (smoothed check: 26.5 m2)
+- **Total area above off-limits:** 23.2 m2 (smoothed check: 26.0 m2)
 - **Peak H*(10) rate:** 49.59 uSv/h (raw), 28.75 uSv/h (smoothed)
 - **Isoline levels reached:** 1, 10 uSv/h | **Not reached:** 100 uSv/h
 
@@ -13,9 +13,9 @@
 
 | Band | Definition | Area [m2] | Cells |
 |---|---|---|---|
-| Inner: high-confidence off-limits (k = 2) | Lower k = 2 bound > 10 uSv/h (eroded by 1 cell) | 3.5 | 4 |
-| Nominal | Raw 10 uSv/h contour | 23.9 | - |
-| Outer: possibly off-limits (k = 2) | Upper k = 2 bound >= 10 uSv/h (dilated by 1 cell) | 153.4 | 154 (150 straddling) |
+| Inner: high-confidence off-limits (k = 2) | Lower k = 2 bound > 10 uSv/h (eroded by 1 cell) | 3.4 | 4 |
+| Nominal | Raw 10 uSv/h contour | 23.2 | - |
+| Outer: possibly off-limits (k = 2) | Upper k = 2 bound >= 10 uSv/h (dilated by 1 cell) | 152.3 | 154 (150 straddling) |
 
 Assumptions: per-cell Poisson counting uncertainty from total spectrum counts (median 0.90% at count quantum q=6) combined in quadrature with 15% (1-sigma) dosimeter calibration/response uncertainty (IEC 60846-1 field H*(10) rate assumption) at k = 2, plus 1-cell (1 m) positional erosion/dilation. **Recommendation:** use the **outer** (*possibly off-limits (k = 2)*) boundary for the operational site safety plan so hotspots near the threshold are conservatively enclosed.
 
@@ -23,7 +23,7 @@ Assumptions: per-cell Poisson counting uncertainty from total spectrum counts (m
 
 | ID | Lat, Lon (WGS84) | Peak H*(10) rate [uSv/h] | Off-limits area [m2] | Nuclide (net cps, site L2 sig.) | Dose-vs-spectrum | Depth |
 |---|---|---|---|---|---|---|
-| 1 | 50.096588, 14.415267 | 49.59 | 23.9 | Co-60? (unconfirmed, 14.9 cps, site L2 49.9 sigma) | ANOMALY (116x, +33.3 MAD-sigma) | not_estimated:extended |
+| 1 | 50.096588, 14.415267 | 49.59 | 23.2 | Co-60? (unconfirmed, 14.9 cps, site L2 49.9 sigma) | ANOMALY (116x, +33.3 MAD-sigma) | not_estimated:extended |
 | 2 | 50.096391, 14.415423 | 9.50 | 0.0 | Cs-137 (4098.6 cps, site L2 254.1 sigma) | consistent (0.91x) | not_estimated:extended |
 | 3 | 50.096407, 14.415073 | 9.94 | 0.0 | Cs-137 (4102.3 cps, site L2 254.1 sigma) | consistent (0.97x) | not_estimated:extended |
 
@@ -70,13 +70,13 @@ Synthetic point sources (candidate photopeak lines with NNDC branching ratios, L
 | Per-cell spectra (counting proxy for H*(10) rate) | Poisson counting statistics (total counts, quantum q = 6; dosimeter per-reading statistics not given in the CSV) | A | 0.90% median rel. | Per-cell random error; combined in quadrature in offlimits_band.geojson and propagated into L3 `*_err.tif` & `*-mdl.png` |
 | Survey reading position | Survey GNSS / positioning of each grid reading | B | not given in dataset | Shifts sample coordinates before gridding; proxied by +/-1-cell (1 m) erosion/dilation in offlimits_band.geojson |
 | Grid discretisation | Grid cell size (1 x 1 m) & contour interpolation | B | +/-0.5 m half-cell (0.29 m rect. 1-sigma) | Quantises hotspot peak coordinates and contour vertices in isolines_total.geojson & hotspots.geojson |
-| Peak H*(10) rate & contour bias | Smoothing choice (raw vs Gaussian sigma = 1 cell) | B | -42% peak (49.59 -> 28.75 uSv/h); off-limits 23.9 vs 26.5 m2 | Raw grid kept for isolines_total.geojson to preserve peaks; smoothed check reported in isolines.md |
-| Off-limits boundary (>10 uSv/h) | Combined dose (k = 2) + 1-cell positional band | A+B | inner 3.5 / nom. 23.9 / outer 153.4 m2 (k = 2 band) | Sets safety-zone margin in offlimits_band.geojson & AR `offlimits-band` layer; outer boundary recommended |
+| Peak H*(10) rate & contour bias | Smoothing choice (raw vs Gaussian sigma = 1 cell) | B | -42% peak (49.59 -> 28.75 uSv/h); off-limits 23.2 vs 26.0 m2 | Raw grid kept for isolines_total.geojson to preserve peaks; smoothed check reported in isolines.md |
+| Off-limits boundary (>10 uSv/h) | Combined dose (k = 2) + 1-cell positional band | A+B | inner 3.4 / nom. 23.2 / outer 152.3 m2 (k = 2 band) | Sets safety-zone margin in offlimits_band.geojson & AR `offlimits-band` layer; outer boundary recommended |
 | Nuclide identification | Spectral peak fit & local-hot scan (Currie L_D, null calibration) | A | single-cell Currie L_D 2.04-6.51 cps (k = 1.645); null-cal FP 0.0-1.0% (n = 100) | Controls detection verdicts & not-proven-clean masks in nuclides.md, nuclides.json & `app/*-mdl.png` |
 | Decay projection | Evaluated nuclear half-lives (NNDC ENSDF / DDEP) | B | <= 0.3% rel. (negligible) | Negligible in Decay projection table; dominated by calibration error and unmodelled weathering/migration |
 | AR display position | Phone compass heading + GNSS (+ optional landmarks; task4/docs calibration SOTA/plan & REALMAP.md) | B | heading >= 8 deg (10-30 deg near steel), GPS ~3 m (AR(1), tau = 20 s); landmarks 0.3-0.4 m (assumed, not field-measured) | Shifts/rotates AR ground overlay (lever arm d * sigma_theta); dominates dig placement until locked with >= 2 landmarks |
 
-For the off-limits line, the **15%** Type B dosimeter calibration/response uncertainty dominates over the **0.90%** median per-cell Poisson counting uncertainty (and, combined with the 1-cell positional buffer, expands the nominal 23.9 m2 zone to 153.4 m2). For the AR dig position in the field, phone heading and GNSS errors (compass >= 8 deg, 10-30 deg near steel, and ~3 m correlated GPS; assumed, not field-measured) dominate over all pipeline dose and gridding uncertainties until locked with >= 2 surveyed landmarks.
+For the off-limits line, the **15%** Type B dosimeter calibration/response uncertainty dominates over the **0.90%** median per-cell Poisson counting uncertainty (and, combined with the 1-cell positional buffer, expands the nominal 23.2 m2 zone to 152.3 m2). For the AR dig position in the field, phone heading and GNSS errors (compass >= 8 deg, 10-30 deg near steel, and ~3 m correlated GPS; assumed, not field-measured) dominate over all pipeline dose and gridding uncertainties until locked with >= 2 surveyed landmarks.
 
 ## Result files
 

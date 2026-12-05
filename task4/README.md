@@ -119,7 +119,8 @@ Everything is written to `out_dir` (`results/` by default). `results/manifest.js
 | `REPORT.md` | Markdown | WGS 84 for positions | one-page summary: off-limits area and uncertainty band, hotspot table, decay projection, nuclide detection coverage, injection-recovery detection power, uncertainty budget, links to the detailed files |
 | `rough.png` | PNG | Web Mercator axes | L0: H\*(10) raster over an aerial basemap |
 | `dose_smoothed.tif` | GeoTIFF, float32 | EPSG:3045 | smoothed H\*(10) rate in Sv/h (same unit as the input) |
-| `isolines_total.geojson` | GeoJSON polygons, property `level_uSv_h` | WGS 84 lon/lat (RFC 7946) | L1: area at or above each reached level, from the raw grid |
+| `isolines_total.geojson` | GeoJSON polygons, properties `level_uSv_h`, `interpolation` | WGS 84 lon/lat (RFC 7946) | L1: area at or above each reached level, from the raw grid, log-interpolated crossings (config `isoline_interpolation`) |
+| `isolines_linear.geojson` | same schema | WGS 84 lon/lat | L1 comparison: the same isolines with linear interpolation (`isolines_log.geojson` when the config method is `linear`); app layer "Isolines (linear interp.)", off by default |
 | `offlimits_band.geojson` | GeoJSON polygons, property `band` (`inner`/`outer`) | WGS 84 | L1: off-limits line uncertainty at k = 2 (counting statistics + calibration + 1-cell positional erosion/dilation): high-confidence off-limits (k = 2) / possibly off-limits (k = 2) polygons |
 | `isolines.md` | Markdown | | L1: levels reached and not reached, raw versus smoothed areas, smoothing justification |
 | `summary_spectrum.png` | PNG | | L2: summary spectrum, hot minus cold spectrum, labelled peaks |
@@ -267,8 +268,13 @@ are EPSG:3045 easting and northing, transformed with `pyproj` (`always_xy=True`)
 ### L1. Isolines (`l1_isolines.py`)
 
 Levels 1, 10 and 100 µSv/h (config). The polygons are the regions at or above the level on the **raw** grid
-(`scikit-image` contours, then WGS 84). Smoothing (Gaussian, 1 cell) is only computed for comparison: it lowers the
-maximum of this dataset from 49.6 to 28.8 µSv/h and moves the 10 µSv/h contour by about 11 % of its area, because
+(`scikit-image` contours, then WGS 84). Each crossing sits on the edge between two neighbouring grid points and the
+crossings are joined by straight segments (no resampling, no smoothing). By default the crossing is placed
+**logarithmically**: linearly in log10(H\*(10)), because dose falls off roughly exponentially / as 1/r² around a source.
+Between 0.5 and 1.5 µSv/h the 1 µSv/h line sits 63 % of the way from the 0.5 µSv/h point (ln 2 / ln 3) instead of 50 %
+(linear). `isoline_interpolation: linear` in the config switches the submitted file back; the other method is always
+written as a comparison file, and `isolines.md` lists the areas of both. Smoothing (Gaussian, 1 cell) is only computed for comparison: it lowers the
+maximum of this dataset from 49.6 to 28.8 µSv/h and moves the 10 µSv/h contour by about 12 % of its area, because
 every cell is an independent measurement and the jury compares polygons against the true field. The 1 and 10 µSv/h
 levels are reached, **100 µSv/h is not reached** (maximum 49.6 µSv/h). See `results/isolines.md`.
 

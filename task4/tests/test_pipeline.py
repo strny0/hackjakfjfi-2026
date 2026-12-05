@@ -50,7 +50,11 @@ def test_run_end_to_end(tmp_path, tiny_zip, monkeypatch):
     assert sw[0] < se[0] and sw[1] < nw[1] and ne[0] > nw[0]
     assert set(m["sites"]) == {"original", "x"} and m["sites"]["x"]["rotation_deg"] == 10
     ids = [layer["id"] for layer in m["layers"]]
-    assert ids[:2] == ["dose", "isolines"] and "Cs-137" in ids and "Cs-137-lines" in ids
+    assert ids[:3] == ["dose", "isolines", "isolines-linear"] and "Cs-137" in ids and "Cs-137-lines" in ids
+    lin = m["layers"][2]
+    assert lin["kind"] == "lines" and lin["visible"] is False
+    assert lin["file"] == "isolines_linear.geojson" and lin["property"] == "level_uSv_h"
+    assert "log" in m["layers"][1]["title"]
     band_layer = next(layer for layer in m["layers"] if layer["id"] == "offlimits-band")
     assert band_layer["kind"] == "lines"
     assert band_layer["file"] == "offlimits_band.geojson"
