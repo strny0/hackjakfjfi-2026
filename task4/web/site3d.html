@@ -25,12 +25,19 @@ input[type=range] { width: 100%; }
 #readout { position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%); z-index: 5; background: rgba(18,22,28,.88); padding: 6px 12px; border-radius: 8px; text-align: center; }
 #readout:empty { display: none; }
 a { color: #6cf; }
+#walkHelp { position: absolute; bottom: 12px; right: 12px; z-index: 6; background: rgba(18,22,28,.85); border-radius: 10px; padding: 8px; max-width: 260px; text-align: center; }
+#walkHelp .pad { display: flex; gap: 8px; justify-content: center; margin-top: 6px; }
+#walkHelp .pad button { width: 64px; height: 56px; font-size: 22px; text-align: center; touch-action: none; user-select: none; }
 </style>
 </head>
 <body>
 <div id="view"></div>
 <div id="mode">loading…</div>
 <div id="readout"></div>
+<div id="walkHelp" hidden>
+  <div class="mut">drag = look · W/S/A/D or ▲▼ = walk · Shift = run · Q/E = lower/raise · Esc = leave</div>
+  <div class="pad"><button id="wFwd">▲</button><button id="wBack">▼</button></div>
+</div>
 <div id="panel">
   <button id="panelToggle" title="collapse">☰</button>
   <h2>3D site</h2>
@@ -38,6 +45,8 @@ a { color: #6cf; }
 
   <h3>Captured scenes</h3>
   <div id="scenes"></div>
+  <button id="walkBtn">🚶 Walk the scene</button>
+  <label><input type="checkbox" id="autoWalk" checked> Walk automatically when zoomed in close</label>
   <button id="back">🗺 Back to the map</button>
 
   <h3>Hotspots</h3>
@@ -62,7 +71,7 @@ a { color: #6cf; }
   <a id="editLink" href="splat.html">Open the splat editor (move / rotate data, walk mode, AR table)</a>
 </div>
 <script type="module">
-import('./js/site3d.js?v=3').catch((e) => {
+import('./js/site3d.js?v=5').catch((e) => {
   document.getElementById('status').textContent = `error: ${e.message || e}`;
   document.getElementById('mode').textContent = 'error';
   console.error(e);
