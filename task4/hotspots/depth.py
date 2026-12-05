@@ -77,6 +77,12 @@ MAX_CENTER_SHIFT_M = 1.5     # max allowed (dx, dy) offset from integer peak cel
 MAX_MFP_OBS = 8.0            # observable photopeak ceiling (~3e-4 primary transmission)
 MAX_DEPTH_M = 1.0            # hard upper search limit for point-estimate [m]
 DEPTH_METHOD = "l3_profile"  # reported in hotspots.geojson when constrained
+NOT_ESTIMATED_UNKNOWN = "not_estimated:unknown_nuclide"
+NOT_ESTIMATED_EDGE = "not_estimated:edge_clipped"
+NOT_ESTIMATED_LOW_SNR = "not_estimated:low_snr"
+NOT_ESTIMATED_SURFACE = "not_estimated:surface_like"
+NOT_ESTIMATED_EXTENDED = "not_estimated:extended"
+NOT_ESTIMATED_UNCONSTRAINED = "not_estimated:unconstrained"
 
 # Precomputed polar quadrature nodes on unit disk for fast surface-disk extended check
 _DISK_RS = np.linspace(0.5 / 6, 1.0 - 0.5 / 6, 6)
@@ -107,7 +113,12 @@ class DepthEstimate:
         }
 
 
-UNCONSTRAINED = DepthEstimate(None, None, None, None)
+def _not_estimated(reason: str, dchi2_surface: float = 0.0,
+                   dchi2_extended: float = 0.0, chi2_red: float = np.nan) -> DepthEstimate:
+    return DepthEstimate(None, None, None, reason, dchi2_surface, dchi2_extended, chi2_red)
+
+
+UNCONSTRAINED = _not_estimated(NOT_ESTIMATED_UNCONSTRAINED)
 
 
 def soil_mu_m(e_kev: float, rho_g_cm3: float = 1.6) -> float:
@@ -172,8 +183,10 @@ def fit_buried_depth(x: np.ndarray, y: np.ndarray, z: np.ndarray, var: np.ndarra
     y = np.asarray(y, dtype=float)
     z = np.asarray(z, dtype=float)
     var = np.asarray(var, dtype=float)
-    if z.size < MIN_PATCH_CELLS or not lines_kev or h <= 0 or rho0 <= 0:
-        return UNCONSTRAINED
+    if not lines_kev or h <= 0 or rho0 <= 0:
+        return _not_estimated(NOT_ESTIMATED_UNKNOWN)
+    if z.size < MIN_PATCH_CELLS:
+        return _not_estimated(NOT_ESTIMATED_LOW_SNR)
 
     w = 1.0 / np.maximum(var, 1e-12)
     dof = max(1, z.size - 7)  # S, b0, bx, by, x0, y0, d
@@ -242,7 +255,7 @@ def fit_buried_depth(x: np.ndarray, y: np.ndarray, z: np.ndarray, var: np.ndarra
 
     # Reject boundary-pinned center (source likely outside patch / mislocalized)
     if abs(xy_best[0]) >= 0.95 * max_shift_m or abs(xy_best[1]) >= 0.95 * max_shift_m:
-        return UNCONSTRAINED
+        return _not_estimated(NOT_ESTIMATED_EDGE)
 
     chi2_red = c_best / dof
     scale = max(1.0, chi2_red)
@@ -276,9 +289,14 @@ def fit_buried_depth(x: np.ndarray, y: np.ndarray, z: np.ndarray, var: np.ndarra
     c_ext = min(float(res_lor.fun), float(res_disk.fun))
     dchi2_ext = (c_ext - c_best) / scale
 
-    # If surface (d=0) or any extended surface source fits within 2 sigma, return unconstrained
+    # If surface (d=0) or any extended surface source fits within 2 sigma, return reason
     if d_best <= 0.0 or dchi2_surf < DCHI2_REJECT or dchi2_ext < DCHI2_REJECT:
-        return DepthEstimate(None, None, None, None, dchi2_surf, dchi2_ext, chi2_red)
+        dchi2_ext_vs_surf = (c_surf - c_ext) / scale
+        if dchi2_ext_vs_surf >= DCHI2_REJECT or (dchi2_surf >= DCHI2_REJECT and dchi2_ext < DCHI2_REJECT):
+            reason = NOT_ESTIMATED_EXTENDED
+        else:
+            reason = NOT_ESTIMATED_SURFACE
+        return _not_estimated(reason, dchi2_surf, dchi2_ext, chi2_red)
 
     # 3. Statistical 68% profile-likelihood CI (Delta chi^2_eff = 1.0) at nominal rho0,
     #    combined in quadrature with soil bulk-density systematic (rho0 +/- rho_rel_prior).
@@ -289,7 +307,7 @@ def fit_buried_depth(x: np.ndarray, y: np.ndarray, z: np.ndarray, var: np.ndarra
 
     # Left 68% statistical bound (bisection in [0, d_best])
     if dchi2_surf <= 1.0:
-        return DepthEstimate(None, None, None, None, dchi2_surf, dchi2_ext, chi2_red)
+        return _not_estimated(NOT_ESTIMATED_SURFACE, dchi2_surf, dchi2_ext, chi2_red)
     a_l, b_l = 0.0, d_best
     for _ in range(16):
         mid = 0.5 * (a_l + b_l)
@@ -303,7 +321,7 @@ def fit_buried_depth(x: np.ndarray, y: np.ndarray, z: np.ndarray, var: np.ndarra
     d_hi_cap = min(1.5, 1.5 * d_max)
     if prof_dchi2(d_hi_cap) <= 1.0:
         # Upper bound unconstrained (profile saturated at deep d or low SNR)
-        return DepthEstimate(None, None, None, None, dchi2_surf, dchi2_ext, chi2_red)
+        return _not_estimated(NOT_ESTIMATED_UNCONSTRAINED, dchi2_surf, dchi2_ext, chi2_red)
     a_r, b_r = d_best, d_hi_cap
     for _ in range(16):
         mid = 0.5 * (a_r + b_r)
@@ -321,7 +339,7 @@ def fit_buried_depth(x: np.ndarray, y: np.ndarray, z: np.ndarray, var: np.ndarra
 
     # Sanity guard: reject absurdly loose intervals (> 1.0 m full width)
     if (d_hi - d_lo) > 1.0 or d_lo <= 0.0:
-        return DepthEstimate(None, None, None, None, dchi2_surf, dchi2_ext, chi2_red)
+        return _not_estimated(NOT_ESTIMATED_UNCONSTRAINED, dchi2_surf, dchi2_ext, chi2_red)
 
     return DepthEstimate(
         depth_m=round(d_best, 3),
@@ -366,11 +384,11 @@ def estimate_hotspot_depths(survey: Survey, l3: dict, hotspots: list[dict],
     for hs in hotspots:
         nuc = hs.get("nuclide")
         if not nuc or nuc == "unknown" or nuc not in cfg.nuclides:
-            estimates.append(UNCONSTRAINED)
+            estimates.append(_not_estimated(NOT_ESTIMATED_UNKNOWN))
             continue
         entry = l3.get(nuc)
         if not entry or not entry.get("present"):
-            estimates.append(UNCONSTRAINED)
+            estimates.append(_not_estimated(NOT_ESTIMATED_UNKNOWN))
             continue
 
         e0, n0 = float(hs["e"]), float(hs["n"])
@@ -383,7 +401,7 @@ def estimate_hotspot_depths(survey: Survey, l3: dict, hotspots: list[dict],
                              <= r_inner ** 2))
         n_inner = int(np.sum(valid & (r <= r_inner)))
         if n_ideal > 0 and n_inner / n_ideal < MIN_INNER_COVERAGE:
-            estimates.append(UNCONSTRAINED)
+            estimates.append(_not_estimated(NOT_ESTIMATED_EDGE))
             continue
 
         # Local fitting patch, Voronoi-isolated from other hotspots
@@ -394,18 +412,18 @@ def estimate_hotspot_depths(survey: Survey, l3: dict, hotspots: list[dict],
                 ro = np.hypot(X - float(other["e"]), Y - float(other["n"]))
                 patch &= (r < 0.9 * ro)
         if int(patch.sum()) < MIN_PATCH_CELLS:
-            estimates.append(UNCONSTRAINED)
+            estimates.append(_not_estimated(NOT_ESTIMATED_LOW_SNR))
             continue
 
         net_p, var_p = _local_l3_patch(survey, entry, nuc, cfg, patch)
         # Check peak SNR inside inner 1.5*step around hotspot
         near_pk = r[patch] <= 1.5 * step
         if not near_pk.any():
-            estimates.append(UNCONSTRAINED)
+            estimates.append(_not_estimated(NOT_ESTIMATED_LOW_SNR))
             continue
         snr_pk = float(np.nanmax(net_p[near_pk] / np.sqrt(np.maximum(var_p[near_pk], 1e-12))))
         if snr_pk < cfg.significance_sigma:
-            estimates.append(UNCONSTRAINED)
+            estimates.append(_not_estimated(NOT_ESTIMATED_LOW_SNR))
             continue
 
         lines = list(entry.get("lines_kev") or map_lines(nuc, cfg))

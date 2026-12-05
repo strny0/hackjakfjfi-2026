@@ -2,8 +2,9 @@
 
 Each detected hotspot in `results/hotspots.geojson` carries four optional properties:
 `depth_m`, `depth_lo_m`, `depth_hi_m`, and `depth_method` (`"l3_profile"` when constrained,
-or `null` for all four when unconstrained). The AR overlay renders `dig ≈ <len>` when
-`depth_m` is finite and non-negative, and `depth unknown` otherwise.
+or `"not_estimated:<reason>"` with `depth_m = depth_lo_m = depth_hi_m = null` when rejected).
+The AR overlay renders `dig ≈ <len>` when `depth_m` is finite and non-negative, and can
+display the rejection reason from `depth_method` otherwise.
 
 ## Physics Model
 
@@ -51,16 +52,18 @@ surface area sources whenever spatial sampling and photopeak SNR resolve the pea
 2. **Profile-likelihood fit**: Weighted least squares minimizes $\chi^2(x_0, y_0, d)$ over
    $(S, b_0, b_x, b_y)$ analytically and $(x_0, y_0, d)$ numerically. Overdispersion is
    accounted for by scaling $\Delta\chi^2_{\text{eff}} = \Delta\chi^2 / \max(1, \chi^2_{\text{red}})$.
-3. **Honest null-return gates** (returns `null` for all four fields when any gate fails):
-   - Nuclide is `unknown`, not present in L3, patch has $< 15$ valid cells, or peak cell
-     SNR $< \text{significance\_sigma}$.
-   - Boundary clipping: $< 75\%$ valid grid coverage inside $r \le 2.5$ m, or fitted center
-     pins against the search boundary.
-   - Competing physical surface models fit within $2\sigma$ ($\Delta\chi^2_{\text{eff}} < 4.0$):
-     surface point source ($d = 0$), broader Lorentzian ($h_{\text{eff}} \ge h$), and
-     uniform surface disk ($R \ge 0$ at height $h$).
-   - Upper 68 % profile-likelihood bound hits the observable ceiling ($8$ mfp or $1.0$ m),
-     or total interval width exceeds $1.0$ m.
+3. **Honest rejection gates** (sets `depth_m = depth_lo_m = depth_hi_m = null` and records the
+   reason in `depth_method`):
+   - `not_estimated:unknown_nuclide`: nuclide is `unknown` or not present in L3.
+   - `not_estimated:edge_clipped`: $< 75\%$ valid grid coverage inside $r \le 2.5$ m, or fitted
+     center pins against the search boundary.
+   - `not_estimated:low_snr`: patch has $< 15$ valid cells, or peak cell SNR $< \text{significance\_sigma}$.
+   - `not_estimated:extended`: an extended surface source (broader Lorentzian $h_{\text{eff}} > h$
+     or uniform surface disk $R > 0$) fits better than a surface point source ($\Delta\chi^2 \ge 4$)
+     or matches the buried fit within $\Delta\chi^2_{\text{eff}} < 4.0$.
+   - `not_estimated:surface_like`: a surface point source ($d = 0$) fits within $\Delta\chi^2_{\text{eff}} < 4.0$.
+   - `not_estimated:unconstrained`: upper 68 % profile-likelihood bound hits the observable ceiling
+     ($8$ mfp or $1.0$ m), or total interval width exceeds $1.0$ m.
 4. **68 % Confidence Interval**: Statistical bounds $[d_{\text{lo,stat}}, d_{\text{hi,stat}}]$
    from $\Delta\chi^2_{\text{eff}}(d) = 1.0$ at $\rho_0$ are combined in quadrature with a
    $\pm 15\%$ soil-density systematic ($\tau = \mu d \propto \rho d \Rightarrow d \propto 1/\rho$):

@@ -9,7 +9,13 @@ import pytest
 from hotspots.config import Config
 from hotspots.depth import (
     DEPTH_METHOD,
+    NOT_ESTIMATED_EDGE,
+    NOT_ESTIMATED_EXTENDED,
+    NOT_ESTIMATED_LOW_SNR,
+    NOT_ESTIMATED_SURFACE,
+    NOT_ESTIMATED_UNKNOWN,
     buried_point_profile,
+    estimate_hotspot_depths,
     fit_buried_depth,
     soil_dose_buildup,
     soil_mu_m,
@@ -76,7 +82,7 @@ def test_surface_point_source_returns_unconstrained(offset):
     assert est.depth_m is None
     assert est.depth_lo_m is None
     assert est.depth_hi_m is None
-    assert est.depth_method is None
+    assert est.depth_method == NOT_ESTIMATED_SURFACE
 
 
 @pytest.mark.parametrize("radius_m", [1.5, 4.5])
@@ -92,7 +98,7 @@ def test_extended_surface_disk_returns_unconstrained(radius_m):
     obs = true_z + rng.normal(0.0, np.sqrt(var))
     est = fit_buried_depth(X[m], Y[m], obs[m], var[m], 0.0, 0.0, h, [661.7])
     assert est.depth_m is None
-    assert est.depth_method is None
+    assert est.depth_method == NOT_ESTIMATED_EXTENDED
 
 
 @pytest.mark.parametrize("lines,d_true,peak_cps", [
@@ -202,14 +208,34 @@ def test_end_to_end_buried_vs_surface_and_extended_hotspots(tmp_path):
 
     p_surf = near_props(9, 26)
     assert p_surf["nuclide"] == "Co-60"
-    assert p_surf["depth_m"] is None and p_surf["depth_method"] is None
+    assert p_surf["depth_m"] is None and p_surf["depth_method"] == NOT_ESTIMATED_SURFACE
 
     p_disk = near_props(26, 20)
     assert p_disk["nuclide"] == "Cs-137"
-    assert p_disk["depth_m"] is None and p_disk["depth_method"] is None
+    assert p_disk["depth_m"] is None and p_disk["depth_method"] == NOT_ESTIMATED_EXTENDED
 
     p_edge = near_props(26, 0)
-    assert p_edge["depth_m"] is None and p_edge["depth_method"] is None
+    assert p_edge["depth_m"] is None and p_edge["depth_method"] == NOT_ESTIMATED_EDGE
+
+
+def test_depth_rejection_reasons_unknown_and_low_snr(tmp_path):
+    """Unknown nuclide and low-SNR / tiny patches populate explicit not_estimated:<reason>."""
+    # Too few cells -> low_snr
+    est_small = fit_buried_depth(
+        np.zeros(5), np.zeros(5), np.ones(5), np.ones(5), 0.0, 0.0, 1.05, [661.7]
+    )
+    assert est_small.depth_m is None and est_small.depth_method == NOT_ESTIMATED_LOW_SNR
+
+    # Unknown nuclide via estimate_hotspot_depths -> unknown_nuclide
+    n = 11
+    grid = Grid(xs=np.arange(n, dtype=float), ys=np.arange(n, dtype=float), dx=1.0, dy=1.0)
+    survey = Survey(grid=grid, h10=np.full((n, n), 1e-6),
+                    spectra=np.zeros((n, n, 1024), dtype=np.float32),
+                    e_lo=3.0 * np.arange(1024), detector_height_m=1.05)
+    cfg = Config(name="t", input=tmp_path / "in.csv", out_dir=tmp_path / "out")
+    hs = [{"id": 1, "nuclide": "unknown", "e": 5.0, "n": 5.0, "radius_m": 2.0}]
+    ests = estimate_hotspot_depths(survey, {}, hs, cfg)
+    assert ests[0].depth_m is None and ests[0].depth_method == NOT_ESTIMATED_UNKNOWN
 
 
 def test_load_survey_reads_detector_height(tmp_path):
