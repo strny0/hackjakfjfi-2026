@@ -63,9 +63,10 @@ STRIP_MAX = 1.0  # cap on a stripping coefficient (leak per unit net of the sour
 def map_lines(name: str, cfg: Config) -> list[float]:
     """Main line plus lines emitted in (nearly) every decay, e.g. Co-60 1173 + 1332."""
     lines = cfg.nuclides[name]
-    i0 = LINE_INTENSITY.get(lines[0], 100.0)
+    tbl = cfg.line_intensities
+    i0 = tbl.get(float(lines[0]), 100.0)
     return [lines[0]] + [e for e in lines[1:]
-                         if LINE_INTENSITY.get(e, 0.0) >= SUM_LINE_FRACTION * i0
+                         if tbl.get(float(e), 0.0) >= SUM_LINE_FRACTION * i0
                          and abs(e - lines[0]) >= 2 * fwhm_kev(lines[0], cfg.fwhm_rel_662, cfg.fwhm_power)]
 
 

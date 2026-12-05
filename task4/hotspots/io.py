@@ -208,3 +208,103 @@ def validate_live_time(survey: Survey, cfg: Config) -> tuple[float, list[str]]:
     for w in warnings:
         log.warning("live_time_s check: %s", w)
     return eff_lt, warnings
+
+
+def cross_check_geotiff(survey: Survey, tif_path: Path) -> list[str]:
+    """Cross-check an accompanying dose-rate GeoTIFF against the loaded CSV survey.
+
+    Checks CRS (EPSG:3045), grid shape, pixel spacing, origin/orientation, and cell-wise
+    value agreement (handling both north-up and south-up rasters). Logs and returns any
+    discrepancy warnings without aborting the pipeline.
+    """
+    import rasterio
+
+    warnings: list[str] = []
+    grid = survey.grid
+    ny, nx = survey.h10.shape
+    xmin, ymin, xmax, ymax = grid.bounds
+
+    try:
+        with rasterio.open(tif_path) as ds:
+            crs = ds.crs
+            if crs is None:
+                warnings.append("GeoTIFF has no CRS (expected EPSG:3045)")
+            else:
+                epsg = crs.to_epsg()
+                if epsg != 3045:
+                    warnings.append(f"GeoTIFF CRS is {crs} (EPSG:{epsg}), expected EPSG:3045")
+
+            t = ds.transform
+            if abs(t.b) > 1e-6 or abs(t.d) > 1e-6:
+                warnings.append(f"GeoTIFF transform has rotation/shear (b={t.b:g}, d={t.d:g})")
+            if abs(abs(t.a) - grid.dx) > 1e-3 or abs(abs(t.e) - grid.dy) > 1e-3:
+                warnings.append(
+                    f"GeoTIFF pixel spacing ({abs(t.a):g}, {abs(t.e):g}) m differs from "
+                    f"CSV grid spacing ({grid.dx:g}, {grid.dy:g}) m"
+                )
+            if t.e > 0:
+                warnings.append(
+                    f"GeoTIFF is south-up (y-scale={t.e:+g}); comparing after row alignment"
+                )
+
+            tif_xmin = min(t.c, t.c + t.a * ds.width)
+            tif_ymin = min(t.f, t.f + t.e * ds.height)
+            dx_orig = tif_xmin - xmin
+            dy_orig = tif_ymin - ymin
+            if abs(dx_orig) > 0.05 * grid.dx or abs(dy_orig) > 0.05 * grid.dy:
+                if (abs(dx_orig - grid.dx / 2) <= 0.05 * grid.dx
+                        and abs(dy_orig - grid.dy / 2) <= 0.05 * grid.dy):
+                    warnings.append(
+                        f"GeoTIFF origin is shifted by ({dx_orig:+.2f}, {dy_orig:+.2f}) m "
+                        "(half-cell cell-centre vs cell-edge convention)"
+                    )
+                else:
+                    warnings.append(
+                        f"GeoTIFF origin ({tif_xmin:.2f}, {tif_ymin:.2f}) differs from "
+                        f"CSV grid bounds ({xmin:.2f}, {ymin:.2f}) by ({dx_orig:+.2f}, {dy_orig:+.2f}) m"
+                    )
+
+            if (ds.height, ds.width) != (ny, nx):
+                warnings.append(
+                    f"GeoTIFF shape ({ds.height}, {ds.width}) differs from CSV grid ({ny}, {nx}); "
+                    "skipping cell-wise value comparison"
+                )
+            else:
+                band = ds.read(1).astype(float)
+                if ds.nodata is not None and np.isfinite(ds.nodata):
+                    band = np.where(band == ds.nodata, np.nan, band)
+                arr = band if t.e > 0 else np.flipud(band)
+                if t.a < 0:
+                    arr = np.fliplr(arr)
+                m = np.isfinite(arr) & np.isfinite(survey.h10)
+                if int(m.sum()) < 4:
+                    warnings.append(f"GeoTIFF has too few overlapping finite cells ({int(m.sum())})")
+                else:
+                    a = arr[m]
+                    b = survey.h10[m]
+                    if float(np.std(a)) > 0 and float(np.std(b)) > 0:
+                        r = float(np.corrcoef(a, b)[0, 1])
+                        if r < 0.95:
+                            warnings.append(
+                                f"GeoTIFF vs CSV H*(10) correlation is low (r={r:.4f} < 0.95)"
+                            )
+                    med_rel = float(np.median(np.abs(a - b) / np.maximum(np.abs(b), 1e-12)))
+                    if med_rel > 0.15:
+                        warnings.append(
+                            f"GeoTIFF vs CSV H*(10) median relative difference is {med_rel:.1%} (> 15%)"
+                        )
+                    b_max = float(np.max(b))
+                    a_max = float(np.max(a))
+                    if b_max > 0:
+                        ratio = a_max / b_max
+                        if abs(ratio - 1.0) > 0.25:
+                            warnings.append(
+                                f"GeoTIFF peak ({a_max:.3e}) differs from CSV peak ({b_max:.3e}) "
+                                f"(ratio {ratio:.3f})"
+                            )
+    except Exception as exc:
+        warnings.append(f"failed to read GeoTIFF {tif_path.name}: {exc}")
+
+    for w in warnings:
+        log.warning("GeoTIFF cross-check (%s): %s", tif_path.name, w)
+    return warnings

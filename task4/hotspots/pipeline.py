@@ -9,7 +9,7 @@ from pathlib import Path
 from .config import Config, validate_config
 from .export_app import write_manifest
 from .hotspot_detect import append_consistency_reports, find_hotspots, write_hotspots_geojson
-from .io import load_survey, resolve_input, validate_live_time
+from .io import cross_check_geotiff, load_survey, resolve_input, validate_live_time
 from .l0_overview import render_rough
 from .l1_isolines import run_l1
 from .l2_nuclides import run_l2
@@ -24,8 +24,10 @@ def run(cfg: Config) -> Path:
     t0 = time.time()
     out = Path(cfg.out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    csv, _ = resolve_input(cfg)
+    csv, tif = resolve_input(cfg)
     survey = load_survey(csv)
+    if tif is not None:
+        cross_check_geotiff(survey, tif)
     eff_lt, _ = validate_live_time(survey, cfg)
     if eff_lt != cfg.live_time_s:
         cfg = replace(cfg, live_time_s=eff_lt)

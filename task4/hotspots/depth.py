@@ -165,7 +165,8 @@ def fit_buried_depth(x: np.ndarray, y: np.ndarray, z: np.ndarray, var: np.ndarra
                      x_init: float, y_init: float, h: float,
                      lines_kev: list[float], rho0: float = 1.6,
                      rho_rel_prior: float = RHO_REL_PRIOR,
-                     max_shift_m: float = MAX_CENTER_SHIFT_M) -> DepthEstimate:
+                     max_shift_m: float = MAX_CENTER_SHIFT_M,
+                     line_intensities: dict[float, float] | None = None) -> DepthEstimate:
     """Profile-likelihood fit of burial depth `d` on unsmoothed L3 net cps around one hotspot."""
     x = np.asarray(x, dtype=float)
     y = np.asarray(y, dtype=float)
@@ -177,7 +178,8 @@ def fit_buried_depth(x: np.ndarray, y: np.ndarray, z: np.ndarray, var: np.ndarra
     w = 1.0 / np.maximum(var, 1e-12)
     dof = max(1, z.size - 7)  # S, b0, bx, by, x0, y0, d
     mus0 = np.array([soil_mu_m(e, rho0) for e in lines_kev], dtype=float)
-    weights = np.array([LINE_INTENSITY.get(e, 100.0) for e in lines_kev], dtype=float)
+    tbl = line_intensities if line_intensities is not None else LINE_INTENSITY
+    weights = np.array([tbl.get(float(e), 100.0) for e in lines_kev], dtype=float)
     mu_eff = float(np.sum(weights * mus0) / np.sum(weights))
     d_max = min(MAX_DEPTH_M, MAX_MFP_OBS / max(mu_eff, 1e-6))
 
@@ -411,6 +413,7 @@ def estimate_hotspot_depths(survey: Survey, l3: dict, hotspots: list[dict],
             X[patch], Y[patch], net_p, var_p,
             x_init=e0, y_init=n0, h=h, lines_kev=lines,
             rho0=cfg.soil_density_g_cm3, max_shift_m=max_shift,
+            line_intensities=cfg.line_intensities,
         )
         estimates.append(est)
     return estimates

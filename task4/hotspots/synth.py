@@ -45,7 +45,7 @@ def _model_template(name: str, cfg: Config) -> np.ndarray:
     lines = cfg.nuclides[name]
     t = np.zeros(N_CH)
     for ln in lines:
-        w = LINE_INTENSITY.get(ln, 100.0)
+        w = cfg.line_intensities.get(float(ln), LINE_INTENSITY.get(ln, 100.0))
         sig = fwhm_kev(ln, cfg.fwhm_rel_662) / 2.3548
         g = np.exp(-0.5 * ((e - ln) / sig) ** 2)
         t += w * g / g.sum()

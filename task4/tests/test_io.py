@@ -4,7 +4,8 @@ import pandas as pd
 import pytest
 
 from hotspots.config import Config
-from hotspots.io import detect_grid, load_survey, validate_live_time
+from hotspots.io import cross_check_geotiff, detect_grid, load_survey, validate_live_time
+from hotspots.rasterio_io import write_geotiff
 
 
 def test_detect_grid_spacing(tiny_csv):
@@ -85,3 +86,56 @@ def test_validate_live_time_sensitivity_sanity_without_columns(tiny_csv, tmp_pat
     cfg_wrong = Config(name="t", input=p, out_dir=tmp_path / "out", live_time_s=1.0)
     _, warns_bad = validate_live_time(s, cfg_wrong)
     assert any("sensitivity" in w for w in warns_bad)
+
+
+def test_cross_check_geotiff_clean_match(tiny_csv, tmp_path):
+    s = load_survey(tiny_csv)
+    tif = tmp_path / "ok.tif"
+    write_geotiff(tif, s.h10, s.grid)
+    assert cross_check_geotiff(s, tif) == []
+
+
+def test_cross_check_geotiff_warns_on_mismatches(tiny_csv, tmp_path, caplog):
+    import rasterio
+    from rasterio.transform import Affine, from_origin
+
+    s = load_survey(tiny_csv)
+    xmin, ymin, _, ymax = s.grid.bounds
+    ny, nx = s.h10.shape
+
+    # 1. Wrong CRS + shifted origin + scaled values (1e6x unit mismatch)
+    bad_tif = tmp_path / "bad.tif"
+    with rasterio.open(
+        bad_tif, "w", driver="GTiff", height=ny, width=nx, count=1,
+        dtype="float32", crs="EPSG:4326", nodata=np.nan,
+        transform=from_origin(xmin + 10.0, ymax, s.grid.dx, s.grid.dy),
+    ) as ds:
+        ds.write(np.flipud((s.h10 * 1e6).astype(np.float32)), 1)
+    with caplog.at_level(logging.WARNING):
+        warns = cross_check_geotiff(s, bad_tif)
+    assert any("EPSG:3045" in w for w in warns)
+    assert any("origin" in w for w in warns)
+    assert any("median relative difference" in w or "peak" in w for w in warns)
+
+    # 2. South-up GeoTIFF with matching values (warns about south-up, no value mismatch)
+    su_tif = tmp_path / "south_up.tif"
+    with rasterio.open(
+        su_tif, "w", driver="GTiff", height=ny, width=nx, count=1,
+        dtype="float32", crs="EPSG:3045", nodata=np.nan,
+        transform=Affine(s.grid.dx, 0.0, xmin, 0.0, s.grid.dy, ymin),
+    ) as ds:
+        ds.write(s.h10.astype(np.float32), 1)
+    warns_su = cross_check_geotiff(s, su_tif)
+    assert any("south-up" in w for w in warns_su)
+    assert not any("correlation" in w or "relative difference" in w or "peak" in w for w in warns_su)
+
+    # 3. Shape mismatch
+    small_tif = tmp_path / "small.tif"
+    with rasterio.open(
+        small_tif, "w", driver="GTiff", height=ny - 1, width=nx, count=1,
+        dtype="float32", crs="EPSG:3045", nodata=np.nan,
+        transform=from_origin(xmin, ymax, s.grid.dx, s.grid.dy),
+    ) as ds:
+        ds.write(np.zeros((ny - 1, nx), dtype=np.float32), 1)
+    warns_sh = cross_check_geotiff(s, small_tif)
+    assert any("shape" in w for w in warns_sh)

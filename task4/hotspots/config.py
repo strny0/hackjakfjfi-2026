@@ -18,6 +18,17 @@ def _default_nuclides() -> dict[str, list[float]]:
     }
 
 
+# Gamma emission probabilities (%) of the default candidate lines (NNDC).
+DEFAULT_LINE_INTENSITY: dict[float, float] = {
+    122.1: 85.6, 136.5: 10.7, 1173.2: 99.9, 1332.5: 100.0, 661.7: 85.1,
+    316.5: 82.9, 468.1: 47.8, 308.5: 30.0, 296.0: 28.7,
+}
+
+
+def _default_line_intensities() -> dict[float, float]:
+    return dict(DEFAULT_LINE_INTENSITY)
+
+
 @dataclass
 class Config:
     name: str
@@ -34,6 +45,7 @@ class Config:
     cold_percentile: float = 50.0  # L2 cold (background) set: H10 <= this percentile
     local_smoothing_m: float = 1.0  # L2 per-nuclide hot set: Gaussian sigma of the map, metres
     nuclides: dict[str, list[float]] = field(default_factory=_default_nuclides)
+    line_intensities: dict[float, float] = field(default_factory=_default_line_intensities)
     force: dict[str, bool] = field(default_factory=dict)
     hotspot_threshold_uSv_h: float = 1.0
     hotspot_min_separation_m: float = 5.0
@@ -69,6 +81,29 @@ def validate_config(cfg: Config) -> None:
             f"isoline_levels_uSv_h ({levels}) so the off-limits polygon is emitted "
             "in isolines_total.geojson"
         )
+    # Finding 18: 'scale' is permitted only for the tabletop 'room' site (outdoor sites must be 1:1).
+    for sid, site in (cfg.sites or {}).items():
+        if isinstance(site, dict) and "scale" in site:
+            if str(sid).strip().lower() != "room":
+                raise ValueError(
+                    f"site {sid!r} sets 'scale' ({site['scale']!r}), which is only permitted "
+                    "for the 'room' site (outdoor sites must use 1:1 scale)"
+                )
+            sc = site["scale"]
+            if isinstance(sc, bool) or not isinstance(sc, (int, float)) or not math.isfinite(sc) or sc <= 0:
+                raise ValueError(f"site {sid!r} 'scale' must be a positive number, got {sc!r}")
+    # Finding 19: every configured nuclide line must have a known positive emission intensity.
+    intens = {float(k): float(v) for k, v in (cfg.line_intensities or {}).items()}
+    for name, lines in (cfg.nuclides or {}).items():
+        if not lines:
+            raise ValueError(f"nuclide {name!r} must list at least one line energy [keV]")
+        for e in lines:
+            ef = float(e)
+            if ef not in intens or intens[ef] <= 0:
+                raise ValueError(
+                    f"unknown or non-positive line intensity for {name} {ef:g} keV: "
+                    "add its emission probability (%) to 'line_intensities' in config"
+                )
 
 
 def load_config(path: str | Path, overrides: dict | None = None) -> Config:
@@ -86,6 +121,11 @@ def load_config(path: str | Path, overrides: dict | None = None) -> Config:
             p = Path(raw[key])
             # normalise ../ segments without requiring the path to exist
             raw[key] = p if p.is_absolute() else _norm(base / p)
+    if "line_intensities" in raw:
+        merged = _default_line_intensities()
+        for k, v in (raw["line_intensities"] or {}).items():
+            merged[float(k)] = float(v)
+        raw["line_intensities"] = merged
     cfg = Config(base_dir=base, **raw)
     validate_config(cfg)
     return cfg

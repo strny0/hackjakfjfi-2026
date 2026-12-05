@@ -14,7 +14,7 @@ from matplotlib.transforms import blended_transform_factory  # noqa: E402
 from scipy import ndimage as ndi  # noqa: E402
 from scipy.optimize import nnls  # noqa: E402
 
-from .config import Config  # noqa: E402
+from .config import Config, DEFAULT_LINE_INTENSITY  # noqa: E402
 from .io import Survey  # noqa: E402
 from .io import N_CH, CH_WIDTH_KEV  # noqa: E402
 from .spectra import (E_MID, FIT_HALF_FWHM, NATURAL_LINES, _fit_design, calibrate_fwhm,  # noqa: E402
@@ -24,12 +24,8 @@ from .spectra import (E_MID, FIT_HALF_FWHM, NATURAL_LINES, _fit_design, calibrat
 
 log = logging.getLogger(__name__)
 
-# Gamma emission probabilities (%) of the candidate lines (NNDC); used to pick
-# the confirming second line (>= 5 %). Unknown lines are treated as strong.
-LINE_INTENSITY: dict[float, float] = {
-    122.1: 85.6, 136.5: 10.7, 1173.2: 99.9, 1332.5: 100.0, 661.7: 85.1,
-    316.5: 82.9, 468.1: 47.8, 308.5: 30.0, 296.0: 28.7,
-}
+# Re-exported NNDC defaults for backward compatibility; runtime lookups use cfg.line_intensities.
+LINE_INTENSITY: dict[float, float] = DEFAULT_LINE_INTENSITY
 NULL_CALIBRATION_TRIALS = 100  # Null-injected spatial scans per candidate energy (>= 100)
 NULL_SEED_OFFSET = 20261204
 # Largest accepted apparent width of a photopeak, x expected FWHM. Measured on
@@ -95,10 +91,11 @@ def _diff(spec: np.ndarray, hot: np.ndarray, cold: np.ndarray,
     return sh / nh - sc / nc, var
 
 
-def _second_line(lines: list[float]) -> float | None:
+def _second_line(lines: list[float], intensities: dict[float, float] | None = None) -> float | None:
     """Strongest non-main line with >= 5 % intensity, if any."""
-    others = [e for e in lines[1:] if LINE_INTENSITY.get(e, 100.0) >= 5.0]
-    return max(others, key=lambda e: LINE_INTENSITY.get(e, 100.0)) if others else None
+    tbl = intensities if intensities is not None else LINE_INTENSITY
+    others = [e for e in lines[1:] if tbl.get(float(e), 100.0) >= 5.0]
+    return max(others, key=lambda e: tbl.get(float(e), 100.0)) if others else None
 
 
 def _neighbours(e_kev: float, lines: list[float], cfg: Config
@@ -106,7 +103,7 @@ def _neighbours(e_kev: float, lines: list[float], cfg: Config
     """(resolved_neighbours, unresolved_neighbours) for `e_kev` among `lines`."""
     rest = [o for o in lines if o != e_kev]
     return (resolved_neighbours(e_kev, rest, cfg),
-            unresolved_neighbours(e_kev, rest, cfg, LINE_INTENSITY))
+            unresolved_neighbours(e_kev, rest, cfg, cfg.line_intensities))
 
 
 def _evaluate(diff: np.ndarray, var: np.ndarray, lines: list[float], cfg: Config,
@@ -127,7 +124,7 @@ def _evaluate(diff: np.ndarray, var: np.ndarray, lines: list[float], cfg: Config
     fit = fit_peak(diff, var, main, cfg, others, mult)
     half_fwhm = 0.5 * fwhm_kev(main, cfg.fwhm_rel_662, cfg.fwhm_power)
     sb_z = out_lines[0]["net"] / out_lines[0]["sigma"]
-    second = _second_line(lines)
+    second = _second_line(lines, cfg.line_intensities)
     if second is None:
         second_ok = True
     else:

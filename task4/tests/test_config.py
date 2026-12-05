@@ -34,3 +34,47 @@ def test_off_limits_must_be_in_isoline_levels(tmp_path):
         load_config(c)
     c.write_text("name: t\ninput: a\nout_dir: o\nisoline_levels_uSv_h: [1, 5, 50]\noff_limits_uSv_h: 5.0\n")
     assert load_config(c).off_limits_uSv_h == 5.0
+
+
+def test_site_scale_only_allowed_for_room(tmp_path):
+    c = tmp_path / "c.yaml"
+    c.write_text(
+        "name: t\ninput: a\nout_dir: o\nsites:\n  ntk:\n    lat: 50.1\n    lon: 14.39\n    scale: 0.05\n"
+    )
+    with pytest.raises(ValueError, match="scale"):
+        load_config(c)
+
+    c.write_text(
+        "name: t\ninput: a\nout_dir: o\nsites:\n  original:\n    scale: 1.0\n"
+    )
+    with pytest.raises(ValueError, match="scale"):
+        load_config(c)
+
+    c.write_text(
+        "name: t\ninput: a\nout_dir: o\nsites:\n  room:\n    scale: 0.02\n"
+    )
+    assert load_config(c).sites["room"]["scale"] == pytest.approx(0.02)
+
+    c.write_text(
+        "name: t\ninput: a\nout_dir: o\nsites:\n  room:\n    scale: -0.02\n"
+    )
+    with pytest.raises(ValueError, match="positive"):
+        load_config(c)
+
+
+def test_unknown_nuclide_line_intensity_rejected_unless_configured(tmp_path):
+    c = tmp_path / "c.yaml"
+    c.write_text(
+        "name: t\ninput: a\nout_dir: o\nnuclides:\n  Cs-137: [661.7]\n  Ba-133: [356.0, 302.9]\n"
+    )
+    with pytest.raises(ValueError, match="356"):
+        load_config(c)
+
+    c.write_text(
+        "name: t\ninput: a\nout_dir: o\n"
+        "nuclides:\n  Cs-137: [661.7]\n  Ba-133: [356.0, 302.9]\n"
+        "line_intensities:\n  356.0: 62.1\n  302.9: 18.3\n"
+    )
+    cfg = load_config(c)
+    assert cfg.line_intensities[356.0] == pytest.approx(62.1)
+    assert cfg.line_intensities[661.7] == pytest.approx(85.1)
