@@ -383,13 +383,14 @@ export async function startSimulator(root, results, siteId, opts = {}) {
         placeRow.append(b);
       }
       placeRow.hidden = opts.length < 2;
-      // AR table: needs a scan here and WebXR immersive-ar (Chrome on Android).
-      const here = scanAt(siteId);
-      const xrOk = here && navigator.xr?.isSessionSupported ? await navigator.xr.isSessionSupported('immersive-ar').catch(() => false) : false;
-      if (here && (xrOk || new URLSearchParams(location.search).get('xrsim') === '1')) {
-        const q = new URLSearchParams({ scene: here.id, site: siteId, ar: '1' });
-        if (!zip && results.base) q.set('results', new URL('./', results.base).href);
-        arTable.href = `splat.html?${q}`;
+      // AR tabletop (start page ?site=room&table=<site>, js/ar): the same site laid onto a real table between two
+      // marked corners. Needs WebXR AR (Chrome on Android); ?xrsim=1 shows it for testing.
+      const xrOk = navigator.xr?.isSessionSupported ? await navigator.xr.isSessionSupported('immersive-ar').catch(() => false) : false;
+      if (xrOk || new URLSearchParams(location.search).get('xrsim') === '1') {
+        const q = new URLSearchParams({ site: 'room', table: siteId, mode: 'ar' });
+        const r = new URLSearchParams(location.search).get('results');
+        if (r) q.set('results', r);
+        arTable.href = `?${q}`;
         arTable.hidden = false;
       }
     })().catch((e) => console.warn('tabletop places', e));
