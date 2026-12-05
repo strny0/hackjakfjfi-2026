@@ -367,9 +367,17 @@ def test_report_md_contents_and_determinism(tmp_path, tiny_csv, monkeypatch):
     assert "## Detection power (injection-recovery)" in rep1
     assert "**Ir-192 absent means:**" in rep1
     assert "would have been found with 95% probability." in rep1
-    inj_sec = rep1[rep1.index("## Detection power (injection-recovery)"):rep1.index("## Result files")]
+    inj_sec = rep1[rep1.index("## Detection power (injection-recovery)"):rep1.index("## Uncertainty budget")]
     assert "| Ir-192 |" in inj_sec and "| Co-57 |" in inj_sec
     assert "| Cs-137 |" not in inj_sec
+
+    # (5c) GUM-style uncertainty budget section
+    assert "## Uncertainty budget" in rep1
+    ub_sec = rep1[rep1.index("## Uncertainty budget"):rep1.index("## Result files")]
+    assert "| Quantity | Source | Type (A/B) | Value (1 sigma) | How it propagates / where it shows |" in ub_sec
+    assert "15% rel." in ub_sec
+    assert "not given in dataset" in ub_sec
+    assert "assumed, not field-measured" in ub_sec
 
     # (6) Links to other result files and decay projection section
     assert "## Decay projection" in rep1
@@ -378,3 +386,84 @@ def test_report_md_contents_and_determinism(tmp_path, tiny_csv, monkeypatch):
                  "[offlimits_band.geojson](offlimits_band.geojson)",
                  "[maps/](maps/)", "[spectra/](spectra/)", "[app/](app/)"):
         assert link in rep1
+
+
+def test_uncertainty_budget_pulls_calibration_from_config(tmp_path):
+    """Uncertainty budget section exists and dynamically reflects config calibration uncertainty."""
+    import numpy as np
+    from hotspots.io import Grid, Survey
+    from hotspots.report import build_report
+
+    grid = Grid(xs=np.arange(5, dtype=float), ys=np.arange(4, dtype=float), dx=1.0, dy=1.0)
+    h10 = np.full((4, 5), 2e-7, dtype=float)
+    spectra = np.full((4, 5, 1024), 6.0, dtype=np.float32)
+    survey = Survey(grid=grid, h10=h10, spectra=spectra, e_lo=3.0 * np.arange(1024))
+    l1 = {
+        "reached": [1.0, 10.0],
+        "not_reached": [100.0],
+        "max_raw_uSv_h": 20.0,
+        "max_smoothed_uSv_h": 12.0,
+        "areas": {10.0: {"raw": 24.0, "smoothed": 18.0}},
+        "off_limits_polys": [],
+        "off_limits_band": {
+            "inner_area_m2": 4.0,
+            "nominal_area_m2": 24.0,
+            "outer_area_m2": 80.0,
+            "n_certainly_above": 4,
+            "n_possibly_above": 20,
+            "n_below": 0,
+            "count_quantum": 6.0,
+            "median_rel_stat": 0.031,
+            "cal_rel_uncertainty": 0.22,
+            "k_sigma": 2.0,
+            "pos_cells": 1,
+            "pos_m": 1.0,
+        },
+    }
+    l2 = {
+        "Cs-137": {
+            "present": True,
+            "significance": 10.0,
+            "threshold": 5.0,
+            "detection_limits": {"l3_single_cell": {"currie_95": {"ld_cps": 3.21}}},
+            "null_calibration": {
+                "n_trials": 100,
+                "fp_count_nominal": 0,
+                "fp_rate_nominal": 0.0,
+                "fp_count_calibrated": 0,
+                "fp_rate_calibrated": 0.0,
+            },
+        }
+    }
+    cfg = Config(
+        name="custom-cal",
+        input=tmp_path / "in.csv",
+        out_dir=tmp_path / "out",
+        dose_cal_rel_uncertainty=0.22,
+        nuclides={"Cs-137": [661.7]},
+    )
+
+    rep = build_report("in.csv", cfg, survey, l1, l2, [], {"layers": []})
+    assert "## Uncertainty budget" in rep
+    ub = rep[rep.index("## Uncertainty budget"):rep.index("## Result files")]
+    assert "| H*(10) dose rate |" in ub
+    assert "| B | 22% rel. |" in ub
+    assert "15% rel." not in ub
+    assert "3.10% median rel." in ub
+    assert "not given in dataset" in ub
+    assert "+/-0.5 m half-cell (0.29 m rect. 1-sigma)" in ub
+    assert "-40% peak (20.00 -> 12.00 uSv/h)" in ub
+    assert "inner 4.0 / nom. 24.0 / outer 80.0 m2" in ub
+    assert "single-cell Currie L_D 3.21 cps" in ub
+    assert "null-cal FP 0.0% (n = 100)" in ub
+    assert "assumed, not field-measured" in ub
+    assert "For the off-limits line, the **22%** Type B dosimeter calibration/response" in ub
+    assert "For the AR dig position in the field, phone heading and GNSS errors" in ub
+
+    # When dataset provides GNSS sigma, report it instead of 'not given in dataset'
+    survey_gnss = Survey(grid=grid, h10=h10, spectra=spectra,
+                         e_lo=3.0 * np.arange(1024), gnss_sigma_m=0.8)
+    rep2 = build_report("in.csv", cfg, survey_gnss, l1, l2, [], {"layers": []})
+    ub2 = rep2[rep2.index("## Uncertainty budget"):rep2.index("## Result files")]
+    assert "| B | 0.8 m |" in ub2
+    assert "not given in dataset" not in ub2

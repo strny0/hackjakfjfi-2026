@@ -11,6 +11,7 @@ import numpy as np
 from .config import Config
 from .io import Survey
 from .n42_export import cold_background_mask
+from .spectra import count_quantum
 
 DAYS_PER_YEAR = 365.25  # Julian year (NNDC/DDEP convention)
 
@@ -231,6 +232,174 @@ def _fmt_null_cal(nc: dict | None) -> str:
     fp_c = int(nc["fp_count_calibrated"])
     r_c = 100.0 * float(nc["fp_rate_calibrated"])
     return f"{fp_n}/{nt} ({r_n:.1f}%) / {fp_c}/{nt} ({r_c:.1f}%)"
+
+
+def _median_poisson_rel(survey: Survey, band: dict | None) -> tuple[float, float]:
+    """Return (median_rel_stat, count_quantum) from L1 band or survey spectra fallback."""
+    if isinstance(band, dict) and "median_rel_stat" in band:
+        return float(band["median_rel_stat"]), float(band.get("count_quantum", 1.0))
+    q = float(count_quantum(survey.spectra))
+    valid = np.isfinite(survey.h10) & np.isfinite(survey.spectra).all(-1)
+    tot = np.where(valid, survey.spectra.sum(axis=-1, dtype=float), np.nan)
+    ok = valid & np.isfinite(tot) & (tot > 0)
+    if not ok.any():
+        return 0.0, q
+    return float(np.median(np.sqrt(q / tot[ok]))), q
+
+
+def _build_uncertainty_budget(cfg: Config, survey: Survey, l1: dict, l2: dict,
+                              nuclides: list[str]) -> list[str]:
+    """Build a GUM-style uncertainty budget section strictly from config and computed outputs."""
+    g = survey.grid
+    off_lvl = float(cfg.off_limits_uSv_h)
+    off_raw_m2, off_sm_m2 = _off_limits_areas(l1, off_lvl)
+    band = l1.get("off_limits_band") if isinstance(l1.get("off_limits_band"), dict) else None
+
+    cal_pct = 100.0 * float(cfg.dose_cal_rel_uncertainty)
+    k_sig = float(band["k_sigma"]) if (band and "k_sigma" in band) else float(cfg.off_limits_band_k)
+    med_stat, q_val = _median_poisson_rel(survey, band)
+    stat_pct = 100.0 * med_stat
+    stat_s = f"{stat_pct:.2f}% median rel." if stat_pct > 0.0 else "n/a"
+
+    pos_c = int(band["pos_cells"]) if (band and "pos_cells" in band) else int(cfg.off_limits_pos_cells)
+    step_m = max(float(g.dx), float(g.dy))
+    pos_m = float(band["pos_m"]) if (band and "pos_m" in band) else float(pos_c * step_m)
+
+    gnss_m = getattr(survey, "gnss_sigma_m", None)
+    if gnss_m is None:
+        gnss_m = getattr(cfg, "survey_gnss_sigma_m", None)
+    gnss_s = (
+        f"{_fmt_num(float(gnss_m))} m"
+        if (gnss_m is not None and math.isfinite(float(gnss_m)) and float(gnss_m) > 0.0)
+        else "not given in dataset"
+    )
+
+    half_cell = 0.5 * step_m
+    rect_sigma = half_cell / math.sqrt(3.0)
+
+    max_raw = float(l1.get("max_raw_uSv_h", float("nan")))
+    max_sm = float(l1.get("max_smoothed_uSv_h", float("nan")))
+    if math.isfinite(max_raw) and math.isfinite(max_sm) and max_raw > 0.0:
+        drop_pct = 100.0 * (1.0 - max_sm / max_raw)
+        smooth_s = (
+            f"-{drop_pct:.0f}% peak ({max_raw:.2f} -> {max_sm:.2f} uSv/h); "
+            f"off-limits {off_raw_m2:.1f} vs {off_sm_m2:.1f} m2"
+        )
+    else:
+        smooth_s = "n/a"
+
+    if band is not None:
+        inner_m2 = float(band["inner_area_m2"])
+        nom_m2 = float(band["nominal_area_m2"])
+        outer_m2 = float(band["outer_area_m2"])
+        band_s = (
+            f"inner {inner_m2:.1f} / nom. {nom_m2:.1f} / outer {outer_m2:.1f} m2 "
+            f"(k = {k_sig:g} band)"
+        )
+    else:
+        nom_m2 = off_raw_m2
+        outer_m2 = float("nan")
+        band_s = f"nom. {off_raw_m2:.1f} m2"
+
+    ld_vals: list[float] = []
+    fp_vals: list[float] = []
+    nt_vals: list[int] = []
+    for name in nuclides:
+        entry = l2.get(name) or {}
+        dl_cell = ((entry.get("detection_limits") or {}).get("l3_single_cell") or {})
+        ld_v = ((dl_cell.get("currie_95") or {}).get("ld_cps"))
+        if ld_v is not None and math.isfinite(float(ld_v)):
+            ld_vals.append(float(ld_v))
+        nc = entry.get("null_calibration")
+        if isinstance(nc, dict) and int(nc.get("n_trials", 0)) > 0:
+            nt_vals.append(int(nc["n_trials"]))
+            fp_vals.append(100.0 * float(nc.get("fp_rate_calibrated", 0.0)))
+
+    nuc_parts: list[str] = []
+    if ld_vals:
+        lo_ld, hi_ld = min(ld_vals), max(ld_vals)
+        if math.isclose(lo_ld, hi_ld, rel_tol=1e-9, abs_tol=1e-12):
+            nuc_parts.append(f"single-cell Currie L_D {lo_ld:.2f} cps (k = 1.645)")
+        else:
+            nuc_parts.append(f"single-cell Currie L_D {lo_ld:.2f}-{hi_ld:.2f} cps (k = 1.645)")
+    if fp_vals:
+        lo_fp, hi_fp = min(fp_vals), max(fp_vals)
+        nt_s = f"n = {min(nt_vals)}" if len(set(nt_vals)) == 1 else f"n = {min(nt_vals)}-{max(nt_vals)}"
+        if math.isclose(lo_fp, hi_fp, rel_tol=1e-9, abs_tol=1e-12):
+            nuc_parts.append(f"null-cal FP {hi_fp:.1f}% ({nt_s})")
+        else:
+            nuc_parts.append(f"null-cal FP {lo_fp:.1f}-{hi_fp:.1f}% ({nt_s})")
+    nuc_s = "; ".join(nuc_parts) if nuc_parts else "n/a"
+
+    if band is not None:
+        dom_line_sentence = (
+            f"For the off-limits line, the **{cal_pct:g}%** Type B dosimeter calibration/response "
+            f"uncertainty dominates over the **{stat_pct:.2f}%** median per-cell Poisson counting "
+            f"uncertainty (and, combined with the {pos_c}-cell positional buffer, expands the "
+            f"nominal {nom_m2:.1f} m2 zone to {outer_m2:.1f} m2)."
+        )
+    else:
+        dom_line_sentence = (
+            f"For the off-limits line, the **{cal_pct:g}%** Type B dosimeter calibration/response "
+            f"uncertainty dominates over the **{stat_pct:.2f}%** median per-cell Poisson counting "
+            "uncertainty."
+        )
+    dom_ar_sentence = (
+        "For the AR dig position in the field, phone heading and GNSS errors (compass >= 8 deg, "
+        "10-30 deg near steel, and ~3 m correlated GPS; assumed, not field-measured) dominate "
+        "over all pipeline dose and gridding uncertainties until locked with >= 2 surveyed landmarks."
+    )
+
+    return [
+        "",
+        "## Uncertainty budget",
+        "",
+        "| Quantity | Source | Type (A/B) | Value (1 sigma) | How it propagates / where it shows |",
+        "|---|---|---|---|---|",
+        f"| H*(10) dose rate | Dosimeter calibration & energy/angular response (IEC 60846-1) "
+        f"| B | {cal_pct:g}% rel. "
+        f"| Uniform scale on H*(10); combined in quadrature with counting noise (k = {k_sig:g}) "
+        "in offlimits_band.geojson |",
+        f"| Per-cell H*(10) & spectra | Poisson counting statistics (total counts, quantum q = {q_val:g}) "
+        f"| A | {stat_s} "
+        "| Per-cell random error; combined in quadrature in offlimits_band.geojson and propagated "
+        "into L3 `*_err.tif` & `*-mdl.png` |",
+        f"| Survey reading position | Survey GNSS / positioning of each grid reading "
+        f"| B | {gnss_s} "
+        f"| Shifts sample coordinates before gridding; proxied by +/-{pos_c}-cell "
+        f"({_fmt_num(pos_m)} m) erosion/dilation in offlimits_band.geojson |",
+        f"| Grid discretisation | Grid cell size ({_fmt_num(g.dx)} x {_fmt_num(g.dy)} m) "
+        "& contour interpolation "
+        f"| B | +/-{_fmt_num(half_cell)} m half-cell ({rect_sigma:.2f} m rect. 1-sigma) "
+        "| Quantises hotspot peak coordinates and contour vertices in isolines_total.geojson "
+        "& hotspots.geojson |",
+        f"| Peak H*(10) & contour bias | Smoothing choice (raw vs Gaussian sigma = "
+        f"{_fmt_num(cfg.smoothing_sigma_cells)} cell) "
+        f"| B | {smooth_s} "
+        "| Raw grid kept for isolines_total.geojson to preserve peaks; smoothed check reported "
+        "in isolines.md |",
+        f"| Off-limits boundary (>{_fmt_num(off_lvl)} uSv/h) | Combined dose (k = {k_sig:g}) "
+        f"+ {pos_c}-cell positional band "
+        f"| A+B | {band_s} "
+        "| Sets safety-zone margin in offlimits_band.geojson & AR `offlimits-band` layer; "
+        "outer boundary recommended |",
+        f"| Nuclide identification | Spectral peak fit & local-hot scan (Currie L_D, null calibration) "
+        f"| A | {nuc_s} "
+        "| Controls detection verdicts & not-proven-clean masks in nuclides.md, nuclides.json "
+        "& `app/*-mdl.png` |",
+        "| Decay projection | Evaluated nuclear half-lives (NNDC ENSDF / DDEP) "
+        "| B | <= 0.3% rel. (negligible) "
+        "| Negligible in Decay projection table; dominated by calibration error and unmodelled "
+        "weathering/migration |",
+        "| AR display position | Phone compass heading + GNSS (+ optional landmarks; "
+        "task4/docs calibration SOTA/plan & REALMAP.md) "
+        "| B | heading >= 8 deg (10-30 deg near steel), GPS ~3 m (AR(1), tau = 20 s); "
+        "landmarks 0.3-0.4 m (assumed, not field-measured) "
+        "| Shifts/rotates AR ground overlay (lever arm d * sigma_theta); dominates dig placement "
+        "until locked with >= 2 landmarks |",
+        "",
+        f"{dom_line_sentence} {dom_ar_sentence}",
+    ]
 
 
 def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dict,
@@ -474,6 +643,8 @@ def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dic
                 )
         if summary_bullets:
             lines += ["", *summary_bullets]
+
+    lines += _build_uncertainty_budget(cfg, survey, l1, l2, nuclides)
 
     lines += [
         "",

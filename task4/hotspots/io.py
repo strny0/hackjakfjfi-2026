@@ -20,6 +20,8 @@ _LIVE_TIME_COLS = ("live_time_s", "live_time", "livetime_s", "livetime",
 _TOTAL_COUNT_COLS = ("total_counts", "total_count", "tot_counts", "counts", "sum_counts")
 _TOTAL_RATE_COLS = ("total_cps", "tot_cps", "cps", "count_rate")
 _START_TIME_COLS = ("start_datetime", "start_time", "timestamp", "datetime", "date_time", "acq_time")
+_GNSS_SIGMA_COLS = ("gnss_sigma_m", "gnss_accuracy_m", "gps_accuracy_m",
+                    "gps_sigma_m", "pos_sigma_m", "pos_accuracy_m", "xy_sigma_m")
 # Plausible 2" NaI sensitivity band [cps per uSv/h] for background sanity check
 _NAI_SENS_MIN = 50.0
 _NAI_SENS_MAX = 50_000.0
@@ -57,6 +59,7 @@ class Survey:
     total_counts: np.ndarray | None = None  # (ny, nx) total counts or cps column, if present
     total_counts_is_rate: bool = False      # True when total_counts column is a count rate (cps)
     start_datetime: str | None = None       # ISO-8601 StartDateTime from CSV, if present
+    gnss_sigma_m: float | None = None       # median horizontal GNSS 1-sigma [m] from CSV, if present
 
     @property
     def e_mid(self) -> np.ndarray:
@@ -161,11 +164,20 @@ def load_survey(csv_path: Path) -> Survey:
                     start_dt = str(raw_t.iloc[0])
             break
 
+    gnss_sigma: float | None = None
+    for key in _GNSS_SIGMA_COLS:
+        if key in col_lower:
+            vals = pd.to_numeric(df[col_lower[key]], errors="coerce").to_numpy(dtype=float)
+            ok = vals[np.isfinite(vals) & (vals > 0)]
+            if ok.size:
+                gnss_sigma = float(np.median(ok))
+            break
+
     return Survey(grid=grid, h10=h10, spectra=spectra,
                   e_lo=CH_WIDTH_KEV * np.arange(N_CH), detector_height_m=det_h,
                   live_time_s=lt_val, live_time_cv=lt_cv,
                   total_counts=tot_arr, total_counts_is_rate=tot_is_rate,
-                  start_datetime=start_dt)
+                  start_datetime=start_dt, gnss_sigma_m=gnss_sigma)
 
 
 def validate_live_time(survey: Survey, cfg: Config) -> tuple[float, list[str]]:
