@@ -1,24 +1,24 @@
 {
   "Co-57": {
     "present": false,
-    "significance": 1.1628347511620298,
+    "significance": 1.162834751156139,
     "lines": [
       {
         "e": 122.1,
-        "net": 2601.517443267163,
-        "sigma": 32.549268487412185
+        "net": 2124.3357275586495,
+        "sigma": 48.70680244839499
       },
       {
         "e": 136.5,
-        "net": -2621.3332181743463,
-        "sigma": 33.70426596717313
+        "net": -2295.278543732289,
+        "sigma": 38.60268822742729
       }
     ],
     "forced": false,
     "hot_set": "global",
-    "sideband_sigma": 79.92552718268463,
+    "sideband_sigma": 43.614764689375576,
     "centroid_offset_kev": -11.320819629353196,
-    "chi2_red": 311.3718562814201,
+    "chi2_red": 311.3718562814199,
     "checks": {
       "sideband": true,
       "fit": false,
@@ -30,13 +30,13 @@
     "threshold": 5.0,
     "null_calibration": {
       "n_trials": 100,
-      "median_z": 3.134832563467741,
-      "p95_z": 4.202896145036549,
-      "p99_z": 4.572818900602588,
-      "max_z": 5.136936297330489,
+      "median_z": 3.1348325634719583,
+      "p95_z": 4.202896145036969,
+      "p99_z": 4.5728189006038065,
+      "max_z": 5.13693629733053,
       "fp_count_nominal": 1,
       "fp_rate_nominal": 0.01,
-      "calibrated_threshold": 5.136936297330489,
+      "calibrated_threshold": 5.13693629733053,
       "fp_count_calibrated": 1,
       "fp_rate_calibrated": 0.01
     },
@@ -48,21 +48,21 @@
         "line_kev": 122.1,
         "n_hot": 1021,
         "n_cold": 5101,
-        "sigma0_cps": 0.17339537940649435,
-        "gamma": 2.185747214946629,
+        "sigma0_cps": 0.17339537940648986,
+        "gamma": 2.185747214946546,
         "currie_95": {
           "k_alpha": 1.645,
           "k_beta": 1.645,
-          "lc_cps": 0.28523539912368323,
-          "ld_cps": 0.5706638993445694
+          "lc_cps": 0.28523539912367585,
+          "ld_cps": 0.5706638993445546
         },
         "pipeline_sigma": {
           "k_alpha": 5.0,
           "k_beta_95": 1.645,
           "k_beta_sym": 5.0,
-          "lc_cps": 0.8669768970324717,
-          "ld_cps_95": 1.1526021789292893,
-          "ld_cps_sym": 1.7357377862416874
+          "lc_cps": 0.8669768970324493,
+          "ld_cps_95": 1.1526021789292595,
+          "ld_cps_sym": 1.7357377862416425
         },
         "dose_conversion_defensible": "no",
         "mda_h10_uSv_h_currie_95": null,
@@ -75,7 +75,7 @@
           122.1
         ],
         "sigma0_cps": 1.9273727145768926,
-        "gamma": 1.8663245358359895,
+        "gamma": 1.8663245358359903,
         "currie_95": {
           "k_alpha": 1.645,
           "k_beta": 1.645,
@@ -102,11 +102,11 @@
     "by_hot_set": {
       "global": {
         "n_points": 1021,
-        "significance": 1.1628347511620298,
+        "significance": 1.162834751156139,
         "threshold": 5.0,
-        "control_max_z": 1.0215053012847521,
+        "control_max_z": 1.021505301285545,
         "control_max_kev": 1613.6913158405612,
-        "sideband_sigma": 79.92552718268463,
+        "sideband_sigma": 43.614764689375576,
         "centroid_offset_kev": -11.320819629353196,
         "width_ratio": 4.0,
         "checks": {
@@ -120,11 +120,11 @@
       },
       "local": {
         "n_points": 13,
-        "significance": 1.5122769322190102,
-        "threshold": 5.136936297330489,
-        "control_max_z": 5.136936297330489,
+        "significance": 1.5122769322129086,
+        "threshold": 5.13693629733053,
+        "control_max_z": 5.13693629733053,
         "control_max_kev": 122.1,
-        "sideband_sigma": 11.538936235010715,
+        "sideband_sigma": 5.626828469665224,
         "centroid_offset_kev": -8.320819629353196,
         "width_ratio": 4.0,
         "checks": {
@@ -140,22 +140,22 @@
   },
   "Co-60": {
     "present": true,
-    "significance": 49.87572033460958,
+    "significance": 49.87572033483984,
     "lines": [
       {
         "e": 1173.2,
-        "net": 125.6014381194293,
-        "sigma": 2.913919274650168
+        "net": 174.44621698796436,
+        "sigma": 5.18000506465885
       },
       {
         "e": 1332.5,
-        "net": 112.83614834326308,
-        "sigma": 2.8135514530378494
+        "net": 165.02315477786098,
+        "sigma": 5.314355192486805
       }
     ],
     "forced": false,
     "hot_set": "global",
-    "sideband_sigma": 43.103952539834324,
+    "sideband_sigma": 33.67684293942929,
     "centroid_offset_kev": -4.889921153730029,
     "chi2_red": 1.6527431724594102,
     "checks": {
@@ -169,10 +169,10 @@
     "threshold": 5.0,
     "null_calibration": {
       "n_trials": 100,
-      "median_z": 2.998374234795774,
-      "p95_z": 3.9917683447205317,
-      "p99_z": 4.107942156301624,
-      "max_z": 4.3312699597611,
+      "median_z": 3.0024027973401473,
+      "p95_z": 3.9917683447147105,
+      "p99_z": 4.107942156301253,
+      "max_z": 4.331269959758836,
       "fp_count_nominal": 0,
       "fp_rate_nominal": 0.0,
       "calibrated_threshold": 5.0,
@@ -187,21 +187,21 @@
         "line_kev": 1173.2,
         "n_hot": 1021,
         "n_cold": 5101,
-        "sigma0_cps": 0.01357048592483185,
-        "gamma": 2.130052634488427,
+        "sigma0_cps": 0.013570485924874462,
+        "gamma": 2.130052634493961,
         "currie_95": {
           "k_alpha": 1.645,
           "k_beta": 1.645,
-          "lc_cps": 0.02232344934634839,
-          "ld_cps": 0.04483507942009612
+          "lc_cps": 0.022323449346418493,
+          "ld_cps": 0.044835079420236804
         },
         "pipeline_sigma": {
           "k_alpha": 5.0,
           "k_beta_95": 1.645,
           "k_beta_sym": 5.0,
-          "lc_cps": 0.06785242962415924,
-          "ld_cps_95": 0.09055434525430174,
-          "ld_cps_sym": 0.13744339388306256
+          "lc_cps": 0.06785242962437231,
+          "ld_cps_95": 0.09055434525458587,
+          "ld_cps_sym": 0.13744339388349322
         },
         "dose_conversion_defensible": "no",
         "mda_h10_uSv_h_currie_95": null,
@@ -214,39 +214,39 @@
           1173.2,
           1332.5
         ],
-        "sigma0_cps": 0.5542404977997291,
-        "gamma": 2.3532915040763864,
+        "sigma0_cps": 0.5542404977997296,
+        "gamma": 2.353291504076388,
         "currie_95": {
           "k_alpha": 1.645,
           "k_beta": 1.645,
-          "lc_cps": 0.9117256188805543,
-          "ld_cps": 2.035720092505052
+          "lc_cps": 0.911725618880555,
+          "ld_cps": 2.035720092505054
         },
         "pipeline_sigma": {
           "k_alpha": 5.0,
           "k_beta_95": 1.645,
           "k_beta_sym": 5.0,
-          "lc_cps": 2.771202488998645,
-          "ld_cps_95": 4.073475745854893,
-          "ld_cps_sym": 7.50348123139428
+          "lc_cps": 2.7712024889986475,
+          "ld_cps_95": 4.073475745854896,
+          "ld_cps_sym": 7.503481231394287
         },
         "assumed_peak_to_total": 0.2,
         "h10_per_net_cps_uSv_h": 0.002991044068570216,
         "dose_conversion_defensible": "approximate",
-        "mda_h10_uSv_h_currie_95": 0.006088928507956447,
-        "mda_h10_uSv_h_pipeline_95": 0.012183945468103913,
-        "mda_h10_uSv_h_pipeline_sym": 0.0224432430307898,
+        "mda_h10_uSv_h_currie_95": 0.0060889285079564525,
+        "mda_h10_uSv_h_pipeline_95": 0.012183945468103924,
+        "mda_h10_uSv_h_pipeline_sym": 0.02244324303078982,
         "dose_conversion_note": "Order-of-magnitude only (factor ~2-3): site median H*(10)/total_cps reflects ~662 keV/natural radiation whereas true H*(10)/total_cps at 1173.2 keV is ~2x higher; assumes an unshielded surface/1 m source with field f_peak = 0.20 (not valid if buried, shielded, or dose/spectrum-anomalous)."
       }
     },
     "by_hot_set": {
       "global": {
         "n_points": 1021,
-        "significance": 49.87572033460958,
+        "significance": 49.87572033483984,
         "threshold": 5.0,
-        "control_max_z": 1.0215053012847521,
+        "control_max_z": 1.021505301285545,
         "control_max_kev": 1613.6913158405612,
-        "sideband_sigma": 43.103952539834324,
+        "sideband_sigma": 33.67684293942929,
         "centroid_offset_kev": -4.889921153730029,
         "width_ratio": 1.0237643807433483,
         "checks": {
@@ -260,11 +260,11 @@
       },
       "local": {
         "n_points": 13,
-        "significance": 26.369215730791247,
+        "significance": 26.369215730712433,
         "threshold": 5.0,
-        "control_max_z": 4.3312699597611,
+        "control_max_z": 4.331269959758836,
         "control_max_kev": 1173.2,
-        "sideband_sigma": 21.027438996395613,
+        "sideband_sigma": 20.031716214238685,
         "centroid_offset_kev": -2.889921153730029,
         "width_ratio": 1.0237643807433483,
         "checks": {
@@ -280,7 +280,7 @@
   },
   "Cs-137": {
     "present": true,
-    "significance": 254.05174907160352,
+    "significance": 254.05174907157493,
     "lines": [
       {
         "e": 661.7,
@@ -292,7 +292,7 @@
     "hot_set": "local",
     "sideband_sigma": 1197.1035257958752,
     "centroid_offset_kev": 5.022192488406063,
-    "chi2_red": 23.368240737645667,
+    "chi2_red": 23.368240737645674,
     "checks": {
       "sideband": true,
       "fit": true,
@@ -304,10 +304,10 @@
     "threshold": 5.0,
     "null_calibration": {
       "n_trials": 100,
-      "median_z": 2.9021207491409644,
-      "p95_z": 3.8642351963971704,
-      "p99_z": 4.006500050420086,
-      "max_z": 4.393971275263149,
+      "median_z": 2.902120749142262,
+      "p95_z": 3.86423519639724,
+      "p99_z": 4.006500050415475,
+      "max_z": 4.393971275263853,
       "fp_count_nominal": 0,
       "fp_rate_nominal": 0.0,
       "calibrated_threshold": 5.0,
@@ -322,21 +322,21 @@
         "line_kev": 661.7,
         "n_hot": 1021,
         "n_cold": 5101,
-        "sigma0_cps": 0.05106455310070529,
-        "gamma": 1.3616781596380396,
+        "sigma0_cps": 0.05106455310070585,
+        "gamma": 1.3616781596380965,
         "currie_95": {
           "k_alpha": 1.645,
           "k_beta": 1.645,
-          "lc_cps": 0.0840011898506602,
-          "ld_cps": 0.16812267794297675
+          "lc_cps": 0.08400118985066113,
+          "ld_cps": 0.1681226779429786
         },
         "pipeline_sigma": {
           "k_alpha": 5.0,
           "k_beta_95": 1.645,
           "k_beta_sym": 5.0,
-          "lc_cps": 0.25532276550352645,
-          "ld_cps_95": 0.33956675151712346,
-          "ld_cps_sym": 0.5117569235630748
+          "lc_cps": 0.2553227655035292,
+          "ld_cps_95": 0.3395667515171272,
+          "ld_cps_sym": 0.5117569235630804
         },
         "dose_conversion_defensible": "no",
         "mda_h10_uSv_h_currie_95": null,
@@ -348,37 +348,37 @@
         "map_lines_kev": [
           661.7
         ],
-        "sigma0_cps": 1.1035600107585057,
-        "gamma": 1.8604769336406202,
+        "sigma0_cps": 1.1035600107585055,
+        "gamma": 1.8604769336406193,
         "currie_95": {
           "k_alpha": 1.645,
           "k_beta": 1.645,
-          "lc_cps": 1.8153562176977418,
-          "ld_cps": 3.798529005207312
+          "lc_cps": 1.8153562176977416,
+          "ld_cps": 3.7985290052073113
         },
         "pipeline_sigma": {
           "k_alpha": 5.0,
           "k_beta_95": 1.645,
           "k_beta_sym": 5.0,
-          "lc_cps": 5.517800053792529,
-          "ld_cps_95": 7.658049038909545,
-          "ld_cps_sym": 12.585997552285574
+          "lc_cps": 5.517800053792527,
+          "ld_cps_95": 7.658049038909544,
+          "ld_cps_sym": 12.585997552285573
         },
         "assumed_peak_to_total": 0.25,
         "h10_per_net_cps_uSv_h": 0.002392835254856173,
         "dose_conversion_defensible": "yes",
-        "mda_h10_uSv_h_currie_95": 0.009089254120253803,
-        "mda_h10_uSv_h_pipeline_95": 0.01832444972372019,
-        "mda_h10_uSv_h_pipeline_sym": 0.03011621866064242,
+        "mda_h10_uSv_h_currie_95": 0.009089254120253801,
+        "mda_h10_uSv_h_pipeline_95": 0.018324449723720188,
+        "mda_h10_uSv_h_pipeline_sym": 0.030116218660642416,
         "dose_conversion_note": "Defensible for an unshielded surface/1 m source (~25 %): 661.7 keV matches the site H*(10)/total_cps energy regime with field f_peak = 0.25; not valid for buried or heavily shielded sources."
       }
     },
     "by_hot_set": {
       "global": {
         "n_points": 1021,
-        "significance": 227.6548648184735,
+        "significance": 227.65486481605956,
         "threshold": 5.0,
-        "control_max_z": 1.0215053012847521,
+        "control_max_z": 1.021505301285545,
         "control_max_kev": 1613.6913158405612,
         "sideband_sigma": 4998.3069065264635,
         "centroid_offset_kev": 5.022192488406063,
@@ -394,9 +394,9 @@
       },
       "local": {
         "n_points": 13,
-        "significance": 254.05174907160352,
+        "significance": 254.05174907157493,
         "threshold": 5.0,
-        "control_max_z": 4.393971275263149,
+        "control_max_z": 4.393971275263853,
         "control_max_kev": 661.7,
         "sideband_sigma": 1197.1035257958752,
         "centroid_offset_kev": 5.022192488406063,
@@ -414,12 +414,12 @@
   },
   "Ir-192": {
     "present": false,
-    "significance": 0.6911737998297578,
+    "significance": 0.6911737998436035,
     "lines": [
       {
         "e": 316.5,
-        "net": -3840.9864486460865,
-        "sigma": 28.23099635499866
+        "net": -5043.306577028237,
+        "sigma": 34.6907749873792
       },
       {
         "e": 468.1,
@@ -428,20 +428,20 @@
       },
       {
         "e": 296.0,
-        "net": -5565.871075095991,
-        "sigma": 30.34987525027846
+        "net": -6404.709681842858,
+        "sigma": 36.512161206132575
       },
       {
         "e": 308.5,
-        "net": -4515.423955357415,
-        "sigma": 30.378026085179297
+        "net": -5561.73246832527,
+        "sigma": 34.632086409475654
       }
     ],
     "forced": false,
     "hot_set": "global",
-    "sideband_sigma": -136.05564608299738,
+    "sideband_sigma": -145.378896229993,
     "centroid_offset_kev": 25.893254835164782,
-    "chi2_red": 49.427546576725874,
+    "chi2_red": 49.42754657672577,
     "checks": {
       "sideband": false,
       "fit": false,
@@ -453,10 +453,10 @@
     "threshold": 5.0,
     "null_calibration": {
       "n_trials": 100,
-      "median_z": 3.0486728116952353,
-      "p95_z": 3.9556172395360925,
-      "p99_z": 4.116133874442145,
-      "max_z": 4.218469339191422,
+      "median_z": 3.048672811687932,
+      "p95_z": 3.955617239533549,
+      "p99_z": 4.116133874438754,
+      "max_z": 4.218469339191656,
       "fp_count_nominal": 0,
       "fp_rate_nominal": 0.0,
       "calibrated_threshold": 5.0,
@@ -471,21 +471,21 @@
         "line_kev": 316.5,
         "n_hot": 1021,
         "n_cold": 5101,
-        "sigma0_cps": 0.16209832326135729,
-        "gamma": 2.1511587578481026,
+        "sigma0_cps": 0.16209832326136817,
+        "gamma": 2.151158757848231,
         "currie_95": {
           "k_alpha": 1.645,
           "k_beta": 1.645,
-          "lc_cps": 0.2666517417649328,
-          "ld_cps": 0.5334935288898951
+          "lc_cps": 0.26665174176495066,
+          "ld_cps": 0.5334935288899308
         },
         "pipeline_sigma": {
           "k_alpha": 5.0,
           "k_beta_95": 1.645,
           "k_beta_sym": 5.0,
-          "lc_cps": 0.8104916163067865,
-          "ld_cps_95": 1.077527064150552,
-          "ld_cps_sym": 1.6227389939242554
+          "lc_cps": 0.8104916163068409,
+          "ld_cps_95": 1.0775270641506243,
+          "ld_cps_sym": 1.6227389939243642
         },
         "dose_conversion_defensible": "no",
         "mda_h10_uSv_h_currie_95": null,
@@ -497,39 +497,39 @@
         "map_lines_kev": [
           316.5
         ],
-        "sigma0_cps": 1.1175939755703088,
-        "gamma": 1.8694011968571438,
+        "sigma0_cps": 1.1175939755703093,
+        "gamma": 1.869401196857144,
         "currie_95": {
           "k_alpha": 1.645,
           "k_beta": 1.645,
-          "lc_cps": 1.8384420898131582,
-          "ld_cps": 3.845505725417161
+          "lc_cps": 1.8384420898131588,
+          "ld_cps": 3.845505725417163
         },
         "pipeline_sigma": {
           "k_alpha": 5.0,
           "k_beta_95": 1.645,
           "k_beta_sym": 5.0,
-          "lc_cps": 5.587969877851544,
-          "ld_cps_95": 7.75296076615606,
-          "ld_cps_sym": 12.733774086417377
+          "lc_cps": 5.587969877851546,
+          "ld_cps_95": 7.752960766156064,
+          "ld_cps_sym": 12.733774086417379
         },
         "assumed_peak_to_total": 0.21009503695881732,
         "h10_per_net_cps_uSv_h": 0.002847324822010449,
         "dose_conversion_defensible": "approximate",
-        "mda_h10_uSv_h_currie_95": 0.010949403905163581,
-        "mda_h10_uSv_h_pipeline_95": 0.022075197633549298,
-        "mda_h10_uSv_h_pipeline_sym": 0.036257191034129624,
+        "mda_h10_uSv_h_currie_95": 0.010949403905163586,
+        "mda_h10_uSv_h_pipeline_95": 0.022075197633549308,
+        "mda_h10_uSv_h_pipeline_sym": 0.03625719103412963,
         "dose_conversion_note": "Order-of-magnitude only (factor ~2-3): site median H*(10)/total_cps reflects ~662 keV/natural radiation whereas true H*(10)/total_cps at 316.5 keV is ~2x lower; assumes an unshielded surface/1 m source with field f_peak = 0.21 (not valid if buried, shielded, or dose/spectrum-anomalous)."
       }
     },
     "by_hot_set": {
       "global": {
         "n_points": 1021,
-        "significance": 0.6911737998297578,
+        "significance": 0.6911737998436035,
         "threshold": 5.0,
-        "control_max_z": 1.0215053012847521,
+        "control_max_z": 1.021505301285545,
         "control_max_kev": 1613.6913158405612,
-        "sideband_sigma": -136.05564608299738,
+        "sideband_sigma": -145.378896229993,
         "centroid_offset_kev": 25.893254835164782,
         "width_ratio": 4.0,
         "checks": {
@@ -543,11 +543,11 @@
       },
       "local": {
         "n_points": 13,
-        "significance": 2.662410316081499,
+        "significance": 2.6624103160734656,
         "threshold": 5.0,
-        "control_max_z": 4.218469339191422,
+        "control_max_z": 4.218469339191656,
         "control_max_kev": 316.5,
-        "sideband_sigma": -6.507057803043494,
+        "sideband_sigma": -6.669808920542651,
         "centroid_offset_kev": 12.893254835164782,
         "width_ratio": 0.65,
         "checks": {

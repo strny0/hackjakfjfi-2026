@@ -4,10 +4,10 @@
 
 | Nuclide | Verdict | Main line [keV] | Peak-fit significance | Threshold | Side-band significance | Centroid offset [keV] | Hot set | Second line net [counts/cell] |
 |---|---|---|---|---|---|---|---|---|
-| Co-57 | not detected | 122.1 | 1.2 σ | 5.0 σ | 79.9 σ | -11.3 | global | 136.5 keV: -2621 ± 34 |
-| Co-60 | **present** | 1173.2 | 49.9 σ | 5.0 σ | 43.1 σ | -4.9 | global | 1332.5 keV: 112.8 ± 2.8 |
+| Co-57 | not detected | 122.1 | 1.2 σ | 5.0 σ | 43.6 σ | -11.3 | global | 136.5 keV: -2295 ± 39 |
+| Co-60 | **present** | 1173.2 | 49.9 σ | 5.0 σ | 33.7 σ | -4.9 | global | 1332.5 keV: 165 ± 5.3 |
 | Cs-137 | **present** | 661.7 | 254.1 σ | 5.0 σ | 1197.1 σ | +5.0 | local | – |
-| Ir-192 | not detected | 316.5 | 0.7 σ | 5.0 σ | -136.1 σ | +25.9 | global | 468.1 keV: 8311 ± 26 |
+| Ir-192 | not detected | 316.5 | 0.7 σ | 5.0 σ | -145.4 σ | +25.9 | global | 468.1 keV: 8311 ± 26 |
 
 A nuclide is **present** when, in at least one hot-minus-cold difference spectrum, its main line passes all of: (a) peak-fit significance ≥ the calibrated threshold (max of 5 σ, the largest value at peak-free control energies, and — for local hot sets — the largest null-injected spatial-scan z at the candidate energy) — this is the decision statistic shown in the table; (b) side-band window net ≥ 3 σ (independent confirmation by the window method); (c) fitted centroid within ±0.5 FWHM of the line energy; (d) peak not significantly broader than 1.5× the detector FWHM; (e) where the nuclide has another line with ≥ 5 % emission probability, positive net counts in that second line. Verdicts of *not detected* mean no photopeak passed these criteria, not guaranteed absence; see the Currie detection limits below and the injection-recovery detection power in `REPORT.md`. *Second line net [counts/cell]* is the linear side-band net count per cell in the reported hot set: a positive value on a *not detected* nuclide (e.g. Ir-192 468.1 keV sitting on the 477.3 keV Cs-137 Compton edge) can reflect continuum-edge interference rather than a photopeak, which is rejected by the main-line Gaussian peak-fit and width tests (Method §5). Verdicts marked *forced* come from the `force` entry of the config.
 
@@ -40,14 +40,14 @@ A nuclide is **present** when, in at least one hot-minus-cold difference spectru
 
 | Nuclide | Hot set | Points | Peak-fit σ | Threshold (max null/control z @ energy) | Side-band σ | Centroid offset [keV] | Width [× FWHM] | Passes |
 |---|---|---|---|---|---|---|---|---|
-| Co-57 | global | 1021 | 1.2 | 5.0 (1.0 @ 1614 keV) | 79.9 | -11.3 | 4.00 | no |
-| Co-57 | local | 13 | 1.5 | 5.1 (5.1 @ 122 keV) | 11.5 | -8.3 | 4.00 | no |
-| Co-60 | global | 1021 | 49.9 | 5.0 (1.0 @ 1614 keV) | 43.1 | -4.9 | 1.02 | yes |
-| Co-60 | local | 13 | 26.4 | 5.0 (4.3 @ 1173 keV) | 21.0 | -2.9 | 1.02 | yes |
+| Co-57 | global | 1021 | 1.2 | 5.0 (1.0 @ 1614 keV) | 43.6 | -11.3 | 4.00 | no |
+| Co-57 | local | 13 | 1.5 | 5.1 (5.1 @ 122 keV) | 5.6 | -8.3 | 4.00 | no |
+| Co-60 | global | 1021 | 49.9 | 5.0 (1.0 @ 1614 keV) | 33.7 | -4.9 | 1.02 | yes |
+| Co-60 | local | 13 | 26.4 | 5.0 (4.3 @ 1173 keV) | 20.0 | -2.9 | 1.02 | yes |
 | Cs-137 | global | 1021 | 227.7 | 5.0 (1.0 @ 1614 keV) | 4998.3 | +5.0 | 1.02 | yes |
 | Cs-137 | local | 13 | 254.1 | 5.0 (4.4 @ 662 keV) | 1197.1 | +5.0 | 1.02 | yes |
-| Ir-192 | global | 1021 | 0.7 | 5.0 (1.0 @ 1614 keV) | -136.1 | +25.9 | 4.00 | no |
-| Ir-192 | local | 13 | 2.7 | 5.0 (4.2 @ 316 keV) | -6.5 | +12.9 | 0.65 | no |
+| Ir-192 | global | 1021 | 0.7 | 5.0 (1.0 @ 1614 keV) | -145.4 | +25.9 | 4.00 | no |
+| Ir-192 | local | 13 | 2.7 | 5.0 (4.2 @ 316 keV) | -6.7 | +12.9 | 0.65 | no |
 
 ## Empirical false-positive rate (null calibration)
 
@@ -103,13 +103,13 @@ The cold-subtracted 100–150 keV count-rate excess is mapped to `maps/excess_10
 
 | Metric (100–150 keV excess vs Cs-137 L3 map) | Value |
 |---|---:|
-| Pearson r | 0.9981 |
-| Spearman rho | 0.9911 |
-| Variance explained (R²) | 0.9962 |
+| Pearson r | 0.9980 |
+| Spearman rho | 0.9912 |
+| Variance explained (R²) | 0.9960 |
 | Peak-to-peak offset | 0.00 m |
-| Max positive residual after linear Cs-137 subtraction | 67.8 cps |
+| Max positive residual after linear Cs-137 subtraction | 69.5 cps |
 
-Spatial correlation is very strong (r = 0.9981, R² = 0.9962, peak offset 0.00 m): the 100–150 keV excess is dominated by multiple-scatter / backscatter continuum tracking the Cs-137 footprint, with no spatially resolved independent Co-57 source above the residual (67.8 cps max positive residual) and L2 detection power (see `REPORT.md`); a weak co-located Co-57 component below those limits cannot be ruled out.
+Spatial correlation is very strong (r = 0.9980, R² = 0.9960, peak offset 0.00 m): the 100–150 keV excess is dominated by multiple-scatter / backscatter continuum tracking the Cs-137 footprint, with no spatially resolved independent Co-57 source above the residual (69.5 cps max positive residual) and L2 detection power (see `REPORT.md`); a weak co-located Co-57 component below those limits cannot be ruled out.
 
 ## Dose-vs-spectrum consistency
 
