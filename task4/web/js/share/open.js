@@ -1,6 +1,6 @@
 // Share QR landing page (open.html): the shared site or dig session with a short preview, and three choices: AR on
-// site (the start page, as the QR code opened before), Tabletop (open-core.js tabletopPlan: the splat AR table where
-// the site has a photo scan, else the indoor room test, else the simulator's tabletop view), or Cancel. A link with
+// site (the start page, as the QR code opened before), Tabletop (open-core.js tabletopPlan: the site map fitted
+// between two marked table corners in AR, else the simulator's tabletop view), or Cancel. A link with
 // the site's share key (?key=) adds this device to the site's editors and offers a fourth choice: site management.
 import { t, tn } from '../i18n/i18n.js';
 import { loadResults } from '../data.js';
@@ -84,7 +84,7 @@ function showPreview(p) {
   $('open-meta').replaceChildren(...chips.map(([text, cls]) => Object.assign(document.createElement('span'), { className: `open-chip ${cls}`.trim(), textContent: text })));
 }
 
-/** The site's photo scan id for the splat AR table, or null (no scan near its data, index unreachable). */
+/** The site's photo scan id for the simulator's 3D view, or null (no scan near its data, index unreachable). */
 async function sceneFor(results, siteId) {
   try {
     const m = results.manifest, mapper = siteMapper(m, siteId);
@@ -94,8 +94,7 @@ async function sceneFor(results, siteId) {
 }
 
 const TABLE_TEXT = {
-  splat: t('Put the 3D photo scan of the site on a table, with the dose painted on it, isolines and hotspots.'),
-  room: t('Indoor test: the survey results shrunk to 3 m on the floor, placed with two tape marks.'),
+  table: t('Mark two opposite corners of a table: the site map with the dose, isolines and hotspots fills the rectangle between them.'),
   sim: t('No AR on this device: a 3D model of the site with the results, to turn on the screen.'),
 };
 

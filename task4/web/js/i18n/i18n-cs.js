@@ -786,8 +786,7 @@ export const CS = {
   'This site is already shared with the most devices it allows: ask the owner to make room. You can still view the site.': 'Lokalita je už sdílena s nejvyšším povoleným počtem zařízení: požádejte vlastníka, ať uvolní místo. Lokalitu si můžete dál prohlížet.',
   'This site is not on the server any more.': 'Tato lokalita už na serveru není.',
   'Could not add the site to this device: you can still view it.': 'Lokalitu se nepodařilo přidat do tohoto zařízení: můžete si ji dál prohlížet.',
-  'Put the 3D photo scan of the site on a table, with the dose painted on it, isolines and hotspots.': 'Položte 3D fotosken lokality na stůl, s vybarveným příkonem H*(10), izoliniemi a hotspoty.',
-  'Indoor test: the survey results shrunk to 3 m on the floor, placed with two tape marks.': 'Test v interiéru: výsledky průzkumu zmenšené na 3 m na podlaze, umístěné podle dvou značek z pásky.',
+  'Mark two opposite corners of a table: the site map with the dose, isolines and hotspots fills the rectangle between them.': 'Označte dva protilehlé rohy stolu: mapa lokality s dávkou, izoliniemi a hotspoty vyplní obdélník mezi nimi.',
   'No AR on this device: a 3D model of the site with the results, to turn on the screen.': 'Na tomto zařízení není AR: 3D model lokality s výsledky, který lze otáčet na obrazovce.',
 
   // Site model, New site checks (js/manage/manage-sites.js)

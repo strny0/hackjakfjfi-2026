@@ -2,7 +2,7 @@
 // where each choice goes. The QR codes (hotspots/sites.py, sessions.py chooser_url) carry the start page's link with
 // open.html in place of the folder, so the query is the start page's own: ?site=, ?results=, ?session=&role=.
 //   Open AR on site  the start page with that query (what the QR code opened before the chooser)
-//   Tabletop         the best table / floor view this device and site allow (tabletopPlan)
+//   Tabletop         the site's map on a table in AR, else the simulator's 3D view (tabletopPlan)
 //   Site management  manage.html with the site selected, once the link's share key (?key=) added this device to
 //                    the site's editors (POST /api/sites/<id>/join, joinOutcome); no key or a rejected one: view only
 //   Cancel           the start page with nothing picked
@@ -59,11 +59,11 @@ export function shownSite(manifest, wanted) {
 
 /**
  * The Tabletop choice for this device and site: {kind, href, alt}.
- *   splat  the splat editor's AR table (splat.html?ar=1): the site's Gaussian-splat photo scan as a round diorama on
- *          a table, dose painted on it, isolines and hotspots. Only where a scan exists (scene); WebXR AR with hit test.
- *   room   the indoor room test (start page ?site=room in AR): any site's data shrunk to 3 m on the floor between
- *          two tape marks; WebXR AR (position tracking).
+ *   table  the AR tabletop (start page ?site=room&table=<site> in AR, ar/room.js tableSite): mark two opposite corners
+ *          of a table and the site's map (base map, dose, isolines, hotspots) is fitted and centred between them;
+ *          WebXR AR (position tracking).
  *   sim    the simulator's tabletop view (start page ?mode=sim&view=tabletop): 3D on the screen, no AR, anywhere.
+ *          With a photo scan of the site (scene) it shows the scan.
  * xr: 'webxr' (WebXR AR here), 'clip' (iPhone / iPad Safari: WebXR in Needle's App Clip, href opens it) or 'none'.
  * here: this page's absolute URL (App Clip links must be absolute). alt: the on-screen 3D view when kind is not sim.
  * results: the results URL when the link lacked it (resolved for an uploaded site), else null.
@@ -77,17 +77,10 @@ export function tabletopPlan({ search, here, siteId, scene = null, xr = 'none', 
   const simHref = qs(sim);
   const clip = (href) => (xr === 'clip' ? appClipHref(new URL(href, here).href) : href);
   if (xr === 'none') return { kind: 'sim', href: simHref, alt: null };
-  if (scene) {
-    const q = new URLSearchParams();
-    if (start.get('results')) q.set('results', start.get('results'));
-    if (siteId) q.set('site', siteId);
-    q.set('scene', scene); q.set('ar', '1');
-    return { kind: 'splat', href: clip(`splat.html?${q}`), alt: simHref };
-  }
-  const room = new URLSearchParams(start);
-  for (const k of ['session', 'edit', 'role', 'view', 'at', 'key']) room.delete(k);   // the room test is not a session pick
-  room.set('site', 'room'); room.set('mode', 'ar');
-  return { kind: 'room', href: clip(qs(room)), alt: simHref };
+  const table = new URLSearchParams(start);
+  for (const k of ['session', 'edit', 'role', 'view', 'at', 'key']) table.delete(k);   // the tabletop is not a session pick
+  table.set('site', 'room'); table.set('table', siteId || ''); table.set('mode', 'ar');
+  return { kind: 'table', href: clip(qs(table)), alt: simHref };
 }
 
 /** Date of a created / generated stamp: epoch seconds (sessions), ms, or an ISO string; null when unreadable. */
