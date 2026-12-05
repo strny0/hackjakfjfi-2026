@@ -13,7 +13,9 @@ survey, and a browser app shows the results in AR on site.
 > The hosted instance stays up during the evaluation period. After that, run it yourself
 > ([How to install and run it](#how-to-install-and-run-it)).
 
-[![App walkthrough: upload a survey, see the zones on the map, zoom into the 3D scan, walk it, hand a session to the crew](media/screenshots/app-demo-poster.jpg)](media/videos/app-demo.mp4)
+[![App walkthrough (20 s preview, click for the full 1:53 video): upload a survey, zones on the map, zoom into the 3D scan, walk it, share a session with the crew](media/videos/app-demo-preview.webp)](media/videos/app-demo.mp4)
+
+*20 s preview, plays inline. Click it for the full 1:53 video.*
 
 **Videos:** [app walkthrough](media/videos/app-demo.mp4) (1:53, 6.5 MB) |
 [Level 4 tabletop](task4/results/tabletop.mp4) (1:10, 7.9 MB) |
@@ -108,7 +110,9 @@ dosimeter. Code: `task4/hotspots/analysis/unmix.py`, `hotspots.py`.
 
 ### Level 4: tabletop 3D
 
-[![Tabletop video: the survey in 3D at the original site, layers per nuclide, our own 3D scan](media/screenshots/tabletop-poster.jpg)](task4/results/tabletop.mp4)
+[![Tabletop (15 s preview, click for the full 1:10 video): the survey in 3D at the original site, layers per nuclide, our own 3D scan](media/videos/tabletop-preview.webp)](task4/results/tabletop.mp4)
+
+*15 s preview, plays inline. Click it for the full 1:10 video.*
 
 The simulator (`?mode=sim&view=tabletop`, CesiumJS) puts every layer on Google Photorealistic 3D Tiles at the
 original site; without a Google key it falls back to the ČÚZK orthophoto. You orbit with the mouse and
