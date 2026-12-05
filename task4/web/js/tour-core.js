@@ -28,7 +28,8 @@ export const DONE_NOTE = 'That is the tour. Replay it any time with the Tour but
 export function tourDecision(search, storage = globalThis.localStorage) {
   const p = new URLSearchParams(search || '');
   if (p.get('tour') === '1') return 'start';
-  if (p.has('session') || p.get("tour") === "0") return 'none';
+  // deep links (a session, the simulator, a desktop XR run) go straight in: no offer over them
+  if (p.has('session') || p.get('tour') === '0' || p.has('mode') || p.has('xrsim')) return 'none';
   try { return storage.getItem(TOUR_KEY) ? 'none' : 'offer'; } catch { return 'none'; }
 }
 export function markTourSeen(storage = globalThis.localStorage) {

@@ -112,6 +112,7 @@ export function initTour(doc = document) {
   doc.getElementById('tour-btn')?.addEventListener('click', () => tour.start());
   const d = tourDecision(location.search);
   if (d === 'start') tour.start();
-  else if (d === 'offer') setTimeout(() => tour.offer(), 400); // after the cards have laid out
+  // after the cards have laid out; not if the page already left the start screen
+  else if (d === 'offer') setTimeout(() => { if (!doc.getElementById('start')?.hidden) tour.offer(); }, 400);
   return tour;
 }

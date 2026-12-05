@@ -16,6 +16,8 @@ test('tourDecision: offered once, forced by ?tour=1, not for shared session link
   assert.equal(tourDecision('?tour=1', s), 'start');
   assert.equal(tourDecision('?session=abc', s), 'none');
   assert.equal(tourDecision('?tour=0', s), 'none');
+  assert.equal(tourDecision('?mode=sim&site=ntk', s), 'none', 'simulator deep link');
+  assert.equal(tourDecision('?xrsim=1', s), 'none');
   markTourSeen(s);
   assert.ok(s.getItem(TOUR_KEY));
   assert.equal(tourDecision('', s), 'none');
