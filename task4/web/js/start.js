@@ -264,6 +264,15 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) refr
 
 async function startApp() {
   const mode = modeNow();
+  if (mode === 'site3d') {
+    // Separate page (CesiumJS 1.148 for Gaussian-splat tiles): map that turns into the captured splat on zoom-in.
+    if (results.base.protocol === 'zip:') {
+      say($('start-msg'), '3D site mode loads results from a URL (Load), not from a zip.', true);
+      return;
+    }
+    location.href = `site3d.html?${new URLSearchParams({ results: results.base.href })}`;
+    return;
+  }
   if (mode === 'realmap') {
     // Separate page (own three.js version for Spark); needs results the page can fetch, not a local zip.
     if (results.base.protocol === 'zip:') {
