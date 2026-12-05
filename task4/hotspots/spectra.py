@@ -78,9 +78,18 @@ def _n(s: slice) -> int:
     return max(s.stop - s.start, 0)
 
 
+def _band(s: slice, exclude: tuple[float, ...], cfg: Config) -> np.ndarray:
+    """Channel indices of side window `s` outside the peak windows of `exclude` lines."""
+    idx = np.arange(s.start, max(s.stop, s.start))
+    for o in exclude:
+        w = peak_window(o, cfg)
+        idx = idx[(E_MID[idx] < w.lo_kev) | (E_MID[idx] >= w.hi_kev)]
+    return idx
+
+
 def net_counts(spec: np.ndarray, e_kev: float, cfg: Config,
-               var: np.ndarray | None = None, quantum: float = 1.0
-               ) -> tuple[np.ndarray, np.ndarray]:
+               var: np.ndarray | None = None, quantum: float = 1.0,
+               exclude: tuple[float, ...] = ()) -> tuple[np.ndarray, np.ndarray]:
     """Net peak counts and 1-sigma error, vectorised over leading axes.
 
     Continuum under the peak is a straight line through the mean per-channel
@@ -88,17 +97,26 @@ def net_counts(spec: np.ndarray, e_kev: float, cfg: Config,
     channels. `var` is the per-channel variance (default: quantum x spec, i.e.
     Poisson events each recorded as `quantum` counts, see `count_quantum`);
     pass it explicitly for derived spectra such as hot-minus-cold means.
+    Side-window channels inside the peak window of an `exclude` line (another
+    line of the same nuclide, e.g. Co-60 1332 next to 1173) are dropped, as they
+    hold that peak, not continuum; a side window left empty is replaced by the
+    other one alone (flat continuum).
     """
     spec = np.asarray(spec, dtype=float)
     var = quantum * spec if var is None else np.asarray(var, dtype=float)
     sp = channel_slice(peak_window(e_kev, cfg))
-    sl, sr = (channel_slice(w) for w in side_windows(e_kev, cfg))
-    n_p, n_l, n_r = _n(sp), _n(sl), _n(sr)
-    if n_p == 0 or n_l == 0 or n_r == 0:
+    sl, sr = (_band(channel_slice(w), exclude, cfg) for w in side_windows(e_kev, cfg))
+    n_p, n_l, n_r = _n(sp), len(sl), len(sr)
+    if n_p == 0 or n_l + n_r == 0:
         raise ValueError(f"windows around {e_kev} keV fall outside the spectrum")
-    e_p, e_l, e_r = (E_MID[s].mean() for s in (sp, sl, sr))
-    t = (e_p - e_l) / (e_r - e_l)          # interpolation weight of the right band
-    a, b = n_p * (1 - t) / n_l, n_p * t / n_r  # continuum = a*L + b*R
+    if n_l == 0 or n_r == 0:
+        if not exclude:
+            raise ValueError(f"windows around {e_kev} keV fall outside the spectrum")
+        a, b = (0.0, n_p / n_r) if n_l == 0 else (n_p / n_l, 0.0)
+    else:
+        e_p, e_l, e_r = E_MID[sp].mean(), E_MID[sl].mean(), E_MID[sr].mean()
+        t = (e_p - e_l) / (e_r - e_l)          # interpolation weight of the right band
+        a, b = n_p * (1 - t) / n_l, n_p * t / n_r  # continuum = a*L + b*R
     gross = spec[..., sp].sum(-1)
     left, right = spec[..., sl].sum(-1), spec[..., sr].sum(-1)
     net = gross - a * left - b * right

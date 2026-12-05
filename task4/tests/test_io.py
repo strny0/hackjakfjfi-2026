@@ -139,3 +139,20 @@ def test_cross_check_geotiff_warns_on_mismatches(tiny_csv, tmp_path, caplog):
         ds.write(np.zeros((ny - 1, nx), dtype=np.float32), 1)
     warns_sh = cross_check_geotiff(s, small_tif)
     assert any("shape" in w for w in warns_sh)
+
+
+def test_resolve_input_skips_macos_zip_metadata(tiny_csv, tmp_path):
+    """A zip made on macOS holds __MACOSX/._<name>.csv (AppleDouble), which sorts before
+    a CSV named in lower case; it must not be taken as the survey."""
+    import zipfile
+    from hotspots.config import Config
+    from hotspots.io import resolve_input
+    z = tmp_path / "survey.zip"
+    with zipfile.ZipFile(z, "w") as f:
+        f.write(tiny_csv, "survey.csv")
+        f.writestr("__MACOSX/._survey.csv", b"\x00\x05\x16\x07 AppleDouble")
+        f.writestr("._survey.csv", b"\x00\x05\x16\x07 AppleDouble")
+    cfg = Config(name="t", input=z, out_dir=tmp_path / "o", base_dir=tmp_path)
+    csv, tif = resolve_input(cfg)
+    assert csv.name == "survey.csv" and "__MACOSX" not in csv.parts
+    assert tif is None

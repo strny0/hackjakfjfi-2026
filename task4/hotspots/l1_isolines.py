@@ -31,6 +31,32 @@ CELL_POSSIBLY_ABOVE = 1
 CELL_CERTAINLY_ABOVE = 2
 
 
+FIELD_NOISE_MIN_CELLS = 25  # fewer usable cells: no estimate
+
+
+def h10_field_noise(raw: np.ndarray) -> float:
+    """Relative random scatter of single H*(10) readings, from the data (NaN if not estimable).
+
+    Residual of log H10 against the mean of its 8 neighbours, in the lower half of the
+    field (no source gradients there); robust sigma (1.4826 MAD), divided by sqrt(1 + 1/8)
+    for the noise of the neighbour mean. On the provided data 4.2 %, matching the 3.9 %
+    from the independent noise of the GeoTIFF against the CSV.
+    """
+    ok = np.isfinite(raw) & (raw > 0)
+    if ok.sum() < FIELD_NOISE_MIN_CELLS:
+        return float("nan")
+    lg = np.where(ok, np.log(np.where(ok, raw, 1.0)), 0.0)
+    k = np.ones((3, 3))
+    k[1, 1] = 0.0
+    n = ndi.convolve(ok.astype(float), k, mode="constant")
+    nb = np.divide(ndi.convolve(lg, k, mode="constant"), n, out=np.zeros_like(lg), where=n > 0)
+    sel = ok & (n == 8) & (raw <= np.median(raw[ok]))
+    if sel.sum() < FIELD_NOISE_MIN_CELLS:
+        return float("nan")
+    r = (lg - nb)[sel]
+    return float(1.4826 * np.median(np.abs(r - np.median(r))) / np.sqrt(1.0 + 1.0 / 8.0))
+
+
 def _disk_footprint(radius_cells: int) -> np.ndarray:
     """Isotropic binary disk of Euclidean radius `radius_cells` (1 -> 4-connected cross)."""
     r = np.arange(-radius_cells, radius_cells + 1)
@@ -41,8 +67,11 @@ def classify_off_limits_cells(survey: Survey, cfg: Config) -> dict:
     """Classify each grid cell against `cfg.off_limits_uSv_h` with dose + positional uncertainty.
 
     Per-cell relative uncertainty combines:
-      - Poisson counting statistics from total spectrum counts (using detected count quantum `q`,
-        so rel_stat = sqrt(q / N_tot) where N_tot > 0), and
+      - the random scatter of the H*(10) readings themselves (`h10_field_noise`; the spectrum
+        counts are not used: they understate it, ~0.9 % against ~4 % on the provided data, and
+        at an H*(10)/spectrum anomaly they do not carry the dose at all). Only when it cannot be
+        estimated, Poisson statistics of the total spectrum counts (quantum `q`:
+        sqrt(q / N_tot)) stand in, and
       - `cfg.dose_cal_rel_uncertainty` (1-sigma dosimeter calibration/response uncertainty)
     in quadrature, expanded by `cfg.off_limits_band_k` (default k = 2).
     Positional uncertainty is applied via 1-cell morphological erosion (`minimum_filter` on the
@@ -57,7 +86,13 @@ def classify_off_limits_cells(survey: Survey, cfg: Config) -> dict:
     tot_counts = np.where(spec_ok, survey.spectra.sum(axis=-1, dtype=float), np.nan)
     has_counts = spec_ok & np.isfinite(tot_counts) & (tot_counts > 0)
     rel_stat = np.zeros_like(raw, dtype=float)
-    rel_stat[has_counts] = np.sqrt(q / tot_counts[has_counts])
+    field = h10_field_noise(raw)
+    if np.isfinite(field):
+        rel_stat[valid] = field
+        stat_source = "h10_scatter"
+    else:
+        rel_stat[has_counts] = np.sqrt(q / tot_counts[has_counts])
+        stat_source = "spectrum_poisson"
 
     cal = float(cfg.dose_cal_rel_uncertainty)
     k = float(cfg.off_limits_band_k)
@@ -87,7 +122,7 @@ def classify_off_limits_cells(survey: Survey, cfg: Config) -> dict:
     cls_map[possibly] = CELL_POSSIBLY_ABOVE
     cls_map[certainly] = CELL_CERTAINLY_ABOVE
 
-    stat_valid = rel_stat[valid & has_counts]
+    stat_valid = rel_stat[valid if stat_source == "h10_scatter" else valid & has_counts]
     med_rel_stat = float(np.median(stat_valid)) if stat_valid.size else 0.0
     return {
         "class_map": cls_map,
@@ -97,6 +132,7 @@ def classify_off_limits_cells(survey: Survey, cfg: Config) -> dict:
         "rel_tot": rel_tot,
         "count_quantum": q,
         "median_rel_stat": med_rel_stat,
+        "rel_stat_source": stat_source,
         "cal_rel_uncertainty": cal,
         "k_sigma": k,
         "pos_cells": pos_cells,

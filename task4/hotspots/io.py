@@ -82,6 +82,12 @@ def detect_grid(x: np.ndarray, y: np.ndarray) -> Grid:
     return Grid(xs=xs, ys=ys, dx=dx, dy=dy)
 
 
+def _is_data_file(p: Path, root: Path) -> bool:
+    """False for macOS zip metadata (__MACOSX/, AppleDouble ._name) and other hidden files."""
+    parts = p.relative_to(root).parts
+    return not any(part == "__MACOSX" or part.startswith(".") for part in parts)
+
+
 def resolve_input(cfg: Config) -> tuple[Path, Path | None]:
     """Return (csv, geotiff or None); a zip is extracted into data/<name>/."""
     src = Path(cfg.input)
@@ -94,10 +100,11 @@ def resolve_input(cfg: Config) -> tuple[Path, Path | None]:
                 z.extractall(dest)
         src = dest
     if src.is_dir():
-        csvs = sorted(src.rglob("*.csv"))
+        csvs = [p for p in sorted(src.rglob("*.csv")) if _is_data_file(p, src)]
         if not csvs:
             raise FileNotFoundError(f"no CSV found in {src}")
-        tifs = sorted(src.rglob("*.tif")) + sorted(src.rglob("*.tiff"))
+        tifs = [p for p in sorted(src.rglob("*.tif")) + sorted(src.rglob("*.tiff"))
+                if _is_data_file(p, src)]
         return csvs[0], (tifs[0] if tifs else None)
     tifs = sorted(src.parent.glob("*.tif"))
     return src, (tifs[0] if tifs else None)

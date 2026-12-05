@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import dataclasses
 from dataclasses import dataclass, field
+import logging
 import math
 from pathlib import Path
 
 import yaml
 
+log = logging.getLogger(__name__)
 
 def _default_nuclides() -> dict[str, list[float]]:
     return {
@@ -149,6 +151,14 @@ def load_config(path: str | Path, overrides: dict | None = None) -> Config:
             merged[float(k)] = float(v)
         raw["line_intensities"] = merged
     cfg = Config(base_dir=base, **raw)
+    levels = [float(v) for v in cfg.isoline_levels_uSv_h]
+    if levels and all(v > 0 for v in levels) and cfg.off_limits_uSv_h > 0 and not any(
+            math.isclose(cfg.off_limits_uSv_h, v, rel_tol=1e-9, abs_tol=1e-12) for v in levels):
+        # Any isoline levels are allowed; the off-limits level must have its polygon in
+        # isolines_total.geojson, so it is added instead of refusing the config.
+        cfg.isoline_levels_uSv_h = sorted(levels + [float(cfg.off_limits_uSv_h)])
+        log.warning("off_limits_uSv_h %g is not among isoline_levels_uSv_h %s: added, levels now %s",
+                    cfg.off_limits_uSv_h, levels, cfg.isoline_levels_uSv_h)
     validate_config(cfg)
     return cfg
 

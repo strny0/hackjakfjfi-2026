@@ -244,9 +244,10 @@ def write_manifest(cfg: Config, survey: Survey, l1: dict, l2: dict, l3: dict,
                "file": "offlimits_band.geojson", "property": "band",
                "colors": {"inner": "#d7191c", "outer": "#ffae42"}, "visible": False}]
     # Note: no 'dose-err' raster layer is emitted because the input survey carries no per-cell
-    # H*(10) uncertainty column or dosimeter noise model; spectrum Poisson noise (~0.9 % in cold
-    # cells) severely understates observed cold H*(10) jitter (~15 %) and fails at H*(10)/spectrum
-    # anomalies, while spatial-neighbour variance conflates true hotspot gradients with noise.
+    # H*(10) uncertainty column or dosimeter noise model. Spectrum Poisson noise (~0.9 %)
+    # understates the H*(10) scatter (~4 %) and fails at H*(10)/spectrum anomalies; the
+    # off-limits band uses one scatter estimated from the field (l1_isolines.h10_field_noise),
+    # which is a single number, not a per-cell map.
     for i, name in enumerate(cfg.nuclides):
         present = bool(l3.get(name, {}).get("present", l2.get(name, {}).get("present", False)))
         color = NUCLIDE_COLORS[i % len(NUCLIDE_COLORS)]

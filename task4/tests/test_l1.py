@@ -143,16 +143,18 @@ def test_classify_off_limits_cells_math_and_morphology(tmp_path):
     # Single cell just below threshold (9.0 uSv/h -> upper bound ~ 11.8 >= 10)
     arr[2, 8] = 9.0
 
-    # Counts = 6000 with quantum = 6 -> rel_stat = sqrt(6 / 6000) = sqrt(0.001)
+    # Noise-free field: the H*(10) scatter estimated from the data is 0, so only the
+    # calibration term remains (the spectrum counts no longer set the statistical term)
     survey = _survey_with_counts(arr, grid, total_counts=6000.0, quantum=6.0)
 
     cfg0 = Config(name="t", input=tmp_path, out_dir=tmp_path,
                   dose_cal_rel_uncertainty=0.15, off_limits_band_k=2.0, off_limits_pos_cells=0)
     res0 = classify_off_limits_cells(survey, cfg0)
     assert res0["count_quantum"] == pytest.approx(6.0)
-    expected_stat = np.sqrt(6.0 / 6000.0)
+    assert res0["rel_stat_source"] == "h10_scatter"
+    expected_stat = 0.0
     expected_tot = np.hypot(expected_stat, 0.15)
-    assert res0["rel_stat"][5, 5] == pytest.approx(expected_stat, rel=1e-6)
+    assert res0["rel_stat"][5, 5] == pytest.approx(expected_stat, abs=1e-12)
     assert res0["rel_tot"][5, 5] == pytest.approx(expected_tot, rel=1e-6)
 
     cls0 = res0["class_map"]
@@ -350,3 +352,16 @@ def test_off_limits_band_follows_method(tmp_path, method):
     res = run_l1(_survey_with_counts(gauss(amp=20.0), grid), cfg)
     main = sum(p.area for p in res["off_limits_polys"])
     assert res["off_limits_band"]["nominal_area_m2"] == pytest.approx(main, abs=1e-6)
+
+
+def test_h10_field_noise_recovers_reading_scatter():
+    """4 % lognormal scatter on a background with a point source: the estimate (lower half
+    of the field, residual against the 8-neighbour mean) recovers it; the source gradient
+    does not inflate it."""
+    from hotspots.l1_isolines import h10_field_noise
+    rng = np.random.default_rng(4)
+    yy, xx = np.mgrid[:60, :60].astype(float)
+    truth = 0.2 + 30.0 * 1.05**2 / ((yy - 30) ** 2 + (xx - 30) ** 2 + 1.05**2)
+    noisy = truth * np.exp(rng.normal(0.0, 0.04, truth.shape))
+    assert h10_field_noise(noisy) == pytest.approx(0.04, rel=0.1)
+    assert np.isnan(h10_field_noise(np.full((3, 3), 1.0)))  # too few cells

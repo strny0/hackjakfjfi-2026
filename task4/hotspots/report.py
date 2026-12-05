@@ -299,6 +299,12 @@ def _build_uncertainty_budget(cfg: Config, survey: Survey, l1: dict, l2: dict,
     med_stat, q_val = _median_poisson_rel(survey, band)
     stat_pct = 100.0 * med_stat
     stat_s = f"{stat_pct:.2f}% median rel." if stat_pct > 0.0 else "n/a"
+    scatter = bool(band) and band.get("rel_stat_source") == "h10_scatter"
+    stat_name = "per-cell H*(10) reading scatter" if scatter else "per-cell Poisson counting"
+    stat_src = ("Scatter of the H*(10) readings (log H10 against its 8 neighbours, lower half of "
+                "the field; dosimeter per-reading statistics not given in the CSV)" if scatter else
+                f"Poisson counting statistics (total spectrum counts, quantum q = {q_val:g}; "
+                "dosimeter per-reading statistics not given in the CSV)")
 
     pos_c = int(band["pos_cells"]) if (band and "pos_cells" in band) else int(cfg.off_limits_pos_cells)
     step_m = max(float(g.dx), float(g.dy))
@@ -373,14 +379,14 @@ def _build_uncertainty_budget(cfg: Config, survey: Survey, l1: dict, l2: dict,
     if band is not None:
         dom_line_sentence = (
             f"For the off-limits line, the **{cal_pct:g}%** Type B dosimeter calibration/response "
-            f"uncertainty dominates over the **{stat_pct:.2f}%** median per-cell Poisson counting "
+            f"uncertainty dominates over the **{stat_pct:.2f}%** median {stat_name} "
             f"uncertainty (and, combined with the {pos_c}-cell positional buffer, expands the "
             f"nominal {nom_m2:.1f} m2 zone to {outer_m2:.1f} m2)."
         )
     else:
         dom_line_sentence = (
             f"For the off-limits line, the **{cal_pct:g}%** Type B dosimeter calibration/response "
-            f"uncertainty dominates over the **{stat_pct:.2f}%** median per-cell Poisson counting "
+            f"uncertainty dominates over the **{stat_pct:.2f}%** median {stat_name} "
             "uncertainty."
         )
     dom_ar_sentence = (
@@ -399,8 +405,7 @@ def _build_uncertainty_budget(cfg: Config, survey: Survey, l1: dict, l2: dict,
         f"| B | {cal_pct:g}% rel. "
         f"| Uniform scale on H*(10) rate; combined in quadrature with counting noise (k = {k_sig:g}) "
         "in offlimits_band.geojson |",
-        f"| Per-cell spectra (counting proxy for H*(10) rate) | Poisson counting statistics "
-        f"(total counts, quantum q = {q_val:g}; dosimeter per-reading statistics not given in the CSV) "
+        f"| Per-cell H*(10) rate | {stat_src} "
         f"| A | {stat_s} "
         "| Per-cell random error; combined in quadrature in offlimits_band.geojson and propagated "
         "into L3 `*_err.tif` & `*-mdl.png` |",
@@ -487,6 +492,12 @@ def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dic
         pos_c = int(band.get("pos_cells", cfg.off_limits_pos_cells))
         pos_m = float(band.get("pos_m", pos_c * max(g.dx, g.dy)))
         q_val = float(band.get("count_quantum", 1.0))
+        assume_head = (
+            f"Assumptions: per-cell H*(10) reading scatter estimated from the data "
+            f"({stat_pct:.2f}%) combined in quadrature with "
+            if band.get("rel_stat_source") == "h10_scatter" else
+            f"Assumptions: per-cell Poisson counting uncertainty from total spectrum counts "
+            f"(median {stat_pct:.2f}% at count quantum q={q_val:g}) combined in quadrature with ")
         lines += [
             "",
             "## Off-limits boundary uncertainty",
@@ -502,8 +513,7 @@ def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dic
             f"| {int(band['n_certainly_above']) + int(band['n_possibly_above'])} "
             f"({int(band['n_possibly_above'])} straddling) |",
             "",
-            f"Assumptions: per-cell Poisson counting uncertainty from total spectrum counts "
-            f"(median {stat_pct:.2f}% at count quantum q={q_val:g}) combined in quadrature with "
+            f"{assume_head}"
             f"{cal_pct:g}% (1-sigma) dosimeter calibration/response uncertainty (IEC 60846-1 field "
             f"H*(10) rate assumption) at k = {k_sig:g}, plus {pos_c}-cell ({_fmt_num(pos_m)} m) "
             "positional erosion/dilation. "
