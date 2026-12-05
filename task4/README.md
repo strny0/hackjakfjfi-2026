@@ -199,6 +199,21 @@ phone, the app fuses it with GPS and compass:
 4. The layers button toggles dose map, contours, per-nuclide maps, dig pits and labels. The hotspot card guides you to
    the next hotspot (arrow, distance, "Dig here" inside the pit).
 
+"Dig here" appears only when the position error at the hotspot fits inside the pit. Inside the off-limits zone the card
+says "Controlled area" instead, and on Android the phone vibrates when you step in. The **Before digging** panel lists
+the stay time, a stop rule and the position error at the dig spot. Optional aids in the layers menu, all off by default:
+
+| Layer | What it does |
+|---|---|
+| Stake-out pegs | numbered orange posts every ~3 m on the off-limits line, so the crew can mark the zone with real stakes |
+| Low-dose route | green ground line to the target with the lowest integrated dose; avoids the off-limits zone and shows µSv for the route vs a straight line |
+| Map clicks | Geiger-style clicks whose rate follows the **mapped** dose where you stand (from the survey map, not a detector) |
+| Voice guidance | speaks hotspot, distance and direction ("Hotspot 2, caesium 137, 10 metres, slightly right") and the dig / off-limits cues |
+
+**Hand-over to the dig crew:** whoever enters the readings creates a session in `/web/plan.html` and hands it to the
+excavator crew as a QR code. The crew's phones mark hotspots done or skipped and log readings, and `/web/ops.html`
+shows the live status. See `docs/handover.md`.
+
 **iPhone, iPad and older Android: `ar-basic` fallback.** Safari has no WebXR, so the app shows the overlay over
 the live camera using GPS and the device compass only, with a manual **Align** (drag to shift and rotate). It is less
 stable while walking. Force it on any device with `?mode=basic`.
