@@ -123,3 +123,57 @@ test('orientation quaternion: upright portrait facing north/west, landscape keep
   assert.ok(angDiff(quatHeadingDeg(q), 30) < 1e-6);
   assert.ok(angDiff(quatHeadingDeg(poseQuaternion(135, -20)), 135) < 1e-6);
 });
+
+// Synthetic 20 Hz stream: true heading 30 deg, gyro yaw = truth + 0.5 deg/min drift, compass = truth + N(0, 5 deg)
+// (+ optional step). Returns per-sample records.
+function compassRun({ seconds, step = null, seed = 5 }) {
+  const g = rng(seed);
+  const f = new GpsCompassFusion();
+  const rows = [];
+  for (let i = 0; i <= seconds * 20; i++) {
+    const s = i / 20;
+    const inStep = step && s >= step.from && s < step.to;
+    f.addHeading(30 + 5 * g() + (inStep ? step.deg : 0), s * 1000, 30 + (0.5 / 60) * s);
+    rows.push({ s, err: angDiff(f.pose().headingDeg, 30), disturbed: f.compassDisturbed(), offset: f.headingOffsetDeg() });
+  }
+  return rows;
+}
+
+test('compass disturbance: +35 deg step for 15 s is gated (error < 8 deg, flagged within 2 s, recovers)', () => {
+  const rows = compassRun({ seconds: 120, step: { from: 60, to: 75, deg: 35 } });
+  const worst = Math.max(...rows.filter((r) => r.s > 10).map((r) => r.err));
+  assert.ok(worst < 8, `worst heading error ${worst}`);
+  const flagged = rows.find((r) => r.s >= 60 && r.disturbed);
+  assert.ok(flagged && flagged.s - 60 <= 2, `flagged at ${flagged?.s}`);
+  const truthOffset = (s) => -(0.5 / 60) * s;
+  const at85 = rows.find((r) => r.s === 85);
+  assert.ok(rows.filter((r) => r.s >= 85).every((r) => !r.disturbed), 'still disturbed 10 s after the step');
+  assert.ok(Math.abs(at85.offset - truthOffset(85)) < 5, `offset ${at85.offset} not re-converged 10 s after the step`);
+});
+
+test('compass disturbance: without gating the same step would deflect the heading by > 25 deg', () => {
+  // Reference ungated complementary filter (alpha 0.15) on the same stream.
+  const g = rng(5);
+  let off = null, worst = 0;
+  for (let i = 0; i <= 120 * 20; i++) {
+    const s = i / 20, step = s >= 60 && s < 75 ? 35 : 0;
+    const o = 30 + 5 * g() + step - (30 + (0.5 / 60) * s);
+    off = off == null ? o : off + 0.15 * (o - off);
+    if (s > 10) worst = Math.max(worst, Math.abs(30 + (0.5 / 60) * s + off - 30));
+  }
+  assert.ok(worst > 25, `ungated worst ${worst}`);
+});
+
+test('compass disturbance: a clean noisy stream never flags disturbed', () => {
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const rows = compassRun({ seconds: 180, seed });
+    assert.ok(rows.every((r) => !r.disturbed), `seed ${seed} flagged`);
+  }
+});
+
+test('compass disturbance: a permanent bias change is re-seeded eventually', () => {
+  const rows = compassRun({ seconds: 150, step: { from: 60, to: 1e9, deg: 35 } });
+  const last = rows[rows.length - 1];
+  assert.ok(Math.abs(last.offset - (35 - 0.5 * 2.5)) < 6, `offset ${last.offset}`);
+  assert.ok(!last.disturbed);
+});

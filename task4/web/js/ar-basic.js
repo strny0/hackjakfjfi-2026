@@ -363,6 +363,9 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
       hud.setHotspots(nearestFirst(hotspots, pose), target?.id ?? null);
       hud.setDose(fp.e != null ? overlay?.userData.doseAt?.(pose.e, pose.n) ?? null : null);
       listDirty = false;
+      // Only on the transition: note() marks the status dirty, which would force a redraw every frame.
+      if (fusion.compassDisturbed()) { if (!messages.has('compass-disturbed')) note('compass-disturbed', 'Compass disturbed (steel nearby?): holding the last good heading', false); }
+      else clear('compass-disturbed');
       hud.setOffLimits(Number.isFinite(offLevel) && fp.e != null && insideOffLimits(pose, offFeatures, offLevel));
       setSigmaRing(overlay, target, digSigmaEff(sigmaM), digSigmaEff(sigmaM) < pitR); // same gate as digCue
       if (statusDirty || now - lastFix?.t > 5000) {

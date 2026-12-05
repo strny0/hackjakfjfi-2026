@@ -13,6 +13,11 @@ const INIT_VEL_VAR = 4;        // (m/s)^2: walking speed unknown at start
 // persistent bias (EWMA of normalised innovations, lambda) and raises the scale again.
 const ADAPT = { qScaleMin: 1e-4, decay: 0.85, gate: 13.8, biasGate: 9.21, lambda: 0.3, bump: 10 };
 
+// Compass-minus-gyro offset gating (est., tune on logs). Samples beyond innovationDeg of the offset are rejected;
+// continuous rejection longer than reseedS (reseedDisturbedS while flagged disturbed) re-seeds the offset.
+// Disturbed = fast (fastTauS) vs slow (slowTauS) average of the raw offset differ by > rateDeg; clears below clearDeg.
+const COMPASS_GATE = { innovationDeg: 20, reseedS: 5, reseedDisturbedS: 30, fastTauS: 1, slowTauS: 20, rateDeg: 8, clearDeg: 4, acceptS: 1 };
+
 export const wrap360 = (d) => ((d % 360) + 360) % 360;
 export const wrap180 = (d) => { const x = wrap360(d); return x > 180 ? x - 360 : x; };
 
@@ -54,6 +59,7 @@ export class GpsCompassFusion {
     this.alpha = headingAlpha;
     this.x = null; this.y = null; this.t = null; this.qScale = 1; this.bias = [0, 0];
     this.heading = null; this.offset = null; this.refYaw = null;
+    this.disturbed = false; this.offFast = null; this.offSlow = null; this.offT = null; this.rejectSince = null; this.acceptSince = null;
     this.manual = { de: 0, dn: 0, dyawDeg: 0 };
   }
 
@@ -81,14 +87,49 @@ export class GpsCompassFusion {
     if (!Number.isFinite(deg)) return;
     if (Number.isFinite(refYawDeg)) {
       const off = wrap180(deg - refYawDeg);
-      this.offset = this.offset == null ? off : wrap180(this.offset + this.alpha * wrap180(off - this.offset));
+      if (this.offset == null) this._seedOffset(off, t);
+      else if (this._gateOffset(off, t)) this.offset = wrap180(this.offset + this.alpha * wrap180(off - this.offset));
       this.refYaw = refYawDeg;
       this.heading = wrap360(refYawDeg + this.offset);
       return;
     }
-    this.offset = null;
+    // Absolute-only path: no gyro reference, so a real turn and a magnetic disturbance look alike; no gating here.
+    this.offset = null; this.disturbed = false;
     this.heading = this.heading == null ? wrap360(deg) : wrap360(this.heading + this.alpha * wrap180(deg - this.heading));
   }
+
+  _seedOffset(off, t) {
+    this.offset = off; this.offFast = off; this.offSlow = off; this.offT = t;
+    this.disturbed = false; this.rejectSince = null; this.acceptSince = null;
+  }
+
+  /** Magnetic-disturbance gating of the compass-minus-gyro offset sample. True = accept it into the offset filter. */
+  _gateOffset(off, t) {
+    const G = COMPASS_GATE;
+    const dt = Number.isFinite(t) && Number.isFinite(this.offT) ? Math.max(0, (t - this.offT) / 1000) : 0;
+    this.offT = Number.isFinite(t) ? t : this.offT;
+    this.offFast = wrap180(this.offFast + (1 - Math.exp(-dt / G.fastTauS)) * wrap180(off - this.offFast));
+    // Static fields cannot change compass-minus-gyro, so a fast move away from the slow average is a disturbance.
+    const rate = Math.abs(wrap180(this.offFast - this.offSlow));
+    if (rate > G.rateDeg) this.disturbed = true; else if (rate < G.clearDeg) this.disturbed = false;
+
+    const rejected = Math.abs(wrap180(off - this.offset)) > G.innovationDeg;
+    if (rejected) {
+      this.rejectSince ??= t; this.acceptSince = null;
+      const limit = this.disturbed ? G.reseedDisturbedS : G.reseedS;
+      if ((t - this.rejectSince) / 1000 > limit) { this._seedOffset(off, t); return false; }
+    } else {
+      // A lone in-gate outlier of noise inside a disturbance must not restart the rejection clock.
+      this.acceptSince ??= t;
+      if ((t - this.acceptSince) / 1000 > G.acceptS) this.rejectSince = null;
+    }
+    // The slow reference only ingests trusted samples, so it does not chase a disturbance.
+    if (!rejected && !this.disturbed) this.offSlow = wrap180(this.offSlow + (1 - Math.exp(-dt / G.slowTauS)) * wrap180(off - this.offSlow));
+    return !rejected && !this.disturbed;
+  }
+
+  /** True while the compass looks magnetically disturbed (offset frozen at its last good value). */
+  compassDisturbed() { return this.disturbed; }
 
   /** Filtered compass-minus-gyro offset (deg), or null when no gyro reference was given. */
   headingOffsetDeg() { return this.offset; }
