@@ -196,6 +196,8 @@ function populate(r) {
   if (r.manifest.grid?.corners_wgs84 && !sites.room) sites.room = roomSite(r.manifest, params); // indoor test: data shrunk between two tape marks
   if (pick.kind === 'room' && !sites.room) pick = { kind: 'preset' };
   drawPick(); syncSummary();
+  // 3D site (map -> Gaussian-splat scan with the dose painted on) opens with the loaded results.
+  if ($('site3d-link') && r.base?.protocol !== 'zip:') $('site3d-link').href = `site3d.html?${new URLSearchParams({ results: r.base.href })}`;
   say($('start-msg'), '');
   say($('results-msg'), `Loaded "${r.manifest.name ?? 'results'}" (${r.manifest.layers.length} layers).`);
 }

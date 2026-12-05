@@ -40,7 +40,7 @@ a { color: #6cf; }
 </div>
 <div id="panel">
   <button id="panelToggle" title="collapse">☰</button>
-  <h2>3D site</h2>
+  <h2>3D site <a href="index.html" style="float:right;font-size:12px;font-weight:400;margin-right:26px">‹ app</a></h2>
   <div class="mut" id="status">loading…</div>
 
   <h3>Captured scenes</h3>
@@ -72,7 +72,7 @@ a { color: #6cf; }
   <a id="editLink" href="splat.html">Open the splat editor (move / rotate data, walk mode, AR table)</a>
 </div>
 <script type="module">
-import('./js/site3d.js?v=8').catch((e) => {
+import('./js/site3d.js?v=9').catch((e) => {
   document.getElementById('status').textContent = `error: ${e.message || e}`;
   document.getElementById('mode').textContent = 'error';
   console.error(e);

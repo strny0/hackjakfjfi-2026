@@ -24,7 +24,7 @@ const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
 const statusEl = $('status');
 const say = (t) => { statusEl.textContent = t; };
-const DEFAULT_SCENES = ['ntk-walk-difix', 'ntk-walk'];
+const DEFAULT_SCENES = ['dlouhej-3-difix', 'dlouhej-3', 'ntk-walk-difix', 'ntk-walk'];
 
 // ------------------------------------------------------------------ load scene + results
 const sceneId = params.get('scene') || DEFAULT_SCENES[0];
