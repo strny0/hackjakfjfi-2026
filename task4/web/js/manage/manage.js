@@ -346,8 +346,8 @@ let scenes = []; // Gaussian splat scans (splat-source.js): Walk in 3D is on for
 listScenes().then((x) => { scenes = Array.isArray(x) ? x : []; syncWalk(); onMapView(); }).catch(() => {});
 const hasScan = (x) => !!siteScan(x, footprints[x.id], scenes);
 /** Walk in 3D of site x (site3d.html, the map turning into its scan; Back returns here): off without a scan. */
-function walkButton(x, label, cls, href = null) {
-  const b = button(label, (e) => { e.stopPropagation(); location.href = href || siteLinksHere(x).walk; }, cls, { 'data-walk': x.id });
+function walkButton(x, label, cls) {
+  const b = button(label, (e) => { e.stopPropagation(); location.href = siteLinksHere(x).walk; }, cls, { 'data-walk': x.id });
   setWalk(b, hasScan(x));
   return b;
 }
@@ -397,7 +397,6 @@ function drawOffer(at) {
   offer.replaceChildren(
     el('span', { className: 'zo-text', textContent: t('See this spot in 3D:') }),
     el('a', { className: 'btn btn-s btn-primary', href: go.view, target: '_blank', rel: 'noopener', textContent: t('Open 3D simulator here') }),
-    walkButton(s, t('Walk in 3D here'), 'btn btn-s', go.walk),
     button('×', () => { offerOff = true; offer.hidden = true; }, 'btn btn-s btn-quiet zo-x', { 'aria-label': t('Hide'), title: t('Hide until the next zoom in') }));
   offer.hidden = false;
 }

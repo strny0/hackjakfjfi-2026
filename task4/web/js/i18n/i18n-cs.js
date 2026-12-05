@@ -571,7 +571,6 @@ export const CS = {
   '3D at this spot': '3D na tomto místě',
   'See this spot in 3D:': 'Zobrazit toto místo ve 3D:',
   'Open 3D simulator here': 'Otevřít 3D simulátor zde',
-  'Walk in 3D here': 'Procházet ve 3D zde',
   'Hide': 'Skrýt',
   'Hide until the next zoom in': 'Skrýt do dalšího přiblížení',
   '{name} in Hotspots AR': '{name} v Hotspots AR',
