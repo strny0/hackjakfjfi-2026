@@ -44,6 +44,9 @@ SIDEBAND_CONFIRM_SIGMA = 3.0
 NATURAL_CHECK = {"K-40 1461": 1460.8, "Tl-208 2614": 2614.5}
 CONTROL_EXCLUDE_FWHM = 1.5  # controls keep this far from any known line or feature
 CONTROL_MIN_KEV = 20.0      # below this the spectrum has its electronic threshold
+ECAL_MIN_Z = 10.0               # peaks used for the energy calibration
+ECAL_MIN_SPAN_KEV = 300.0       # fit a gain only when the peaks span this much
+ECAL_GAIN_BOUNDS = (0.95, 1.05)
 L3_SUM_LINE_FRACTION = 0.9  # mirrors l3_unmix.SUM_LINE_FRACTION (avoid circular import)
 # Approximate field 2" NaI(Tl) photopeak-to-total fraction vs gamma energy [keV]
 # (empirically anchored to ~0.25 at 662 keV on unshielded Cs-137 hotspots).
@@ -967,8 +970,8 @@ def _compute_detection_limits(survey: Survey, valid: np.ndarray, hot: np.ndarray
     return out
 
 
-def run_l2(survey: Survey, cfg: Config) -> dict[str, dict]:
-    """Decide presence of each candidate nuclide; write PNG, Markdown and JSON."""
+def _global_sets(survey: Survey, cfg: Config) -> dict:
+    """Global hot/cold sets, hot-minus-cold and cold-mean spectra, and the calibrated config."""
     h10 = survey.h10
     spec = survey.spectra
     valid = np.isfinite(h10) & np.isfinite(spec).all(-1)
@@ -980,8 +983,6 @@ def run_l2(survey: Survey, cfg: Config) -> dict[str, dict]:
         log.warning("H10 has no spread; global hot set = cold set = all points")
         hot, cold = valid.copy(), valid.copy()
     quantum = count_quantum(spec[valid])
-    if quantum != 1.0:
-        log.info("counts are multiples of %g: variance = %g x counts", quantum, quantum)
     g_diff, g_var = _diff(spec, hot, cold, quantum)
     # Calibrate NaI resolution (rel_662, power) from strong natural and survey peaks.
     nc = int(cold.sum())
@@ -989,7 +990,60 @@ def run_l2(survey: Survey, cfg: Config) -> dict[str, dict]:
     c_spec = c_sum / nc
     c_var = quantum * np.maximum(c_sum / nc**2, quantum / nc**2)
     cal_rel, cal_pow = calibrate_fwhm(c_spec, c_var, g_diff, g_var, cfg)
-    cfg_cal = replace(cfg, fwhm_rel_662=cal_rel, fwhm_power=cal_pow)
+    return {"valid": valid, "hot": hot, "cold": cold, "quantum": quantum, "g_diff": g_diff,
+            "g_var": g_var, "c_spec": c_spec,
+            "cfg_cal": replace(cfg, fwhm_rel_662=cal_rel, fwhm_power=cal_pow)}
+
+
+def calibrate_energy(diff: np.ndarray, var: np.ndarray, lines, cfg: Config) -> tuple[float, float]:
+    """(offset_keV, gain) of the observed peak positions, e_obs = offset + gain * e.
+
+    From the centroids of strong (z >= ECAL_MIN_Z), well-centred, single photopeaks
+    of `lines` in the hot-minus-cold spectrum; a straight line when the peaks span
+    more than ECAL_MIN_SPAN_KEV, a constant offset otherwise; identity without any.
+    """
+    lines = sorted({float(e) for e in lines})
+    pts = []
+    for e in lines:
+        rest = [o for o in lines if o != e]
+        if unresolved_neighbours(e, rest, cfg, cfg.line_intensities):
+            continue
+        pf = fit_peak(diff, var, e, cfg, resolved_neighbours(e, rest, cfg))
+        if pf.z >= ECAL_MIN_Z and abs(pf.centroid_kev - e) <= 0.5 * fwhm_kev(e, cfg.fwhm_rel_662,
+                                                                              cfg.fwhm_power):
+            pts.append((e, pf.centroid_kev))
+    if not pts:
+        return 0.0, 1.0
+    es, cs = np.array(pts).T
+    if np.ptp(es) > ECAL_MIN_SPAN_KEV:
+        gain, off = np.polyfit(es, cs, 1)
+        gain = float(np.clip(gain, *ECAL_GAIN_BOUNDS))
+        return float(np.mean(cs - gain * es)), gain
+    return float(np.mean(cs - es)), 1.0
+
+
+def response_calibration(survey: Survey, cfg: Config, verdicts: dict
+                         ) -> tuple[Config, tuple[float, float]]:
+    """Config with the calibrated FWHM and the energy calibration from present nuclides' lines.
+
+    Level 3 builds its map filters from these, so both levels use the same detector response.
+    """
+    gs = _global_sets(survey, cfg)
+    cfg_cal = gs["cfg_cal"]
+    lines = [e for n, ls in cfg_cal.nuclides.items() if verdicts.get(n, {}).get("present")
+             for e in ls]
+    return cfg_cal, calibrate_energy(gs["g_diff"], gs["g_var"], lines, cfg_cal)
+
+
+def run_l2(survey: Survey, cfg: Config) -> dict[str, dict]:
+    """Decide presence of each candidate nuclide; write PNG, Markdown and JSON."""
+    spec = survey.spectra
+    gs = _global_sets(survey, cfg)
+    valid, hot, cold, quantum = gs["valid"], gs["hot"], gs["cold"], gs["quantum"]
+    g_diff, g_var, c_spec, cfg_cal = gs["g_diff"], gs["g_var"], gs["c_spec"], gs["cfg_cal"]
+    if quantum != 1.0:
+        log.info("counts are multiples of %g: variance = %g x counts", quantum, quantum)
+    cal_rel, cal_pow = cfg_cal.fwhm_rel_662, cfg_cal.fwhm_power
     if abs(cal_rel - cfg.fwhm_rel_662) > 1e-4 or abs(cal_pow - cfg.fwhm_power) > 1e-4:
         log.info("calibrated FWHM rel_662 = %.4f, power = %.3f (nominal %.4f, %.3f)",
                  cal_rel, cal_pow, cfg.fwhm_rel_662, cfg.fwhm_power)

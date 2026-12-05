@@ -237,6 +237,37 @@ def peak_amplitude(spec: np.ndarray, e_kev: float, cfg: Config,
     return np.asarray(spec, dtype=float)[..., sl] @ np.linalg.pinv(X)[0]
 
 
+def joint_line_weights(targets, cfg: Config, nuisance=(),
+                       ecal: tuple[float, float] = (0.0, 1.0)) -> np.ndarray:
+    """Per-channel weights of the summed area of `targets`, fitted jointly; length N_CH.
+
+    One fit region spans all target lines (min - 2.5 FWHM ... max + 2.5 FWHM), so lines
+    of the same nuclide inside each other's region (Co-60 1173 / 1332) get their own
+    Gaussian instead of being read twice. `nuisance` lines (natural background) inside
+    the region and more than 1 FWHM from every target get a free Gaussian too, so a
+    spatially varying natural line is not read as signal; closer ones cannot be
+    separated by NaI and are left to the continuum and the cold-median offset.
+    Continuum: quadratic. `ecal` = (offset_keV, gain) maps a table energy to the
+    observed peak position. A fixed linear filter, mapped over every grid point.
+    """
+    off, gain = ecal
+    f = lambda e: fwhm_kev(e, cfg.fwhm_rel_662, cfg.fwhm_power)  # noqa: E731
+    obs = [off + gain * float(e) for e in targets]
+    lo, hi = min(obs) - FIT_HALF_FWHM * f(min(obs)), max(obs) + FIT_HALF_FWHM * f(max(obs))
+    sl = channel_slice(Window(lo, hi))
+    e = E_MID[sl]
+    cols = [_gauss_col(e, t, f(t)) for t in obs]
+    for n in nuisance:
+        no = off + gain * float(n)
+        if lo < no < hi and all(abs(no - t) > f(t) for t in obs):
+            cols.append(_gauss_col(e, no, f(no)))
+    x = (e - (lo + hi) / 2) / ((hi - lo) / 2)
+    X = np.stack(cols + [np.ones_like(x), x, x**2], axis=1)
+    w = np.zeros(N_CH)
+    w[sl] = np.linalg.pinv(X)[:len(obs)].sum(0)
+    return w
+
+
 def peak_amplitude_and_var(spec: np.ndarray, e_kev: float, cfg: Config, quantum: float = 1.0,
                            others: tuple[float, ...] = (),
                            multiplet: tuple[tuple[float, float], ...] = ()

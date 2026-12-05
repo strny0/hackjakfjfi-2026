@@ -13,7 +13,7 @@ from .hotspot_detect import append_consistency_reports, find_hotspots, write_hot
 from .io import cross_check_geotiff, load_survey, resolve_input, validate_live_time
 from .l0_overview import render_rough
 from .l1_isolines import run_l1
-from .l2_nuclides import estimate_injection_recovery, run_l2
+from .l2_nuclides import estimate_injection_recovery, response_calibration, run_l2
 from .l3_unmix import append_low_energy_report, map_low_energy_excess, run_l3
 from .n42_export import export_n42_spectra
 from .report import write_report
@@ -39,7 +39,10 @@ def run(cfg: Config) -> Path:
     render_rough(survey, out / "rough.png")
     l1 = run_l1(survey, cfg)
     l2 = run_l2(survey, cfg)
-    l3 = run_l3(survey, cfg, l2)
+    cfg_l3, ecal = response_calibration(survey, cfg, l2)
+    log.info("L3 detector response: FWHM %.2f %% at 662 keV, peaks at %.2f + %.4f x E keV",
+             100 * cfg_l3.fwhm_rel_662, ecal[0], ecal[1])
+    l3 = run_l3(survey, cfg_l3, l2, ecal)
     low_e = map_low_energy_excess(survey, l3, cfg)
     append_low_energy_report(out, low_e)
     hotspots = find_hotspots(survey, l3, cfg)
