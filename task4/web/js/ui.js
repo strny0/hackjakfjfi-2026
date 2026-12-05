@@ -3,6 +3,7 @@ import { SIGMA_RING_MAX_M, fmtLen, hotspotName } from './overlay-math.js';
 import { SOUND_HINT, SOUND_LABEL, createMapClicks, loadSoundPref, saveSoundPref } from './sonify.js';
 import { digCue, digSigmaEff, offLimitsAlarm, offLimitsNote, safetyLines } from './guidance.js';
 import { haptic } from './glass.js';
+import { VOICE_HINT, VOICE_LABEL, createVoice, loadVoicePref, saveVoicePref } from './voice.js';
 
 const h = (tag, attrs = {}, ...kids) => {
   const el = document.createElement(tag);
@@ -100,6 +101,16 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
   });
   layersBox.append(h('label', { for: 'lt-sound' }, sndCb, ` ${SOUND_LABEL} (${SOUND_HINT})`));
   if (sndCb.checked) snd.start();
+  const voice = createVoice();
+  if (voice.supported) {
+    const vCb = h('input', { type: 'checkbox', id: 'lt-voice', checked: loadVoicePref() });
+    vCb.addEventListener('change', () => {
+      saveVoicePref(vCb.checked);
+      if (vCb.checked) voice.start(); else voice.stop(); // inside the tap: iOS speech needs a gesture
+    });
+    layersBox.append(h('label', { for: 'lt-voice' }, vCb, ` ${VOICE_LABEL} (${VOICE_HINT})`));
+    if (vCb.checked) voice.start();
+  }
 
   function renderLegend() {
     legend.replaceChildren();
@@ -153,7 +164,7 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
     controls,
     /** Mapped dose (uSv/h) at the user's position or null; drives the click rate (no-op while the sound is off). */
     setDose(uSvH) { if (snd.active) snd.setDose(uSvH); },
-    destroy() { snd.stop(); },
+    destroy() { snd.stop(); voice.stop(); },
     /** notices: [{text, error}], each its own span (errors red, the rest amber); message/error: one plain line. */
     setStatus({ gpsAccuracyM, tracking, confidence, message, error, notices = [] } = {}) {
       const bits = [];
@@ -204,6 +215,7 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
         controlled: g.controlled !== undefined ? g.controlled : g.target?.controlled, inOffLimits: offOn, arrived: !!g.arrived }) : null;
       if ((cue?.kind ?? null) !== cueKind) { cueKind = cue?.kind ?? null; syncOffl(); }
       if (!g) return;
+      voice.update(g, cue, performance.now());
       const arrived = cue ? cue.kind === 'dig' : !!g.arrived;
       guide.classList.toggle('arrived', arrived);
       guide.classList.toggle('controlled', cue?.kind === 'controlled');
@@ -219,7 +231,7 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
     setOffLimits(on) {
       const was = offOn;
       offOn = !!on;
-      if (alarm(offOn, performance.now())) haptic([200, 100, 200]);
+      if (alarm(offOn, performance.now())) { haptic([200, 100, 200]); voice.say('Entering the off-limits zone.'); }
       if (offOn !== was && lastG) api.setGuidance(lastG); // re-gate the cue now: never "Dig here" + "step back"
       syncOffl();
     },

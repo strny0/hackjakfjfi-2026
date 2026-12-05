@@ -8,6 +8,7 @@ import { fmtDist, fmtValue } from './ui.js';
 import { SIGMA_RING_MAX_M, fmtLen, hotspotName, rampCss } from './overlay-math.js';
 import { SOUND_HINT, SOUND_LABEL, createMapClicks, loadSoundPref, saveSoundPref } from './sonify.js';
 import { digCue, digSigmaEff, offLimitsAlarm, offLimitsNote, safetyLines } from './guidance.js';
+import { VOICE_HINT, VOICE_LABEL, createVoice, loadVoicePref, saveVoicePref } from './voice.js';
 
 const LAYER_KEY = 'hotspots.layers.v1';
 export const VIEW_LAYERS = [
@@ -69,6 +70,13 @@ export function createXrHud(app, results, ui, opts) {
     if (on) snd.start(); else snd.stop(); // start() runs inside this tap: the autoplay policy allows it
   }, { sub: SOUND_HINT }).el;
   if (loadSoundPref()) snd.start();
+  // Optional spoken guidance. Speech needs a prior user gesture; the AR start tap provides it.
+  const voice = createVoice();
+  const voiceRow = voice.supported ? switchRow(VOICE_LABEL, loadVoicePref(), (on) => {
+    saveVoicePref(on);
+    if (on) voice.start(); else voice.stop();
+  }, { sub: VOICE_HINT }).el : null;
+  if (voiceRow && loadVoicePref()) voice.start();
   const nuclides = (m.layers || []).filter((l) => l.kind === 'raster' && l.id !== 'dose' && l.present !== false);
   const nucRows = nuclides.map((l) => switchRow(l.title ?? l.id, l.visible === true, (on) => opts.onManifestLayer(l.id, on)).el);
   const doseLayer = (m.layers || []).find((l) => l.id === 'dose') ?? (m.layers || []).find((l) => l.kind === 'raster' && l.legend);
@@ -76,7 +84,7 @@ export function createXrHud(app, results, ui, opts) {
     el('div', { className: 'pop-title', textContent: 'Layers' }),
     el('div', { className: 'group' }, rows),
     el('div', { className: 'pop-slider' }, el('span', { className: 'pop-cap', textContent: 'Opacity' }), slider),
-    el('div', { className: 'group' }, [soundRow]),
+    el('div', { className: 'group' }, [soundRow, voiceRow]),
     legendBar(doseLayer, !!opts.hdDose),
     nucRows.length ? el('details', { className: 'pop-more' }, el('summary', { textContent: 'Nuclide maps' }), el('div', { className: 'group' }, nucRows)) : null,
   ), 'layers-pop');
@@ -157,7 +165,7 @@ export function createXrHud(app, results, ui, opts) {
   const api = {
     prefs,
     /** Remove the popover's document listener (HUD teardown / session end). */
-    destroy() { pop.destroy(); snd.stop(); },
+    destroy() { pop.destroy(); snd.stop(); voice.stop(); },
     /** Mapped dose (uSv/h) at the user's position or null; drives the click rate (no-op while the sound is off). */
     setDose(uSvH) { if (snd.active) snd.setDose(uSvH); },
     /** notices: [{text, error}] shown under the pill; lines: extra detail strings for the sheet. */
@@ -189,6 +197,7 @@ export function createXrHud(app, results, ui, opts) {
       if (!g) return;
       const hs = g.target;
       const dig = cue?.kind === 'dig';
+      voice.update(g, cue, performance.now());
       if (dig && !wasDig) haptic([20, 60, 20]);
       wasDig = dig;
       // Called every XR frame: touch the DOM only on change (each write re-rasterises the DOM overlay).
@@ -209,7 +218,7 @@ export function createXrHud(app, results, ui, opts) {
     setOffLimits(on) {
       const was = offOn;
       offOn = !!on;
-      if (alarm(offOn, performance.now())) haptic([200, 100, 200]);
+      if (alarm(offOn, performance.now())) { haptic([200, 100, 200]); voice.say('Entering the off-limits zone.'); }
       if (offOn !== was && lastG) api.setGuidance(lastG); // re-gate the cue now: never "Dig here" + "step back"
       syncOffl();
     },
