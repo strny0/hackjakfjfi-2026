@@ -1,6 +1,9 @@
 import { loadResults, loadResultsZip, resultsUrlFromLocation } from './data.js';
 import { chooseArMode, requestArSession } from './xr-math.js';
 import { initLogToken, uploadPendingLogs } from './recorder.js';
+import { hereSite, hereYaml, bestFix } from './here.js';
+import { roomSite } from './room.js';
+import { storageKey } from './calib-ui.js';
 
 /** Ask for location now (from a tap), so the permission prompt cannot appear inside the AR session. */
 function primeLocation() {
@@ -20,14 +23,65 @@ let results = null;
 function store(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} }
 function fetchStored(k) { try { return localStorage.getItem(k); } catch { return null; } }
 
+// "Here (my location)": the data centred on one GPS fix; the fix and the choice survive a reload.
+const HERE = 'my-location';
+let here = null; // {lat, lon, accuracyM, rotation_deg}
+try { here = JSON.parse(fetchStored('hereSite')); } catch {}
+if (here) {
+  $('here-rot').value = here.rotation_deg;
+  say($('here-msg'), `Saved GPS fix ±${Math.round(here.accuracyM)} m.`);
+}
+
+function showHere() {
+  const on = $('site').value === HERE;
+  $('here').hidden = !on;
+  store('hereChosen', on ? '1' : null);
+  $('start-btn').disabled = !results || (on && !here);
+  if (here) $('here-yaml').value = hereYaml(hereSite(here.lat, here.lon, here.rotation_deg));
+}
+
+async function fixHere() {
+  $('here-fix').disabled = $('start-btn').disabled = true;
+  say($('here-msg'), 'Waiting for GPS…');
+  try {
+    if (!navigator.geolocation) throw new Error('no geolocation in this browser');
+    const f = await bestFix(navigator.geolocation, {
+      onFix: (b) => say($('here-msg'), `GPS ±${Math.round(b.accuracyM)} m, waiting for ≤ 15 m…`),
+    });
+    here = { ...f, rotation_deg: Number($('here-rot').value) || 0 };
+    store('hereSite', JSON.stringify(here));
+    store(storageKey(HERE), null); // saved landmarks belong to the previous placement
+    say($('here-msg'), `GPS fix ±${Math.round(f.accuracyM)} m.`);
+  } catch (e) { say($('here-msg'), `No GPS fix: ${e.message || e}`, true); }
+  $('here-fix').disabled = false;
+  showHere();
+}
+
+$('site').onchange = () => { showHere(); if ($('site').value === HERE) fixHere(); };
+$('here-fix').onclick = fixHere;
+$('here-rot').oninput = () => {
+  if (!here) return;
+  here.rotation_deg = Number($('here-rot').value) || 0;
+  store(storageKey(HERE), null); // landmarks were saved under the old rotation
+  store('hereSite', JSON.stringify(here));
+  showHere();
+};
+$('here-copy').onclick = () => navigator.clipboard?.writeText($('here-yaml').value)
+  .then(() => say($('here-msg'), 'Copied. Paste it under sites: in config.yaml.'))
+  .catch(() => { $('here-yaml').select(); say($('here-msg'), 'Copy failed: select the text and copy it.', true); });
+
 function populate(r) {
   results = r;
   const sel = $('site');
   sel.replaceChildren();
   for (const id of Object.keys(r.manifest.sites || {})) sel.add(new Option(id, id));
-  sel.value = r.manifest.default_site || sel.options[0]?.value || '';
+  sel.add(new Option('Here (my location)', HERE));
+  const sites = (r.manifest.sites ||= {});
+  if (r.manifest.grid?.corners_wgs84 && !sites.room) sites.room = roomSite(r.manifest, params); // indoor test: data shrunk between two tape marks
+  sel.add(new Option('Room test (indoor)', 'room'));
+  sel.value = here && fetchStored('hereChosen') ? HERE : r.manifest.default_site || sel.options[0]?.value || '';
   sel.disabled = false;
-  $('start-btn').disabled = false;
+  showHere();
   say($('results-msg'), `Loaded "${r.manifest.name ?? 'results'}" (${r.manifest.layers.length} layers).`);
 }
 
@@ -49,6 +103,15 @@ $('zip-file').onchange = async (e) => {
   try { populate(await loadResultsZip(f)); }
   catch (err) { say($('results-msg'), String(err.message || err), true); }
 };
+
+// REALMAP needs a splat scene (docs/REALMAP.md): offered only if the scene.json realmap.js loads is there.
+const realmapOk = fetch(new URL('../realmap/scene.json', location.href), { method: 'HEAD' }).then((r) => r.ok, () => false);
+realmapOk.then((ok) => {
+  $('realmap-opt').hidden = !ok;
+  if (!ok && document.querySelector('input[name=mode][value=realmap]').checked) {
+    document.querySelector('input[name=mode][value=sim]').checked = true;
+  }
+});
 
 $('gkey').value = fetchStored('googleKey') || '';
 $('gkey').onchange = () => store('googleKey', $('gkey').value.trim() || null);
@@ -92,6 +155,10 @@ async function startApp() {
     try { orientationPermission = DeviceOrientationEvent.requestPermission(); orientationPermission.catch(() => {}); } catch { /* no gesture */ }
   }
   const ar = mode === 'ar' ? (forceBasic ? 'basic' : arChoice.mode) : null;
+  if ($('site').value === HERE) {
+    if (!here) { say($('start-msg'), 'No GPS fix for "Here" yet.', true); return; }
+    (results.manifest.sites ||= {})[HERE] = hereSite(here.lat, here.lon, here.rotation_deg);
+  }
   const opts = {
     results, siteId: $('site').value, googleKey: $('gkey').value.trim() || null, root: $('start'),
     view: params.get('view'), ionToken: params.get('ion') || fetchStored('ionToken') || null, orientationPermission,
@@ -163,6 +230,7 @@ async function init() {
   // Automation: ?mode=sim&site=<id>&view=tabletop auto-starts; ?xrsim=1 / ?mode=basic imply AR mode.
   let mode = params.get('mode');
   if (mode === 'basic' || (arChoice.mode === 'xrsim' && !mode)) mode = 'ar';
+  if (mode === 'realmap' && !(await realmapOk)) { say($('start-msg'), 'No REALMAP scene on this server.', true); mode = null; }
   if (results && (mode === 'sim' || mode === 'ar' || mode === 'realmap')) {
     document.querySelector(`input[name=mode][value=${mode}]`).checked = true;
     const site = params.get('site');

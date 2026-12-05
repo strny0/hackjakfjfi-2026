@@ -35,7 +35,9 @@ export function distanceM(a, b) {
   return Math.hypot(e, n);
 }
 
-/** Map original-site lon/lat to the relocated site (rotate clockwise about the grid centre, then translate). */
+/** Map original-site lon/lat to the relocated site (rotate clockwise about the grid centre, scale by
+ *  site.scale (default 1), then translate). markScale: size factor for markers and line widths, the
+ *  scale but not below 0.1 so they stay visible on a shrunk site. */
 export function siteMapper(manifest, siteId) {
   const site = manifest.sites?.[siteId];
   if (!site) throw new Error(`unknown site "${siteId}"`);
@@ -43,7 +45,8 @@ export function siteMapper(manifest, siteId) {
   const src = { lat: clat, lon: clon };
   const origin = { lat: site.center_lat, lon: site.center_lon };
   const th = (site.rotation_deg || 0) * D2R;
-  const c = Math.cos(th), s = Math.sin(th);
+  const k = site.scale > 0 ? site.scale : 1;
+  const c = k * Math.cos(th), s = k * Math.sin(th);
   const toEnu = (lat, lon) => {
     const { e, n } = llToEnu(lat, lon, src);
     return { e: e * c + n * s, n: -e * s + n * c };
@@ -52,7 +55,7 @@ export function siteMapper(manifest, siteId) {
     const { e, n } = toEnu(lat, lon);
     return enuToLl(e, n, origin);
   };
-  return { toSite, toEnu, origin };
+  return { toSite, toEnu, origin, scale: k, markScale: Math.min(1, Math.max(0.1, k)) };
 }
 
 /** Placement of a grid-aligned raster as a north-up image over its lon/lat bounding box.

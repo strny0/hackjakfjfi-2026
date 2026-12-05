@@ -11,6 +11,14 @@ URL and a QR code. `--http` serves plain HTTP; `--port N` changes the port;
 `--no-run` disables `POST /api/run` (use this on a public VM, e.g. behind Caddy with `--http`).
 The app is at `/web/`.
 
+## Start screen
+
+- Site `Here (my location)` centres the data on one GPS fix (best fix within 10 s, stops early at 15 m or
+  better) with an editable rotation, stored in localStorage (`hereSite`). The **Copy** button gives the
+  matching `config.yaml` line (`here: {lat, lon, rotation_deg}`, lat/lon = data-area centre). Logic in
+  `web/js/here.js`.
+- The REALMAP mode is listed only if `HEAD /realmap/scene.json` succeeds (no splat on the public server).
+
 ## Phone over USB (fastest loop)
 
 1. Enable USB debugging, plug in the phone.
@@ -26,6 +34,26 @@ The app is at `/web/`.
 
 Phone and PC on the same Wi-Fi. Open the LAN URL printed at startup or scan the QR code.
 Needs HTTPS (the default) for WebXR. If serving from WSL, pass `--public-host <Windows LAN IP>`.
+
+## Indoor room test
+
+Debugs WebXR AR and the landmark calibration in a room at night, without GPS or daylight. Site
+`Room test (indoor)` (or `?site=room`) is built in the browser (`web/js/room.js`): the whole data area
+is shrunk to 3 m (`?roomsize=<m>`), markers and line widths shrink with it (not below 1/10), and GPS
+and compass are switched off. Nothing shows until both marks are set.
+
+1. Put two tape marks on the floor or a table, **A** and then **B** 2 m from A (`?roomab=<m>` for
+   another distance). The data area is centred on the midpoint of A-B; grid east points from A to B.
+2. Open `https://kam-bagr.jastr.dev/web/?site=room` (or pick the site), AR mode, Start.
+3. Mark landmark: cross on A, **Mark**, button `A (tape mark 1)`; the same for B. The fit locks at
+   1 m span (outdoor default 5 m) and the data lies on the surface the marks are on.
+
+Desktop: `?xrsim=1&site=room` (the posts are A and B). Logs are labelled `webxr-room-<run>-<device>`.
+
+Repeatability: pick one hotspot, put a third tape mark where it lands and note its offset from that
+mark; Save log, reload, mark A and B again, measure again; repeat 3-5 times. The spread of the
+offsets is the session-to-session error; `node tools/replay.mjs <log>` shows each run's fit RMS
+and sigma (it replays with the logged calibrator options).
 
 ## Session logs
 

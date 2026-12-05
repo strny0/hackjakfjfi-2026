@@ -225,6 +225,8 @@ export async function startXrAr(app, results, siteId, opts) {
   const mapper = siteMapper(m, siteId);
   const params = new URLSearchParams(opts.search ?? '');
   const declinationDeg = Number.isFinite(site.declination_deg) ? site.declination_deg : DEFAULT_DECLINATION_DEG;
+  // Room test (room.js): indoors GPS and compass are junk, so no sensors; only the two tape marks calibrate.
+  const room = !!site.room;
 
   // --- DOM ---
   const view = el('div', { className: 'view' });
@@ -248,12 +250,12 @@ export async function startXrAr(app, results, siteId, opts) {
 
   // --- Known points: the site's calibration_points (+ simulated ones in the sim) and saved landmarks ---
   const toEnArr = ({ lat, lon }) => { const p = llToEnu(lat, lon, mapper.origin); return [p.e, p.n]; };
-  let calibPoints = (site.calibration_points || []).map((c, i) => ({ id: `cp${i}`, label: c.label, lat: c.lat, lon: c.lon, en: toEnArr(c) }));
+  let calibPoints = (site.calibration_points || []).map((c, i) => ({ id: `cp${i}`, label: c.label, lat: c.lat, lon: c.lon, en: toEnArr(c), sigma: c.sigma }));
   const cornersEnu = m.grid.corners_wgs84.map(([lon, lat]) => mapper.toEnu(lat, lon));
   const startEn = (() => {
     const g = params.get('fakegps')?.split(',').map(Number);
     if (g?.length === 2 && g.every(Number.isFinite)) return toEnArr({ lat: g[0], lon: g[1] });
-    return [0, Math.min(...cornersEnu.map((c) => c.n)) - 6]; // 6 m south of the grid
+    return [0, Math.min(...cornersEnu.map((c) => c.n)) - 6 * mapper.markScale]; // 6 m south of the grid (less on a shrunk site)
   })();
   if (opts.sim && !calibPoints.length) {
     // No surveyed points: use the grid corners so the landmark flow can be exercised.
@@ -279,7 +281,7 @@ export async function startXrAr(app, results, siteId, opts) {
     // Known points as cyan rings on the ground, in the overlay frame (they move with the calibration).
     const ringMat = new THREE.MeshBasicMaterial({ color: 0x00e5ff, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.9 });
     for (const p of calibPoints) {
-      const ring = new THREE.Mesh(new THREE.RingGeometry(0.22, 0.32, 40), ringMat);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.22 * mapper.markScale, 0.32 * mapper.markScale, 40), ringMat);
       ring.rotation.x = -Math.PI / 2;
       ring.position.set(p.en[0], 0.03, -p.en[1]);
       ring.renderOrder = 10;
@@ -321,8 +323,9 @@ export async function startXrAr(app, results, siteId, opts) {
   const provider = opts.sim
     ? createSimProvider({ startEn, params, pins: calibPoints, declinationDeg })
     : createWebXrProvider(opts.session);
-  const cal = new Calibrator({ declinationDeg });
-  const rec = new Recorder({ site: siteId, mode: provider.kind, ...(provider.truthT ? { truth: provider.truthT } : {}) });
+  const calOpts = { declinationDeg, ...(site.lock_span_m > 0 ? { lockSpanM: site.lock_span_m } : {}) };
+  const cal = new Calibrator(calOpts);
+  const rec = new Recorder({ site: siteId, mode: provider.kind, calib: calOpts, ...(provider.truthT ? { truth: provider.truthT } : {}) });
   const stopAutosave = rec.enableAutosave(); // the browser may kill the tab without warning
   let ground = new GroundEstimator();
   let lastPose = null, lastFix = null, lastHeading = null, floor = null;
@@ -371,6 +374,7 @@ export async function startXrAr(app, results, siteId, opts) {
     toEn: toEnArr,
     userEn: () => (pose ? [pose.e, pose.n] : null),
     runName,
+    idleText: room ? 'Mark A and B' : undefined,
     onLandmark({ id, xrPoint, en, sigma, label }) {
       cal.setLandmark(id, xrPoint, en, { sigma, label });
       const ll = enuToLl(en[0], en[1], mapper.origin);
@@ -437,8 +441,9 @@ export async function startXrAr(app, results, siteId, opts) {
     }
     note(code, message);
   };
-  note('gps-wait', 'Waiting for GPS…', false);
-  const stopSensors = provider.startSensors({ onGps, onCameraHeading, onError, permission: opts.orientationPermission, origin: mapper.origin });
+  if (!room) note('gps-wait', 'Waiting for GPS…', false);
+  const stopSensors = room ? null
+    : provider.startSensors({ onGps, onCameraHeading, onError, permission: opts.orientationPermission, origin: mapper.origin });
   navigator.wakeLock?.request?.('screen').catch(() => {});
 
   // --- Minimap (failure must not stop AR) ---
@@ -495,7 +500,10 @@ export async function startXrAr(app, results, siteId, opts) {
       const shown = cal.step(dtS, { snap: snapNext && !!cal.last });
       if (cal.last) snapNext = false;
       if (shown) {
-        overlay.matrix.fromArray(enuToXrMatrix(shown, ground.value(t) ?? 0));
+        // Room test: the data lies on the surface the marks were set on (floor or table), not the floor median.
+        const lmY = room ? [...cal.landmarks.values()].map((l) => l.y) : [];
+        const groundY = lmY.length ? lmY.reduce((a, b) => a + b) / lmY.length : ground.value(t) ?? 0;
+        overlay.matrix.fromArray(enuToXrMatrix(shown, groundY));
         overlay.matrixWorldNeedsUpdate = true;
         overlay.visible = true;
       }

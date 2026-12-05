@@ -111,7 +111,8 @@ function armedBtn(text, armedText, action) {
 /**
  * createCalibUi(app, opts) -> {update(est, cal), setTracking(state), setHit(hit|null), setPins(pins),
  *   promptRemark(n), markMode(): 'aim'|'map'|null, toast(text)}
- * opts: {getMini(), toEn({lat, lon}) -> [e, n], userEn() -> [e, n] | null, pins, runName,
+ * opts: {getMini(), toEn({lat, lon}) -> [e, n], userEn() -> [e, n] | null, pins, runName, idleText (chip before
+ *        the first estimate),
  *        onLandmark({id, xrPoint, en, sigma, label}), onRemoveLandmark(id), onRecalibrate(), onClearLandmarks(),
  *        onSaveLog(runName) -> Promise<string>, onMarkMode(mode)}
  */
@@ -121,7 +122,7 @@ export function createCalibUi(app, opts) {
   let compassSnoozeUntil = 0, remark = 0, freeN = 0;
 
   // Accuracy chip + bar
-  const chipVal = el('span', { className: 'calib-acc', textContent: 'Calibrating…' });
+  const chipVal = el('span', { className: 'calib-acc', textContent: opts.idleText ?? 'Calibrating…' });
   const chipSrc = el('span', { className: 'calib-src' });
   const lock = el('span', { className: 'calib-lock', textContent: 'LOCKED', hidden: true });
   const chip = el('button', { type: 'button', className: 'calib-chip rough', title: 'Calibration details' }, chipVal, chipSrc, lock);
@@ -212,14 +213,15 @@ export function createCalibUi(app, opts) {
   }
 
   function startMap() {
-    const mini = opts.getMini();
-    if (!mini?.pickMode) { toast('The map is not available — cannot mark landmarks'); cancelMark(); return; }
+    const m = opts.getMini(), mini = m?.pickMode ? m : null;
+    if (!mini && !pins.length) { toast('The map is not available — cannot mark landmarks'); cancelMark(); return; }
     setMode('map');
     const pinBtns = nearestPins(pins, opts.userEn?.() ?? null).map((p) => btn(p.label || String(p.id), () => finish(p.en, p), 'calib-pin'));
-    showBanner('mark', pins.length ? 'Now tap the same spot on the map, or pick a known point:' : 'Now tap the same spot on the map',
-      ...pinBtns, btn('+', () => mini.zoomPick(0.6), 'calib-zoom'), btn('−', () => mini.zoomPick(1.6), 'calib-zoom'),
-      btn('Cancel', cancelMark));
-    mini.pickMode((ll) => finish(opts.toEn(ll), null));
+    // Without the map (no Cesium / tiles, e.g. indoors offline) the known points still work.
+    const zoomBtns = mini ? [btn('+', () => mini.zoomPick(0.6), 'calib-zoom'), btn('−', () => mini.zoomPick(1.6), 'calib-zoom')] : [];
+    showBanner('mark', !mini ? 'Pick the known point:' : pins.length ? 'Now tap the same spot on the map, or pick a known point:' : 'Now tap the same spot on the map',
+      ...pinBtns, ...zoomBtns, btn('Cancel', cancelMark));
+    mini?.pickMode((ll) => finish(opts.toEn(ll), null));
   }
 
   function finish(en, pin) {
@@ -290,7 +292,7 @@ export function createCalibUi(app, opts) {
       est = e; cal = c;
       chip.classList.remove('rough', 'good', 'precise');
       chip.classList.add(e?.quality ?? 'rough');
-      chipVal.textContent = fmtAccuracy(e) ?? 'Calibrating…';
+      chipVal.textContent = fmtAccuracy(e) ?? opts.idleText ?? 'Calibrating…';
       chipSrc.textContent = e ? `${e.source}${e.monitor?.suspicious ? ' · GPS disagrees' : ''}` : '';
       lock.hidden = !e?.locked;
       refreshPrompts();

@@ -28,7 +28,7 @@
     <label><input type="radio" name="mode" value="sim" checked> Simulator (desktop)</label>
     <label><input type="radio" name="mode" value="ar"> AR (phone)</label>
     <small id="ar-mode" class="ar-mode">Checking AR support…</small>
-    <label><input type="radio" name="mode" value="realmap"> Simulator — Prague splat (REALMAP)</label>
+    <label id="realmap-opt" hidden><input type="radio" name="mode" value="realmap"> Simulator — Prague splat (REALMAP)</label>
   </fieldset>
   <fieldset>
     <legend>Results</legend>
@@ -46,6 +46,18 @@
   <fieldset>
     <legend>Site</legend>
     <select id="site" aria-label="Site" disabled></select>
+    <div id="here" hidden>
+      <div class="row" style="margin-top:.5rem">
+        <small>Rotation °</small>
+        <input type="number" id="here-rot" aria-label="Rotation, degrees clockwise" step="1" value="0" style="flex:0 0 5rem">
+        <button id="here-fix" type="button">New GPS fix</button>
+      </div>
+      <div id="here-msg" class="msg"></div>
+      <div class="row">
+        <input type="text" id="here-yaml" aria-label="config.yaml site line" readonly>
+        <button id="here-copy" type="button">Copy</button>
+      </div>
+    </div>
   </fieldset>
   <fieldset>
     <legend>Google Maps key (optional)</legend>

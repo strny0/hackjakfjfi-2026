@@ -9,7 +9,7 @@ const args = process.argv.slice(2);
 const file = args.find((a) => !a.startsWith('--'));
 if (!file) { console.error('usage: node tools/replay.mjs <log.json> [--json]'); process.exit(2); }
 const log = JSON.parse(fs.readFileSync(file, 'utf8'));
-const r = replayLog(log, Calibrator);
+const r = replayLog(log, Calibrator, { calibOpts: log.meta?.calib }); // the app's Calibrator options (e.g. room lockSpanM)
 const f = (x, d = 2, u = '') => (x == null ? 'n/a' : `${x.toFixed(d)}${u}`);
 const summary = {
   file, site: log.meta?.site, mode: log.meta?.mode, events: log.events.length,

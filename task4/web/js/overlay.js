@@ -62,7 +62,7 @@ async function linesLayer(layer, results, mapper, index) {
     if (!pos.length) continue;
     const geo = new LineSegmentsGeometry();
     geo.setPositions(pos);
-    const mat = new LineMaterial({ color: new THREE.Color(color), linewidth: LINE_WIDTH_M, worldUnits: true, transparent: true, depthWrite: false });
+    const mat = new LineMaterial({ color: new THREE.Color(color), linewidth: LINE_WIDTH_M * mapper.markScale, worldUnits: true, transparent: true, depthWrite: false });
     const l = new LineSegments2(geo, mat);
     l.renderOrder = 10 + index;
     g.add(l);
@@ -70,7 +70,7 @@ async function linesLayer(layer, results, mapper, index) {
   return g;
 }
 
-function labelSprite(text) {
+function labelSprite(text, size) {
   const cv = document.createElement('canvas');
   cv.width = 128; cv.height = 128;
   const ctx = cv.getContext('2d');
@@ -81,7 +81,7 @@ function labelSprite(text) {
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
-  s.scale.set(0.8, 0.8, 1);
+  s.scale.set(size, size, 1);
   return s;
 }
 
@@ -92,15 +92,16 @@ async function hotspotsLayer(results, mapper) {
   for (const f of gj.features || []) {
     const [lon, lat] = f.geometry.coordinates;
     const { e, n } = mapper.toEnu(lat, lon);
-    const r = Math.max(0.3, Math.min(f.properties.radius_m ?? 0.5, 3));
+    const k = mapper.markScale;
+    const r = k * Math.max(0.3, Math.min(f.properties.radius_m ?? 0.5, 3));
     const disc = new THREE.Mesh(
       new THREE.CircleGeometry(r, 32).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ color: 0xff2020, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 }),
     );
     disc.position.set(e, 0.03, -n);
     disc.renderOrder = 20;
-    const label = labelSprite(f.properties.id);
-    label.position.set(e, 1.2, -n);
+    const label = labelSprite(f.properties.id, 0.8 * k);
+    label.position.set(e, 1.2 * k, -n);
     label.renderOrder = 21;
     const h = new THREE.Group();
     h.name = `hotspot-${f.properties.id}`;

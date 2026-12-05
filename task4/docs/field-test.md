@@ -10,6 +10,9 @@ by 15:00, nothing left that needs good light after 15:30.
 Roles (3 people if possible): **operator** (holds the phone, runs the app), **recorder** (tape measure,
 table, timer, notes), **camera** (films, second phone or tripod).
 
+Rehearse the WebXR start and landmark marking indoors the evening before: `?site=room`, two tape marks
+2 m apart (docs/dev-loop.md, "Indoor room test").
+
 ## 1. Before leaving
 
 - [ ] S24 Ultra, Nothing Phone (1), iPad charged to 100 %; power bank + 3 cables.
@@ -53,6 +56,13 @@ orthophoto to about 0.3 m: manhole covers, a lawn corner, a bench end and a zebr
 building. Map with the numbered points: [img/ntk-landmarks.png](img/ntk-landmarks.png). Print it or
 keep it open on a second device. In the app they show up as the known-point buttons (nearest 6).
 Points 2 and 7 are faint in the photo, so prefer the others. Any other spot can still be picked on the map (section 3).
+
+- [ ] **Fallback if the `ntk` placement is unusable** (overlay far off, data over the building): pick
+      **Site = `Here (my location)`** while standing where the data area should be centred. The app waits
+      up to 10 s for a GPS fix of 15 m or better (the accuracy is shown), then centres the data there,
+      grid north = true north. Change **Rotation °** to turn the grid clockwise. The placement is kept
+      across reloads; **New GPS fix** re-places it. **Copy** gives a `here: {lat: ..., lon: ..., rotation_deg: ...}`
+      line for `sites:` in `task4/config.yaml`. This site has no predefined landmarks: mark your own (section 3).
 
 ## 3. Calibration protocol
 
@@ -213,6 +223,7 @@ Film in landscape, steady, in daylight. Log the file names.
 | Banner "Tracking lost, move slowly, point at the ground" | Point at textured ground (paving, not a blank wall or sky), move slowly, wait. The overlay freezes and resumes. After 8 s the XR frame is not trusted: tap **Recalibrate** and re-mark landmarks. |
 | Overlay drifts or sits in the wrong place | Tap **Recalibrate** (tap twice to confirm), walk a few steps, mark 2+ landmarks 5 m or more apart. Chip reading "GPS disagrees": recalibrate. |
 | Compass banner, figure-8 | Wave the phone in a figure 8 away from cars and metal; or skip the compass and rely on landmarks. |
+| `ntk` placement unusable (data far off or over the building) | Site = `Here (my location)` at the spot that should be the data centre (section 2). Copy the `here:` line and note it on the results sheet. |
 | GPS poor near buildings (large chip value, chip jumping) | Move to the open forecourt, away from the facade; wait ~30 s for a fix. Landmarks matter more than GPS. Note the GPS accuracy. |
 | Site does not load, DNS error | Switch Wi-Fi off, use mobile data. Last resort: the laptop serves locally, `adb reverse tcp:8443 tcp:8443`, open `https://localhost:8443` (see `docs/dev-loop.md`). |
 | Save log says `Downloaded (...)` | No network or wrong token: the file is in the phone Downloads; a copy also stays in localStorage as a pending log. Note the file name. |

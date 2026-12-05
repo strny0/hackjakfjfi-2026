@@ -252,7 +252,7 @@ export class Calibrator {
     this.gps = [];        // {t, p: uv, q: [e, n], acc}
     this.latestGps = null; // latest accepted fix {t, p: uv, q: [e, n], acc}, kept as a pair or not
     this.headings = [];   // {t, yawXrDeg, headingDeg (true)}
-    this.landmarks = new Map(); // id -> {p: uv, q: [e, n], sigma, label}
+    this.landmarks = new Map(); // id -> {p: uv, y: XR height of the marked point, q: [e, n], sigma, label}
     this.compassIgnored = false; // last estimate() dropped the compass as conflicting
     this.shown = null;    // smoothed transform currently drawn
     this.last = null;     // last estimate()
@@ -299,7 +299,7 @@ export class Calibrator {
 
   /** Landmark: XR ground point [x, y, z] (hit-test/anchor) matched to a site ENU point [e, n]. */
   setLandmark(id, xrPoint, en, { sigma = this.o.landmarkSigmaM, label = '' } = {}) {
-    this.landmarks.set(id, { p: xrToUv(xrPoint), q: en, sigma, label });
+    this.landmarks.set(id, { p: xrToUv(xrPoint), y: xrPoint[1], q: en, sigma, label });
   }
   removeLandmark(id) { this.landmarks.delete(id); }
   clearLandmarks() { this.landmarks.clear(); }
