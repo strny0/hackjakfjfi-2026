@@ -71,3 +71,33 @@ test('200x200 grid runs in < 50 ms', () => {
 test('fmtRoute', () => {
   assert.equal(fmtRoute({ lengthM: 48.2, doseUSv: 0.312, straightDoseUSv: 0.92 }), 'Low-dose route 48 m · ≈0.31 µSv (straight 0.92 µSv)');
 });
+
+test('flat grid: never worse than the straight line (falls back to it)', () => {
+  const { grid, corners } = makeGrid(60, () => 0.1);
+  const r = alaraRoute(grid, corners, { e: 5.3, n: 7.9 }, { e: 51.2, n: 33.4 }, { goalRadiusM: 1 });
+  assert.ok(r.doseUSv <= r.straightDoseUSv);
+  assert.equal(r.zoneM, 0);
+});
+
+test('goal enclosed by the zone: route crosses it, zoneM > 0 and the text warns', () => {
+  const { grid, corners } = makeGrid(100, (i, j) => (Math.hypot(i + 0.5 - 50, j + 0.5 - 50) < 15 ? 20 : 0.1));
+  const r = alaraRoute(grid, corners, { e: 90, n: 50 }, { e: 50, n: 50 }, { goalRadiusM: 2, offLimitsUSvH: 10 });
+  assert.ok(r.zoneM > 5 && r.zoneM < 14, `zoneM ${r.zoneM}`); // shortest way in: ~15 m minus the pit surroundings
+  assert.match(fmtRoute(r), /crosses the off-limits zone for \d+ m/);
+  assert.doesNotMatch(fmtRoute({ ...r, zoneM: 0 }), /crosses/);
+});
+
+test('one-cell margin: the route keeps a cell away from the zone where there is room', () => {
+  // zone wall x in [40, 44), n in [0, 70); start and goal on either side, so the route goes round its north end
+  const { grid, corners } = makeGrid(100, (i, j) => (i >= 40 && i < 44 && j < 70 ? 20 : 0.1));
+  const r = alaraRoute(grid, corners, { e: 20, n: 20 }, { e: 70, n: 20 }, { goalRadiusM: 1, offLimitsUSvH: 10 });
+  assert.equal(r.zoneM, 0);
+  for (let k = 0; k + 1 < r.points.length; k++) {
+    const a = r.points[k], b = r.points[k + 1];
+    for (let t = 0; t <= 1; t += 0.01) {
+      const e = a.e + (b.e - a.e) * t, n = a.n + (b.n - a.n) * t;
+      const dx = Math.max(39.05 - e, 0, e - 44.95), dy = Math.max(n - 70.95, 0); // outside the wall grown by 1 m (corner grazing ok)
+      assert.ok(dx > 0 || dy > 0, `point ${e.toFixed(1)},${n.toFixed(1)} hugs the zone`);
+    }
+  }
+});

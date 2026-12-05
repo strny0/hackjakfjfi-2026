@@ -637,10 +637,12 @@ export async function buildOverlay(results, siteId, { visible, hd: useHd = true 
     // Map dose at a site ENU point (Geiger clicks, sonify.js); the same grid the colour field is drawn from.
     const corners = results.manifest.grid.corners_wgs84.map(([lon, lat]) => { const p = mapper.toEnu(lat, lon); return [p.e, p.n]; });
     root.userData.doseAt = makeDoseSampler(grid, corners);
-    // ALARA walking route start -> goal rim ({e, n} site ENU); see alara.js. null when already there (< 2 m).
+    // ALARA walking route start -> goal rim ({e, n} site ENU); see alara.js. null when already there (< 2 m). On a
+    // shrunk site (scale k) ENU metres are k x real: walk at k m/s and report real metres.
     root.userData.route = (start, goal, goalRadiusM) => {
-      const r = alaraRoute(grid, corners, start, goal, { goalRadiusM, offLimitsUSvH: Number(m.off_limits_uSv_h) || Infinity });
-      return r && r.lengthM >= 2 ? r : null;
+      const k = mapper.scale || 1;
+      const r = alaraRoute(grid, corners, start, goal, { goalRadiusM, offLimitsUSvH: Number(m.off_limits_uSv_h) || Infinity, speedMps: k });
+      return r && r.lengthM >= 2 * k ? { ...r, lengthM: r.lengthM / k, zoneM: r.zoneM / k } : null;
     };
     // In HD the dose wrap carries both the colour field and the contours; drive them by uniforms.
     if (doseL) { root.getObjectByName('dose').visible = true; setLayer(root, 'dose', vis.has('dose')); }

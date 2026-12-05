@@ -63,11 +63,14 @@ function simplify(pts, tol, bad) {
  * grid: decodeDoseGrid() result {nx, ny, value (log10 uSv/h, row 0 = south), mask}; corners: grid corners in site ENU
  * [[e, n] x4] (order SW SE NE NW, as makeDoseSampler); start / goal: {e, n}.
  * opts: goalRadiusM (route ends at the pit rim), offLimitsUSvH (zone level; omit = no zone), speedMps = 1, h0USvH = 0.5
- * (time penalty so detours stay sane), zonePenalty = 1000.
- * Returns {points: [{e, n}], lengthM, doseUSv, straightDoseUSv} (straight = start -> goal rim in a line), or null on bad input.
+ * (time penalty so detours stay sane), zonePenalty = 1000, marginPenalty = 10 (one-cell band around the zone: keeps the
+ * line a cell away from it where there is room, position error is metres).
+ * Returns {points: [{e, n}], lengthM, doseUSv, straightDoseUSv, zoneM} (straight = start -> goal rim in a line; zoneM =
+ * metres of the route inside the zone outside the pit surroundings, > 0 when there is no way around), or null on bad
+ * input. When the route is no better than the straight line and that line avoids the zone, the straight line is returned.
  */
 export function alaraRoute(grid, corners, start, goal, opts = {}) {
-  const { goalRadiusM = 0, offLimitsUSvH = Infinity, speedMps = 1, h0USvH = 0.5, zonePenalty = 1000 } = opts;
+  const { goalRadiusM = 0, offLimitsUSvH = Infinity, speedMps = 1, h0USvH = 0.5, zonePenalty = 1000, marginPenalty = 10 } = opts;
   const { nx, ny, value, mask } = grid;
   const [sw, se, , nw] = corners;
   const ux = se[0] - sw[0], uy = se[1] - sw[1], vx = nw[0] - sw[0], vy = nw[1] - sw[1];
@@ -122,6 +125,17 @@ export function alaraRoute(grid, corners, start, goal, opts = {}) {
     const c = j * nx + i;
     if (H[c] >= offLimitsUSvH) { const p = centre(i, j); if (Math.hypot(p.e - goal.e, p.n - goal.n) > allow) inZone[c] = 1; }
   }
+  const margin = new Uint8Array(N); // cells next to the zone (not near the goal)
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const c = j * nx + i;
+    if (inZone[c]) continue;
+    const p = centre(i, j);
+    if (Math.hypot(p.e - goal.e, p.n - goal.n) <= allow) continue;
+    for (const [di, dj] of DIRS) {
+      const a = i + di, b = j + dj;
+      if (a >= 0 && b >= 0 && a < nx && b < ny && inZone[b * nx + a]) { margin[c] = 1; break; }
+    }
+  }
   const stepLen = DIRS.map(([di, dj]) => Math.hypot(di * cux + dj * cvx, di * cuy + dj * cvy));
 
   const dist = new Float64Array(N).fill(Infinity), prev = new Int32Array(N).fill(-1), done = new Uint8Array(N);
@@ -142,7 +156,7 @@ export function alaraRoute(grid, corners, start, goal, opts = {}) {
       if (i < 0 || j < 0 || i >= nx || j >= ny) continue;
       const q = j * nx + i;
       if (done[q]) continue;
-      const w = (stepLen[d] / speedMps) * (0.5 * (H[c] + H[q]) + h0USvH) * (inZone[q] ? zonePenalty : 1);
+      const w = (stepLen[d] / speedMps) * (0.5 * (H[c] + H[q]) + h0USvH) * (inZone[q] ? zonePenalty : margin[q] ? marginPenalty : 1);
       if (dist[c] + w < dist[q]) { dist[q] = dist[c] + w; prev[q] = c; heap.push(dist[q], q); }
     }
   }
@@ -160,17 +174,27 @@ export function alaraRoute(grid, corners, start, goal, opts = {}) {
     for (let s = 1; s < steps; s++) if (zoneAt({ e: a.e + ((b.e - a.e) * s) / steps, n: a.n + ((b.n - a.n) * s) / steps })) return true;
     return false;
   };
-  const points = simplify(route, cellM * 0.5, crossesZone);
+  const zoneLen = (pts) => { // metres of a polyline inside zone cells
+    let z = 0;
+    for (let k = 0; k + 1 < pts.length; k++) {
+      const a = pts[k], b = pts[k + 1], len = Math.hypot(b.e - a.e, b.n - a.n), steps = Math.max(1, Math.ceil(len / (cellM / 4)));
+      for (let s = 0; s < steps; s++) if (zoneAt({ e: a.e + ((b.e - a.e) * (s + 0.5)) / steps, n: a.n + ((b.n - a.n) * (s + 0.5)) / steps })) z += len / steps;
+    }
+    return z;
+  };
+  let points = simplify(route, cellM * 0.5, crossesZone), doseUSv = integrate(points);
+  if (doseUSv >= straightDoseUSv && zoneLen(straight) === 0) { points = straight; doseUSv = straightDoseUSv; }
   let lengthM = 0;
   for (let k = 0; k + 1 < points.length; k++) lengthM += Math.hypot(points[k + 1].e - points[k].e, points[k + 1].n - points[k].n);
-  return { points, lengthM, doseUSv: integrate(points), straightDoseUSv };
+  return { points, lengthM, doseUSv, straightDoseUSv, zoneM: zoneLen(points) };
 }
 
 const fmtU = (x) => (x < 0.01 ? '<0.01' : x < 1 ? x.toFixed(2) : x < 10 ? x.toFixed(1) : x.toFixed(0));
 
-/** "Low-dose route 48 m · ≈0.31 µSv (straight 0.92 µSv)" */
+/** "Low-dose route 48 m · ≈0.31 µSv (straight 0.92 µSv)", plus "· ⚠ crosses the off-limits zone for 6 m" when it must. */
 export function fmtRoute(r) {
-  return `Low-dose route ${Math.round(r.lengthM)} m · ≈${fmtU(r.doseUSv)} µSv (straight ${fmtU(r.straightDoseUSv)} µSv)`;
+  const z = r.zoneM >= 0.5 ? ` · ⚠ crosses the off-limits zone for ${Math.round(r.zoneM)} m` : '';
+  return `Low-dose route ${Math.round(r.lengthM)} m · ≈${fmtU(r.doseUSv)} µSv (straight ${fmtU(r.straightDoseUSv)} µSv)${z}`;
 }
 
 /** Recompute throttle for the AR loops: due(pose, target, nowMs) is true when the target changed or the user moved

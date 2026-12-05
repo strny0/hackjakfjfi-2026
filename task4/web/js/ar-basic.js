@@ -378,9 +378,11 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
     const pitR = target ? pitRadius(target, mapper) : 0;
     hud.setGuidance(g ? { ...g, target, pitRadiusM: pitR, sigmaM, controlled: target.controlled } : null);
     if (routeOn && overlay && routeTrk.due(pose, target, now)) { // low-dose route: new target or moved > 3 m, max 1 Hz
-      const r = overlay.userData.route?.(pose, target, pitRadius(target, mapper)) ?? null;
-      setRoute(overlay, r?.points);
-      hud.setRoute(r && fmtRoute(r));
+      try {
+        const r = overlay.userData.route?.(pose, target, pitRadius(target, mapper)) ?? null;
+        setRoute(overlay, r?.points);
+        hud.setRoute(r && fmtRoute(r));
+      } catch (e) { console.error(e); routeOn = false; setRoute(overlay, null); hud.setRoute(null); } // fail off, keep AR running
     }
 
     if (mini && now - lastMini > 100) { lastMini = now; try { mini.update(pose); } catch (e) { console.error(e); } }

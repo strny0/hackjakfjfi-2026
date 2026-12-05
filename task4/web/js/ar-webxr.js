@@ -565,9 +565,11 @@ export async function startXrAr(app, results, siteId, opts) {
       targetSigmaM = !g ? Infinity : cal.last ? estimateSigmaAt(cal.last, [target.e, target.n]) : basicSigmaAt(pose.accuracyM, g.distanceM);
       hud.setGuidance(g ? { ...g, target, sigmaM: targetSigmaM, rmsM: cal.last?.rms, controlled: target.controlled } : null);
       if (routeOn && overlay && routeTrk.due(pose, target, t)) { // low-dose route: new target or moved > 3 m, max 1 Hz
-        const r = overlay.userData.route?.(pose, target, pitRadius(target, mapper)) ?? null;
-        ov.setRoute(overlay, r?.points);
-        hud.setRoute(r && fmtRoute(r));
+        try {
+          const r = overlay.userData.route?.(pose, target, pitRadius(target, mapper)) ?? null;
+          ov.setRoute(overlay, r?.points);
+          hud.setRoute(r && fmtRoute(r));
+        } catch (e) { console.error(e); routeOn = false; ov.setRoute(overlay, null); hud.setRoute(null); } // fail off, keep AR running
       }
       if (mini && t - lastMini > 100) { lastMini = t; try { mini.update(pose); } catch (e) { console.error(e); } }
     }
