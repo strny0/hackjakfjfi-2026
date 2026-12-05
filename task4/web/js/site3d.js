@@ -178,18 +178,19 @@ function updateFade() {
   for (const s of scenes) {
     const d = Cs.Cartesian3.distance(cam, s.centre);
     const f = Math.min(1, Math.max(0, (FAR - d) / (FAR - NEAR)));
-    s.ts.show = f > 0.01;
+    s.ts.show = f > 0.01 && $('showSplat').checked;
     if (f > fadeBest) { fadeBest = f; best = s; }
   }
   shader.setUniform('u_fade', fadeBest);
   // Close in: the painted splat carries the dose, so the draped raster steps back (it would double up).
   for (const id of rasterIds) {
     const ds = layers.sources.get(id);
-    if (ds && $(`lyr-${id}`)?.checked !== false) ds.show = fadeBest < 0.6;
+    // ...unless the splat is switched off, then the map keeps it
+    if (ds && $(`lyr-${id}`)?.checked !== false) ds.show = $('showData').checked && (fadeBest < 0.6 || !$('showSplat').checked);
   }
   // Google mode: cut the photogrammetry mesh out under the splat so the two don't fight.
   const g = viewer.hsInfo?.tileset;
-  const want = g && best && fadeBest > 0.3 && best.hull ? best : null;
+  const want = g && best && fadeBest > 0.3 && best.hull && $('showSplat').checked ? best : null;
   if (g && want !== clipped) {
     clipped = want;
     g.clippingPolygons = want ? new Cs.ClippingPolygonCollection({
@@ -211,8 +212,8 @@ function flyToMap(duration = 2.5) {
 
 // ------------------------------------------------------------------ UI
 $('back').onclick = () => flyToMap();
-$('strength').oninput = (e) => { paint.strength = Number(e.target.value); shader.setUniform('u_paint', new Cs.Cartesian2(paint.strength, paint.height)); };
-$('height').oninput = (e) => { paint.height = Number(e.target.value); $('heightV').textContent = paint.height.toFixed(1); shader.setUniform('u_paint', new Cs.Cartesian2(paint.strength, paint.height)); };
+$('strength').oninput = (e) => { paint.strength = Number(e.target.value); shader.setUniform('u_paint', new Cs.Cartesian2($('showData').checked ? paint.strength : 0, paint.height)); };
+$('height').oninput = (e) => { paint.height = Number(e.target.value); $('heightV').textContent = paint.height.toFixed(1); shader.setUniform('u_paint', new Cs.Cartesian2($('showData').checked ? paint.strength : 0, paint.height)); };
 for (const l of m.layers.filter((x) => layers.sources.has(x.id))) {
   const lab = document.createElement('label');
   lab.innerHTML = `<input type="checkbox" id="lyr-${l.id}" ${l.visible !== false ? 'checked' : ''}> ${l.title || l.id}`;
@@ -242,6 +243,24 @@ handler.setInputAction((ev) => {
   $('readout').innerHTML = v == null ? `${lat.toFixed(6)}, ${lon.toFixed(6)} · outside survey` :
     `<b>${fmtDose(v)}</b><br><span class="mut">${lat.toFixed(6)}, ${lon.toFixed(6)}</span>`;
 }, Cs.ScreenSpaceEventType.LEFT_CLICK);
+
+// Layer separation toggles: base map / splat / survey overlays.
+function applyShow() {
+  const map = $('showMap').checked, data = $('showData').checked;
+  const info = viewer.hsInfo;
+  if (info.tileset) info.tileset.show = map;
+  viewer.scene.globe.show = info.mode === 'google' ? false : true;
+  for (let i = 0; i < viewer.imageryLayers.length; i++) viewer.imageryLayers.get(i).show = map;
+  viewer.scene.globe.baseColor = map ? Cs.Color.BLUE.withAlpha(1) : Cs.Color.fromCssColorString('#1b1f24');
+  viewer.scene.skyAtmosphere.show = map;
+  for (const [id, ds] of layers.sources) {
+    if (rasterIds.includes(id)) continue;                       // rasters follow updateFade
+    ds.show = data && $(`lyr-${id}`)?.checked !== false;
+  }
+  shader.setUniform('u_paint', new Cs.Cartesian2(data ? paint.strength : 0, paint.height));
+  viewer.scene.requestRender();
+}
+for (const id of ['showMap', 'showSplat', 'showData']) $(id).onchange = applyShow;
 
 $('panelToggle').onclick = () => $('panel').classList.toggle('collapsed');
 
