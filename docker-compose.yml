@@ -1,0 +1,23 @@
+# docker compose up --build   ->   http://localhost:8000/web/
+# Phones need HTTPS for the camera, GPS, compass and WebXR: put a TLS reverse proxy (e.g. Caddy, see
+# task4/deploy/Caddyfile) in front of port 8000, or see the README for the self-signed HTTPS variant.
+services:
+  hotspots:
+    build: .
+    image: hotspots
+    ports:
+      - "8000:8000"
+    volumes:
+      - hotspots-data:/data
+    # All optional; an empty value counts as unset. Set them in your shell or in a .env file next to this one.
+    environment:
+      GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
+      CESIUM_ION_TOKEN: ${CESIUM_ION_TOKEN:-}
+      HOTSPOTS_ADMIN_TOKEN: ${HOTSPOTS_ADMIN_TOKEN:-}
+      HOTSPOTS_LOG_TOKEN: ${HOTSPOTS_LOG_TOKEN:-}
+      HOTSPOTS_LIVE: ${HOTSPOTS_LIVE:-optin}
+      HOTSPOTS_UPLOAD_LIMIT_GB: ${HOTSPOTS_UPLOAD_LIMIT_GB:-10}
+    restart: unless-stopped
+
+volumes:
+  hotspots-data:
