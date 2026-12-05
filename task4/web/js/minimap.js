@@ -1,6 +1,6 @@
 // Small 3D minimap (second Cesium viewer): oblique, heading-up, 120 m above the user; tap to enlarge,
 // in pick mode hold to drop the point.
-import { createViewer, addDataLayers } from './cesium-scene.js';
+import { createViewer, addDataLayers, groundHeight } from './cesium-scene.js';
 import { HOLD_MS, haptic } from './glass.js';
 
 const ALT_M = 120;          // camera height above the user
@@ -46,19 +46,21 @@ export async function createMinimap(container, results, mapper, opts = {}) {
   let last = null, shown = null, shownAt = 0;
   let pick = null; // {cb, alt, framed}
   let pins = [];
-  // Ellipsoid height of the ground under the user, sampled from the 3D tiles. Callers pass groundM = 0, but with
-  // Google tiles the globe is hidden and Prague's ground is ~250 m above the ellipsoid: a camera at 120 m would sit
-  // under the mesh and render nothing.
+  // Ellipsoid height of the ground under the user, from the 3D tiles or the ion terrain (groundHeight). Callers
+  // pass groundM = 0, but Prague's ground is ~250 m above the ellipsoid: a camera at 120 m would sit under the
+  // mesh or the terrain and show the inside of the globe (Brave: Google tiles fail -> ion terrain).
   let groundH = 0, groundAt = null, sampling = false;
   const gnd = () => (Number.isFinite(last?.groundM) ? last.groundM : 0) + groundH;
   function sampleGround(lat, lon) {
-    if (sampling || !viewer.hsInfo?.tileset || !viewer.scene.sampleHeightSupported) return;
+    if (sampling) return;
     if (groundAt && Math.abs(lat - groundAt.lat) * 111e3 < 30 && Math.abs(lon - groundAt.lon) * 71e3 < 30) return;
     sampling = true;
-    viewer.scene.sampleHeightMostDetailed([Cs.Cartographic.fromDegrees(lon, lat)]).then(([c]) => {
-      if (Number.isFinite(c?.height)) { groundH = c.height; groundAt = { lat, lon }; placePins(); if (last) api.update(last, true); }
+    groundHeight(viewer, lat, lon).then((h) => {
+      if (Number.isFinite(h)) { groundH = h; groundAt = { lat, lon }; placePins(); if (last) api.update(last, true); }
     }, () => {}).finally(() => { sampling = false; });
   }
+  // Google tiles failed and the scene switched to open data / ion terrain: sample again.
+  if (viewer.hsInfo) viewer.hsInfo.onChange = () => { groundAt = null; groundH = 0; if (last) api.update(last, true); };
 
   // Pins are usually set before the first ground sample: re-place them whenever the ground height is known or
   // changes, or they sit ~250 m under the mesh and, with the tilted camera and no depth test, are drawn far
