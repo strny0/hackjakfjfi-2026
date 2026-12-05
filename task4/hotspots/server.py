@@ -82,11 +82,11 @@ LIVE_MODES = ("auto", "optin", "off")
 
 
 def live_mode(dotenv_path: Path | None = None) -> str:
-    """Server setting HOTSPOTS_LIVE (env or .env): auto (default) = every AR run streams its log to /api/live,
-    optin = only after the phone's "Start live link" button / ?live=1, off = no live link (appends refused).
-    The public deployment sets optin (deploy/hotspots.service)."""
-    v = (client_key("HOTSPOTS_LIVE", dotenv_path) or "auto").strip().lower()
-    return v if v in LIVE_MODES else "auto"
+    """Server setting HOTSPOTS_LIVE (env or .env): off (default, also for unknown values) = no live link
+    (appends refused), optin = only after the phone's "Start live link" button / ?live=1, auto = every AR run
+    streams its log to /api/live."""
+    v = (client_key("HOTSPOTS_LIVE", dotenv_path) or "off").strip().lower()
+    return v if v in LIVE_MODES else "off"
 
 
 def create_app(cfg: Config, results_dir: Path, web_dir: Path,
@@ -193,8 +193,8 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
         return FileResponse(path, media_type="application/json", headers={"Cache-Control": "no-store"})
 
     # Live link (recorder.js startLiveLink): the phone appends its recorder events every few seconds so a
-    # developer can follow a field test as it happens. HOTSPOTS_LIVE (live_mode) turns it on for every run (auto,
-    # default), behind the phone's button (optin) or off. Appending needs no token (MAX_LIVE_* cap the disk it
+    # developer can follow a field test as it happens. HOTSPOTS_LIVE (live_mode) keeps it off (default), puts it
+    # behind the phone's button (optin) or turns it on for every run (auto). Appending needs no token (MAX_LIVE_* cap the disk it
     # can use; the oldest streams make room); listing and reading need the log token. <logs>/../live/<name>.jsonl,
     # one event a line, beside the logs. Streams untouched for LIVE_RETENTION_S (7 days) are deleted.
     live_dir = logs_dir.parent / "live"
@@ -240,7 +240,7 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
             prune_live()
             if path.exists() and path.stat().st_size + len(lines) > MAX_LIVE_FILE:
                 raise HTTPException(413, "stream full")
-            # Every AR run streams by default (HOTSPOTS_LIVE=auto): make room by dropping the oldest other streams.
+            # With HOTSPOTS_LIVE=auto every AR run streams: make room by dropping the oldest other streams.
             files = sorted((f for f in live_dir.glob("*.jsonl") if f != path), key=lambda f: f.stat().st_mtime)
             total = sum(f.stat().st_size for f in files) + (path.stat().st_size if path.exists() else 0)
             while files and (len(files) + 1 > MAX_LIVE_STREAMS or total + len(lines) > MAX_LIVE_TOTAL):
