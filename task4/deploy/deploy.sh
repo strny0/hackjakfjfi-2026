@@ -110,4 +110,23 @@ if [ "$fail" != 0 ]; then
   echo "SMOKE TEST FAILED. Roll back with:"
   echo "  ssh -i $KEY root@$HOST 'cd $R && mv app app.bad && mv app.old app && systemctl restart hotspots'"
 fi
+
+# Discord notice. The webhook URL is a secret: it lives only in the local, gitignored .env as
+# DISCORD_WEBHOOK and is never echoed. Lists the commits since the previously deployed build.
+HOOK=$(grep -m1 '^DISCORD_WEBHOOK=' .env 2>/dev/null | cut -d= -f2- || true)
+if [ -n "$HOOK" ]; then
+  # after the swap app.old is the previous build; its version.json names the commit it ran
+  PREV=$(rssh "cat $R/app.old/task4/web/version.json 2>/dev/null" | sed -n 's/.*"commit": *"\([0-9a-f]*\)".*/\1/p' || true)
+  if [ -n "$PREV" ] && git cat-file -e "$PREV^{commit}" 2>/dev/null && [ "$PREV" != "$COMMIT" ]; then
+    CHANGES=$(git log --no-merges --format='• %s' "$PREV..$REF" -- task4 | head -12)
+  else
+    CHANGES=$(git log --no-merges --format='• %s' -3 "$REF" -- task4)
+  fi
+  [ "$fail" = 0 ] && STATUS="✅ deployed" || STATUS="⚠️ deployed, SMOKE TEST FAILED"
+  MSG=$(printf '%s **%s** to https://%s/web/\n%s' "$STATUS" "$COMMIT" "$DOMAIN" "$CHANGES" | head -c 1900)
+  JSON=$(printf '%s' "$MSG" | python -c 'import json,sys; print(json.dumps({"content": sys.stdin.read(), "username": "kam-bagr deploy"}))' 2>/dev/null \
+         || printf '%s' "$MSG" | python3 -c 'import json,sys; print(json.dumps({"content": sys.stdin.read(), "username": "kam-bagr deploy"}))')
+  code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$JSON" "$HOOK" || true)
+  echo "discord notice: HTTP $code"
+fi
 exit $fail
