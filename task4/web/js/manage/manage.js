@@ -443,8 +443,11 @@ function qrActions(name) {
 /** The share dialog of a site: the QR code of its chooser link (open.html). The uploader's device gets the link with
  *  the site's share key (GET /api/sites/{id}/share): a device that opens it can view and edit the site. Others share
  *  the plain link (view only). */
-function shareSite(x) {
+/** Share dialog of site x. back: where closing it returns (the New site wizard's "Site ready" screen), else it
+ *  just closes. */
+function shareSite(x, { back = null } = {}) {
   hideDialog();
+  if (back) dialogClosed = back; // Back, Esc and a click outside all return there
   const originIn = el('input', { type: 'text', value: location.origin, 'aria-label': t('Address the phone uses') });
   const img = el('img', { alt: t('QR code: {name} in Hotspots AR', { name: x.name }), width: 240, height: 240 });
   const link = el('code', { className: 'share-link' });
@@ -482,7 +485,7 @@ function shareSite(x) {
     el('div', { className: 'qr' }, img, link),
     note,
     acts.row,
-    el('div', { className: 'btn-row' }, button(t('Close'), hideDialog)),
+    el('div', { className: 'btn-row' }, button(back ? t('Back') : t('Close'), hideDialog)),
     field(t('Phone opens (change to the LAN or public address)'), originIn));
   dialog.onclick = (e) => { if (e.target === dialog) hideDialog(); };
   dialog.replaceChildren(box);
@@ -590,10 +593,11 @@ function clearOfDialog() {
 
 function newSite(jobId = null) {
   const c = flat.map?.getCenter?.();
-  let wiz = null;
+  let wiz = null, wizBox = null;
+  const show = (box) => { wizBox = box; hideDialog(); dialogClosed = () => wiz?.close(); dialog.onclick = null; dialog.replaceChildren(box); dialog.hidden = false; box.querySelector('input, button')?.focus(); };
   wiz = openSiteWizard({
     jobId, server: sitesApi, plan: jobId ? sitesApi?.sites?.find((s) => s.id === jobId) : null,
-    show: (box) => { hideDialog(); dialogClosed = () => wiz?.close(); dialog.onclick = null; dialog.replaceChildren(box); dialog.hidden = false; box.querySelector('input, button')?.focus(); },
+    show,
     close: hideDialog,
     defaults: c ? { lat: c.lat, lon: c.lng } : null,
     pickOnMap: () => new Promise((resolve) => {
@@ -613,7 +617,11 @@ function newSite(jobId = null) {
     },
     onOpenSite: (id) => { fittedSite = null; selectSite(id); },
     onPlanSession: async (id) => { await fetchSites(); fittedSite = null; selectSite(id); },
-    onShare: (id) => shareSite(sites.find((x) => x.id === id) || { id, builtin: false, name: t('the new site'), resultsUrl: `/results/sites/${encodeURIComponent(id)}/` }),
+    onShare: (id) => {
+      dialogClosed = null; // the wizard stays open behind the share dialog; Back returns to its "Site ready" screen
+      shareSite(sites.find((x) => x.id === id) || { id, builtin: false, name: t('the new site'), resultsUrl: `/results/sites/${encodeURIComponent(id)}/` },
+        { back: () => show(wizBox) });
+    },
     onPreview: (p) => {
       pendingPlace = p;
       drawOverview();
