@@ -196,3 +196,13 @@ export function stakeoutPegs(rings, spacingM = 3) {
 export function bounceHeight(t, { base = 2.5, amp = 1.0, period = 1.2 } = {}) {
   return base + amp * Math.abs(Math.sin((Math.PI * t) / period));
 }
+
+/** 3D hotspot arrow (metres): a cylinder shaft over a cone whose tip points down at the peak. */
+export const ARROW = { shaftLength: 5.0, shaftRadius: 0.7, coneLength: 3.0, coneRadius: 1.6 };
+
+/** Centre heights of the cone and shaft (and the top) for a tip at tipHeight m above ground. */
+export function arrowParts(tipHeight) {
+  const coneCenter = tipHeight + ARROW.coneLength / 2;
+  const shaftCenter = tipHeight + ARROW.coneLength + ARROW.shaftLength / 2;
+  return { coneCenter, shaftCenter, top: tipHeight + ARROW.coneLength + ARROW.shaftLength };
+}

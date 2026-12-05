@@ -12,3 +12,13 @@ test('bounceHeight touches the base and peaks at base + amp half a period later'
 test('bounceHeight never goes below the base (the arrow never sinks into the ground)', () => {
   for (let t = 0; t < 5; t += 0.037) assert.ok(bounceHeight(t) >= bounceHeight(0) - 1e-12);
 });
+
+import { arrowParts, ARROW } from '../overlay-math.js';
+
+test('arrowParts stacks cone (tip at tipHeight) under the shaft', () => {
+  const p = arrowParts(1.0);
+  assert.ok(Math.abs(p.coneCenter - (1.0 + ARROW.coneLength / 2)) < 1e-9);
+  assert.ok(Math.abs(p.shaftCenter - (1.0 + ARROW.coneLength + ARROW.shaftLength / 2)) < 1e-9);
+  assert.ok(Math.abs(p.top - (1.0 + ARROW.coneLength + ARROW.shaftLength)) < 1e-9);
+  assert.ok(ARROW.coneRadius > ARROW.shaftRadius && ARROW.coneLength + ARROW.shaftLength >= 4);
+});

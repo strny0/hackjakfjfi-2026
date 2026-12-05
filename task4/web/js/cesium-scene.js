@@ -2,7 +2,7 @@
 // Cesium 1.123 is a classic script (global `Cesium`). No ion assets unless an ion token is given.
 
 import { rasterPlacement } from './geo.js';
-import { bounceHeight, hotspotName } from './overlay-math.js';
+import { ARROW, arrowParts, bounceHeight, hotspotName } from './overlay-math.js';
 
 const C = () => {
   const c = globalThis.Cesium;
@@ -182,25 +182,32 @@ function lineParts(geometry) {
 
 function fmtDose(v) { return v >= 10 ? Math.round(v).toString() : v.toFixed(1); }
 
-/** Down-pointing neon arrow (canvas) marking a hotspot; the tip is the bottom-centre pixel. */
-let arrowCanvas = null;
-function hotspotArrow() {
-  if (arrowCanvas) return arrowCanvas;
-  const c = document.createElement('canvas');
-  c.width = 64; c.height = 80;
-  const g = c.getContext('2d');
-  g.beginPath();
-  g.moveTo(22, 4); g.lineTo(42, 4); g.lineTo(42, 40); g.lineTo(58, 40); g.lineTo(32, 76); g.lineTo(6, 40); g.lineTo(22, 40);
-  g.closePath();
-  g.lineJoin = 'round';
-  g.shadowColor = '#00e5ff'; g.shadowBlur = 8;
-  g.fillStyle = '#00e5ff'; g.fill();
-  g.shadowBlur = 0; g.lineWidth = 4; g.strokeStyle = '#140a2e'; g.stroke();
-  return (arrowCanvas = c);
+/** Ground height under each arrow (3D tiles if present, else terrain, else 0), then show it. */
+async function placeArrows(viewer, arrows) {
+  if (!arrows.length) return;
+  const Cs = C();
+  const carto = arrows.map(({ h }) => Cs.Cartographic.fromDegrees(h.lon, h.lat));
+  const own = arrows.flatMap(({ a }) => a.entities);
+  let heights = carto.map(() => undefined);
+  try {
+    if (viewer.scene.sampleHeightSupported && !viewer.scene.globe.show) {
+      const r = await viewer.scene.sampleHeightMostDetailed(carto.map((c) => c.clone()), own);
+      heights = r.map((c) => c?.height);
+    } else {
+      const r = await Cs.sampleTerrainMostDetailed(viewer.terrainProvider, carto.map((c) => c.clone()));
+      heights = r.map((c) => c?.height);
+    }
+  } catch { /* fall back to 0 below */ }
+  arrows.forEach(({ a }, i) => {
+    a.ground = Number.isFinite(heights[i]) ? heights[i] : 0;
+    a.place();
+    for (const e of a.entities) e.show = true;
+  });
+  viewer.scene.requestRender();
 }
 
 /** addDataLayers(viewer, results, mapper, {hotspots, lineWidth, labels, rasterAlpha, bounce}) -> {setVisible(id, bool), sources}.
- *  Hotspots are marked by a down-pointing arrow over the peak; bounce: animate it (needs continuous rendering).
+ *  Hotspots are marked by a 3D down-pointing arrow over the peak; bounce: animate it (needs continuous rendering).
  *  rasterAlpha: opacity of raster layers (the dose colour map), so the ground shows through.
  *  hotspots: already mapped list [{id, lat, lon, nuclide, peak_uSv_h, radius_m}] (site coords). */
 export async function addDataLayers(viewer, results, mapper, { hotspots = [], lineWidth = 3, labels = true, rasterAlpha = 1, bounce = true } = {}) {
@@ -251,21 +258,27 @@ export async function addDataLayers(viewer, results, mapper, { hotspots = [], li
   sources.set('hotspots', hs);
   await viewer.dataSources.add(hs);
   const t0 = performance.now();
+  const tipAt = () => (bounce ? bounceHeight((performance.now() - t0) / 1000, { base: 0.6 }) : 0.6);
+  const neon = Cs.Color.fromCssColorString('#00e5ff');
+  const arrows = [];
   for (const h of hotspots) {
-    const at = (height) => Cs.Cartesian3.fromDegrees(h.lon, h.lat, height);
-    hs.entities.add({
-      position: bounce ? new Cs.CallbackProperty(() => at(bounceHeight((performance.now() - t0) / 1000)), false) : at(bounceHeight(0)),
-      billboard: {
-        image: hotspotArrow(), width: 36, height: 45, verticalOrigin: Cs.VerticalOrigin.BOTTOM,
-        heightReference: Cs.HeightReference.RELATIVE_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY,
-        scaleByDistance: new Cs.NearFarScalar(20, 1.0, 400, 0.5),
-      },
-    });
+    // 3D arrow: cone (tip down at the peak) under a cylinder shaft. Cylinders cannot clamp to 3D tiles,
+    // so heights are absolute: ground sampled below (tiles or terrain), the arrow hidden until then.
+    const a = { ground: null, entities: [] };
+    const at = (key) => Cs.Cartesian3.fromDegrees(h.lon, h.lat, (a.ground ?? 0) + arrowParts(tipAt())[key]);
+    const part = (key) => (bounce ? new Cs.CallbackProperty(() => at(key), false) : at(key));
+    const solid = { material: neon.withAlpha(0.95), slices: 32 };
+    a.entities.push(hs.entities.add({ show: false, position: part('coneCenter'),
+      cylinder: { ...solid, length: ARROW.coneLength, topRadius: ARROW.coneRadius, bottomRadius: 0 } }));
+    a.entities.push(hs.entities.add({ show: false, position: part('shaftCenter'),
+      cylinder: { ...solid, length: ARROW.shaftLength, topRadius: ARROW.shaftRadius, bottomRadius: ARROW.shaftRadius } }));
+    a.place = () => { if (!bounce) { a.entities[0].position = at('coneCenter'); a.entities[1].position = at('shaftCenter'); } };
+    arrows.push({ h, a });
     if (labels) {
       hs.entities.add({
-        position: Cs.Cartesian3.fromDegrees(h.lon, h.lat, bounceHeight(0)),
+        position: Cs.Cartesian3.fromDegrees(h.lon, h.lat, arrowParts(0.6 + 1.0).top + 0.5),
+        // label stays clamped relative to ground (labels can clamp to 3D tiles)
         label: {
-          pixelOffset: new Cs.Cartesian2(0, -62),
           text: `#${h.id} ${hotspotName(h, '')} ${fmtDose(h.peak_uSv_h ?? 0)} µSv/h`.replace(/\s+/g, ' '),
           font: '600 15px system-ui, sans-serif', fillColor: Cs.Color.WHITE, outlineColor: Cs.Color.BLACK, outlineWidth: 3,
           style: Cs.LabelStyle.FILL_AND_OUTLINE, showBackground: true, backgroundColor: Cs.Color.BLACK.withAlpha(0.55),
@@ -275,6 +288,8 @@ export async function addDataLayers(viewer, results, mapper, { hotspots = [], li
       });
     }
   }
+
+  placeArrows(viewer, arrows);
 
   return {
     sources,
