@@ -13,15 +13,11 @@ survey, and a browser app shows the results in AR on site.
 > The hosted instance stays up during the evaluation period. After that, run it yourself
 > ([How to install and run it](#how-to-install-and-run-it)).
 
-![TODO: start screen on a phone, statue demo selected](media/screenshots/start-screen.png)
+[![App walkthrough: upload a survey, see the zones on the map, zoom into the 3D scan, walk it, hand a session to the crew](media/screenshots/app-demo-poster.jpg)](media/videos/app-demo.mp4)
 
-![TODO: AR on site, dose map and isolines on the ground around the FJFI statue](media/screenshots/ar-statue.png)
-
-![TODO: simulator tabletop view with isolines and the three hotspots](media/screenshots/sim-tabletop.png)
-
-Videos: [TODO: Level 5 on-site AR video](media/videos/ar-on-site.mp4) |
-[Level 4 tabletop recording](task4/results/tabletop.mp4). The expected media files are listed in
-[media/README.md](media/README.md).
+**Videos:** [app walkthrough](media/videos/app-demo.mp4) (1:53, 6.5 MB) |
+[Level 4 tabletop](task4/results/tabletop.mp4) (1:10, 7.9 MB) |
+Level 5 on site: **TODO: record the walk-through and link it in [task4/demo/README.md](task4/demo/README.md)**.
 
 ## Quickstart
 
@@ -41,30 +37,109 @@ Open the printed URL on this computer or on a phone on the same Wi-Fi, and accep
 `docker compose up --build`, then <http://localhost:8000/web/>. More options are in
 [How to install and run it](#how-to-install-and-run-it).
 
-## What it does
+## Results, level by level
 
-1. **Analysis (Levels 0 to 3).** `python -m hotspots run` reads the survey: a 1 m grid with the H\*(10) rate and a
-   1024-channel NaI(Tl) spectrum at each point. It writes:
-   - a dose map over an aerial photo (`rough.png`);
-   - isolines at 1, 10 and 100 µSv/h (`isolines_total.geojson`);
-   - a present or absent verdict for each candidate nuclide, with the evidence (`summary_spectrum.png`, `nuclides.md`);
-   - net count-rate maps for each nuclide (`maps/<nuclide>_cps.tif` and `.geojson`);
-   - the hotspots, a burial-depth estimate, the uncertainty of the off-limits line, and a one-page
-     [REPORT.md](task4/results/REPORT.md).
+Each level of the [assignment](assignments/4/ASSIGNMENT.md) with its deliverable, the result on the provided dataset
+and the method in short. All files in `task4/results/` come from one command,
+`python -m hotspots run --config config.yaml`. The full method write-up is in
+[docs/task4-solution.md](docs/task4-solution.md), and the one-page summary is
+[task4/results/REPORT.md](task4/results/REPORT.md).
 
-   On the provided dataset, Cs-137 and Co-60 are present and Co-57 and Ir-192 are absent. The peak is 49.6 µSv/h, so
-   the 100 µSv/h level is not reached. There are three hotspots: Co-60 at 49.6 µSv/h, and Cs-137 at 9.9 and 9.5 µSv/h.
-2. **Tabletop (Level 4).** The simulator shows the same layers on a 3D globe, over Google Photorealistic 3D Tiles
-   when a key is set.
-3. **AR on site (Level 5).** The app places the layers on the real ground. On Android it uses WebXR. On iPhone and
-   iPad it uses camera AR in Safari, or WebXR through the Needle App Clip. The app fuses GPS, compass and camera
-   tracking, and the user can lock the placement with one anchor, two landmarks or the skyline. It guides the user to
-   each hotspot and warns at the off-limits line. A dig session can be handed to the excavator crew as a QR code.
-4. **Your own data.** Site management uploads a new survey or someone else's maps. The server runs the pipeline,
-   places the result anywhere, shares it with a key and exports the deliverables as a zip.
+| Level | Deliverable | Result on the provided dataset |
+|---|---|---|
+| L0 Rough overview | [`rough.png`](task4/results/rough.png) | H\*(10) raster over aerial imagery, Letná, Prague |
+| L1 Contour lines | [`isolines_total.geojson`](task4/results/isolines_total.geojson), [`isolines.md`](task4/results/isolines.md) | 1 µSv/h: 1311 m², 10 µSv/h: 23.2 m², 100 µSv/h not reached (max 49.6 µSv/h) |
+| L2 Nuclides | [`summary_spectrum.png`](task4/results/summary_spectrum.png), [`nuclides.md`](task4/results/nuclides.md) | Cs-137 and Co-60 present; Co-57 and Ir-192 absent |
+| L3 Un-mixing | [`maps/<nuclide>_cps.tif` and `.geojson`](task4/results/maps/) | one Co-60 hotspot, two Cs-137 hotspots |
+| L4 Tabletop 3D | [`tabletop.mp4`](task4/results/tabletop.mp4) | layers over Google Photorealistic 3D Tiles at the original site |
+| L5 AR on site | web app, [task4/demo/](task4/demo/README.md) | <https://kam-bagr.jastr.dev/web/>; on-site video TODO |
 
-Level-by-level write-up with file pointers: **[docs/task4-solution.md](docs/task4-solution.md)**. Full user and
-method reference: [task4/README.md](task4/README.md).
+### Level 0: rough overview
+
+<img src="task4/results/rough.png" width="480" alt="H*(10) rate raster on aerial imagery">
+
+The survey CSV is read from the zip; the grid spacing, extent and orientation come from the data. The H\*(10) rate
+is drawn on a log colour scale over Esri World Imagery, in place (EPSG:3045 to Web Mercator). Code:
+`task4/hotspots/analysis/dose.py`.
+
+### Level 1: isolines
+
+<img src="deliverables/isolines_total.png" width="420" alt="1 and 10 µSv/h isolines over the H*(10) raster">
+
+Isolines at 1, 10 and 100 µSv/h are traced on the **raw** grid, with each crossing interpolated in log10(H\*(10)),
+because the dose falls off roughly exponentially around a source. We do not smooth: a Gaussian with σ = 1 cell lowers
+the maximum from 49.6 to 28.8 µSv/h (−42 %) and moves the contours, and the jury compares polygons with the true field.
+The smoothed and linear variants are reported in [`isolines.md`](task4/results/isolines.md) for comparison.
+100 µSv/h is not reached. [`offlimits_band.geojson`](task4/results/offlimits_band.geojson) adds the k = 2 uncertainty
+band around the 10 µSv/h off-limits line. Code: `task4/hotspots/analysis/isolines.py`. (The figure comes from the
+independent recomputation in [task4/notebooks/](task4/notebooks/); the graded GeoJSON comes from the pipeline.)
+
+### Level 2: what's there that should not be?
+
+<img src="task4/results/summary_spectrum.png" width="520" alt="Summary spectrum, hot-minus-cold difference, identified peaks">
+
+The summary spectrum (top panel) is dominated by natural K-40, U and Th, so presence is decided on the
+hot-minus-cold difference spectrum (bottom panel), where the natural lines cancel. Each candidate line gets a Gaussian
+fit with the detector's FWHM(E) on a quadratic continuum, plus centroid, width and second-line checks. The threshold
+is the larger of 5 σ and the largest value of the same statistic at peak-free energies, calibrated with 100
+null-injected trials per candidate.
+
+| Nuclide | Verdict | Significance |
+|---|---|---|
+| Cs-137 | **present** | 254 σ |
+| Co-60 | **present** | 50 σ (second line 1332 keV confirmed) |
+| Co-57 | absent | 1.2 σ |
+| Ir-192 | absent | 0.7 σ |
+
+Windows, Currie detection limits and what "absent" means are in [`nuclides.md`](task4/results/nuclides.md).
+`force:` in the config overrides a verdict by hand, for example after a check of the exported
+[`spectra/*.n42`](task4/results/spectra/) in InterSpec. Code: `task4/hotspots/analysis/nuclides.py`, `spectra.py`.
+
+### Level 3: un-mixing the field
+
+<img src="task4/results/maps/Co-60_cps.png" width="380" alt="Co-60 net count-rate map"> <img src="task4/results/maps/Cs-137_cps.png" width="380" alt="Cs-137 net count-rate map">
+
+For every cell: net photopeak area from a fixed-width Gaussian on a quadratic continuum, NNLS stripping of the
+leaks from the other present nuclides, subtraction of the natural background (median of the cold area), and 1-cell
+smoothing. Contours are drawn through cells significant at 5 σ. Absent nuclides still get rasters and error maps,
+so the residual can be checked. Hotspots: Co-60 at 49.6 µSv/h, Cs-137 at 9.9 and 9.5 µSv/h. The Co-60 dose is 116×
+the site's H\*(10) per count, more than photon energy explains, and the report flags it for a check with a handheld
+dosimeter. Code: `task4/hotspots/analysis/unmix.py`, `hotspots.py`.
+
+### Level 4: tabletop 3D
+
+[![Tabletop video: the survey in 3D at the original site, layers per nuclide, our own 3D scan](media/screenshots/tabletop-poster.jpg)](task4/results/tabletop.mp4)
+
+The simulator (`?mode=sim&view=tabletop`, CesiumJS) puts every layer on Google Photorealistic 3D Tiles at the
+original site; without a Google key it falls back to the ČÚZK orthophoto. You orbit with the mouse and
+switch layers on the left. The video then fades into our own Gaussian-splat scan of the NTK forecourt (phone video,
+georeferenced to about 0.7 m RMS) with the dose painted on the ground, the data moved there by a rigid transform.
+Live: <https://kam-bagr.jastr.dev/web/?mode=sim&site=original&view=tabletop> and
+<https://kam-bagr.jastr.dev/web/site3d.html>.
+
+<img src="media/screenshots/sim-tabletop.jpg" width="400" alt="Simulator tabletop on the orthophoto"> <img src="media/screenshots/site3d-splat.jpg" width="400" alt="3D site: splat scan with the dose on the ground">
+
+### Level 5: AR on the real site
+
+<img src="media/screenshots/start-screen.jpg" width="260" alt="Start screen: pick a site, Start AR">
+
+One web app, no install. Android uses WebXR (ARCore); iPhone and iPad use camera AR in Safari or WebXR through the
+Needle App Clip. Placement is locked to GPS and compass (Kalman filter on the fixes, compass and gyro fused for
+heading) and tightened with the site's known points, two landmarks or the skyline. All layers can be switched on
+site: the H\*(10) raster, the isolines, the per-nuclide maps and contours. The app guides you to each hotspot, warns
+at the off-limits line, and hands a dig plan to the excavator crew as a QR code. The data can be moved to any site by
+a rigid shift and rotation (`sites:` in `config.yaml`); the results stay in the original coordinates. On-site video:
+[task4/demo/README.md](task4/demo/README.md).
+
+### Re-runability: your own data
+
+<img src="media/screenshots/manage.jpg" width="480" alt="Site management: upload a survey, place it, share it">
+
+A new dataset of the same format runs with no code change:
+`python -m hotspots run --config config.yaml --input Dataset2.zip --out results_hidden`, then
+`python -m hotspots serve --config config.yaml --results results_hidden`. The viewer reads `manifest.json` at runtime,
+so it shows the new results without a rebuild. In the hosted app, **Site management** does the same from the
+browser: upload the zip, the server runs the pipeline, you place and share the site, and export the deliverables.
 
 ## How to install and run it
 
@@ -182,7 +257,7 @@ README.md, LICENSE (MIT), LICENSE-docs-results.md (CC BY-SA 4.0), THIRD_PARTY.md
 Dockerfile, docker-compose.yml, .dockerignore
 INFO.md, assignments/, knowledge-base/, docs/draft/   hackathon template and task briefs (assignments/4/Dataset.zip is the input)
 docs/task4-solution.md        level-by-level solution write-up
-media/                        screenshots and videos for this README
+media/                        screenshots and the app walkthrough video for this README
 task4/
   config.yaml                 dataset settings: input, levels, nuclides, AR sites (fjfi, ntk, ...)
   config.ntk.yaml, config.dejvice.yaml   synthetic test datasets placed near NTK

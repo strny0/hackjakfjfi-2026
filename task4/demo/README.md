@@ -9,7 +9,7 @@ Procedure and the anchoring-error measurement: [../docs/field-test.md](../docs/f
 
 ## Tabletop (Level 4)
 
-The recording is [`../results/tabletop.mp4`](../results/tabletop.mp4) (40 s, 1280x720, 7.9 MB).
+The recording is [`../results/tabletop.mp4`](../results/tabletop.mp4) (70 s, 1280x720, 7.9 MB): the survey in 3D on Google Photorealistic 3D Tiles at the original site, the layers per nuclide, then our Gaussian-splat scan of the NTK forecourt with the dose on the ground. An app walkthrough is in [`../../media/videos/app-demo.mp4`](../../media/videos/app-demo.mp4).
 
 ## Live app
 
