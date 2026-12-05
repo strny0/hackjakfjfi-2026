@@ -1,6 +1,6 @@
 # Field test checklist: on-site AR at NTK
 
-Saturday 2026-12-06, daylight (sunset ~16:00), pedestrian area in front of NTK, Prague.
+Saturday 2026-12-05, daylight (sunset ~16:00), pedestrian area in front of NTK, Prague.
 Goal: a measured anchoring error (metres, with a method) and a non-expert result. Both go into
 `docs/report/task4.typ` and the Level 5 video. A properly tested negative result counts.
 
@@ -12,6 +12,8 @@ table, timer, notes), **camera** (films, second phone or tripod).
 
 Rehearse the WebXR start and landmark marking indoors the evening before: `?site=room`, two tape marks
 2 m apart (docs/dev-loop.md, "Indoor room test").
+
+Handing the dig plan to an excavator crew (QR code, live ops view): `docs/handover.md`.
 
 ## 1. Before leaving
 

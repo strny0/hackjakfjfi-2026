@@ -1,6 +1,33 @@
-# Team name: project name
+# Chi tau upsilon: HackFJFI 2026
 
-## What it does
-## How to install and run it
-## Repository structure
-## How the code works
+**[TEAM: confirm]** team name (taken from the copyright line of `LICENSE`).
+
+Repository of our work at HackFJFI 2026 (4 to 7 December 2026, Vector Space NTK).
+
+## The submission: Task 4, "Show Me the Hotspots!"
+
+Gamma-spectrometric survey analysis (Levels 0 to 3) and an AR viewer for the results (Levels 4 and 5).
+Everything needed to install, run and judge it is in **[task4/](task4/)**. Start with
+**[task4/README.md](task4/README.md)**: install, one-command run, hidden-dataset instructions, viewer and AR usage, methods per level.
+
+- Live viewer: https://kam-bagr.jastr.dev/web/
+- Results for the provided dataset: `task4/results/`
+- On-site video link (Level 5): `task4/demo/README.md`
+- Use of AI tools: [AI_USE.md](AI_USE.md)
+
+## Other folders (exploratory or not part of the Task 4 submission)
+
+| Folder | Content |
+|---|---|
+| `assignments/` | the task briefs; `assignments/4/` also holds the Task 4 dataset used by the pipeline |
+| `docs/` | notes, research and the written reports (`docs/report/`, Typst sources and PDFs) |
+| `knowledge-base/` | research briefs and mentor-interview summaries used to choose and scope the tasks |
+| `src/task2-impl/` | exploratory code for Task 2, not part of the Task 4 submission |
+| `task4-data-science/` | first exploratory plots of the Task 4 data (`explore.py`) |
+| `examples/` | small prototype scripts from the early exploration |
+
+## Licences
+
+- Code: MIT ([LICENSE](LICENSE)).
+- Documentation and results: CC BY-SA 4.0 ([LICENSE-docs-results.md](LICENSE-docs-results.md)), because they derive from the CC BY-SA 4.0 dataset.
+- Third-party software and data: [task4/CREDITS.md](task4/CREDITS.md).
