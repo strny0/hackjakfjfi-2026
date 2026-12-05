@@ -25,7 +25,7 @@ export { DOSE_RAMP, rampCss };
 
 const LINE_Y = 0.02;        // 2 cm above ground
 const ROUTE_Y = 0.03;       // 3 cm above ground
-const LINE_WIDTH_M = 0.12;  // world-unit line width
+const LINE_WIDTH_M = 0.25;  // world-unit line width
 const LAYER_DY = 0.002;     // raster stacking (2 mm per layer) on top of polygonOffset
 const PIT_K = 2.6;          // pitProfile rim sharpness (keep in sync with the vertex shader)
 const DEFAULT_LEVELS = { 1: '#ffd400', 10: '#ff7f00', 100: '#d7191c' };
@@ -167,9 +167,9 @@ void main() {
   for (int k = 0; k < 4; k++) {
     if (k >= uNLevels) break;
     float d = abs(L - uLevels[k]) / fw;
-    float halo = clamp(uPx * 2.4 + 0.5 - d, 0.0, 1.0) * 0.28 * lineFade;
+    float halo = clamp(uPx * 4.0 + 0.5 - d, 0.0, 1.0) * 0.28 * lineFade;
     pm = pm * (1.0 - halo); a = a * (1.0 - halo) + halo;
-    float core = clamp(uPx * 0.85 + 0.5 - d, 0.0, 1.0) * 0.95 * lineFade;
+    float core = clamp(uPx * 2.0 + 0.5 - d, 0.0, 1.0) * 0.95 * lineFade;
     pm = pm * (1.0 - core) + uLevelCol[k] * core; a = a * (1.0 - core) + core;
   }
   float dist = distance(vWorld, cameraPosition);

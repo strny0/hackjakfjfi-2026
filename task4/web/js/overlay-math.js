@@ -190,3 +190,9 @@ export function stakeoutPegs(rings, spacingM = 3) {
   }
   return out;
 }
+
+/** Height (m above ground) of a bouncing hotspot arrow at time t (s): touches `base`, peaks at base + amp
+ *  every half period — a ball-like |sin| bounce, never below the base. */
+export function bounceHeight(t, { base = 2.5, amp = 1.0, period = 1.2 } = {}) {
+  return base + amp * Math.abs(Math.sin((Math.PI * t) / period));
+}

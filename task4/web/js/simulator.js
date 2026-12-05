@@ -72,7 +72,7 @@ export async function startSimulator(root, results, siteId, opts = {}) {
     // Put the camera above the site at once so tiles start streaming while we set up.
     viewer.camera.setView({ destination: Cs.Cartesian3.fromDegrees(mapper.origin.lon, mapper.origin.lat, 600) });
 
-    layers = await addDataLayers(viewer, results, mapper, { hotspots, lineWidth: 4 });
+    layers = await addDataLayers(viewer, results, mapper, { hotspots, lineWidth: 8 });
     errors.push(...layers.errors);
     target = hotspots[0] || null;
 

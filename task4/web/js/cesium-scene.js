@@ -2,7 +2,7 @@
 // Cesium 1.123 is a classic script (global `Cesium`). No ion assets unless an ion token is given.
 
 import { rasterPlacement } from './geo.js';
-import { hotspotName } from './overlay-math.js';
+import { bounceHeight, hotspotName } from './overlay-math.js';
 
 const C = () => {
   const c = globalThis.Cesium;
@@ -182,10 +182,28 @@ function lineParts(geometry) {
 
 function fmtDose(v) { return v >= 10 ? Math.round(v).toString() : v.toFixed(1); }
 
-/** addDataLayers(viewer, results, mapper, {hotspots, lineWidth, labels, rasterAlpha}) -> {setVisible(id, bool), sources}.
+/** Down-pointing neon arrow (canvas) marking a hotspot; the tip is the bottom-centre pixel. */
+let arrowCanvas = null;
+function hotspotArrow() {
+  if (arrowCanvas) return arrowCanvas;
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 80;
+  const g = c.getContext('2d');
+  g.beginPath();
+  g.moveTo(22, 4); g.lineTo(42, 4); g.lineTo(42, 40); g.lineTo(58, 40); g.lineTo(32, 76); g.lineTo(6, 40); g.lineTo(22, 40);
+  g.closePath();
+  g.lineJoin = 'round';
+  g.shadowColor = '#00e5ff'; g.shadowBlur = 8;
+  g.fillStyle = '#00e5ff'; g.fill();
+  g.shadowBlur = 0; g.lineWidth = 4; g.strokeStyle = '#140a2e'; g.stroke();
+  return (arrowCanvas = c);
+}
+
+/** addDataLayers(viewer, results, mapper, {hotspots, lineWidth, labels, rasterAlpha, bounce}) -> {setVisible(id, bool), sources}.
+ *  Hotspots are marked by a down-pointing arrow over the peak; bounce: animate it (needs continuous rendering).
  *  rasterAlpha: opacity of raster layers (the dose colour map), so the ground shows through.
  *  hotspots: already mapped list [{id, lat, lon, nuclide, peak_uSv_h, radius_m}] (site coords). */
-export async function addDataLayers(viewer, results, mapper, { hotspots = [], lineWidth = 3, labels = true, rasterAlpha = 1 } = {}) {
+export async function addDataLayers(viewer, results, mapper, { hotspots = [], lineWidth = 3, labels = true, rasterAlpha = 1, bounce = true } = {}) {
   const Cs = C();
   const m = results.manifest;
   const sources = new Map();
@@ -232,18 +250,22 @@ export async function addDataLayers(viewer, results, mapper, { hotspots = [], li
   const hs = new Cs.CustomDataSource('hotspots');
   sources.set('hotspots', hs);
   await viewer.dataSources.add(hs);
+  const t0 = performance.now();
   for (const h of hotspots) {
-    const ring = [];
-    const r = Math.max(1, h.radius_m || 2), k = 111320 * Math.cos(h.lat * Math.PI / 180);
-    for (let i = 0; i <= 48; i++) {
-      const a = (i / 48) * 2 * Math.PI;
-      ring.push(h.lon + (r * Math.sin(a)) / k, h.lat + (r * Math.cos(a)) / 110574);
-    }
-    hs.entities.add({ polyline: { positions: Cs.Cartesian3.fromDegreesArray(ring), width: lineWidth, material: Cs.Color.WHITE.withAlpha(0.9), clampToGround: true, classificationType: Cs.ClassificationType.BOTH, zIndex: z + 1 } });
+    const at = (height) => Cs.Cartesian3.fromDegrees(h.lon, h.lat, height);
+    hs.entities.add({
+      position: bounce ? new Cs.CallbackProperty(() => at(bounceHeight((performance.now() - t0) / 1000)), false) : at(bounceHeight(0)),
+      billboard: {
+        image: hotspotArrow(), width: 36, height: 45, verticalOrigin: Cs.VerticalOrigin.BOTTOM,
+        heightReference: Cs.HeightReference.RELATIVE_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        scaleByDistance: new Cs.NearFarScalar(20, 1.0, 400, 0.5),
+      },
+    });
     if (labels) {
       hs.entities.add({
-        position: Cs.Cartesian3.fromDegrees(h.lon, h.lat, 1.5),
+        position: Cs.Cartesian3.fromDegrees(h.lon, h.lat, bounceHeight(0)),
         label: {
+          pixelOffset: new Cs.Cartesian2(0, -62),
           text: `#${h.id} ${hotspotName(h, '')} ${fmtDose(h.peak_uSv_h ?? 0)} µSv/h`.replace(/\s+/g, ' '),
           font: '600 15px system-ui, sans-serif', fillColor: Cs.Color.WHITE, outlineColor: Cs.Color.BLACK, outlineWidth: 3,
           style: Cs.LabelStyle.FILL_AND_OUTLINE, showBackground: true, backgroundColor: Cs.Color.BLACK.withAlpha(0.55),
