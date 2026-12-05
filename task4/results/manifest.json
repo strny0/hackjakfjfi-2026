@@ -15,9 +15,9 @@
     ],
     "center_wgs84": [
       14.415266819083167,
-      50.09658827616428
+      50.09658827616429
     ],
-    "convergence_deg": -0.44857104650180446,
+    "convergence_deg": -0.4485710464993168,
     "corners_wgs84": [
       [
         14.414566327461776,
@@ -29,7 +29,7 @@
       ],
       [
         14.415967324051158,
-        50.0970459982592
+        50.09704599825919
       ],
       [
         14.414555258876675,
@@ -191,16 +191,16 @@
       "unit": "L_D cps",
       "present": true,
       "legend": {
-        "min": 0.6855180447466233,
-        "max": 1.0321556357211925,
+        "min": 0.6855180447466235,
+        "max": 1.0321556357211927,
         "scale": "linear",
         "stops": [
           [
-            0.6855180447466233,
+            0.6855180447466235,
             "#b8b8b8"
           ],
           [
-            1.0321556357211925,
+            1.0321556357211927,
             "#484848"
           ]
         ],
@@ -252,7 +252,7 @@
       "present": true,
       "legend": {
         "min": 0.9035495503313616,
-        "max": 1.8500401353902896,
+        "max": 1.8500401353902893,
         "scale": "linear",
         "stops": [
           [
@@ -260,7 +260,7 @@
             "#b8b8b8"
           ],
           [
-            1.8500401353902896,
+            1.8500401353902893,
             "#484848"
           ]
         ],
@@ -309,7 +309,7 @@
   "off_limits_uSv_h": 10.0,
   "sites": {
     "original": {
-      "center_lat": 50.09658827616428,
+      "center_lat": 50.09658827616429,
       "center_lon": 14.415266819083167,
       "rotation_deg": 0
     },
@@ -373,36 +373,32 @@
         }
       ]
     },
+    "fjfi": {
+      "center_lat": 50.10287,
+      "center_lon": 14.4029233,
+      "rotation_deg": 0,
+      "calibration_points": [
+        {
+          "lat": 50.10287,
+          "lon": 14.4029233,
+          "label": "1 statue (recommended anchor)",
+          "note": "The statue, easier to target; hotspot #1 (max H*(10)) is placed here"
+        },
+        {
+          "lat": 50.1028922,
+          "lon": 14.4028053,
+          "label": "2 alternative anchor",
+          "note": "Organizer's alternative anchor, 8.8 m west-north-west of the statue (14°24'10.099\"E, 50°6'10.412\"N)"
+        }
+      ]
+    },
     "realmap": {
       "center_lat": 50.0837589,
       "center_lon": 14.4228519,
       "rotation_deg": 41
-    },
-    "mentor": {
-      "center_lat": 50.1028686,
-      "center_lon": 14.4027801,
-      "rotation_deg": -155.7,
-      "calibration_points": [
-        {
-          "lat": 50.10289,
-          "lon": 14.40281,
-          "label": "Point 1 (Co-60 #1)"
-        },
-        {
-          "lat": 50.10296759071703,
-          "lon": 14.40305029104932,
-          "label": "Point 2 (Cs-137 #3)"
-        },
-        {
-          "lat": 50.10308281093881,
-          "lon": 14.402756662687136,
-          "label": "Point 3 (Cs-137 #2)"
-        }
-      ],
-      "name": "Mentor site"
     }
   },
-  "default_site": "ntk",
+  "default_site": "fjfi",
   "eye_height_m": 1.6,
-  "generated": "2026-12-05T19:03:32Z"
+  "generated": "2026-12-05T18:38:18Z"
 }

@@ -48,20 +48,18 @@ sites:
          note: "Centre of the round cover (~0.6 m) on the pavement between the building and the parking lane on the east side"}
       - {lat: 50.1044734, lon: 14.3905944, label: "8 zebra stripe end (N)",
          note: "South-east end of the zebra stripe nearest NTK on the pedestrian crossing at the north corner of the building"}
+  fjfi:
+    # Organizer's demo site near FJFI: the survey point with the maximum H*(10)
+    # (hotspot #1, Co-60, 49.6 uSv/h) is the grid centre, so lat/lon = the statue puts it there exactly.
+    # Statue: 14°24'10.524"E, 50°6'10.332"N.
+    lat: 50.1028700
+    lon: 14.4029233
+    rotation_deg: 0
+    calibration_points:
+      - {lat: 50.1028700, lon: 14.4029233, label: "1 statue (recommended anchor)",
+         note: "The statue, easier to target; hotspot #1 (max H*(10)) is placed here"}
+      - {lat: 50.1028922, lon: 14.4028053, label: "2 alternative anchor",
+         note: "Organizer's alternative anchor, 8.8 m west-north-west of the statue (14°24'10.099\"E, 50°6'10.412\"N)"}
   # REALMAP splat street (28. října): segment centre, grid axes along the street (bearing ~41°)
   realmap: {lat: 50.0837589, lon: 14.4228519, rotation_deg: 41}
-  # Mentor's demo site (approximate): rigid best fit (shift + rotation, no scaling) putting the Letná hotspot
-  # peaks on three chosen points: Co-60 #1 -> 50.10289, 14.40281 (50°06'10.4"N 14°24'10.1"E);
-  # Cs-137 #3 -> 50.1029676, 14.4030503; Cs-137 #2 -> 50.1030828, 14.4027567.
-  # Residuals 3.2 / 2.3 / 0.9 m (the Letná triangle is ~15 % larger than the target one).
-  # 'name' lists it in site management as a site of its own (the same precomputed results, shown here).
-  mentor:
-    name: Mentor site
-    lat: 50.1028686
-    lon: 14.4027801
-    rotation_deg: -155.7
-    calibration_points:
-      - {lat: 50.10289, lon: 14.40281, label: "Point 1 (Co-60 #1)"}
-      - {lat: 50.10296759071703, lon: 14.40305029104932, label: "Point 2 (Cs-137 #3)"}
-      - {lat: 50.10308281093881, lon: 14.402756662687136, label: "Point 3 (Cs-137 #2)"}
-default_site: ntk
+default_site: fjfi
