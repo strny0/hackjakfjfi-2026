@@ -19,7 +19,7 @@ import { listScenes } from './splat-source.js';
 import { llToEnu, siteMapper } from './geo.js';
 import { hotspotsFromGeojson } from './guidance.js';
 import { fmtDose } from './overlay-math.js';
-import { clipMap, doseShader, doseTexture, loadScan, mapTilesets } from './splat-tiles.js';
+import { clipMap, doseShader, doseTexture, loadScan, mapTilesets, orthoPlate } from './splat-tiles.js';
 import { backHref, parseAt, parsePlace, pickScenes, pickSiteId, placementFor, simBackHref } from './site3d-core.js';
 
 const Cs = globalThis.Cesium;
@@ -101,7 +101,11 @@ for (const id of sceneIds) {
     });
     const s = { id, sc, ts, haze, pin, ground: 0, centre: Cs.Cartesian3.fromDegrees(o.lon, o.lat, 0), hull, area: hull || scanArea(sc) };
     pin.sceneRef = s;
-    if (hull) s.plate = viewer.entities.add({ show: false, polygon: { hierarchy: [], material: Cs.Color.fromCssColorString(sc.ground_color || '#6f6e66') } });
+    if (hull) {
+      // Ground plate under the map cut-out: flat colour at once, the ČÚZK orthophoto of the spot once it loads.
+      s.plate = viewer.entities.add({ show: false, polygon: { hierarchy: [], material: Cs.Color.fromCssColorString(sc.ground_color || '#6f6e66') } });
+      orthoPlate(Cs, sc, hull).then((o) => { if (o) { s.ortho = o; placePlate(s); } }).catch(() => { /* keep the flat plate */ });
+    }
     scenes.push(s);
     const b = Object.assign(document.createElement('button'), { textContent: `📍 ${sc.name}` });
     b.onclick = () => enterWalk(s, { from: 'button' });
@@ -159,6 +163,19 @@ async function settleHeights() {
 function placePlate(s) {
   const z = s.ground + dz - 0.08;
   const f = Cs.Transforms.eastNorthUpToFixedFrame(Cs.Cartesian3.fromDegrees(s.sc.origin.lon, s.sc.origin.lat, z));
+  if (s.ortho) {
+    // Orthophoto plate: an unlit primitive (an entity material is lit and the photo came out washed-out),
+    // rebuilt when the height changes.
+    const show = s.plate.show;
+    if (s.plate instanceof Cs.Primitive) viewer.scene.primitives.remove(s.plate); else viewer.entities.remove(s.plate);
+    s.plate = viewer.scene.primitives.add(new Cs.Primitive({
+      geometryInstances: new Cs.GeometryInstance({ geometry: new Cs.RectangleGeometry({ rectangle: s.ortho.rect, height: z }) }),
+      appearance: new Cs.MaterialAppearance({ flat: true, translucent: true, material: Cs.Material.fromType('Image', { image: s.ortho.canvas }) }),
+      asynchronous: false,
+    }));
+    s.plate.show = show;
+    return;
+  }
   s.plate.polygon.hierarchy = new Cs.PolygonHierarchy(s.hull.map(([e, n]) => Cs.Matrix4.multiplyByPoint(f, new Cs.Cartesian3(e, n, 0), new Cs.Cartesian3())));
   s.plate.polygon.height = z;
 }
