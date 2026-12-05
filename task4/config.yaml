@@ -50,4 +50,9 @@ sites:
          note: "South-east end of the zebra stripe nearest NTK on the pedestrian crossing at the north corner of the building"}
   # REALMAP splat street (28. října): segment centre, grid axes along the street (bearing ~41°)
   realmap: {lat: 50.0837589, lon: 14.4228519, rotation_deg: 41}
+  # Mentor's demo site (approximate): rigid best fit (shift + rotation, no scaling) putting the Letná hotspot
+  # peaks on three chosen points: Co-60 #1 -> 50.10289, 14.40281 (50°06'10.4"N 14°24'10.1"E);
+  # Cs-137 #3 -> 50.1029676, 14.4030503; Cs-137 #2 -> 50.1030828, 14.4027567.
+  # Residuals 3.2 / 2.3 / 0.9 m (the Letná triangle is ~15 % larger than the target one).
+  mentor: {lat: 50.1028686, lon: 14.4027801, rotation_deg: -155.7}
 default_site: ntk

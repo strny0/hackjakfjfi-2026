@@ -23,9 +23,11 @@ Assumptions: per-cell Poisson counting uncertainty from total spectrum counts (m
 
 | ID | Lat, Lon (WGS84) | Peak H*(10) rate [uSv/h] | Off-limits area [m2] | Nuclide (net cps, site L2 sig.) | Dose-vs-spectrum | Depth |
 |---|---|---|---|---|---|---|
-| 1 | 50.096588, 14.415267 | 49.59 | 23.2 | Co-60 (14.9 cps, site L2 49.9 sigma) | consistent, nuclide confirmed (high dose/cps, 116x) | not_estimated:extended |
+| 1 | 50.096588, 14.415267 | 49.59 | 23.2 | Co-60 (14.9 cps, site L2 49.9 sigma) | nuclide confirmed; H*(10) not explained by spectrum, 116x | not_estimated:extended |
 | 2 | 50.096391, 14.415423 | 9.50 | 0.0 | Cs-137 (4098.6 cps, site L2 254.1 sigma) | consistent (0.91x) | not_estimated:extended |
 | 3 | 50.096407, 14.415073 | 9.94 | 0.0 | Cs-137 (4102.3 cps, site L2 254.1 sigma) | consistent (0.97x) | not_estimated:extended |
+
+- **Note (#1, Co-60):** H*(10) not explained by the spectrum: 49.59 uSv/h on 712.0 cps total is 116x the site H*(10)/cps median, while photon energy explains at most ~10x for a confirmed nuclide (Co-60 ~2-3x Cs-137). The nuclide label stands; the off-limits zone follows H*(10) directly, so this spot stays off-limits.
 
 ## Decay projection
 
