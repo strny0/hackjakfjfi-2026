@@ -3,14 +3,16 @@
 // segmentation -> observed profile -> matchProfiles, skyline-core.js). Works for WebXR ('xr'), the desktop
 // simulator ('xrsim', synthetic frames from the model under the hidden truth) and camera AR ('basic', <video>).
 // The host passes an adapter (see createSkyline); the line theta is the frame yaw of ENU north: a model azimuth a
-// is drawn at frame yaw a + theta. Design: docs/plans/2026-12-05-skyline-calibration.md.
+// is drawn at frame yaw a + theta. Background auto (WebXR / sim): while nothing else is open, camera frames are
+// collected as the user looks around and a confirmed match is applied without any action (see bgFrame).
+// Design: docs/plans/2026-12-05-skyline-calibration.md, docs/plans/2026-12-05-skyline-auto-and-perf.md.
 import * as THREE from 'three';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { el, haptic, section, switchRow } from './glass.js';
 import { enuToXrMatrix } from './calib.js';
-import { NBINS, ProfileAcc, binCenterDeg, frameSamples, frameUsable, matchProfiles, segmentSky, synthFrame } from './skyline-core.js';
+import { NBINS, ProfileAcc, binCenterDeg, frameSamples, frameUsable, matchProfiles, rotate, segmentSky, synthFrame, yawEl } from './skyline-core.js';
 import { createSkylineModel, fakeProfile } from './skyline-model.js';
 
 const D2R = Math.PI / 180;
@@ -27,6 +29,19 @@ const AUTO_TIMEOUT_MS = 60000;
 const MATCH_EVERY_DEG = 10;       // re-match when the coverage grew this much
 const FULL_DEG = 345;             // coverage at which collecting stops
 const LINE_KEY = 'hotspots.skyline.line';
+const AUTO_KEY = 'hotspots.skyline.auto';
+// Background auto: frame cadence, when a frame adds nothing, when the collection restarts, when a lock is renewed.
+const BG_GRAB_MS = 350;
+const BG_GRAB_LOCKED_MS = 1200;   // ... for a minute after a lock
+const BG_MIN_YAW_DEG = 4;         // a frame within this yaw of the last used one is skipped (unless BG_IDLE_MS passed)
+const BG_IDLE_MS = 2000;
+const BG_MAX_AGE_MS = 120000;     // XR yaw drift: start over after 2 min
+const BG_MOVE_M = 3;              // parallax: start over after moving this far from where it started
+const BG_MAX_STALE_M = 6;         // no background matching this far from the model's spot
+const BG_REFRESH_MS = 45000;      // re-apply an unchanged match this often (the observation ages)
+const BG_RENEW_DEG = 0.5;         // ... or when it moved this much
+const BG_AGREE_GAP_DEG = 30;     // a confirming match needs this much more skyline than the candidate it agrees with
+const BG_STILL_MS = 2000, BG_STILL_M = 1; // standing this still away from the model spot -> recompute the model
 const STALE_M = 3;                // opening the panel this far from the model's spot re-renders it first
 const HIDE_STALE_M = 15;          // ... and the line is hidden beyond this (parallax makes it misleading)
 const r1 = (v, k = 10) => (Number.isFinite(v) ? Math.round(v * k) / k : undefined);
@@ -147,6 +162,7 @@ export function createSkyline(o) {
   const outlineMat = mk(0x000000, 1.1, 0.5, 60);
   const lineMat = mk(0x00e5ff, 0.45, 0.95, 61);
   let elOff = 0, geomEl = 0; // line height offset (deg): vertical drag or the match's bias; kept for the session
+  let userElOff = 0; // the user's own vertical drag: background matching searches around it, not its own last bias
   function rebuildLine() {
     geomFor = model.state.profile;
     geomEl = elOff;
@@ -159,7 +175,10 @@ export function createSkyline(o) {
 
   // --- Alignment state ---
   // mode: null | 'manual' | 'auto'. held = line theta while aligning (frozen; outside it follows the calibration).
-  let mode = null, held = 0, auto = null, lastGrab = -Infinity, xrBinding = null, xrCamErr = null, session = null, lastModelUpdate = -Infinity;
+  let mode = null, held = 0, auto = null, lastGrab = -Infinity, xrBinding = null, xrCamErr = null, session = null, lastModelUpdate = -Infinity, lastUpkeep = -Infinity;
+  // Background auto (xr / xrsim only: in 'basic' a lock rotates the frame the samples were taken in).
+  let autoOn = globalThis.localStorage?.getItem(AUTO_KEY) !== '0';
+  let bg = null, bgApplied = null, bgSaid = false, still = null;
   const gl = { fbSrc: null, fbDst: null, rb: null, w: 0, h: 0 };
   const lineTheta = () => (mode ? held : o.baseThetaDeg());
 
@@ -209,6 +228,7 @@ export function createSkyline(o) {
     } else {
       const before = Math.floor(elOff * 2);
       setElOff(elOff - (e.clientY - dragY) * DRAG_EL_DEG_PER_PX); // finger up -> line up
+      userElOff = elOff;
       if (Math.floor(elOff * 2) !== before) haptic(4);
       dragAcc += Math.abs(e.clientY - dragY);
     }
@@ -309,6 +329,8 @@ export function createSkyline(o) {
     finish();
     const msg = o.apply(theta, sigma, how, { elOffDeg: r1(elOff) });
     lockedUntil = performance.now() + 2500;
+    bgApplied = { theta, t: performance.now(), how };
+    bg = null;
     haptic([10, 40, 10]);
     toast(msg || `Skyline lock ±${sigma.toFixed(1)}°`);
   }
@@ -353,6 +375,66 @@ export function createSkyline(o) {
       frames: auto.frames, skipped: auto.skipped, secs: Math.round((performance.now() - auto.t0) / 1000) });
   }
   const collecting = () => mode === 'auto' && !!auto && !auto.done;
+
+  // --- Background auto: look-around frames -> profile -> confirmed match -> applied without user action ---
+  const bgCapable = () => kind !== 'basic' && canAuto();
+  const bgWanted = () => autoOn && !mode && !!model.state.profile && bgCapable() && !o.isHeld?.()
+    && staleM(o.getPos()) <= BG_MAX_STALE_M;
+  const bgInterval = (now) => (bgApplied && now - bgApplied.t < 60000 ? BG_GRAB_LOCKED_MS : BG_GRAB_MS);
+  function bgFresh(now) {
+    const p = o.getPos();
+    bg = { acc: new ProfileAcc(), t0: now, at: p && Number.isFinite(p.e) ? { e: p.e, n: p.n } : null, lastCov: 0, cand: null,
+      lastYaw: null, lastT: -Infinity, frames: 0, used: 0, skipped: {}, last: null };
+  }
+  /** Background frame (or null when this one is not wanted). */
+  function bgFrame(fr, now) {
+    if (!fr) return;
+    const p = o.getPos();
+    if (!bg || now - bg.t0 > BG_MAX_AGE_MS || (bg.at && p && Number.isFinite(p.e) && Math.hypot(p.e - bg.at.e, p.n - bg.at.n) > BG_MOVE_M)) bgFresh(now);
+    bg.frames++;
+    const skip = (why) => { bg.skipped[why] = (bg.skipped[why] || 0) + 1; };
+    if (!frameUsable(fr.q)) { skip('tilt'); return; }
+    const yaw = yawEl(rotate(fr.q, [0, 0, -1])).yaw;
+    if (bg.lastYaw != null && Math.abs(wrap180(yaw - bg.lastYaw)) < BG_MIN_YAW_DEG && now - bg.lastT < BG_IDLE_MS) { skip('same view'); return; }
+    const seg = segmentSky(fr.rgba, fr.w, fr.h);
+    if (!seg.ok) { skip(seg.reason); return; }
+    bg.lastYaw = yaw; bg.lastT = now; bg.used++;
+    bg.acc.addAll(frameSamples(seg.rows, fr.w, fr.h, fr.P, fr.q));
+    const cov = bg.acc.coverageDeg();
+    if (cov < 90 || cov - bg.lastCov < MATCH_EVERY_DEG) return;
+    bg.lastCov = cov;
+    const base = o.baseThetaDeg();
+    const r = matchProfiles(bg.acc.profile(), model.state.profile,
+      { theta0Deg: base ?? 0, rangeDeg: base == null ? 180 : 45, biasDeg0: userElOff, maxBiasDeg: 8 });
+    bg.last = r;
+    // Confirmed: a confident match, or it agrees with a candidate from >= BG_AGREE_GAP_DEG less coverage (so the
+    // second match rests on new skyline, not on the same samples). A disagreeing match becomes the new candidate.
+    const prev = bg.cand;
+    const agree = r.ok && prev && Math.abs(wrap180(r.thetaDeg - prev.r.thetaDeg)) <= Math.max(1, 2 * Math.hypot(r.sigmaDeg, prev.r.sigmaDeg));
+    const confirmed = r.ok && (r.autoLock || (agree && cov - prev.cov >= BG_AGREE_GAP_DEG));
+    bg.cand = !r.ok ? null : agree ? prev : { r, cov };
+    log('skyline-bg', { ok: r.ok, confirmed, reason: r.reason || undefined, covDeg: Math.round(cov), thetaDeg: r1(r.thetaDeg), sigmaDeg: r1(r.sigmaDeg),
+      score: r1(r.score, 100), second: r1(r.second, 100), biasDeg: r1(r.biasDeg), frames: bg.frames, used: bg.used, skipped: bg.skipped,
+      partialModel: model.state.partial || undefined, secs: Math.round((now - bg.t0) / 1000) });
+    if (!confirmed) { refreshStatus(); return; }
+    const sigma = Math.max(MIN_LOCK_SIGMA_DEG, r.sigmaDeg);
+    const renew = !bgApplied || Math.abs(wrap180(r.thetaDeg - bgApplied.theta)) > BG_RENEW_DEG || now - bgApplied.t > BG_REFRESH_MS;
+    if (!renew) { refreshStatus(); return; }
+    if (Number.isFinite(r.biasDeg)) setElOff(r.biasDeg);
+    const first = !bgApplied || bgApplied.how !== 'auto-bg';
+    const msg = o.apply(r.thetaDeg, sigma, 'auto-bg', { elOffDeg: r1(elOff), covDeg: Math.round(cov) });
+    bgApplied = { theta: r.thetaDeg, t: now, how: 'auto-bg', sigma, msg };
+    lockedUntil = now + 1500;
+    if (first || msg) { haptic(msg ? 8 : [10, 40, 10]); toast(msg || `Heading locked to the skyline ±${sigma.toFixed(1)}°`); }
+    refreshStatus();
+  }
+  /** Standing still away from where the model was rendered: recompute it there (the hidden viewer is reused). */
+  function maybeRecompute(now) {
+    const p = o.getPos();
+    if (!autoOn || mode || !p || !Number.isFinite(p.e) || model.state.pending || !model.state.at) return;
+    if (!still || Math.hypot(p.e - still.e, p.n - still.n) > BG_STILL_M) { still = { e: p.e, n: p.n, t: now }; return; }
+    if (now - still.t >= BG_STILL_MS && staleM(p) > STALE_M) { still = null; model.update(p); }
+  }
 
   function grabSimOrVideo() {
     const cam = o.camera;
@@ -435,21 +517,43 @@ export function createSkyline(o) {
     const s = model.state;
     if (s.status === 'loading' || (s.status === 'idle' && !s.profile)) return s.status === 'idle' ? 'Skyline model: waiting for a position' : `Skyline model: ${s.text || 'loading'} (${Math.round(s.progress * 100)} %)`;
     if (s.status === 'failed') return `Skyline model unavailable: ${s.error}`;
-    return `Skyline model ready (${Math.round(s.coverageDeg)}° of skyline)${fakeSeed != null && fakeSeed !== '0' ? ', synthetic' : ''}`;
+    return `Skyline model ready (${Math.round(s.coverageDeg)}° of skyline${s.partial ? ', more loading' : ''}${s.cached ? ', cached' : ''})${fakeSeed != null && fakeSeed !== '0' ? ', synthetic' : ''}`;
   };
+  const bgText = () => {
+    if (!autoOn) return 'Automatic lock is off';
+    if (kind === 'basic') return 'Automatic lock needs WebXR';
+    if (!bgCapable()) return `Automatic lock unavailable: ${autoBlocked()}`;
+    const parts = [];
+    if (bgApplied?.how === 'auto-bg') parts.push(`Locked ±${bgApplied.sigma.toFixed(1)}° ${Math.round((performance.now() - bgApplied.t) / 1000)} s ago`);
+    else if (bgApplied) parts.push(`Locked by hand ${Math.round((performance.now() - bgApplied.t) / 1000)} s ago`);
+    if (o.isHeld?.()) parts.push('paused while the overlay is held');
+    else if (bg) parts.push(`${Math.round(bg.acc.coverageDeg())}° of skyline seen${bg.last && !bg.last.ok ? ` (${bg.last.reason})` : ''}`);
+    else if (!bgApplied) parts.push('look around with the horizon in view');
+    return `Automatic: ${parts.join(' · ')}`;
+  };
+  const bgStatusEl = el('div', { className: 'skyline-status' });
   const statusEl = el('div', { className: 'skyline-status' });
   const alignBtn = el('button', { type: 'button', className: 'chip-btn chip-primary', onclick: open }, 'Align with skyline');
   const sw = switchRow('Show skyline line', showLine, (on) => setShowLine(on));
+  const swAuto = switchRow('Lock heading automatically', autoOn, (on) => {
+    autoOn = on; bg = null;
+    try { globalThis.localStorage?.setItem(AUTO_KEY, on ? '1' : '0'); } catch { /* private mode */ }
+    log('skyline-bg', { state: on ? 'on' : 'off' });
+    refreshStatus();
+  });
   function setShowLine(on) {
     showLine = on;
     if (sw.input) sw.input.checked = on;
     try { globalThis.localStorage?.setItem(LINE_KEY, on ? '1' : '0'); } catch { /* private mode */ }
   }
-  o.addSection?.(section('Skyline', statusEl, el('div', { className: 'btn-row' }, alignBtn), sw.el));
+  o.addSection?.(section('Skyline', statusEl, bgStatusEl, swAuto.el, el('div', { className: 'btn-row' }, alignBtn), sw.el));
   const entry = o.topRight ? el('button', { type: 'button', className: 'round-btn skyline-btn', 'aria-label': 'Align with skyline', onclick: open }) : null;
   if (entry) { entry.innerHTML = ICON; o.topRight.append(entry); }
+  let lastBgText = '';
   function refreshStatus() {
     statusEl.textContent = statusText();
+    const bt = bgText();
+    if (bt !== lastBgText) { lastBgText = bt; bgStatusEl.textContent = bt; }
     alignBtn.disabled = model.state.status !== 'ready';
     if (entry) entry.style.opacity = model.state.status === 'ready' ? '' : '0.5';
   }
@@ -462,6 +566,11 @@ export function createSkyline(o) {
     onFrame(t = performance.now()) {
       const now = performance.now();
       if (!model.state.profile && now - lastModelUpdate > 1000) { lastModelUpdate = now; model.update(o.getPos()); }
+      if (now - lastUpkeep > 500) { lastUpkeep = now; maybeRecompute(now); if (now - (refreshStatus.t ?? 0) > 2000) { refreshStatus.t = now; refreshStatus(); } }
+      if (kind === 'xrsim' && bgWanted() && now - lastGrab >= bgInterval(now)) {
+        lastGrab = now;
+        try { bgFrame(grabSimOrVideo(), now); } catch (e) { log('skyline-bg', { state: 'error', error: String(e?.message || e).slice(0, 120) }); bg = null; }
+      }
       if (collecting() && now - auto.t0 > AUTO_TIMEOUT_MS) { endCollect(); renderPanel(); }
       if (collecting() && kind !== 'xr' && now - lastGrab >= GRAB_MS) {
         lastGrab = now;
@@ -482,17 +591,32 @@ export function createSkyline(o) {
     /** WebXR: after renderer.render inside the XR animation frame (camera image valid only there). */
     onXrFrame(frame, refSpace, renderer, xrSession) {
       session = xrSession;
-      if (!collecting()) return;
       const now = performance.now();
+      if (!collecting()) {
+        if (kind !== 'xr' || !bgWanted() || now - lastGrab < bgInterval(now)) return;
+        lastGrab = now;
+        // Never throw out of here: an exception in the XR animation frame stops rendering for good.
+        try {
+          const fr = grabXr(frame, refSpace, renderer);
+          if (!fr && xrCamErr) { if (!bgSaid) { bgSaid = true; log('skyline-bg', { state: 'unavailable', reason: xrCamErr }); refreshStatus(); } return; }
+          bgFrame(fr, now);
+        } catch (e) { log('skyline-bg', { state: 'error', error: String(e?.message || e).slice(0, 120) }); bg = null; }
+        return;
+      }
       if (now - lastGrab < GRAB_MS) return;
       lastGrab = now;
-      const fr = grabXr(frame, refSpace, renderer);
+      let fr = null;
+      try { fr = grabXr(frame, refSpace, renderer); } catch (e) { xrCamErr = `camera frame failed: ${e?.message || e}`; }
       if (!fr && xrCamErr) { auto.done = true; auto.failed = `Auto align unavailable: ${xrCamErr}`; log('skyline-auto', { state: 'failed', reason: auto.failed }); }
       else ingest(fr);
       renderPanel();
     },
     open, startAuto, cancel,
-    state: () => ({ mode, held, elOff, match: auto?.match ?? null, failed: auto?.failed ?? null, coverageDeg: auto?.acc.coverageDeg() ?? 0, model: model.state.status }),
+    /** Tracking reset / Recalibrate: the frame the background samples were taken in is gone. */
+    reset() { bg = null; bgApplied = null; refreshStatus(); },
+    state: () => ({ mode, held, elOff, match: auto?.match ?? null, failed: auto?.failed ?? null, coverageDeg: auto?.acc.coverageDeg() ?? 0, model: model.state.status,
+      bg: bg ? { coverageDeg: bg.acc.coverageDeg(), frames: bg.frames, used: bg.used, last: bg.last && { ok: bg.last.ok, reason: bg.last.reason, thetaDeg: bg.last.thetaDeg } } : null,
+      bgApplied, autoOn, partial: model.state.partial, cached: model.state.cached }),
     dispose() {
       model.dispose();
       scene.remove(group);

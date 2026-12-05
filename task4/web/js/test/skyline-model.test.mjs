@@ -2,7 +2,7 @@
 // sparse models rejected, freeze, dispose; fakeProfile shape.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSkylineModel, fakeProfile, groundCandidates } from '../skyline-model.js';
+import { cacheGet, cachePut, createSkylineModel, fakeProfile, groundCandidates } from '../skyline-model.js';
 import { coverageDeg, emptyProfile } from '../skyline-core.js';
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -92,4 +92,55 @@ test('groundCandidates: median first, then higher distinct samples, at most 3', 
   assert.deepEqual(groundCandidates([10, 10.5, 11, 30, NaN]), [10.5, 30]);
   assert.deepEqual(groundCandidates([]), []);
   assert.deepEqual(groundCandidates([5]), [5]);
+});
+
+test('model manager: a partial profile is shown until the full one; a later full profile is not replaced by a partial', async () => {
+  const half = fakeProfile(1).map((v, i) => (i < 360 ? v : NaN)); // 180°
+  const tiny = fakeProfile(1).map((v, i) => (i < 100 ? v : NaN)); // 50°: too little to show
+  let finish;
+  const seen = [];
+  const m = createSkylineModel({
+    render: (pos, { onPartial }) => { onPartial(tiny); onPartial(half); return new Promise((r) => { finish = r; }); },
+    onChange: (s) => seen.push([s.status, s.partial]),
+  });
+  m.update(at(0, 0));
+  assert.equal(m.state.status, 'ready');
+  assert.equal(m.state.partial, true);
+  assert.equal(m.state.coverageDeg, 180);
+  assert.equal(m.state.pending, true);
+  finish(fakeProfile(1));
+  await tick();
+  assert.equal(m.state.partial, false);
+  assert.equal(m.state.coverageDeg, 360);
+  assert.ok(!seen.some(([, p], i) => i > 0 && p && seen[i - 1][1] === false && seen[i - 1][0] === 'ready'));
+});
+
+test('profile cache: hit within 3 m with the same eye height, miss further away, expired or other eye height', () => {
+  const store = new Map();
+  const prev = globalThis.localStorage;
+  globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) };
+  try {
+    const p = fakeProfile(5);
+    p[7] = NaN;
+    const here = { lat: 50.1, lon: 14.39 };
+    cachePut(here, 1.6, p, 1000);
+    const near = cacheGet({ lat: 50.1 + 2 / 111320, lon: 14.39 }, 1.6, 2000);
+    assert.ok(near);
+    assert.ok(Number.isNaN(near[7]));
+    assert.ok(Math.abs(near[0] - p[0]) <= 0.05);
+    assert.equal(near.stats.cached, true);
+    assert.equal(cacheGet({ lat: 50.1 + 5 / 111320, lon: 14.39 }, 1.6, 2000), null);
+    assert.equal(cacheGet(here, 1.7, 2000), null);
+    assert.equal(cacheGet(here, 1.6, 1000 + 25 * 3600e3), null);
+    // the manager uses it (cache on) and fills it after a render
+    cachePut(here, 1.6, p);
+    const calls = [];
+    const m = createSkylineModel({ render: async (pos) => { calls.push(pos); return fakeProfile(1); }, cache: true, eyeHeightM: 1.6 });
+    m.update({ ...here, e: 0, n: 0 });
+    assert.equal(calls.length, 0);
+    assert.equal(m.state.status, 'ready');
+    assert.equal(m.state.cached, true);
+  } finally {
+    globalThis.localStorage = prev;
+  }
 });

@@ -402,6 +402,7 @@ export async function startXrAr(app, results, siteId, opts) {
     const n = cal.onFrameReset().length;
     rec.push({ k: 'tracking', state: 'reset', reset: true, reason });
     ground = new GroundEstimator();
+    try { skyline?.reset(); } catch { /* not created yet */ }
     snapNext = true;
     if (overlay) overlay.visible = false;
     syncPins();
@@ -457,6 +458,7 @@ export async function startXrAr(app, results, siteId, opts) {
     },
     onRecalibrate() {
       cal.reset();
+      skyline?.reset();
       rec.push({ k: 'event', name: 'recalibrate' });
       snapNext = true;
       if (overlay) overlay.visible = false;
@@ -495,6 +497,7 @@ export async function startXrAr(app, results, siteId, opts) {
         model: { googleKey: opts.googleKey, ionToken: opts.ionToken, eyeHeightM: Number(m.eye_height_m) || 1.6 },
         getPos: () => pose, getEye: () => lastPose?.p ?? null,
         baseThetaDeg: () => (cal.shown ? cal.shown.theta * R2D : null),
+        isHeld: () => !!cal.held,
         simThetaDeg: () => (provider.truthT?.theta ?? 0) * R2D,
         apply(deg, sigmaDeg, how, extra = {}) {
           cal.addHeadingObservation({ deg, sigmaDeg, source: 'skyline', t: performance.now() });
