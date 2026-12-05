@@ -46,9 +46,11 @@ def test_web_and_results_served(env):
 def test_api_config_key(env, monkeypatch):
     c = client(env)
     assert c.get("/api/config").json() == {
-        "googleMapsApiKey": None, "resultsUrl": "../results/"}
+        "googleMapsApiKey": None, "cesiumIonToken": None, "resultsUrl": "../results/"}
     monkeypatch.setenv("GOOGLE_MAPS_API_KEY", "abc")
-    assert c.get("/api/config").json()["googleMapsApiKey"] == "abc"
+    monkeypatch.setenv("CESIUM_ION_TOKEN", "ion")
+    j = c.get("/api/config").json()
+    assert j["googleMapsApiKey"] == "abc" and j["cesiumIonToken"] == "ion"
 
 
 def test_api_run(env, monkeypatch):
@@ -207,3 +209,31 @@ def test_serve_no_run_flag():
     from hotspots.__main__ import build_parser
     assert build_parser().parse_args(["serve", "--no-run"]).no_run is True
     assert build_parser().parse_args(["serve"]).no_run is False
+
+
+@pytest.mark.parametrize("host, banner", [("0.0.0.0", True), ("127.0.0.1", False)])
+def test_serve_lan_banner_only_on_all_interfaces(host, banner, monkeypatch, capsys):
+    import uvicorn
+
+    from hotspots import __main__ as cli
+    from hotspots import certs
+    from hotspots.server import TASK_DIR
+    qr_urls, runs = [], []
+
+    class FakeQR:
+        def __init__(self, **kw): pass
+        def add_data(self, url): qr_urls.append(url)
+        def print_ascii(self, **kw): pass
+
+    monkeypatch.setitem(sys.modules, "qrcode", types.SimpleNamespace(QRCode=FakeQR))
+    monkeypatch.setattr(certs, "lan_ips", lambda: ["192.168.1.7"])
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: runs.append(kw))
+    cli.main(["serve", "--http", "--no-run", "--host", host, "--port", "8000",
+              "--config", str(TASK_DIR / "config.yaml")])
+    out = capsys.readouterr().out
+    assert runs == [{"host": host, "port": 8000}]
+    if banner:
+        assert qr_urls == ["http://192.168.1.7:8000/"] and "192.168.1.7" in out
+    else:
+        assert qr_urls == [] and "192.168.1.7" not in out
+        assert "http://127.0.0.1:8000/" in out

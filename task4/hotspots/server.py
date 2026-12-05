@@ -53,12 +53,18 @@ def read_dotenv(path: Path) -> dict[str, str]:
     return out
 
 
-def maps_api_key(dotenv_path: Path | None = None) -> str | None:
-    """Env var wins over task4/.env; empty counts as unset."""
-    key = os.environ.get("GOOGLE_MAPS_API_KEY")
-    if not key:
-        key = read_dotenv(dotenv_path or TASK_DIR / ".env").get("GOOGLE_MAPS_API_KEY")
+def client_key(name: str, dotenv_path: Path | None = None) -> str | None:
+    """A browser-side key: env var, else dotenv_path (default task4/.env, then the repo-root .env).
+    Empty counts as unset."""
+    key = os.environ.get(name)
+    paths = [dotenv_path] if dotenv_path else [TASK_DIR / ".env", TASK_DIR.parent / ".env"]
+    for p in paths:
+        key = key or read_dotenv(p).get(name)
     return key or None
+
+
+def maps_api_key(dotenv_path: Path | None = None) -> str | None:
+    return client_key("GOOGLE_MAPS_API_KEY", dotenv_path)
 
 
 def create_app(cfg: Config, results_dir: Path, web_dir: Path,
@@ -74,7 +80,9 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
 
     @app.get("/api/config")
     def api_config():
-        return {"googleMapsApiKey": maps_api_key(dotenv_path), "resultsUrl": "../results/"}
+        return {"googleMapsApiKey": maps_api_key(dotenv_path),
+                "cesiumIonToken": client_key("CESIUM_ION_TOKEN", dotenv_path),
+                "resultsUrl": "../results/"}
 
     @app.post("/api/run")
     def api_run():  # sync handler -> runs in FastAPI's threadpool

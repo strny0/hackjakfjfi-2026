@@ -21,6 +21,10 @@ def build_parser() -> argparse.ArgumentParser:
                             help="results directory (default: config out_dir)")
             sp.add_argument("--http", action="store_true",
                             help="plain HTTP instead of self-signed HTTPS")
+            sp.add_argument("--host", default="0.0.0.0",
+                            help="bind address (127.0.0.1 behind a reverse proxy)")
+            sp.add_argument("--logs", default=None,
+                            help="session logs directory (default: task4/logs)")
             sp.add_argument("--no-run", action="store_true",
                             help="disable POST /api/run (public deployment)")
             sp.add_argument("--public-host", action="append", default=[],
@@ -97,22 +101,31 @@ def _serve(args) -> None:
 
     cfg = load_config(args.config)
     results = Path(args.results) if args.results else cfg.out_dir
-    app = create_app(cfg, results, TASK_DIR / "web", allow_run=not args.no_run)
-    ips = list(dict.fromkeys([*args.public_host, *lan_ips()]))
-    if not ips:
-        print("WARNING: no LAN address found - tablet can't connect; check Wi-Fi")
+    app = create_app(cfg, results, TASK_DIR / "web", allow_run=not args.no_run,
+                     logs_dir=Path(args.logs) if args.logs else None)
+    # LAN addresses and the QR code only make sense when listening on all interfaces.
+    lan = args.host == "0.0.0.0"
+    if lan:
+        ips = list(dict.fromkeys([*args.public_host, *lan_ips()]))
+        if not ips:
+            print("WARNING: no LAN address found - tablet can't connect; check Wi-Fi")
+        shown = ips[0] if ips else "localhost"
+    else:
+        ips = list(dict.fromkeys([*args.public_host, args.host]))
+        shown = args.host
     scheme = "http" if args.http else "https"
-    url = f"{scheme}://{ips[0] if ips else 'localhost'}:{args.port}/"
+    url = f"{scheme}://{shown}:{args.port}/"
     kw = {}
     if not args.http:
         cert, key = ensure_cert(TASK_DIR / ".certs", ["localhost", "127.0.0.1", *ips])
         kw = {"ssl_certfile": str(cert), "ssl_keyfile": str(key)}
     print(f"Serving {url}  (results: {results})")
-    import qrcode
-    qr = qrcode.QRCode(border=1)
-    qr.add_data(url)
-    qr.print_ascii(invert=True)
-    uvicorn.run(app, host="0.0.0.0", port=args.port, **kw)
+    if lan:
+        import qrcode
+        qr = qrcode.QRCode(border=1)
+        qr.add_data(url)
+        qr.print_ascii(invert=True)
+    uvicorn.run(app, host=args.host, port=args.port, **kw)
 
 
 if __name__ == "__main__":

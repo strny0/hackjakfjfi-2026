@@ -36,3 +36,25 @@ Max body 25 MB.
 
 Set `HOTSPOTS_LOG_TOKEN=<secret>` before starting the server to require the header
 `X-Log-Token: <secret>` on both `/api/logs` routes (401 otherwise).
+
+## Hosting
+
+Live at https://kam-bagr.jastr.dev/ (Hetzner VM, Caddy for HTTPS, systemd unit `hotspots`).
+Files are in `task4/deploy/`.
+
+    bash task4/deploy/deploy.sh          # from Git Bash, repo root or anywhere inside
+
+It ships the committed HEAD (set `DEPLOY_REF=<commit>` to ship another) into `/srv/hotspots/app.new`
+with its own `.venv`, reruns the pipeline there only when the dataset, config, pipeline code or
+requirements changed (otherwise copies `results/`), validates and installs the Caddyfile and unit, then
+swaps `app` -> `app.old`, `app.new` -> `app`, restarts and smoke-tests the URLs. `app.old` is the
+rollback (the script prints the command on failure). Realmap data, `.env` and logs are never uploaded.
+
+- The server runs `serve --http --no-run --host 127.0.0.1 --port 8000`; Caddy proxies it.
+  `/` redirects to `/web/`.
+- Dependencies come from `requirements.txt` (`.venv` on the VM).
+- Session logs live in `/srv/hotspots/logs` (survive deploys). The token is in `/etc/hotspots.env`
+  on the VM and in the repo-root `.env` locally (`HOTSPOTS_LOG_TOKEN`); send it as `X-Log-Token`.
+  List: `curl -H "X-Log-Token: $T" https://kam-bagr.jastr.dev/api/logs`.
+- Logs and unit status: `ssh -i ~/.ssh/hotspots_hetzner root@178.104.90.63 journalctl -u hotspots -e`.
+- On a LAN with a lying DNS, test with `curl --resolve kam-bagr.jastr.dev:443:178.104.90.63 ...`.

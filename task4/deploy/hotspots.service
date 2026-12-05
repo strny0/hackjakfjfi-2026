@@ -1,0 +1,15 @@
+[Unit]
+Description=Show Me the Hotspots (FastAPI)
+After=network.target
+
+[Service]
+User=hotspots
+Group=hotspots
+WorkingDirectory=/srv/hotspots/app/task4
+EnvironmentFile=/etc/hotspots.env
+ExecStart=/srv/hotspots/app/task4/.venv/bin/python -m hotspots serve --http --no-run --host 127.0.0.1 --port 8000 --public-host kam-bagr.jastr.dev --logs /srv/hotspots/logs
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

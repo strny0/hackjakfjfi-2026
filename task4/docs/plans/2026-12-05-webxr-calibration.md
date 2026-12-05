@@ -118,7 +118,8 @@ the source (compass / walk / landmarks).
 
 - `node --test`: `solveRigid2D` (exact, noisy), landmark solve (2 points exact, 3+ least squares,
   residuals), compass-prior blend, smoothing bounds (≤ 0.3 m / 1° per update), replay of synthetic walks
-  with known truth (final error < 0.5 m with landmarks, < 2 m walk-only at σ_GPS = 3 m).
+  with known truth (final error < 0.5 m with landmarks, walk-only < 5 m on a 60 m walk and < 4 m on a 180 m loop at σ_GPS = 3 m, τ = 20 s; < 2 m walk-only is below
+  the information limit of correlated GPS, so the precise layer is the landmarks).
 - Emulator smoke test of the WebXR page (session starts, HUD renders, calibration flow runs).
 - Field: a recorded log from the S24 at NTK replays to the same transform; overlay error at the
   landmarks after walking 50 m < 0.5 m.
