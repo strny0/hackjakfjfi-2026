@@ -128,7 +128,7 @@ for (const id of sceneIds) {
     pin.sceneRef = s;
     scenes.push(s);
     const b = Object.assign(document.createElement('button'), { textContent: `📍 ${sc.name}` });
-    b.onclick = () => flyToScene(s);
+    b.onclick = () => enterWalk(s, { from: 'button' });
     $('scenes').append(b);
   } catch (e) {
     console.warn(`scene ${id}`, e);
@@ -198,6 +198,8 @@ function updateFade() {
       polygons: [new Cs.ClippingPolygon({ positions: want.hull.map(([e, n]) => Cs.Matrix4.multiplyByPoint(Cs.Transforms.eastNorthUpToFixedFrame(want.centre), new Cs.Cartesian3(e, n, 0), new Cs.Cartesian3())) })],
     }) : undefined;
   }
+  const w = globalThis.__walk;   // declared further down (renders start while the module is still loading)
+  if (w && (w.on || w.flying)) { $('mode').textContent = `🚶 walking · ${w.scene.sc.name}`; return; }
   $('mode').textContent = fadeBest > 0.95 ? `3D scene · ${best.sc.name}` : fadeBest > 0.01 ? `transition ${(fadeBest * 100).toFixed(0)} %` : 'map';
 }
 viewer.scene.preRender.addEventListener(updateFade);
@@ -211,8 +213,128 @@ function flyToMap(duration = 2.5) {
   viewer.camera.flyToBoundingSphere(new Cs.BoundingSphere(c, 120), { offset: new Cs.HeadingPitchRange(0, Cs.Math.toRadians(-60), 900), duration });
 }
 
+
+// ------------------------------------------------------------------ walk mode (first person at eye height)
+// Splats only look right from where the phone was, so close in we walk the capture route instead of orbiting.
+// Enter: "Walk" button, clicking a scene pin, or zooming below AUTO_WALK_H over a scene (auto-walk on).
+// Drag = look, WASD / arrows = move (Shift = run), wheel = step, Q/E = up/down, Esc = back up to the map.
+const EYE = 1.6, AUTO_WALK_H = 14, WALK_SPEED = 1.6, RUN = 3.5;
+const walk = { on: false, scene: null, h: EYE, keys: new Set(), heading: 0, pitch: 0, flying: false, last: 0, drag: null };
+const ssc = viewer.scene.screenSpaceCameraController;
+globalThis.__walk = walk;
+
+function enuFrame(s) { return Cs.Transforms.eastNorthUpToFixedFrame(s.centre); }
+function toWC(s, e, n, u) { return Cs.Matrix4.multiplyByPoint(enuFrame(s), new Cs.Cartesian3(e, n, u), new Cs.Cartesian3()); }
+function toENU(s, p) { return Cs.Matrix4.multiplyByPoint(Cs.Matrix4.inverseTransformation(enuFrame(s), new Cs.Matrix4()), p, new Cs.Cartesian3()); }
+
+/** Start pose: the route point nearest to `near` (scene ENU) or the route start, looking along the route. */
+function startPose(s, near = null) {
+  const r = s.sc.route?.length ? s.sc.route : [[0, 0], [0, 1]];
+  let i = 0;
+  if (near) { let best = Infinity; r.forEach(([e, n], k) => { const d = Math.hypot(e - near.x, n - near.y); if (d < best) { best = d; i = k; } }); }
+  const j = Math.min(r.length - 1, i + 6), k0 = j === i ? Math.max(0, i - 6) : i, k1 = j === i ? i : j;
+  const heading = Math.atan2(r[k1][0] - r[k0][0], r[k1][1] - r[k0][1]);   // from north, clockwise
+  return { e: r[i][0], n: r[i][1], heading };
+}
+
+function enterWalk(s, { from = 'auto' } = {}) {
+  if (walk.on || walk.flying || !s) return;
+  // Button / pin: the capture's own start pose (first camera, looking the way the phone looked) - the splat
+  // is only sharp near the capture path. Auto (zoomed in): nearest route point, keep the current heading.
+  const near = from === 'auto' ? toENU(s, viewer.camera.positionWC) : null;
+  const st = s.sc.start;
+  const p = from !== 'auto' && st ? { e: st.x, n: st.y, heading: Cs.Math.toRadians(st.heading_deg || 0) } : startPose(s, near);
+  const heading = from === 'auto' ? viewer.camera.heading : p.heading;
+  const EYE = s.sc.eye_height_m || 1.6;
+  walk.flying = true; walk.scene = s; walk.h = EYE;
+  walk.fov0 ??= viewer.camera.frustum.fov;
+  viewer.camera.frustum.fov = Cs.Math.toRadians(80);     // phone-video-like field of view at eye level
+  ssc.enableInputs = false;
+  viewer.camera.flyTo({
+    destination: toWC(s, p.e, p.n, EYE),
+    orientation: { heading, pitch: Cs.Math.toRadians(-6), roll: 0 },
+    duration: from === 'auto' ? 2.2 : 3.2,
+    easingFunction: Cs.EasingFunction.QUADRATIC_IN_OUT,
+    complete: () => { walk.flying = false; walk.on = true; walk.heading = heading; walk.pitch = Cs.Math.toRadians(-6); walk.last = performance.now(); $('walkBtn').textContent = '⬆ Leave walk mode (Esc)'; $('walkHelp').hidden = false; },
+    cancel: () => { walk.flying = false; ssc.enableInputs = true; },
+  });
+}
+
+function exitWalk() {
+  if (!walk.on && !walk.flying) return;
+  const s = walk.scene;
+  walk.on = false; walk.flying = false; walk.keys.clear();
+  $('walkBtn').textContent = '🚶 Walk the scene'; $('walkHelp').hidden = true;
+  ssc.enableInputs = true;
+  if (walk.fov0) viewer.camera.frustum.fov = walk.fov0;
+  walk.cooldown = performance.now() + 4000;            // don't auto-enter again while flying out
+  if (s) flyToScene(s, 2.2);
+}
+
+function walkTick() {
+  if (!walk.on) return;
+  const now = performance.now(), dt = Math.min(0.1, (now - walk.last) / 1000);
+  walk.last = now;
+  const k = walk.keys, s = walk.scene;
+  const f = (k.has('w') || k.has('arrowup') || k.has('fwd') ? 1 : 0) - (k.has('s') || k.has('arrowdown') || k.has('back') ? 1 : 0);
+  const r = (k.has('d') ? 1 : 0) - (k.has('a') ? 1 : 0);
+  const turn = (k.has('arrowright') ? 1 : 0) - (k.has('arrowleft') ? 1 : 0);
+  walk.heading += turn * 1.4 * dt;
+  walk.h = Math.max(0.4, Math.min(40, walk.h + ((k.has('e') ? 1 : 0) - (k.has('q') ? 1 : 0)) * 1.5 * dt));
+  const v = (k.has('shift') ? RUN : WALK_SPEED) * dt;
+  const p = toENU(s, viewer.camera.positionWC);
+  const sh = Math.sin(walk.heading), ch = Math.cos(walk.heading);
+  p.x += (f * sh + r * ch) * v; p.y += (f * ch - r * sh) * v;
+  viewer.camera.setView({ destination: toWC(s, p.x, p.y, walk.h), orientation: { heading: walk.heading, pitch: walk.pitch, roll: 0 } });
+}
+viewer.scene.preRender.addEventListener(walkTick);
+
+// Auto-enter: zooming down close over a scene switches from orbit to walking.
+viewer.scene.postRender.addEventListener(() => {
+  if (walk.on || walk.flying || !$('autoWalk')?.checked || (walk.cooldown && performance.now() < walk.cooldown)) return;
+  if (!ssc.enableInputs) return;
+  for (const s of scenes) {
+    const p = toENU(s, viewer.camera.positionWC);
+    if (p.z < AUTO_WALK_H && Math.hypot(p.x, p.y) < 45 && on('showSplat')) { enterWalk(s, { from: 'auto' }); break; }
+  }
+});
+
+const canvas = viewer.scene.canvas;
+canvas.addEventListener('pointerdown', (e) => { if (walk.on) { walk.drag = { x: e.clientX, y: e.clientY, h: walk.heading, p: walk.pitch }; canvas.setPointerCapture(e.pointerId); } });
+canvas.addEventListener('pointermove', (e) => {
+  if (!walk.on || !walk.drag) return;
+  walk.heading = walk.drag.h - (e.clientX - walk.drag.x) * 0.004;   // drag the scene (like a phone panorama)
+  walk.pitch = Math.max(-1.4, Math.min(1.2, walk.drag.p + (e.clientY - walk.drag.y) * 0.004));
+});
+canvas.addEventListener('pointerup', () => { walk.drag = null; });
+canvas.addEventListener('wheel', (e) => {
+  if (!walk.on) return;
+  e.preventDefault();
+  const s = walk.scene, p = toENU(s, viewer.camera.positionWC), d = -Math.sign(e.deltaY) * 0.8;
+  viewer.camera.setView({ destination: toWC(s, p.x + Math.sin(walk.heading) * d, p.y + Math.cos(walk.heading) * d, walk.h), orientation: { heading: walk.heading, pitch: walk.pitch, roll: 0 } });
+}, { passive: false });
+addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
+  const key = e.key.toLowerCase();
+  if (key === 'escape') { exitWalk(); return; }
+  if (walk.on) { walk.keys.add(key); if (e.shiftKey) walk.keys.add('shift'); if (key.startsWith('arrow')) e.preventDefault(); }
+});
+addEventListener('keyup', (e) => { const key = e.key.toLowerCase(); walk.keys.delete(key); if (!e.shiftKey) walk.keys.delete('shift'); });
+// Touch: hold ▲ / ▼ to walk (drag still looks around).
+for (const [id, key] of [['wFwd', 'fwd'], ['wBack', 'back']]) {
+  const b = $(id);
+  b.addEventListener('pointerdown', (e) => { e.preventDefault(); walk.keys.add(key); });
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => walk.keys.delete(key));
+}
+$('walkBtn').onclick = () => (walk.on || walk.flying ? exitWalk() : enterWalk(nearestScene(), { from: 'button' }));
+function nearestScene() {
+  let best = scenes[0], d0 = Infinity;
+  for (const s of scenes) { const d = Cs.Cartesian3.distance(viewer.camera.positionWC, s.centre); if (d < d0) { d0 = d; best = s; } }
+  return best;
+}
+
 // ------------------------------------------------------------------ UI
-$('back').onclick = () => flyToMap();
+$('back').onclick = () => { if (walk.on || walk.flying) { if (walk.fov0) viewer.camera.frustum.fov = walk.fov0; walk.on = false; walk.flying = false; ssc.enableInputs = true; $('walkHelp').hidden = true; $('walkBtn').textContent = '🚶 Walk the scene'; walk.cooldown = performance.now() + 4000; } flyToMap(); };
 $('strength').oninput = (e) => { paint.strength = Number(e.target.value); shader.setUniform('u_paint', new Cs.Cartesian2(on('showData') ? paint.strength : 0, paint.height)); };
 $('height').oninput = (e) => { paint.height = Number(e.target.value); $('heightV').textContent = paint.height.toFixed(1); shader.setUniform('u_paint', new Cs.Cartesian2(on('showData') ? paint.strength : 0, paint.height)); };
 for (const l of m.layers.filter((x) => layers.sources.has(x.id))) {
@@ -233,7 +355,8 @@ $('editLink').href = `splat.html?scene=${encodeURIComponent(sceneIds[0])}${param
 const handler = new Cs.ScreenSpaceEventHandler(viewer.scene.canvas);
 handler.setInputAction((ev) => {
   const picked = viewer.scene.pick(ev.position);
-  if (picked?.id?.sceneRef) { flyToScene(picked.id.sceneRef); return; }
+  if (walk.on) return;
+  if (picked?.id?.sceneRef) { enterWalk(picked.id.sceneRef, { from: 'button' }); return; }
   const p = viewer.scene.pickPosition(ev.position) || viewer.camera.pickEllipsoid(ev.position);
   if (!p) return;
   const c = Cs.Cartographic.fromCartesian(p);
@@ -270,4 +393,4 @@ say(`${viewer.hsInfo.notes.join(' · ')} · ${scenes.length} scene${scenes.lengt
 await settleHeights();
 if (params.get('start') === 'scene' && scenes[0]) flyToScene(scenes[0], 0); else flyToMap(0);
 if (params.get('start') !== 'scene' && params.get('tour') !== '0' && scenes[0]) setTimeout(() => flyToScene(scenes[0], 5), 1800);
-globalThis.site3d = { viewer, scenes, shader, placement, flyToScene, flyToMap, settleHeights, hotspots, layers };
+globalThis.site3d = { viewer, scenes, shader, placement, flyToScene, flyToMap, settleHeights, hotspots, layers, walk, enterWalk, exitWalk };
