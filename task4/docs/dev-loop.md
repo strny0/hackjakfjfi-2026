@@ -123,8 +123,8 @@ rollback (the script prints the command on failure). Realmap data, `.env` and lo
   on the VM and in the repo-root `.env` locally (`HOTSPOTS_LOG_TOKEN`); send it as `X-Log-Token`.
   List: `curl -H "X-Log-Token: $T" https://kam-bagr.jastr.dev/api/logs`.
 - Live link (`/api/live`): `HOTSPOTS_LIVE` in `/etc/hotspots.env` sets it, then
-  `systemctl restart hotspots`. `auto` (default): every WebXR AR run streams its log.
-  `optin`: only after the phone's "Start live link" button. `off`: hidden, appends get 403.
-  A phone can override with `?live=1` / `?live=0`. The oldest streams are dropped past 300 streams / 512 MB.
+  `systemctl restart hotspots`. `off` (default): hidden, appends get 403.
+  `optin`: only after the phone's "Start live link" button. `auto`: every WebXR AR run streams its log.
+  Unless it is off, a phone can override with `?live=1` / `?live=0`. The oldest streams are dropped past 300 streams / 512 MB.
 - Logs and unit status: `ssh -i ~/.ssh/hotspots_hetzner root@178.104.90.63 journalctl -u hotspots -e`.
 - On a LAN with a lying DNS, test with `curl --resolve kam-bagr.jastr.dev:443:178.104.90.63 ...`.

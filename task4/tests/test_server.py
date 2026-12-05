@@ -49,7 +49,7 @@ def test_api_config_key(env, monkeypatch):
     c = client(env)
     assert c.get("/api/config").json() == {
         "googleMapsApiKey": None, "cesiumIonToken": None, "resultsUrl": "../results/",
-        "liveLink": "auto"}
+        "liveLink": "off"}
     monkeypatch.setenv("GOOGLE_MAPS_API_KEY", "abc")
     monkeypatch.setenv("CESIUM_ION_TOKEN", "ion")
     j = c.get("/api/config").json()
@@ -225,6 +225,7 @@ def test_live_streams_pruned_after_retention(env, tmp_path, monkeypatch):
     import os
     import time
     monkeypatch.setenv("HOTSPOTS_LOG_TOKEN", "s3cret")
+    monkeypatch.setenv("HOTSPOTS_LIVE", "auto")
     c = logs_client(env, tmp_path)
     ok = {"X-Log-Token": "s3cret"}
     assert c.post("/api/live/old-run", json={"events": [{"k": "gps", "t": 1}]}).status_code == 200
@@ -682,6 +683,7 @@ def test_admin_stats(env, tmp_path, monkeypatch):
 
 def test_live_link_append_and_read(env, tmp_path, monkeypatch):
     monkeypatch.setenv("HOTSPOTS_LOG_TOKEN", "s3cret")
+    monkeypatch.setenv("HOTSPOTS_LIVE", "auto")
     cfg, res, web = env
     c = TestClient(create_app(cfg, res, web, logs_dir=tmp_path / "logs", dotenv_path=res.parent / "none.env"))
     ok = {"X-Log-Token": "s3cret"}
@@ -704,11 +706,12 @@ def test_live_link_server_setting(env, tmp_path, monkeypatch):
     cfg, res, web = env
     c = TestClient(create_app(cfg, res, web, logs_dir=tmp_path / "logs", dotenv_path=res.parent / "none.env"))
     monkeypatch.delenv("HOTSPOTS_LIVE", raising=False)
-    assert c.get("/api/config").json()["liveLink"] == "auto"  # default: every AR run streams
+    assert c.get("/api/config").json()["liveLink"] == "off"  # default: no live link
+    assert c.post("/api/live/run-1", json={"events": [{"k": "gps", "t": 1}]}).status_code == 403
     monkeypatch.setenv("HOTSPOTS_LIVE", "OptIn")
     assert c.get("/api/config").json()["liveLink"] == "optin"
     monkeypatch.setenv("HOTSPOTS_LIVE", "bogus")
-    assert c.get("/api/config").json()["liveLink"] == "auto"
+    assert c.get("/api/config").json()["liveLink"] == "off"
     monkeypatch.setenv("HOTSPOTS_LIVE", "off")
     assert c.get("/api/config").json()["liveLink"] == "off"
     assert c.post("/api/live/run-1", json={"events": [{"k": "gps", "t": 1}]}).status_code == 403
@@ -718,7 +721,7 @@ def test_live_link_drops_oldest_streams_when_full(env, tmp_path, monkeypatch):
     import os
     import time
     import hotspots.server as srv
-    monkeypatch.delenv("HOTSPOTS_LIVE", raising=False)
+    monkeypatch.setenv("HOTSPOTS_LIVE", "auto")
     monkeypatch.setattr(srv, "MAX_LIVE_STREAMS", 2)
     cfg, res, web = env
     c = TestClient(create_app(cfg, res, web, logs_dir=tmp_path / "logs", dotenv_path=res.parent / "none.env"))
