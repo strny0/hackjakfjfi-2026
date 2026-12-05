@@ -53,3 +53,10 @@ a.pick-card { text-decoration: none; }
   .pick-txt strong { flex-wrap: wrap; gap: 2px 8px; font-size: 16px; }
   .pick-meta { font-size: 12.5px; }
 }
+
+/* iOS Safari: the App Clip entry under Start AR (js/start.js syncClip) */
+.clip { margin-top: 10px; text-align: center; }
+.clip[hidden] { display: none; }
+.clip-btn { display: flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 18px; border-radius: var(--r-m); font: 600 16px var(--font); color: var(--fg); text-decoration: none; background: var(--glass); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--shadow), inset 0 0 0 1.5px var(--accent); }
+.clip-btn:active { transform: scale(.98); }
+.clip-note { margin: 6px 4px 0; font-size: 13px; line-height: 1.4; color: var(--fg2); }

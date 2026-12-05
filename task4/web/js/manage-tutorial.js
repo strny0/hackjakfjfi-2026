@@ -62,7 +62,8 @@ export function createTutorial({ steps = TUTORIAL_STEPS, onStep = () => {}, doc 
   const skip = btn('Skip', 'btn btn-s btn-quiet', 'skip'), back = btn('Back', 'btn btn-s', 'back'), next = btn('Next', 'btn btn-s btn-primary', 'next');
   const row = mk('div', 'tut-row');
   row.append(count, skip, back, next);
-  card.append(title, text, row);
+  const tour = mk('a', 'tut-tour', 'App tour'); tour.href = './?tour=1'; tour.title = 'Replay the guided tour of the whole app'; tour.style.cssText = 'font-size:12.5px;color:var(--accent);align-self:flex-start;padding:6px 0';
+  card.append(title, text, row, tour);
 
   function place() {
     if (!st.open) return;

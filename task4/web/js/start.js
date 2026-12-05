@@ -12,6 +12,7 @@ import { roleFromSearch } from './identity.js';
 import { PRESET_TITLE, noDataResults, presetSite, searchWithoutSession, sessionSite, uploadedSiteId } from './site-picker.js';
 import { track } from './analytics.js';
 import { site3dHref } from './site3d-core.js';
+import { appClipHref, clipPageUrl, isAppleMobile } from './ios-xr.js';
 
 /** Ask for location now (from a tap), so the permission prompt cannot appear inside the AR session. */
 function primeLocation() {
@@ -44,6 +45,7 @@ track('page_view', { session: sessionId, props: { role: role.role || 'none' } })
 if (sessionId && role.role === 'operator') track('share_open', { session: sessionId });
 const say = (el, text, err) => { el.textContent = text; el.classList.toggle('err', !!err); };
 let results = null;
+let clipEligible = false; // iOS Safari: show the App Clip entry (syncClip below)
 
 function store(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} }
 function fetchStored(k) { try { return localStorage.getItem(k); } catch { return null; } }
@@ -92,6 +94,7 @@ function syncSummary() {
   }
   $('start-sub').textContent = m === 'realmap' ? '' : [pick.kind === 'session' ? digSession?.title || 'Session' : TITLES[pick.kind], where].filter(Boolean).join(' · ');
   $('ar-mode').hidden = m !== 'ar';
+  syncClip();
   gpsRetry.hidden = !(siteId === HERE && !gpsFix && !gpsFixing); // ?site=my-location: Start waits for a fix
   if (siteId === HERE && gpsFix) { $('here-line').textContent = hereYaml(hereSite(gpsFix.lat, gpsFix.lon)); $('here-copy').hidden = false; }
   $('start-btn').disabled = !results || (pick.kind === 'session' && !digSession)
@@ -253,15 +256,30 @@ $('gkey').onchange = () => store('googleKey', $('gkey').value.trim() || null);
 let arChoice = { mode: 'basic', reason: 'camera AR (still checking WebXR support)' };
 let forceBasic = false; // set after a WebXR start failed
 const isIosUa = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+// iOS Safari (no WebXR): a button to Needle's App Clip, which has it (js/ios-xr.js). ?fakeios=1 shows it on a desktop (dev).
+function syncClip() {
+  const btn = $('clip');
+  if (!btn) return;
+  btn.hidden = !(clipEligible && modeNow() === 'ar');
+  if (btn.hidden) return;
+  const site = pick.kind === 'room' ? 'room' : (pick.kind === 'preset' ? siteOverride : null);
+  $('clip-btn').href = appClipHref(clipPageUrl(location.href, { site }));
+}
 async function detectAr() {
-  let xrSupported = false;
+  // An App Clip (Needle Go) may add navigator.xr after the page's scripts ran: wait for it a little on Apple devices.
+  const apple = isAppleMobile();
+  for (let t = 0; !navigator.xr && apple && t < 3000; t += 250) await new Promise((r) => setTimeout(r, 250));
+  let xrSupported = false; // null: the check did not answer in time
   if (navigator.xr?.isSessionSupported) {
     xrSupported = await Promise.race([
       navigator.xr.isSessionSupported('immersive-ar').catch(() => false),
-      new Promise((r) => setTimeout(() => r(false), 2000)),
+      new Promise((r) => setTimeout(() => r(null), 4000)),
     ]);
   }
-  arChoice = chooseArMode({ params, hasXr: !!navigator.xr, xrSupported, secure: globalThis.isSecureContext !== false, ios: isIosUa() });
+  arChoice = chooseArMode({ params, hasXr: !!navigator.xr, xrSupported, secure: globalThis.isSecureContext !== false,
+    ios: isIosUa() && !xrSupported, tryXr: apple });
+  clipEligible = params.get('fakeios') === '1' || (apple && !navigator.xr); // inside the clip navigator.xr exists
+  syncClip();
   showArMode();
 }
 function showArMode() {

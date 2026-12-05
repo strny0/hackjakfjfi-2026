@@ -34,6 +34,12 @@ test('chooseArMode: overrides, insecure, iOS, no XR, supported', () => {
   assert.equal(chooseArMode(env('', { hasXr: false })).mode, 'basic');
   assert.equal(chooseArMode(env('', { xrSupported: false })).mode, 'basic');
   assert.equal(chooseArMode(env('')).mode, 'webxr');
+  // App Clip / ?xr=1: try WebXR when navigator.xr exists, even if the check said no or timed out (null)
+  assert.equal(chooseArMode(env('', { xrSupported: false, ios: true, tryXr: true })).mode, 'webxr');
+  assert.match(chooseArMode(env('', { xrSupported: null, tryXr: true })).reason, /did not answer/);
+  assert.equal(chooseArMode(env('xr=1', { xrSupported: false })).mode, 'webxr');
+  assert.equal(chooseArMode(env('', { hasXr: false, ios: true, tryXr: true })).mode, 'basic');
+  assert.equal(chooseArMode(env('mode=basic', { xrSupported: false, tryXr: true })).mode, 'basic');
 });
 
 test('median and GroundEstimator (recent hits, fallback to all)', () => {

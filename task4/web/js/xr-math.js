@@ -17,14 +17,21 @@ export function requestArSession(overlayRoot) {
 
 /**
  * Which AR implementation to use, and why (shown on the start screen).
- * @param {{params: URLSearchParams, hasXr: boolean, xrSupported: boolean, secure: boolean, ios: boolean}} env
+ * tryXr: request a WebXR session even though the support check said no (or did not answer). For iPhone / iPad,
+ * where navigator.xr only exists inside an App Clip (Needle Go) whose check may answer late or wrongly, and for
+ * ?xr=1. A failed request falls back to camera AR on the next Start (start.js).
+ * @param {{params: URLSearchParams, hasXr: boolean, xrSupported: boolean|null, secure: boolean, ios: boolean, tryXr?: boolean}} env
  * @returns {{mode: 'webxr'|'xrsim'|'basic', reason: string}}
  */
-export function chooseArMode({ params, hasXr, xrSupported, secure, ios }) {
+export function chooseArMode({ params, hasXr, xrSupported, secure, ios, tryXr = false }) {
   if (params.get('mode') === 'basic') return { mode: 'basic', reason: 'camera AR forced by ?mode=basic' };
   const sim = params.get('xrsim');
   if (sim != null && sim !== '0') return { mode: 'xrsim', reason: 'WebXR flow with simulated tracking (?xrsim=1)' };
   if (!secure) return { mode: 'basic', reason: 'camera AR: not https, WebXR needs a secure context' };
+  if (hasXr && !xrSupported && (tryXr || params.get('xr') === '1')) {
+    const said = xrSupported == null ? 'did not answer' : 'said no';
+    return { mode: 'webxr', reason: `WebXR AR, trying it (the support check ${said})` };
+  }
   if (ios) return { mode: 'basic', reason: 'camera AR: iOS Safari has no WebXR' };
   if (!hasXr) return { mode: 'basic', reason: 'camera AR: this browser has no WebXR' };
   if (!xrSupported) return { mode: 'basic', reason: 'camera AR: WebXR AR not supported here (no ARCore?)' };

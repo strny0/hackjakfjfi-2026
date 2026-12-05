@@ -15,6 +15,7 @@
 <link rel="stylesheet" href="css/session.css">
 <link rel="stylesheet" href="css/site-picker.css">
 <link rel="stylesheet" href="css/sandbox.css">
+<link rel="stylesheet" href="css/tour.css">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
@@ -26,6 +27,7 @@
 <script src="https://cdn.jsdelivr.net/npm/cesium@1.123.0/Build/Cesium/Cesium.js"></script>
 </head>
 <body>
+<button id="tour-btn" class="tour-btn" type="button" title="Replay the guided tour" aria-label="Replay the guided tour">Tour</button>
 <main id="start" class="start">
   <div class="hero">
     <svg class="app-mark" viewBox="0 0 64 64" aria-hidden="true">
@@ -43,6 +45,10 @@
 
   <div class="cta">
     <button id="start-btn" class="primary" type="button" disabled><span id="start-label">Start AR</span><small id="start-sub" class="start-sub"></small></button>
+    <div id="clip" class="clip" hidden>
+      <a id="clip-btn" class="clip-btn" href="#" target="_blank" rel="noopener">Full AR with the App Clip</a>
+      <p class="clip-note">Opens Needle's free App Clip (no install) for world-tracked AR like on Android. Safari alone gets camera AR.</p>
+    </div>
     <div id="start-msg" class="msg" role="status"></div>
     <p id="ar-mode" class="ar-mode">Checking AR support…</p>
     <p id="app-version" class="ar-mode app-version" role="status"></p>
@@ -106,5 +112,6 @@
   </details>
 </main>
 <script type="module" src="js/start.js"></script>
+<script type="module" src="js/tour-start.js"></script>
 </body>
 </html>
