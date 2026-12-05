@@ -38,36 +38,52 @@ test('Android without onRelativeOrientation: absolute heading only, no gyro refe
   assert.equal(got.orient[0].absolute, true);
 });
 
-test('Android with onRelativeOrientation: a fresh relative sample becomes the gyro reference', () => {
+test('Android with onRelativeOrientation: the relative sample becomes the gyro reference once it has moved', () => {
   now = 2000;
   const { got, stop } = start(true);
+  fire('deviceorientation', { alpha: 199, absolute: false });
+  fire('deviceorientationabsolute', { alpha: 89, absolute: true }); // relative alpha has not moved yet: no reference
   fire('deviceorientation', { alpha: 200, absolute: false });
   now += 16;
   fire('deviceorientationabsolute', { alpha: 90, absolute: true });
   stop();
-  assert.equal(got.rel.length, 1);
-  assert.equal(got.rel[0].absolute, false);
-  assert.equal(got.rel[0].alpha, 200);
+  assert.equal(got.rel.length, 2);
+  assert.equal(got.rel[1].absolute, false);
+  assert.equal(got.rel[1].alpha, 200);
   // onOrientation still gets the absolute event (WebXR's compass heading comes from it).
-  assert.deepEqual(got.orient.map((o) => o.absolute), [true]);
-  assert.equal(got.headings.length, 1);
-  assert.equal(got.headings[0].deg, 270);
-  assert.equal(got.headings[0].ref, 160);
+  assert.deepEqual(got.orient.map((o) => o.absolute), [true, true]);
+  assert.deepEqual(got.headings.map((h) => h.ref), [undefined, 160]);
+  assert.equal(got.headings[1].deg, 270);
   // compass - gyro offset = rel alpha - abs alpha, independent of where the relative frame's zero is.
-  assert.equal(got.headings[0].deg - got.headings[0].ref, 200 - 90);
+  assert.equal(got.headings[1].deg - got.headings[1].ref, 200 - 90);
 });
 
-test('a stale relative sample is not used; a relative event flagged absolute is ignored', () => {
+test('a quiet relative stream (phone still) keeps the reference for 30 s; an absolute-flagged one is ignored', () => {
   now = 5000;
   const { got, stop } = start(true);
+  fire('deviceorientation', { alpha: 199, absolute: false });
   fire('deviceorientation', { alpha: 200, absolute: false });
-  now += 400;
+  now += 10000; // Chromium sends no relative events while the phone does not turn
   fire('deviceorientationabsolute', { alpha: 90, absolute: true });
   fire('deviceorientation', { alpha: 10, absolute: true }); // Firefox-style absolute deviceorientation
   fire('deviceorientationabsolute', { alpha: 95, absolute: true });
+  now += 25000; // 35 s without a relative sample: the stream counts as dead
+  fire('deviceorientationabsolute', { alpha: 95, absolute: true });
   stop();
-  assert.equal(got.rel.length, 1);
-  assert.deepEqual(got.headings.map((h) => h.ref), [undefined, undefined]);
+  assert.equal(got.rel.length, 2);
+  assert.deepEqual(got.headings.map((h) => h.ref), [160, 160, undefined]);
+});
+
+test('a relative stream that never moves (no gyro) is never used as reference', () => {
+  now = 50000;
+  const { got, stop } = start(true);
+  for (let i = 0; i < 5; i++) {
+    fire('deviceorientation', { alpha: 0, absolute: false });
+    fire('deviceorientationabsolute', { alpha: 90 + 30 * i, absolute: true });
+    now += 16;
+  }
+  stop();
+  assert.ok(got.headings.every((h) => h.ref === undefined));
 });
 
 test('stop() removes the relative listener', () => {

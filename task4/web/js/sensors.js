@@ -3,7 +3,11 @@
 // position-unavailable, orientation-permission, needs-gesture, no-compass.
 
 const NO_COMPASS_AFTER_MS = 3000;
-const REL_FRESH_MS = 250; // Android: a relative sample older than this is not used as the gyro reference
+// Android: Chromium only fires deviceorientation when an angle changes by more than ~0.1 deg, so a silent
+// relative stream means the phone is not turning and its last alpha is still valid. After this long without
+// a relative sample the stream counts as dead (bounded like fusion's disturbed re-seed, 30 s).
+const REL_MAX_AGE_MS = 30000;
+const REL_MOVED_DEG = 0.5; // trust the relative alpha only once it has moved (no-gyro devices may report a constant)
 
 export const isIos = () => typeof DeviceOrientationEvent !== 'undefined'
   && typeof DeviceOrientationEvent.requestPermission === 'function';
@@ -77,7 +81,7 @@ export function startSensors({ onGps = () => {}, onHeading = () => {}, onOrienta
       onHeading(ev.webkitCompassHeading, t, Number.isFinite(ev.alpha) ? (360 - ev.alpha) % 360 : undefined);
     } else if (absolute && Number.isFinite(ev.alpha)) {
       gotHeading = true;
-      const ref = rel && t - rel.t < REL_FRESH_MS ? (360 - rel.alpha) % 360 : undefined;
+      const ref = rel?.moved && t - rel.t < REL_MAX_AGE_MS ? (360 - rel.alpha) % 360 : undefined;
       onHeading((360 - ev.alpha) % 360, t, ref);
     }
   };
@@ -85,7 +89,9 @@ export function startSensors({ onGps = () => {}, onHeading = () => {}, onOrienta
   const relHandler = (ev) => {
     if (ev.absolute === true || !Number.isFinite(ev.alpha)) return;
     const t = performance.now();
-    rel = { alpha: ev.alpha, t };
+    const a0 = rel ? rel.a0 : ev.alpha;
+    const moved = !!rel?.moved || Math.abs(((ev.alpha - a0 + 540) % 360) - 180) > REL_MOVED_DEG;
+    rel = { alpha: ev.alpha, t, a0, moved };
     onRelativeOrientation({ alpha: ev.alpha, beta: ev.beta ?? 0, gamma: ev.gamma ?? 0, screenAngle: screenAngle(), absolute: false, t });
   };
   const listen = (type, fn) => { window.addEventListener(type, fn); stops.push(() => window.removeEventListener(type, fn)); };

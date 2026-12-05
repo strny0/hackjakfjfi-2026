@@ -320,14 +320,15 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
 
   // --- Frame loop ---
   const orientationLive = () => lastOrient && performance.now() - lastOrient.t < ORIENTATION_STALE_MS;
-  const relLive = () => lastRel && performance.now() - lastRel.t < ORIENTATION_STALE_MS;
   let last = performance.now(), lastSlow = 0, lastMini = 0, pose = null;
 
   function cameraQuaternion(fp) {
     const manualYaw = fusion.manualOffset().dyawDeg;
     const offset = fusion.headingOffsetDeg();
-    // Android with the relative event: gyro orientation + the gated compass offset, as on iOS.
-    const useRel = offset != null && relLive();
+    // Android with the relative event: gyro orientation + the gated compass offset, as on iOS. A non-null
+    // offset on Android always comes from a relative reference, and a quiet relative stream means no rotation
+    // (Chromium skips sub-0.1 deg changes), so lastRel needs no age check here.
+    const useRel = offset != null && lastRel != null;
     if (useRel || orientationLive()) {
       const o = useRel ? lastRel : lastOrient;
       const q = orientationQuaternion(o.alpha, o.beta, o.gamma, o.screenAngle);
