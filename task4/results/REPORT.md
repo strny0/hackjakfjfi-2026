@@ -17,6 +17,16 @@
 | 2 | 50.096391, 14.415423 | 9.50 | 0.0 | Cs-137 (4098.6 cps, 254.1 sigma) | consistent (0.91x) | not_estimated:extended |
 | 3 | 50.096407, 14.415073 | 9.94 | 0.0 | Cs-137 (4102.3 cps, 254.1 sigma) | consistent (0.97x) | not_estimated:extended |
 
+## Decay projection
+
+| Hotspot | Nuclide | Half-life | Now [uSv/h] | +1 y [uSv/h] | +5 y [uSv/h] | +30 y [uSv/h] | Below 10 uSv/h |
+|---|---|---|---|---|---|---|---|
+| #1 | Co-60 | 5.271 y | 49.59 | - | - | - | not projected: nuclide not confirmed by spectrum |
+| #2 | Cs-137 | 30.08 y | 9.50 | 9.29 | 8.47 | 4.76 | already below |
+| #3 | Cs-137 | 30.08 y | 9.94 | 9.72 | 8.86 | 4.98 | already below |
+
+Caveat: pure physical radioactive decay of peak H*(10) only; does not account for natural background floor, weathering, environmental migration, or source removal.
+
 ## Nuclides and detection coverage
 
 | Nuclide | Detected | L2 significance | Threshold | Not proven clean (MDL) | Null-cal FP (nom / cal) |
