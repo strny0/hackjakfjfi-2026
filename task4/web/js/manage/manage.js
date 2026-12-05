@@ -539,16 +539,17 @@ function siteCard(x, on, nSessions, scope) {
   const go = x.ready ? siteViewLinks(x, new URL(`manage.html?site=${encodeURIComponent(x.id)}`, location.href).href) : null, why = siteViewReason(x);
   const acts = el('div', { className: 'sc-acts' },
     el('span', { className: 'sc-go', 'data-tut': 'site-view', ...(why ? { title: t(why) } : {}) },
-      go ? el('a', { className: 'btn btn-s', href: go.view, target: '_blank', rel: 'noopener', textContent: t('View'), title: t('Open the site in the simulator (new tab), where the map looks if it looks at the site'), onclick: (e) => { stop(e); e.currentTarget.href = siteLinksHere(x).view; } })
+      go ? el('a', { className: 'btn btn-s btn-primary', href: go.view, target: '_blank', rel: 'noopener', textContent: t('View'), title: t('Open the site in the simulator (new tab), where the map looks if it looks at the site'), onclick: (e) => { stop(e); e.currentTarget.href = siteLinksHere(x).view; } })
         : el('button', { type: 'button', className: 'btn btn-s', disabled: true, textContent: t('View') }),
       go ? el('a', { className: 'btn btn-s', href: go.walk, textContent: t('Walk in 3D'), title: t('Walk the site in 3D (its Back link returns here)'), onclick: (e) => { stop(e); e.currentTarget.href = siteLinksHere(x).walk; } })
         : el('button', { type: 'button', className: 'btn btn-s', disabled: true, textContent: t('Walk in 3D') }),
+      x.ready ? el('a', { className: 'btn btn-s sc-sel', href: siteArLink(x), target: '_blank', rel: 'noopener', textContent: t('Open in AR'), title: t('The phones\' start page with this site picked: one tap to Start AR'), onclick: stop }) : null,
       why ? el('span', { className: 'sc-why muted', textContent: t(why) }) : null),
-    x.ready ? el('a', { className: 'btn btn-s sc-sel', href: siteArLink(x), target: '_blank', rel: 'noopener', textContent: t('Open in AR'), title: t('The phones\' start page with this site picked: one tap to Start AR'), onclick: stop }) : null,
+    el('span', { className: 'sc-more' },
     x.ready ? button(t('Share'), (e) => { stop(e); shareSite(x); }, 'btn btn-s sc-sel', { title: t('A link and QR code that open this site on another phone') }) : null,
     x.ready ? button(t('Export deliverables'), (e) => { stop(e); exportSite(x); }, 'btn btn-s sc-sel', { title: t('Download the files the assignment asks for (zip)') }) : null,
     !x.builtin && !x.ready ? button(x.state === 'failed' ? t('Log…') : t('Progress…'), (e) => { stop(e); newSite(x.id); }, 'btn btn-s sc-sel') : null,
-    x.builtin || x.shared ? null : button(t('Delete'), (e) => { stop(e); deleteSite(x); }, 'btn btn-s btn-quiet btn-danger sc-sel'));
+    x.builtin || x.shared ? null : button(t('Delete'), (e) => { stop(e); deleteSite(x); }, 'btn btn-s btn-quiet btn-danger sc-sel')));
   const li = el('li', { className: `site-card${on ? ' on' : ''}`, tabIndex: 0, 'aria-current': on ? 'true' : 'false', title: on ? t('Centre the map on the site') : t('Show {name} and its sessions', { name: x.name }) },
     el('div', { className: 'sc-top' },
       el('span', { className: 'sc-name', textContent: x.name }),
