@@ -1,0 +1,6 @@
+[
+ {"at": 0, "eval": "window.__set = (want) => { const out = {}; for (const lab of document.querySelectorAll('label')) { const inp = lab.querySelector('input[type=checkbox]'); const name = lab.textContent.trim(); if (!inp || !(name in want)) continue; if (inp.checked !== want[name]) inp.click(); out[name] = inp.checked; } return out; }; window.__set({'H*(10) rate': true, 'Isolines': true, 'Hotspots': true})"},
+ {"at": 11000, "eval": "window.__set({'H*(10) rate': false, 'Isolines': false, 'Co-60 net count rate': true, 'Co-60 contours': true})"},
+ {"at": 21000, "eval": "window.__set({'Co-60 net count rate': false, 'Co-60 contours': false, 'Cs-137 net count rate': true, 'Cs-137 contours': true})"},
+ {"at": 31000, "eval": "window.__set({'Cs-137 net count rate': false, 'Cs-137 contours': false, 'H*(10) rate': true, 'Isolines': true})"}
+]
