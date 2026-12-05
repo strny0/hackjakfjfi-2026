@@ -104,7 +104,11 @@ for (const id of sceneIds) {
     if (hull) {
       // Ground plate under the map cut-out: flat colour at once, the ČÚZK orthophoto of the spot once it loads.
       s.plate = viewer.entities.add({ show: false, polygon: { hierarchy: [], material: Cs.Color.fromCssColorString(sc.ground_color || '#6f6e66') } });
-      orthoPlate(Cs, sc, hull).then((o) => { if (o) { s.ortho = o; placePlate(s); } }).catch(() => { /* keep the flat plate */ });
+      // Map on: the hull only (the map mesh stays around it). Map off: the whole scan box, so the ground around
+      // the walked path isn't black either.
+      orthoPlate(Cs, sc, hull).then((o) => { if (o) { s.orthoHull = o; placePlate(s); } }).catch(() => { /* keep the flat plate */ });
+      const box = scanArea(sc);
+      if (box) orthoPlate(Cs, sc, box, { padM: 0 }).then((o) => { if (o) { s.orthoBox = o; placePlate(s); } }).catch(() => {});
     }
     scenes.push(s);
     const b = Object.assign(document.createElement('button'), { textContent: `📍 ${sc.name}` });
@@ -163,6 +167,8 @@ async function settleHeights() {
 function placePlate(s) {
   const z = s.ground + dz - 0.08;
   const f = Cs.Transforms.eastNorthUpToFixedFrame(Cs.Cartesian3.fromDegrees(s.sc.origin.lon, s.sc.origin.lat, z));
+  s.ortho = (!on('showMap') && s.orthoBox) || s.orthoHull || null;
+  s.plateKind = on('showMap') ? 'hull' : 'box';
   if (s.ortho) {
     // Orthophoto plate: an unlit primitive (an entity material is lit and the photo came out washed-out),
     // rebuilt when the height changes.
@@ -222,7 +228,12 @@ function updateFade() {
   }
   // The cut-out leaves no ground where the splat has none (under the capture start, between splats): without a
   // globe, Cesium's sky atmosphere showed through there as a big white disc. A flat ground plate fills it.
-  for (const s of scenes) if (s.plate) s.plate.show = s === clipped && !viewer.scene.globe.show && on('showMap');
+  // It also fills the splat's ground holes with the map off, as a gap-fill like the haze (same toggle).
+  for (const s of scenes) {
+    if (!s.plate) continue;
+    if (s.plateKind && s.plateKind !== (on('showMap') ? 'hull' : 'box')) placePlate(s);
+    s.plate.show = s === clipped && !viewer.scene.globe.show && (on('showMap') || on('showHaze'));
+  }
   const w = globalThis.__walk;   // declared further down (renders start while the module is still loading)
   if (w && (w.on || w.flying)) { $('mode').textContent = `🚶 walking · ${w.scene.sc.name}`; return; }
   $('mode').textContent = fadeBest > 0.95 ? `3D scene · ${best.sc.name}` : fadeBest > 0.01 ? `transition ${(fadeBest * 100).toFixed(0)} %` : 'map';
@@ -468,7 +479,8 @@ function applyShow() {
   viewer.scene.globe.show = info.mode === 'google' ? false : true;
   for (let i = 0; i < viewer.imageryLayers.length; i++) viewer.imageryLayers.get(i).show = map;
   viewer.scene.globe.baseColor = map ? Cs.Color.BLUE.withAlpha(1) : Cs.Color.fromCssColorString('#1b1f24');
-  viewer.scene.skyAtmosphere.show = map;
+  // Sky stays on without the map: the splat has no sky, so it was black above the scan (and in its gaps).
+  viewer.scene.skyAtmosphere.show = true;
   for (const [id, ds] of layers.sources) {
     if (rasterIds.includes(id)) continue;                       // rasters follow updateFade
     ds.show = data && $(`lyr-${id}`)?.checked !== false;
