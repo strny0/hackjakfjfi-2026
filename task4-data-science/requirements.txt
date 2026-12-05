@@ -1,4 +1,5 @@
-# task4_analysis.ipynb (tested with Python 3.12)
+# task4_analysis.ipynb (tested with Python 3.12; needs Python >= 3.11, numpy 2.5 / pandas 3.1 have no 3.10 wheels)
+# python3.12 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt
 numpy==2.5.5
 pandas==3.1.2
 scipy==1.18.1
