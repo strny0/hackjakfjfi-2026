@@ -578,7 +578,7 @@ export const CS = {
   'Walk in 3D': 'Procházet ve 3D',
   'Walk the site in 3D (its Back link returns here)': 'Procházet lokalitu ve 3D (odkaz Zpět vrátí sem)',
   'Open in AR': 'Otevřít v AR',
-  "The phones' start page with this site picked: one tap to Start AR": 'Úvodní stránka telefonů s touto lokalitou: jedním klepnutím Spustit AR',
+  'Starts AR on this site. On a phone with full AR (WebXR), tap Start AR once more.': 'Spustí AR na této lokalitě. Na telefonu s plným AR (WebXR) ještě jednou klepněte na Spustit AR.',
   'Share': 'Sdílet',
   'A link and QR code that open this site on another phone': 'Odkaz a QR kód, které otevřou tuto lokalitu na jiném telefonu',
   'Log…': 'Protokol…',

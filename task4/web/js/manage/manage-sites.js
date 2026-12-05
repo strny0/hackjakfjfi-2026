@@ -94,17 +94,17 @@ export function evictedNotice(ids, sites = [], limitBytes = 0) {
 /**
  * The start page's site list (index.html, Sites column): the built-in site and the sites this device uploaded or
  * joined, with their links: AR (the start page on the site), Manage (manage.html on it), Share (its share dialog).
- * kind: 'mine' | 'shared' | '' (built in); current: the site the loaded results come from (loadedId: uploadedSiteId
- * of the results URL, null for the built-in results). Empty when the device has no site of its own.
+ * kind: 'mine' | 'shared' | '' (built in); current: the site the start page has picked (pickedId: the uploaded site of
+ * the results URL, site-picker uploadedSiteId, else its ?site=; null: none). Empty when the device has no site of its own.
  */
-export function startSiteRows(sites, loadedId = null) {
+export function startSiteRows(sites, pickedId = null) {
   if (!sites.some((x) => x.mine || x.shared)) return [];
   return sites.filter((x) => x.builtin || x.mine || x.shared).map((x) => {
     const id = encodeURIComponent(x.id);
     return {
       id: x.id, name: x.name, ready: x.ready, state: x.state, kind: x.shared ? 'shared' : x.mine ? 'mine' : '',
-      ar: x.builtin && !x.placement ? './' : siteArLink(x), manage: `manage.html?site=${id}`, share: `manage.html?site=${id}&share=1`,
-      current: x.placement ? false : x.builtin ? !loadedId : x.id === loadedId,
+      ar: siteArLink(x), manage: `manage.html?site=${id}`, share: `manage.html?site=${id}&share=1`,
+      current: !!pickedId && (x.builtin && !x.placement ? (x.startSite || x.id) : x.id) === pickedId,
     };
   });
 }
@@ -131,10 +131,12 @@ export function siteStateText(site) {
  *  e.g. fjfi), not its id ntk (= the NTK placement). */
 const startQuery = (site) => new URLSearchParams(site.builtin ? { site: site.startSite || site.id } : { results: site.resultsUrl, site: site.id });
 
-/** The field app (start screen) on this site's results, the site preselected (one tap from Start AR). base: the
- *  web/ folder URL ('./' from manage.html). */
-export function siteArLink(site, base = './') {
-  return `${base}?${startQuery(site)}`;
+/** The field app (start screen) on this site's results, the site picked (one tap from Start AR). base: the web/
+ *  folder URL ('./' from manage.html); mode 'ar': AR starts on its own (WebXR still needs the tap on Start AR). */
+export function siteArLink(site, base = './', mode = null) {
+  const q = startQuery(site);
+  if (mode) q.set('mode', mode);
+  return `${base}?${q}`;
 }
 
 /** Absolute link for another phone: the start page on this site (no login, no install). pageHref: manage.html's

@@ -543,7 +543,7 @@ function siteCard(x, on, nSessions, scope) {
         : el('button', { type: 'button', className: 'btn btn-s', disabled: true, textContent: t('View') }),
       go ? el('a', { className: 'btn btn-s', href: go.walk, textContent: t('Walk in 3D'), title: t('Walk the site in 3D (its Back link returns here)'), onclick: (e) => { stop(e); e.currentTarget.href = siteLinksHere(x).walk; } })
         : el('button', { type: 'button', className: 'btn btn-s', disabled: true, textContent: t('Walk in 3D') }),
-      x.ready ? el('a', { className: 'btn btn-s sc-sel', href: siteArLink(x), target: '_blank', rel: 'noopener', textContent: t('Open in AR'), title: t('The phones\' start page with this site picked: one tap to Start AR'), onclick: stop }) : null,
+      x.ready ? el('a', { className: 'btn btn-s sc-sel', href: siteArLink(x, './', 'ar'), target: '_blank', rel: 'noopener', textContent: t('Open in AR'), title: t('Starts AR on this site. On a phone with full AR (WebXR), tap Start AR once more.'), onclick: stop }) : null,
       why ? el('span', { className: 'sc-why muted', textContent: t(why) }) : null),
     el('span', { className: 'sc-more' },
     x.ready ? button(t('Share'), (e) => { stop(e); shareSite(x); }, 'btn btn-s sc-sel', { title: t('A link and QR code that open this site on another phone') }) : null,
@@ -569,7 +569,7 @@ function siteViewRow(site) {
   const li = el('li', { className: 'sess-row site-view', tabIndex: 0, title: t('Centre the map on the site') },
     el('div', { className: 'sr-top' }, el('span', { className: 'sr-title', textContent: `${site.name} · ${t('site view')}` }), el('span', { className: 'badge ro', textContent: t('default') })),
     el('div', { className: 'sr-meta muted', textContent: t('The site without a plan: its hotspots and dose map, as the phones show it.') }),
-    site.ready ? el('div', { className: 'sr-acts show' }, el('a', { className: 'btn btn-quiet', href: siteArLink(site), target: '_blank', rel: 'noopener', textContent: t('Open in AR'), onclick: (e) => e.stopPropagation() }),
+    site.ready ? el('div', { className: 'sr-acts show' }, el('a', { className: 'btn btn-quiet', href: siteArLink(site, './', 'ar'), target: '_blank', rel: 'noopener', textContent: t('Open in AR'), onclick: (e) => e.stopPropagation() }),
       button(t('Share'), (e) => { e.stopPropagation(); shareSite(site); }, 'btn btn-quiet')) : null);
   const open = () => fitSite(site, analysis);
   li.addEventListener('click', open);

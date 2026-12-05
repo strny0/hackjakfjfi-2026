@@ -111,6 +111,8 @@ test('siteStateText / siteArLink', () => {
   assert.equal(siteArLink(b), './?site=ntk', 'built in: the site picked, its results are the default');
   assert.equal(siteArLink(u), './?results=%2Fresults%2Fsites%2Fa%2520b%2F&site=a+b', 'uploaded: its results and the site picked');
   assert.equal(siteArLink({ builtin: true, id: 'original' }, '../web/'), '../web/?site=original');
+  assert.equal(siteArLink(u, './', 'ar'), './?results=%2Fresults%2Fsites%2Fa%2520b%2F&site=a+b&mode=ar', 'Open in AR: AR starts on the site');
+  assert.equal(siteArLink(b, './', 'ar'), './?site=ntk&mode=ar');
 });
 
 test('siteShareUrl: absolute start-page link, same as the server QR (sites.py site_start_url)', () => {
@@ -404,9 +406,12 @@ test('startSiteRows: built in + own + joined sites with their links, none withou
   assert.deepEqual(startSiteRows(sites.slice(0, 1)), []);
   const rows = startSiteRows(sites, 'a b');
   assert.deepEqual(rows.map((r) => [r.id, r.kind, r.current, r.ready]), [['ntk', '', false, true], ['a b', 'mine', true, true], ['j', 'shared', false, false]]);
-  assert.equal(rows[0].ar, './');
+  assert.equal(rows[0].ar, './?site=ntk', 'the built-in site picked by its default placement (no manifest here: its id)');
   assert.equal(rows[1].ar, './?results=%2Fresults%2Fsites%2Fa%2520b%2F&site=a+b');
   assert.equal(rows[1].manage, 'manage.html?site=a%20b');
   assert.equal(rows[2].share, 'manage.html?site=j&share=1');
-  assert.equal(startSiteRows(sites)[0].current, true);
+  assert.equal(startSiteRows(sites)[0].current, false, 'nothing picked: no row in use');
+  assert.equal(startSiteRows(sites, 'ntk')[0].current, true);
+  const withManifest = shapeSites({ sites: [{ id: 'm', name: 'Mine', state: 'done', mine: true }] }, manifest);
+  assert.equal(startSiteRows(withManifest, 'ntk')[0].current, true, 'the built-in site by its default placement');
 });

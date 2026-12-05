@@ -1,5 +1,5 @@
 // Start page, Sites column (index.html #my-sites): the sites this device uploaded or joined with a share link, plus
-// the built-in one, each with Use in AR (the start page on its results), Manage and Share (manage.html). Hidden
+// the built-in one, each with Use in AR (the start page with the site picked), Manage and Share (manage.html). Hidden
 // when the device has no site of its own or the server has no /api/sites (static hosting).
 import { apiHeaders } from './share/identity.js';
 import { resultsUrlFromLocation } from './data.js';
@@ -13,8 +13,11 @@ const KIND = { mine: ['st-mine', 'My upload'], shared: ['st-shared', 'Shared wit
 
 async function draw() {
   const api = await fetch('/api/sites', { cache: 'no-store', headers: apiHeaders() }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  const loaded = uploadedSiteId(new URL(resultsUrlFromLocation(location), location.href).href);
-  const rows = startSiteRows(shapeSites(api, null), loaded);
+  // The built-in results' manifest: its default placement is the built-in site's ?site= (shapeSites startSite).
+  const builtin = await fetch(new URL('../results/manifest.json', location.href)).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const picked = uploadedSiteId(new URL(resultsUrlFromLocation(location), location.href).href)
+    || new URLSearchParams(location.search).get('site');
+  const rows = startSiteRows(shapeSites(api, builtin).filter((x) => !x.placement), picked);
   box.hidden = !rows.length;
   if (!rows.length) return;
   box.replaceChildren(
