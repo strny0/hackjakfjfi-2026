@@ -3,7 +3,7 @@
 // position from GPS through a Kalman filter (fusion.js); manual "Align" corrections on top.
 // Desktop testing: ?fakegps=lat,lon&fakeheading=deg[&fakenoise=sigma_m] feeds the same fusion path.
 import * as THREE from 'three';
-import { buildOverlay, setLayerVisible, setLineResolution, setSigmaRing } from './overlay.js';
+import { buildOverlay, setLayer, setLayerVisible, setLineResolution, setSigmaRing } from './overlay.js';
 import { pitRadius } from './overlay-math.js';
 import { siteMapper, llToEnu, enuToLl } from './geo.js';
 import { basicSigmaAt, digSigmaEff, digSpotControlled, guidance, nearestFirst, insideOffLimits, featuresToSite, hotspotsFromGeojson } from './guidance.js';
@@ -127,8 +127,13 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
   const display = { e: 0, n: Math.min(...cornersEnu.map((c) => c.n)) - 6, init: false };
 
   const hud = createHud(app, results, {
-    onLayerToggle: (id, on) => { if (overlay) setLayerVisible(overlay, id, on); mini?.setVisible(id, on); },
+    onLayerToggle: (id, on) => {
+      if (id === 'pegs') { if (overlay) setLayer(overlay, 'pegs', on); return; }
+      if (overlay) setLayerVisible(overlay, id, on);
+      mini?.setVisible(id, on);
+    },
     onTargetSelect: (hs) => { target = hs; mini?.setTarget(hs); listDirty = true; sess?.selected(hs); },
+    pegs: true,
   });
   let sess = null; // dig session (?session=, session-ui.js)
   hud.setStatus({ message: 'Starting camera and sensors…' });

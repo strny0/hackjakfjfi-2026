@@ -45,8 +45,9 @@ function legendEl(layer) {
     ticks);
 }
 
-/** createHud(root, results, {onLayerToggle(id, on), onTargetSelect(hotspot)}) */
-export function createHud(root, results, { onLayerToggle = () => {}, onTargetSelect = () => {} } = {}) {
+/** createHud(root, results, {onLayerToggle(id, on), onTargetSelect(hotspot), pegs}). pegs: show the
+ *  "Stake-out pegs" toggle (onLayerToggle('pegs', on)), for viewers whose overlay has the pegs layer. */
+export function createHud(root, results, { onLayerToggle = () => {}, onTargetSelect = () => {}, pegs = false } = {}) {
   const layers = results.manifest.layers || [];
   const visible = new Map(layers.map((l) => [l.id, l.visible !== false]));
   visible.set('hotspots', true);
@@ -89,6 +90,7 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
     h('summary', {}, 'Layers'),
     main.map((l) => toggle(l, false)),
     toggle({ id: 'hotspots', title: 'Hotspots', kind: 'points' }, false),
+    pegs ? toggle({ id: 'pegs', title: 'Stake-out pegs (posts on the off-limits line)', kind: 'pegs' }, false) : null,
     absent.length ? h('div', { class: 'absent-head' }, 'Not detected') : null,
     absent.map((l) => toggle(l, true)));
 
