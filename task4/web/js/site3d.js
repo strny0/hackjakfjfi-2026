@@ -118,13 +118,20 @@ for (const id of sceneIds) {
     ts.customShader = shader;
     ts.show = false;
     viewer.scene.primitives.add(ts);
+    // Optional "haze" tileset: big faint gap-filling splats, split off by the exporter (toggle in the panel).
+    let haze = null;
+    try {
+      haze = await Cs.Cesium3DTileset.fromUrl(new URL('tiles/haze.json', base).href);
+      haze.customShader = shader; haze.show = false;
+      viewer.scene.primitives.add(haze);
+    } catch { /* older export without haze.json */ }
     const o = sc.origin;
     const pin = viewer.entities.add({
       position: Cs.Cartesian3.fromDegrees(o.lon, o.lat, 0),
       billboard: { image: pinSvg(), verticalOrigin: Cs.VerticalOrigin.BOTTOM, distanceDisplayCondition: new Cs.DistanceDisplayCondition(FAR * 0.6, 2e7), heightReference: Cs.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY, scale: 0.9 },
       label: { text: sc.name, font: '600 14px system-ui, sans-serif', pixelOffset: new Cs.Cartesian2(0, -48), fillColor: Cs.Color.WHITE, outlineColor: Cs.Color.BLACK, outlineWidth: 3, style: Cs.LabelStyle.FILL_AND_OUTLINE, heightReference: Cs.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY, distanceDisplayCondition: new Cs.DistanceDisplayCondition(FAR * 0.6, 2e6) },
     });
-    const s = { id, sc, ts, pin, ground: 0, centre: Cs.Cartesian3.fromDegrees(o.lon, o.lat, 0), hull: hullOf(sc) };
+    const s = { id, sc, ts, haze, pin, ground: 0, centre: Cs.Cartesian3.fromDegrees(o.lon, o.lat, 0), hull: hullOf(sc) };
     pin.sceneRef = s;
     scenes.push(s);
     const b = Object.assign(document.createElement('button'), { textContent: `📍 ${sc.name}` });
@@ -164,6 +171,7 @@ async function settleHeights() {
     s.ground = Number.isFinite(h) ? h : 0;
     const up = Cs.Ellipsoid.WGS84.geodeticSurfaceNormal(Cs.Cartesian3.fromDegrees(o.lon, o.lat, 0), new Cs.Cartesian3());
     s.ts.modelMatrix = Cs.Matrix4.fromTranslation(Cs.Cartesian3.multiplyByScalar(up, s.ground + Number(params.get('dz') || 0), up));
+    if (s.haze) s.haze.modelMatrix = s.ts.modelMatrix;
     s.centre = Cs.Cartesian3.fromDegrees(o.lon, o.lat, s.ground);
   }
   const g = scenes[0]?.ground || 0;
@@ -180,6 +188,7 @@ function updateFade() {
     const d = Cs.Cartesian3.distance(cam, s.centre);
     const f = Math.min(1, Math.max(0, (FAR - d) / (FAR - NEAR)));
     s.ts.show = f > 0.01 && on('showSplat');
+    if (s.haze) s.haze.show = s.ts.show && document.getElementById('showHaze')?.checked === true;
     if (f > fadeBest) { fadeBest = f; best = s; }
   }
   shader.setUniform('u_fade', fadeBest);
@@ -204,11 +213,22 @@ function updateFade() {
 }
 viewer.scene.preRender.addEventListener(updateFade);
 
-function flyToScene(s, duration = 2.5) {
-  const hs = new Cs.HeadingPitchRange(Cs.Math.toRadians(Number(params.get('heading') || 200)), Cs.Math.toRadians(-28), 38);
-  viewer.camera.flyToBoundingSphere(new Cs.BoundingSphere(s.centre, 12), { offset: hs, duration });
+// Near a scene, mouse drag orbits around the scene centre (Cesium lookAt mode) instead of spinning the globe
+// about the picked point; zooming out past FAR releases it back to normal map controls.
+let orbitLock = null;
+function lockOrbit(s) { orbitLock = s; viewer.camera.lookAtTransform(Cs.Transforms.eastNorthUpToFixedFrame(s.centre)); }
+function unlockOrbit() { if (orbitLock) { orbitLock = null; viewer.camera.lookAtTransform(Cs.Matrix4.IDENTITY); } }
+viewer.scene.postRender.addEventListener(() => {
+  if (orbitLock && Cs.Cartesian3.distance(viewer.camera.positionWC, orbitLock.centre) > FAR) unlockOrbit();
+});
+function flyToScene(s, duration = 2.5, offset = null) {
+  unlockOrbit();
+  const hs = offset || new Cs.HeadingPitchRange(Cs.Math.toRadians(Number(params.get('heading') || 200)), Cs.Math.toRadians(-28), 38);
+  viewer.camera.flyToBoundingSphere(new Cs.BoundingSphere(s.centre, 12), { offset: hs, duration,
+    easingFunction: Cs.EasingFunction.QUADRATIC_IN_OUT, complete: () => lockOrbit(s) });
 }
 function flyToMap(duration = 2.5) {
+  unlockOrbit();
   const c = Cs.Cartesian3.fromDegrees(placement.lon, placement.lat, scenes[0]?.ground || 0);
   viewer.camera.flyToBoundingSphere(new Cs.BoundingSphere(c, 120), { offset: new Cs.HeadingPitchRange(0, Cs.Math.toRadians(-60), 900), duration });
 }
@@ -246,6 +266,7 @@ function enterWalk(s, { from = 'auto' } = {}) {
   const p = from !== 'auto' && st ? { e: st.x, n: st.y, heading: Cs.Math.toRadians(st.heading_deg || 0) } : startPose(s, near);
   const heading = from === 'auto' ? viewer.camera.heading : p.heading;
   const EYE = s.sc.eye_height_m || 1.6;
+  unlockOrbit();
   walk.flying = true; walk.scene = s; walk.h = EYE;
   walk.fov0 ??= viewer.camera.frustum.fov;
   viewer.camera.frustum.fov = Cs.Math.toRadians(80);     // phone-video-like field of view at eye level
@@ -255,7 +276,7 @@ function enterWalk(s, { from = 'auto' } = {}) {
     orientation: { heading, pitch: Cs.Math.toRadians(-6), roll: 0 },
     duration: from === 'auto' ? 2.2 : 3.2,
     easingFunction: Cs.EasingFunction.QUADRATIC_IN_OUT,
-    complete: () => { walk.flying = false; walk.on = true; walk.heading = heading; walk.pitch = Cs.Math.toRadians(-6); walk.last = performance.now(); $('walkBtn').textContent = '⬆ Leave walk mode (Esc)'; $('walkHelp').hidden = false; },
+    complete: () => { ssc.enableInputs = false; walk.flying = false; walk.on = true; walk.heading = heading; walk.pitch = Cs.Math.toRadians(-6); walk.last = performance.now(); $('walkBtn').textContent = '⬆ Leave walk mode (Esc)'; $('walkHelp').hidden = false; },
     cancel: () => { walk.flying = false; ssc.enableInputs = true; },
   });
 }
@@ -269,13 +290,12 @@ function exitWalk() {
   if (walk.fov0) viewer.camera.frustum.fov = walk.fov0;
   walk.cooldown = performance.now() + 4000;            // don't auto-enter again while flying out
   // Back up to a map view above the scene (splat still visible, map around it); zooming out further = map.
-  if (s) viewer.camera.flyToBoundingSphere(new Cs.BoundingSphere(s.centre, 20), {
-    offset: new Cs.HeadingPitchRange(viewer.camera.heading, Cs.Math.toRadians(-50), 140), duration: 2.2,
-    easingFunction: Cs.EasingFunction.QUADRATIC_IN_OUT });
+  if (s) flyToScene(s, 2.2, new Cs.HeadingPitchRange(viewer.camera.heading, Cs.Math.toRadians(-50), 140));
 }
 
 function walkTick() {
   if (!walk.on) return;
+  if (ssc.enableInputs) ssc.enableInputs = false;   // Cesium's flyTo restores the controller on completion
   const now = performance.now(), dt = Math.min(0.1, (now - walk.last) / 1000);
   walk.last = now;
   const k = walk.keys, s = walk.scene;
