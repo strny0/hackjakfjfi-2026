@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .config import Config
 from .export_app import write_manifest
-from .hotspot_detect import find_hotspots, write_hotspots_geojson
+from .hotspot_detect import append_consistency_reports, find_hotspots, write_hotspots_geojson
 from .io import load_survey, resolve_input
 from .l0_overview import render_rough
 from .l1_isolines import run_l1
@@ -32,6 +32,7 @@ def run(cfg: Config) -> Path:
     l3 = run_l3(survey, cfg, l2)
     hotspots = find_hotspots(survey, l3, cfg)
     write_hotspots_geojson(hotspots, out / "hotspots.geojson")
+    append_consistency_reports(out, survey, hotspots, cfg)
     manifest = write_manifest(cfg, survey, l1, l2, l3, hotspots)
 
     log.info("verdicts: %s", ", ".join(
@@ -42,6 +43,7 @@ def run(cfg: Config) -> Path:
     log.info("hotspots: %s", "; ".join(
         f"#{h['id']} {h['nuclide']} {h['peak_uSv_h']:.1f} uSv/h r={h['radius_m']:.1f} m"
         + (f" d={h['depth_m']:.2f} m" if h.get("depth_m") is not None else "")
+        + ("" if h.get("spectrum_consistent", True) else " [H10/spectrum anomaly]")
         for h in hotspots[:5]) + (f" (+{len(hotspots) - 5} more)" if len(hotspots) > 5 else ""))
     log.info("done in %.1f s -> %s", time.time() - t0, out)
     return manifest

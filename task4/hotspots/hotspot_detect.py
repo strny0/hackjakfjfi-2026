@@ -17,6 +17,35 @@ from .l1_isolines import smooth_nan
 
 log = logging.getLogger(__name__)
 MIN_NUCLIDE_FRACTION = 0.10  # fallback share when no L3 error map or noise estimate exists
+# Dose-vs-spectrum consistency gates (log10(H10_uSv_h / total_cps) vs site-wide median):
+# Physical nuclide energy variation spans ~0.15x (Co-57) to ~2.5x (Co-60); flag one-sided
+# high-dose anomalies where H*(10) far exceeds what the spectrometer count rate explains.
+SPECTRUM_CONSISTENCY_K = 8.0         # robust sigma (1.4826 * MAD in log10 ratio) threshold
+SPECTRUM_CONSISTENCY_MIN_FOLD = 5.0  # minimum H*(10)/cps excess over site median to flag
+SPECTRUM_CONSISTENCY_HARD_FOLD = 10.0  # physical ceiling even when anomaly tails inflate MAD
+SPECTRUM_CONSISTENCY_SIGMA_FLOOR = 0.05  # dex (~12%) floor for noiseless/synthetic grids
+ANOMALY_LABEL = "H*(10) anomaly, not confirmed by spectrum"
+
+
+def fit_dose_cps_relation(survey: Survey, cfg: Config) -> dict[str, float]:
+    """Fit site-wide H*(10) [uSv/h] / total_cps relation in log10 space using median & MAD."""
+    h_uSv = survey.h10 * 1e6
+    total_cps = survey.spectra.sum(-1, dtype=float) / cfg.live_time_s
+    ok = np.isfinite(h_uSv) & np.isfinite(total_cps) & (h_uSv > 0.0) & (total_cps > 0.0)
+    if not ok.any():
+        return {"median_ratio": float("nan"), "med_log10": float("nan"),
+                "mad_log10": float("nan"), "sigma_log10": float("nan"), "n_cells": 0}
+    lr = np.log10(h_uSv[ok] / total_cps[ok])
+    med = float(np.median(lr))
+    mad = float(np.median(np.abs(lr - med)))
+    sig = max(1.4826 * mad, SPECTRUM_CONSISTENCY_SIGMA_FLOOR)
+    return {
+        "median_ratio": float(10.0 ** med),
+        "med_log10": med,
+        "mad_log10": mad,
+        "sigma_log10": sig,
+        "n_cells": int(ok.sum()),
+    }
 
 
 def _read_tif(path: Path, shape) -> np.ndarray | None:
@@ -62,6 +91,8 @@ def find_hotspots(survey: Survey, l3: dict, cfg: Config) -> list[dict]:
     errs = {nm: _read_err(cfg, nm, sm.shape) for nm in maps}
     yy, xx = np.mgrid[:sm.shape[0], :sm.shape[1]]
     raw = survey.h10 * 1e6
+    total_cps_map = survey.spectra.sum(-1, dtype=float) / cfg.live_time_s
+    rel = fit_dose_cps_relation(survey, cfg)
     out = []
     for rank, (iy, ix) in enumerate(peaks, 1):
         peak = float(sm[iy, ix])
@@ -108,13 +139,121 @@ def find_hotspots(survey: Survey, l3: dict, cfg: Config) -> list[dict]:
                         best, net, best_score = nm, float(v), score
         e, nn = float(g.xs[ix]), float(g.ys[iy])
         lon, lat = to_wgs84(e, nn)
-        win = raw[max(0, iy - 1):iy + 2, max(0, ix - 1):ix + 2]
+        y0, y1 = max(0, iy - 1), min(raw.shape[0], iy + 2)
+        x0, x1 = max(0, ix - 1), min(raw.shape[1], ix + 2)
+        win = raw[y0:y1, x0:x1]
+        peak_raw = float(np.nanmax(win))
+        # Evaluate total cps at the raw-peak cell inside the 3x3 neighbourhood
+        flat_idx = int(np.nanargmax(win))
+        wy, wx = divmod(flat_idx, win.shape[1])
+        py, px = y0 + wy, x0 + wx
+        hs_cps = float(total_cps_map[py, px]) if np.isfinite(total_cps_map[py, px]) else 0.0
+
+        consistent = True
+        fold = float("nan")
+        z_log = 0.0
+        if hs_cps <= 0.0 and peak_raw > 0.0:
+            consistent = False
+            fold = float("inf")
+            z_log = float("inf")
+        elif rel["n_cells"] > 0 and peak_raw > 0.0 and hs_cps > 0.0:
+            ratio = peak_raw / hs_cps
+            fold = ratio / rel["median_ratio"]
+            z_log = (float(np.log10(ratio)) - rel["med_log10"]) / rel["sigma_log10"]
+            if (z_log > SPECTRUM_CONSISTENCY_K and fold >= SPECTRUM_CONSISTENCY_MIN_FOLD) \
+                    or fold >= SPECTRUM_CONSISTENCY_HARD_FOLD:
+                consistent = False
+
+        if consistent:
+            label = best
+            if np.isfinite(fold):
+                note = (f"H*(10)/cps consistent with site median "
+                        f"({fold:.2f}x, {z_log:+.1f} MAD-sigma).")
+            else:
+                note = "Dose-vs-spectrum check not applicable (insufficient positive cells)."
+        else:
+            label = ANOMALY_LABEL
+            fold_txt = f"{fold:.0f}x" if np.isfinite(fold) else "inf"
+            z_txt = f"{z_log:+.1f}" if np.isfinite(z_log) else "+inf"
+            if best != "unknown":
+                nuc_txt = f"weak {best} net {net:.1f} cps supports nuclide tag only"
+            else:
+                nuc_txt = "no significant nuclide net cps"
+            note = (f"{ANOMALY_LABEL}: {peak_raw:.2f} uSv/h vs {hs_cps:.1f} cps total "
+                    f"({fold_txt} site H*(10)/cps median, {z_txt} MAD-sigma; {nuc_txt}).")
+
         out.append({"id": rank, "e": e, "n": nn, "lon": float(lon), "lat": float(lat),
-                    "peak_uSv_h": float(np.nanmax(win)), "peak_smoothed_uSv_h": peak,
-                    "nuclide": best, "net_cps": net, "radius_m": radius_m})
+                    "peak_uSv_h": peak_raw, "peak_smoothed_uSv_h": peak,
+                    "nuclide": best, "net_cps": net, "radius_m": radius_m,
+                    "total_cps": round(hs_cps, 2),
+                    "h10_per_cps_ratio": round(fold, 2) if np.isfinite(fold) else None,
+                    "h10_per_cps_sigma": round(z_log, 2) if np.isfinite(z_log) else None,
+                    "spectrum_consistent": consistent,
+                    "label": label, "note": note})
     for hs, est in zip(out, estimate_hotspot_depths(survey, l3, out, cfg)):
         hs.update(est.as_properties())
     return out
+
+
+def format_consistency_markdown(survey: Survey, hotspots: list[dict], cfg: Config) -> str:
+    """Markdown section documenting site-wide H*(10)/cps consistency and any flagged hotspots."""
+    rel = fit_dose_cps_relation(survey, cfg)
+    lines = ["## Dose-vs-spectrum consistency", ""]
+    if rel["n_cells"] == 0:
+        lines.append("Insufficient positive H*(10) and total-count cells to fit the site-wide "
+                     "H*(10)/cps relation.")
+        return "\n".join(lines) + "\n"
+    lines.append(
+        f"Site-wide proportionality across {rel['n_cells']} valid cells: median "
+        f"H*(10)/total_cps = **{rel['median_ratio']:.3e} uSv/h/cps** "
+        f"(robust spread 1.4826 x MAD = {rel['sigma_log10']:.3f} dex in log10 space). "
+        f"A hotspot is flagged as **`{ANOMALY_LABEL}`** when its H*(10)/cps exceeds the site "
+        f"median by both > {SPECTRUM_CONSISTENCY_K:g} MAD-sigma and "
+        f">= {SPECTRUM_CONSISTENCY_MIN_FOLD:g}x (one-sided high-dose excess; low-energy "
+        "sources such as Co-57 naturally yield more counts per uSv/h and are not penalised). "
+        "Its nuclide tag is retained only when L3 net cps is independently significant."
+    )
+    lines.append("")
+    if not hotspots:
+        lines.append("No hotspots detected above threshold.")
+        return "\n".join(lines) + "\n"
+    lines += [
+        "| # | Label | Nuclide | Peak H*(10) [uSv/h] | Total cps | H*(10)/cps vs site "
+        "| Deviation [MAD-sigma] | Consistent |",
+        "|---|---|---|---:|---:|---:|---:|---|",
+    ]
+    flagged = []
+    for h in hotspots:
+        r_txt = f"{h['h10_per_cps_ratio']:.2f}x" if h.get("h10_per_cps_ratio") is not None else "inf"
+        z_txt = f"{h['h10_per_cps_sigma']:+.1f}" if h.get("h10_per_cps_sigma") is not None else "+inf"
+        ok = bool(h.get("spectrum_consistent", True))
+        lines.append(
+            f"| #{h['id']} | {h.get('label', h['nuclide'])} | {h['nuclide']} "
+            f"| {h['peak_uSv_h']:.2f} | {h.get('total_cps', 0.0):.1f} | {r_txt} | {z_txt} "
+            f"| {'yes' if ok else '**NO**'} |"
+        )
+        if not ok:
+            flagged.append(h)
+    if flagged:
+        lines.append("")
+        for h in flagged:
+            lines.append(f"- **Warning (#{h['id']}):** {h['note']} Kept off-limits conservatively; "
+                         "verify with a handheld dosimeter before excavation.")
+    return "\n".join(lines) + "\n"
+
+
+def append_consistency_reports(out_dir: Path, survey: Survey, hotspots: list[dict],
+                               cfg: Config) -> None:
+    """Append the dose-vs-spectrum consistency section to nuclides.md and isolines.md."""
+    section = "\n" + format_consistency_markdown(survey, hotspots, cfg)
+    for fname in ("nuclides.md", "isolines.md"):
+        p = Path(out_dir) / fname
+        if p.exists():
+            txt = p.read_text(encoding="utf-8")
+            marker = "\n## Dose-vs-spectrum consistency\n"
+            if marker in txt:
+                txt = txt[:txt.index(marker)]
+            p.write_text(txt.rstrip() + "\n" + section, encoding="utf-8")
 
 
 def write_hotspots_geojson(hotspots: list[dict], path: Path) -> None:

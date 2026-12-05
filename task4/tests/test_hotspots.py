@@ -1,7 +1,8 @@
 import numpy as np
 
 from hotspots.config import Config
-from hotspots.hotspot_detect import find_hotspots
+from hotspots.hotspot_detect import (ANOMALY_LABEL, append_consistency_reports,
+                                     find_hotspots, fit_dose_cps_relation)
 from hotspots.io import Grid, Survey
 from hotspots.l3_unmix import run_l3
 from hotspots.spectra import fwhm_kev
@@ -80,3 +81,70 @@ def test_weak_cs137_and_co60_on_tail_attributed_correctly(tmp_path):
     unknown = near(18, 5)
     assert unknown["nuclide"] == "unknown"
     assert unknown["net_cps"] == 0.0
+
+
+def test_dose_vs_spectrum_consistency_flags_anomalies_and_keeps_consistent(tmp_path):
+    """Consistent Cs-137 and low-energy Co-57 pass; H*(10) anomalies with weak or absent
+    spectral counts are flagged with spectrum_consistent=False and retain nuclide only
+    when net cps supports it."""
+    cfg = Config(name="t", input=tmp_path / "in.csv", out_dir=tmp_path / "out",
+                 hotspot_min_separation_m=5.0)
+    # Background has ~25_000 counts (~139 cps at 180s) for 0.1 uSv/h -> ~7.2e-4 uSv/h/cps.
+    # Consistent 10 uSv/h Cs-137 needs ~2.5e6 total counts (~1.4e4 cps);
+    # low-energy Co-57 has MORE counts per uSv/h (lower H*(10)/cps) -> still consistent;
+    # anomalous 50 uSv/h Co-60 with weak 8_000 area counts has ~100x too high H*(10)/cps;
+    # pure dose-only 20 uSv/h anomaly has no peak -> unknown + spectrum_consistent=False.
+    def _co57(area):
+        return _gauss(122.1, area) + _gauss(136.5, 0.125 * area)
+
+    survey = _make_survey([
+        (_cs137, (5, 5), 1_200_000, 10.0),   # consistent Cs-137 (~1x site ratio)
+        (_co57, (5, 18), 3_000_000, 5.0),    # consistent low-energy Co-57 (more cps per uSv/h)
+        (_co60, (18, 18), 8_000, 50.0),      # H*(10) anomaly with weak Co-60 net cps
+        (None, (18, 5), 0, 20.0),            # pure H*(10) anomaly with no spectrum peak
+    ], seed=11)
+    verdicts = {
+        "Cs-137": {"present": True},
+        "Co-60": {"present": True},
+        "Co-57": {"present": True},
+        "Ir-192": {"present": False},
+    }
+    l3 = run_l3(survey, cfg, verdicts)
+    hs = find_hotspots(survey, l3, cfg)
+    assert len(hs) == 4
+    rel = fit_dose_cps_relation(survey, cfg)
+    assert rel["n_cells"] == 24 * 24 and rel["median_ratio"] > 0
+
+    def near(iy, ix):
+        e, n = survey.grid.xs[ix], survey.grid.ys[iy]
+        return min(hs, key=lambda h: (h["e"] - e) ** 2 + (h["n"] - n) ** 2)
+
+    cs = near(5, 5)
+    assert cs["nuclide"] == "Cs-137" and cs["spectrum_consistent"] is True
+    assert cs["label"] == "Cs-137" and cs["note"]
+
+    co57 = near(5, 18)
+    assert co57["nuclide"] == "Co-57" and co57["spectrum_consistent"] is True
+    assert co57["label"] == "Co-57"
+
+    co60_anom = near(18, 18)
+    assert co60_anom["nuclide"] == "Co-60" and co60_anom["net_cps"] > 0
+    assert co60_anom["spectrum_consistent"] is False
+    assert co60_anom["label"] == ANOMALY_LABEL
+    assert "Co-60" in co60_anom["note"]
+
+    pure_anom = near(18, 5)
+    assert pure_anom["nuclide"] == "unknown" and pure_anom["net_cps"] == 0.0
+    assert pure_anom["spectrum_consistent"] is False
+    assert pure_anom["label"] == ANOMALY_LABEL
+
+    # Documentation appended to both nuclides.md and isolines.md (and idempotent)
+    (cfg.out_dir / "nuclides.md").write_text("# L2\n")
+    (cfg.out_dir / "isolines.md").write_text("# L1\n")
+    append_consistency_reports(cfg.out_dir, survey, hs, cfg)
+    append_consistency_reports(cfg.out_dir, survey, hs, cfg)
+    for fname in ("nuclides.md", "isolines.md"):
+        txt = (cfg.out_dir / fname).read_text(encoding="utf-8")
+        assert txt.count("## Dose-vs-spectrum consistency") == 1
+        assert ANOMALY_LABEL in txt
+        assert "**NO**" in txt
