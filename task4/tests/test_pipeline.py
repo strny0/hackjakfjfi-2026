@@ -341,7 +341,9 @@ def test_report_md_contents_and_determinism(tmp_path, tiny_csv, monkeypatch):
     if any((nuc_json.get(n) or {}).get("null_calibration") for n in nuc_json):
         assert "Null-cal FP" in rep1
 
-    # (6) Links to other result files
+    # (6) Links to other result files and decay projection section
+    assert "## Decay projection" in rep1
+    assert "| #1 | Cs-137 | 30.08 y | 15.00 |" in rep1
     for link in ("[nuclides.md](nuclides.md)", "[isolines.md](isolines.md)",
-                 "[maps/](maps/)", "[app/](app/)"):
+                 "[maps/](maps/)", "[spectra/](spectra/)", "[app/](app/)"):
         assert link in rep1

@@ -10,6 +10,96 @@ from shapely.geometry import Point, Polygon
 from .config import Config
 from .io import Survey
 
+DAYS_PER_YEAR = 365.25  # Julian year (NNDC/DDEP convention)
+
+# Physical radioactive half-lives in years (source: NNDC ENSDF / DDEP evaluated nuclear data:
+# Cs-137 30.08 y, Co-60 5.271 y, Co-57 271.7 d, Ir-192 73.83 d).
+NUCLIDE_HALF_LIFE_Y: dict[str, float] = {
+    "Cs-137": 30.08,
+    "Co-60": 5.271,
+    "Co-57": 271.7 / DAYS_PER_YEAR,
+    "Ir-192": 73.83 / DAYS_PER_YEAR,
+}
+DECAY_HORIZONS_Y: tuple[float, ...] = (1.0, 5.0, 30.0)
+
+
+def decay_dose_rate(peak_uSv_h: float, half_life_y: float, dt_y: float) -> float:
+    """Pure physical exponential decay of dose rate after `dt_y` years."""
+    return float(peak_uSv_h) * (2.0 ** (-float(dt_y) / float(half_life_y)))
+
+
+def years_below_threshold(peak_uSv_h: float, threshold_uSv_h: float, half_life_y: float) -> float:
+    """Years until `peak_uSv_h` decays below `threshold_uSv_h` (0.0 if already below)."""
+    p = float(peak_uSv_h)
+    thr = float(threshold_uSv_h)
+    th = float(half_life_y)
+    if not (math.isfinite(p) and math.isfinite(thr) and math.isfinite(th)) or thr <= 0.0 or th <= 0.0:
+        return float("nan")
+    if p < thr:
+        return 0.0
+    return th * math.log2(p / thr)
+
+
+def _fmt_half_life(half_life_y: float | None) -> str:
+    if half_life_y is None or not math.isfinite(half_life_y) or half_life_y <= 0.0:
+        return "n/a"
+    if half_life_y < 1.0:
+        return f"{half_life_y * DAYS_PER_YEAR:.4g} d"
+    return f"{half_life_y:g} y"
+
+
+def project_hotspot_decay(hs: dict, off_limits_uSv_h: float,
+                          horizons_y: tuple[float, ...] = DECAY_HORIZONS_Y) -> dict:
+    """Compute pure-decay projection for one hotspot, skipping spectrum-inconsistent anomalies."""
+    nuc = str(hs.get("nuclide") or "unknown")
+    peak = float(hs.get("peak_uSv_h", float("nan")))
+    th = NUCLIDE_HALF_LIFE_Y.get(nuc)
+    consistent = bool(hs.get("spectrum_consistent", True))
+
+    if not consistent:
+        return {
+            "projected": False,
+            "nuclide": nuc,
+            "half_life_y": th,
+            "now_uSv_h": peak,
+            "projected_uSv_h": {},
+            "below_off_limits_y": None,
+            "below_off_limits_label": "not projected: nuclide not confirmed by spectrum",
+        }
+    if th is None or not math.isfinite(peak) or peak < 0.0:
+        return {
+            "projected": False,
+            "nuclide": nuc,
+            "half_life_y": th,
+            "now_uSv_h": peak,
+            "projected_uSv_h": {},
+            "below_off_limits_y": None,
+            "below_off_limits_label": "n/a",
+        }
+
+    proj = {t: decay_dose_rate(peak, th, t) for t in horizons_y}
+    if peak < float(off_limits_uSv_h):
+        below_y = 0.0
+        below_lbl = "already below"
+    else:
+        below_y = years_below_threshold(peak, off_limits_uSv_h, th)
+        if not math.isfinite(below_y):
+            below_lbl = "n/a"
+        elif below_y < 1.0 and below_y > 0.0:
+            below_lbl = f"+{below_y:.2f} y"
+        else:
+            below_lbl = f"+{below_y:.1f} y"
+
+    return {
+        "projected": True,
+        "nuclide": nuc,
+        "half_life_y": th,
+        "now_uSv_h": peak,
+        "projected_uSv_h": proj,
+        "below_off_limits_y": below_y,
+        "below_off_limits_label": below_lbl,
+    }
+
 
 def _fmt_num(v: float) -> str:
     return f"{v:g}"
@@ -163,6 +253,39 @@ def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dic
                 f"| {_fmt_consistency(hs)} "
                 f"| {_fmt_depth(hs)} |"
             )
+
+        lines += [
+            "",
+            "## Decay projection",
+            "",
+            f"| Hotspot | Nuclide | Half-life | Now [uSv/h] | +1 y [uSv/h] | +5 y [uSv/h] "
+            f"| +30 y [uSv/h] | Below {_fmt_num(off_lvl)} uSv/h |",
+            "|---|---|---|---|---|---|---|---|",
+        ]
+        for hs in hotspots:
+            dp = project_hotspot_decay(hs, off_lvl)
+            now_s = f"{dp['now_uSv_h']:.2f}" if math.isfinite(dp["now_uSv_h"]) else "n/a"
+            if dp["projected"]:
+                p1 = f"{dp['projected_uSv_h'][1.0]:.2f}"
+                p5 = f"{dp['projected_uSv_h'][5.0]:.2f}"
+                p30 = f"{dp['projected_uSv_h'][30.0]:.2f}"
+            else:
+                p1 = p5 = p30 = "-"
+            lines.append(
+                f"| #{hs['id']} "
+                f"| {dp['nuclide']} "
+                f"| {_fmt_half_life(dp['half_life_y'])} "
+                f"| {now_s} "
+                f"| {p1} "
+                f"| {p5} "
+                f"| {p30} "
+                f"| {dp['below_off_limits_label']} |"
+            )
+        lines += [
+            "",
+            "Caveat: pure physical radioactive decay of peak H*(10) only; does not account for "
+            "natural background floor, weathering, environmental migration, or source removal.",
+        ]
 
     nuclides = list(cfg.nuclides) if cfg.nuclides else list(l2.keys())
     layers_by_id = {layer["id"]: layer for layer in manifest.get("layers", []) if "id" in layer}
