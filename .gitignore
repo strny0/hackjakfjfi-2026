@@ -237,3 +237,6 @@ task4/sessions/
 task4/analytics/
 # Uploaded sites and their pipeline runs (task4/hotspots/sites.py)
 task4/sites/
+task4/live/
+*.splat
+*.sog
