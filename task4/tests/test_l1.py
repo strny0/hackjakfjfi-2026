@@ -1,4 +1,5 @@
 import json
+import math
 
 import numpy as np
 import pytest
@@ -14,6 +15,7 @@ from hotspots.l1_isolines import (
     classify_off_limits_cells,
     compute_off_limits_band,
     contour_polygons,
+    crossing_fraction,
     run_l1,
 )
 from hotspots.rasterio_io import write_geotiff
@@ -255,3 +257,47 @@ def test_off_limits_band_config_validation(tmp_path):
                                off_limits_pos_cells=-1))
     repo_cfg = Path(__file__).resolve().parents[1] / "config.yaml"
     assert load_config(repo_cfg).dose_cal_rel_uncertainty == pytest.approx(0.15)
+
+
+# --- logarithmic interpolation -------------------------------------------------
+
+def _ramp(n_rows=5, west=0.5, east=1.5):
+    g = Grid(xs=X0 + np.arange(2, dtype=float), ys=Y0 + np.arange(n_rows, dtype=float), dx=1.0, dy=1.0)
+    a = np.empty((n_rows, 2))
+    a[:, 0], a[:, 1] = west, east
+    return a, g
+
+
+def test_crossing_fraction_user_example():
+    assert crossing_fraction(0.5, 1.5, 1.0, "linear") == pytest.approx(0.5)
+    assert crossing_fraction(0.5, 1.5, 1.0, "log") == pytest.approx(math.log(2) / math.log(3))
+
+
+@pytest.mark.parametrize("method,t", [("log", math.log(2) / math.log(3)), ("linear", 0.5)])
+def test_log_contour_on_ramp(method, t):
+    a, g = _ramp()
+    mp = contour_polygons(a, g, 1.0, interpolation=method)
+    assert not mp.is_empty
+    assert mp.bounds[0] == pytest.approx(X0 + t, abs=0.01)
+
+
+def test_log_contour_nonpositive_values():
+    a, g = _ramp()
+    a[1, 0], a[2, 0] = 0.0, -1.0
+    mp = contour_polygons(a, g, 1.0, interpolation="log")
+    assert mp.is_valid and mp.area > 0
+
+
+def test_level_equal_to_grid_value():
+    a = np.full((5, 5), 1.0)
+    a[2, 2] = 10.0
+    g = make_grid(5)
+    log_reached = not contour_polygons(a, g, 10.0, interpolation="log").is_empty
+    lin_reached = not contour_polygons(a, g, 10.0, interpolation="linear").is_empty
+    assert log_reached == lin_reached
+
+
+def test_contour_unknown_interpolation():
+    a, g = _ramp()
+    with pytest.raises(ValueError, match="log"):
+        contour_polygons(a, g, 1.0, interpolation="cubic")

@@ -137,8 +137,39 @@ def compute_off_limits_band(survey: Survey, cfg: Config) -> dict:
     }
 
 
-def contour_polygons(arr: np.ndarray, grid: Grid, level: float) -> MultiPolygon:
-    """Region arr >= level as EPSG:3045 polygons (NaN counts as below level)."""
+INTERPOLATIONS = ("log", "linear")
+_LOG_FLOOR = 1e-6  # uSv/h; non-positive values are clamped here before log10
+
+
+def _check_interpolation(interpolation: str) -> None:
+    if interpolation not in INTERPOLATIONS:
+        raise ValueError(f"interpolation must be one of {INTERPOLATIONS}, got {interpolation!r}")
+
+
+def crossing_fraction(v0: float, v1: float, level: float, interpolation: str) -> float:
+    """Where the level crosses the edge v0 -> v1, as a fraction of the way from v0.
+
+    linear: (L - v0) / (v1 - v0); log: the same in log10, e.g. 0.5 -> 1.5 at L = 1
+    gives ln 2 / ln 3 = 0.63 instead of 0.5.
+    """
+    _check_interpolation(interpolation)
+    if interpolation == "log":
+        v0, v1, level = (math.log10(max(v, _LOG_FLOOR)) for v in (v0, v1, level))
+    return (level - v0) / (v1 - v0)
+
+
+def contour_polygons(arr: np.ndarray, grid: Grid, level: float,
+                     interpolation: str = "linear") -> MultiPolygon:
+    """Region arr >= level as EPSG:3045 polygons (NaN counts as below level).
+
+    Crossings sit between neighbouring grid points, placed linearly in the value
+    ("linear") or in log10 of the value ("log"); segments are straight, no smoothing.
+    """
+    _check_interpolation(interpolation)
+    if interpolation == "log":
+        with np.errstate(invalid="ignore"):
+            arr = np.where(np.isfinite(arr), np.log10(np.clip(arr, _LOG_FLOOR, None)), np.nan)
+        level = math.log10(level)
     a = np.where(np.isfinite(arr), arr, _LOW).astype(float)
     padded = np.pad(a, 1, constant_values=_LOW)  # closes regions at the edge
     rings = []
