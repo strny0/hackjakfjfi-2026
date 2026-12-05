@@ -128,6 +128,9 @@ async function pick(id, { fly = true } = {}) {
         el('a', { className: 'btn', href: L.view3d, target: '_blank', rel: 'noopener', 'data-tour': 'view3d', textContent: t('3D preview') }),
         button(t('Share'), () => share(s), 'btn', { 'data-tour': 'share' }))),
     ...(kind === 'mine' ? [button(t('Delete this zone'), () => removeZone(s), 'btn btn-quiet btn-danger hm-del')] : []));
+  // A phone with WebXR AR goes straight to the launch screen (one tap on Start AR); elsewhere the chooser offers AR or
+  // the 3D tabletop.
+  navigator.xr?.isSessionSupported?.('immersive-ar').then((ok) => { if (ok) box.querySelector('[data-tour="open"]')?.setAttribute('href', L.ar); }).catch(() => {});
   const z = await loadZone(s.resultsUrl);
   if (picked !== id) return;
   sum.textContent = z ? summaryText(z.summary) : t('The results could not be loaded.');

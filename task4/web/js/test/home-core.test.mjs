@@ -48,6 +48,10 @@ test('zone links: Open in AR goes to the landing chooser, 3D preview to the simu
   assert.equal(open.pathname, '/web/open.html');
   assert.equal(open.searchParams.get('site'), 'mine-1');
   assert.equal(open.searchParams.get('results'), '/results/sites/mine-1/');
+  const ar = new URL(L.ar);
+  assert.equal(ar.pathname, '/web/');
+  assert.equal(ar.searchParams.get('mode'), 'ar');
+  assert.equal(ar.searchParams.get('site'), 'mine-1');
   const v = new URL(L.view3d);
   assert.equal(v.pathname, '/web/');
   assert.equal(v.searchParams.get('mode'), 'sim');

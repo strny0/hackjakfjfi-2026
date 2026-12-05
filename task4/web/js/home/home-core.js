@@ -7,7 +7,7 @@ import {
   filterSites, siteShareUrl, siteViewLinks, checkDatasetFiles, presetPlacement, PLACEMENT_PRESETS, wizardFields,
   validateWizard, jobView,
 } from '../manage/manage-sites.js';
-import { chooserUrl } from '../share/open-core.js';
+import { chooserUrl, arHref } from '../share/open-core.js';
 
 /** The flow, in order. The step strip at the top shows them; the current one is lit (currentStep). */
 export const STEPS = [
@@ -52,6 +52,7 @@ export function zoneRows(sites) {
  * Links of a ready zone. pageHref: this page's URL (absolute).
  *   open:  the landing page a phone gets from the QR code (open.html): AR on site on a phone with AR, otherwise the
  *          3D tabletop, so "Open in AR" does the right thing on any device
+ *   ar:    straight into AR on site (the start page's launch screen, ?mode=ar), for a device that has WebXR AR
  *   view3d: the simulator's tabletop on this computer (new tab)
  *   share: the plain link (the dialog asks the server for the one carrying the share key)
  */
@@ -59,7 +60,8 @@ export function zoneLinks(site, pageHref) {
   const share = siteShareUrl(site, pageHref);
   const v = new URL(siteViewLinks(site, pageHref).view);
   v.searchParams.set('view', 'tabletop');
-  return { open: chooserUrl(share, pageHref), view3d: v.href, share: chooserUrl(share, pageHref) };
+  const open = chooserUrl(share, pageHref);
+  return { open, ar: new URL(arHref(new URL(open).search), new URL('./', pageHref)).href, view3d: v.href, share: open };
 }
 
 /** {count, peak (µSv/h or null), nuclides: ['Co-60', …]} of a hotspots GeoJSON. */
