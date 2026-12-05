@@ -241,7 +241,7 @@ means the real position. Results files are never changed by this, they stay in E
 ```yaml
 sites:
   original: {}
-  ntk: {lat: 50.10395, lon: 14.39030, rotation_deg: 0}   # data area moved in front of NTK, Prague
+  ntk: {lat: 50.1038874, lon: 14.3889236, rotation_deg: -90.9}   # hotspot peaks moved next to NTK, Dejvice (rigid, ≤ 2.4 m off the chosen points)
   here: {lat: 50.1, lon: 14.4, rotation_deg: 30}           # example; the app's "Here" site writes this line
 default_site: original
 ```
@@ -250,6 +250,18 @@ A site can list `calibration_points` (known landmarks with lat, lon and a label)
 when you mark points in AR; see the `ntk` entry in `config.yaml`. `config.ntk.yaml` is a second config for a
 synthetic dataset placed near NTK (`python -m hotspots synth --config config.ntk.yaml` builds it,
 `python -m hotspots run --config config.ntk.yaml` analyses it).
+
+**Dejvice field-test dataset.** The `ntk` site moves the real Letná results rigidly (rotation −90.9°) so their three
+hotspot peaks land 1.7–2.4 m from three marked points west of NTK (50°06'13.6"N 14°23'21.1"E; 50.1038882, 14.3889575;
+50.103978, 14.389207). For exact placement, `config.dejvice.yaml` builds a synthetic survey with the Letná hotspots'
+peaks on those points (Cs-137 #3 → point 1, Co-60 #1 → point 2, Cs-137 #2 → point 3; peaks 49.5 / 9.9 / 9.5 µSv/h,
+each within 0.5 m of its point):
+
+```bash
+.venv/bin/python -m hotspots synth --config config.dejvice.yaml
+.venv/bin/python -m hotspots run   --config config.dejvice.yaml
+.venv/bin/python -m hotspots serve --config config.dejvice.yaml --results results_dejvice   # pick site "ntk"
+```
 
 ## Methods per level
 
@@ -358,7 +370,7 @@ node --test web/js/test/*.test.mjs       # optional: viewer logic tests, need No
 
 ```text
 task4/
-  config.yaml, config.ntk.yaml   dataset-specific settings (input, levels, nuclides, sites)
+  config.yaml, config.ntk.yaml, config.dejvice.yaml   dataset-specific settings (input, levels, nuclides, sites)
   requirements.txt, pyproject.toml
   hotspots/                      pipeline and server: io, l0_overview, l1_isolines, l2_nuclides, l3_unmix,
                                  hotspot_detect, export_app, synth (synthetic datasets), server, certs, __main__ (CLI)

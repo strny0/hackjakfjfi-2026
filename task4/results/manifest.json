@@ -314,9 +314,9 @@
       "rotation_deg": 0
     },
     "ntk": {
-      "center_lat": 50.10395,
-      "center_lon": 14.3903,
-      "rotation_deg": 0,
+      "center_lat": 50.1038874,
+      "center_lon": 14.3889236,
+      "rotation_deg": -90.9,
       "calibration_points": [
         {
           "lat": 50.1038468,
@@ -376,5 +376,5 @@
   },
   "default_site": "original",
   "eye_height_m": 1.6,
-  "generated": "2026-12-05T10:12:46Z"
+  "generated": "2026-12-05T10:23:50Z"
 }

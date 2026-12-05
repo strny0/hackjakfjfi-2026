@@ -1,0 +1,23 @@
+name: dejvice
+input: data/dejvice/Dataset_ntk.zip   # synth always writes Dataset_ntk.zip
+out_dir: results_dejvice
+isoline_interpolation: log
+# Synthetic survey: the three Letná hotspots (results/hotspots.geojson) with their peaks placed exactly
+# on three chosen points next to NTK in Dejvice. 'ntk' = 'original' here (data generated in place).
+default_site: ntk
+sites:
+  original: {}
+  ntk: {}
+synth:
+  source_input: ../assignments/4/Dataset.zip   # real survey whose background and templates are reused
+  source_name: hackathon
+  out_dir: data/dejvice
+  center_lat: 50.1038813   # centroid of the three points (EPSG:3045)
+  center_lon: 14.3891196
+  seed: 0
+  # peak_cps = Letná L3 net cps of that hotspot x (1.20 / 1.17 / 1.15), compensating the 0.4-0.5 m offset of the
+  # nearest measured grid point from the point (Letná peaks sat on a grid point); k_sv_h_per_cps reproduces its raw peak H*(10) above ~0.1 uSv/h background
+  sources:
+    - {nuclide: Cs-137, east_m: 5.253, north_m: -11.555, peak_cps: 4907.0, k_sv_h_per_cps: 2.3994e-09}  # Letná #3 (9.94 uSv/h) -> P1 = 50°06'13.6"N 14°23'21.1"E: 50.1037778, 14.3891944
+    - {nuclide: Co-60, east_m: -11.588, north_m: 0.858, peak_cps: 17.4, k_sv_h_per_cps: 3.3217e-06}  # Letná #1 (49.59 uSv/h) -> P2: 50.1038882, 14.3889575
+    - {nuclide: Cs-137, east_m: 6.336, north_m: 10.697, peak_cps: 4702.5, k_sv_h_per_cps: 2.2941e-09}  # Letná #2 (9.50 uSv/h) -> P3: 50.103978, 14.389207

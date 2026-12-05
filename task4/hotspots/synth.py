@@ -102,7 +102,18 @@ def _build_templates(src: Survey, cfg: Config) -> tuple[dict[str, np.ndarray], d
         if t is None:
             t = _model_template(name, cfg)
         templates[name] = _unit(t, name, cfg)
-    return templates, measured, nets, valid, quantum
+    # A hot set picked by one nuclide's line can sit on another source's tail (the weak Letná
+    # Co-60 spot carries ~5x more Cs-137 line than Co-60 line): strip the other candidates' unit
+    # templates by their line content, so a synthetic source brings only its own nuclide.
+    clean = {}
+    for name, t in templates.items():
+        if measured[name]:
+            for other, u in templates.items():
+                if other != name:
+                    t = t - float(t @ _weights(other, cfg)) * u
+            t = _unit(np.clip(t, 0.0, None), name, cfg)
+        clean[name] = t
+    return clean, measured, nets, valid, quantum
 
 
 def _calibrate_k(src: Survey, nets: dict, valid: np.ndarray, measured: dict,

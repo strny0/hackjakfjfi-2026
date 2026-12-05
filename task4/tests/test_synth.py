@@ -56,3 +56,50 @@ def test_unknown_nuclide_raises(tiny_survey, tmp_path):
     with pytest.raises(ValueError):
         generate(tiny_survey, tmp_path, LAT, LON, [{"nuclide": "X-1", "east_m": 0,
                                                     "north_m": 0, "peak_cps": 1}])
+
+
+# --- Dejvice dataset: Letná hotspot peaks placed exactly on three chosen points ------------------
+
+from pathlib import Path  # noqa: E402
+
+from hotspots.config import load_config  # noqa: E402
+
+TASK4 = Path(__file__).resolve().parents[1]
+DEJVICE_TARGETS = [("Cs-137", 50.1037778, 14.3891944),   # P1 = 50°06'13.6"N 14°23'21.1"E
+                   ("Co-60", 50.1038882, 14.3889575),    # P2
+                   ("Cs-137", 50.1039780, 14.3892070)]   # P3
+
+
+def test_dejvice_sources_on_target_points():
+    cfg = load_config(TASK4 / "config.dejvice.yaml")
+    sy = cfg.synth
+    cx, cy = from_wgs84(sy["center_lon"], sy["center_lat"])
+    assert [s["nuclide"] for s in sy["sources"]] == [t[0] for t in DEJVICE_TARGETS]
+    for s, (_, lat, lon) in zip(sy["sources"], DEJVICE_TARGETS):
+        tx, ty = from_wgs84(lon, lat)
+        assert cx + s["east_m"] == pytest.approx(tx, abs=0.05)
+        assert cy + s["north_m"] == pytest.approx(ty, abs=0.05)
+    assert "ntk" in cfg.sites and cfg.default_site in cfg.sites
+
+
+def test_dejvice_synth_deterministic(tiny_survey, tmp_path):
+    cfg = load_config(TASK4 / "config.dejvice.yaml")
+    sy = cfg.synth
+    for d in ("a", "b"):
+        generate(tiny_survey, tmp_path / d, sy["center_lat"], sy["center_lon"], sy["sources"], seed=0)
+    assert ((tmp_path / "a" / "Hackathon_data.csv").read_bytes()
+            == (tmp_path / "b" / "Hackathon_data.csv").read_bytes())
+
+
+def test_measured_templates_free_of_other_candidate_lines():
+    """A borrowed template must not carry another candidate's line (Co-60 hot set near Cs spots)."""
+    from hotspots.l3_unmix import line_net
+    from hotspots.synth import _build_templates
+    cfg = load_config(TASK4 / "config.yaml")
+    from hotspots.io import resolve_input
+    src = load_survey(resolve_input(cfg)[0])
+    templates, measured, *_ = _build_templates(src, cfg)
+    for n, t in templates.items():
+        for m in cfg.nuclides:
+            if m != n:
+                assert abs(float(line_net(t[None, :], m, cfg)[0])) < 0.1, (n, m)

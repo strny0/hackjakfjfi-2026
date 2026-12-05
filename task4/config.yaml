@@ -17,9 +17,14 @@ dose_cal_rel_uncertainty: 0.15
 sites:
   original: {}
   ntk:
-    lat: 50.10395
-    lon: 14.39030
-    rotation_deg: 0
+    # Rigid best fit (shift + rotation, no scaling) putting the Letná hotspot peaks on three
+    # chosen points in Dejvice: Cs-137 #3 -> 50.1037778, 14.3891944 (50°06'13.6"N 14°23'21.1"E);
+    # Co-60 #1 -> 50.1038882, 14.3889575; Cs-137 #2 -> 50.1039780, 14.3892070.
+    # Residuals 1.7 / 2.4 / 2.1 m (the Letná triangle is ~13 % larger than the target one).
+    # Exact placement on these points: synthetic dataset config.dejvice.yaml.
+    lat: 50.1038874
+    lon: 14.3889236
+    rotation_deg: -90.9
     # Landmarks picked on the ČÚZK orthophoto (Ortofoto © ČÚZK, CC BY 4.0), zoom 20, ~0.3 m.
     # Map with numbered points: docs/img/ntk-landmarks.png
     calibration_points:
