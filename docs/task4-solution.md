@@ -82,7 +82,9 @@ pipeline.
   - over the ČÚZK orthophoto, OSM, or Google Photorealistic 3D Tiles when `GOOGLE_MAPS_API_KEY` is set;
   - `T` toggles the orbiting tabletop view;
   - WASD walks a person through the site, with the same guidance as in AR.
-- `tools/record-tabletop.mjs` recorded the 40 s video from the public site.
+- The 70 s video was recorded from the public site in a headless browser: the Google 3D tabletop at the original
+  site, the per-nuclide layers, then the Gaussian-splat scan of the NTK forecourt (`web/site3d.html`).
+  `tools/record-tabletop.mjs` records the plain tabletop orbit.
 - `open.html` offers a "Tabletop" choice. It opens a splat table in AR when the site has a photo scan, otherwise the
   indoor room test or the simulator's tabletop view (`web/js/share/open-core.js`).
 
