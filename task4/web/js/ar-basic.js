@@ -18,13 +18,14 @@ import { coverFovDeg } from './skyline-core.js';
 import { createMinimap } from './minimap.js';
 import { createSandbox } from './sandbox.js';
 import {
-  GpsCompassFusion, orientationQuaternion, poseQuaternion, quatMul, yawQuaternion, quatHeadingDeg, wrap360,
+  GpsCompassFusion, aimAtOffset, orientationQuaternion, poseQuaternion, quatMul, standAtOffset, yawQuaternion, quatHeadingDeg, wrap360,
 } from './fusion.js';
 import { startSensors } from './sensors.js';
 import { Recorder } from './recorder.js';
 import { createLiveLinkUi } from './live-link-ui.js';
 import { logLabel, nextRunName } from './calib-ui.js';
 import { createFramePerf } from './perf.js';
+import { t as tr } from './i18n.js';
 
 const D2R = Math.PI / 180;
 const DISPLAY_TAU_S = 0.4;        // camera position easing towards the fused pose (no jumps at 1 Hz fixes)
@@ -164,7 +165,7 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
     route: true,
   });
   let sess = null; // dig session (?session=, session-ui.js)
-  hud.setStatus({ message: 'Starting camera and sensors…' });
+  hud.setStatus({ message: tr('Starting camera and sensors…') });
 
   // --- three.js ---
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
@@ -223,7 +224,7 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
 
   // --- Camera video ---
   startCamera(video).then(() => clear('camera')).catch((e) => {
-    note('camera', `Camera unavailable (${e.name === 'NotAllowedError' ? 'permission denied' : e.message || e.name})`);
+    note('camera', tr('Camera unavailable ({reason})', { reason: e.name === 'NotAllowedError' ? tr('permission denied') : e.message || e.name }));
     video.hidden = true;
   });
 
@@ -249,14 +250,14 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
     note(code, message);
     if (code === 'needs-gesture') compassBtn.hidden = false;
   };
-  const compassBtn = el('button', { type: 'button', textContent: 'Enable compass', hidden: true });
+  const compassBtn = el('button', { type: 'button', textContent: tr('Enable compass'), hidden: true });
   let sensors;
   if (fake) {
     note('fake', `Fake sensors${fake.gps ? ` GPS ${fake.gps.lat.toFixed(5)},${fake.gps.lon.toFixed(5)}` : ''}${fake.headingDeg != null ? ` heading ${fake.headingDeg}°` : ''} (W A S D / Q E)`, false);
-    if (!fake.gps) note('gps-wait', 'Waiting for GPS…', false);
+    if (!fake.gps) note('gps-wait', tr('Waiting for GPS…'), false);
     sensors = startFakeSensors(fake, { onGps, onHeading });
   } else {
-    note('gps-wait', 'Waiting for GPS…', false);
+    note('gps-wait', tr('Waiting for GPS…'), false);
     sensors = startSensors({ onGps, onHeading, onOrientation, onRelativeOrientation, onError, permission: opts.orientationPermission });
     compassBtn.addEventListener('click', () => { sensors.enableCompass?.(); compassBtn.hidden = true; });
   }
@@ -276,18 +277,18 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
     b.addEventListener('click', () => { alignMode = alignMode === mode ? null : mode; syncAlign(); });
     return b;
   };
-  const rotBtn = modeBtn('rotate', 'Rotate (drag ↔)');
-  const shiftBtn = modeBtn('shift', 'Shift (drag ground)');
-  const hsSel = el('select', { ariaLabel: 'Hotspot to snap to' });
+  const rotBtn = modeBtn('rotate', tr('Rotate (drag ↔)'));
+  const shiftBtn = modeBtn('shift', tr('Shift (drag ground)'));
+  const hsSel = el('select', { ariaLabel: tr('Hotspot to snap to') });
   for (const hs of hotspots) hsSel.add(new Option(`#${hs.id}`, String(hs.id)));
-  const snapBtn = el('button', { type: 'button', textContent: 'I\'m standing on' });
+  const snapBtn = el('button', { type: 'button', textContent: tr('I\'m standing on') });
   snapBtn.disabled = !hotspots.length;
   snapBtn.addEventListener('click', () => {
     const hs = hotspots.find((h) => String(h.id) === hsSel.value);
     const p = fusion.pose();
     if (!hs) return;
     const off = fusion.manualOffset();
-    if (p.e == null) { note('align', 'No GPS fix yet, snap applied to the start position', false); }
+    if (p.e == null) { note('align', tr('No GPS fix yet, snap applied to the start position'), false); }
     const cur = p.e == null ? display : p;
     fusion.setManualOffset({ ...off, de: off.de + (hs.e - cur.e), dn: off.dn + (hs.n - cur.n) });
     if (p.e == null) { display.e = hs.e; display.n = hs.n; }
@@ -295,26 +296,92 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
   });
   const freeze = el('input', { type: 'checkbox', id: 'ar-freeze' });
   freeze.addEventListener('change', () => { frozen = freeze.checked; statusDirty = true; });
-  const reset = el('button', { type: 'button', textContent: 'Reset alignment' });
-  reset.addEventListener('click', () => { fusion.setManualOffset({}); statusDirty = true; });
+  const reset = el('button', { type: 'button', textContent: tr('Reset alignment') });
+  reset.addEventListener('click', () => { fusion.setManualOffset({}); resetAnchor(); statusDirty = true; });
   const offTxt = el('small');
   const panel = el('div', { className: 'ar-align', hidden: true },
     el('div', { className: 'row' }, rotBtn, shiftBtn),
     ...(results.noData ? [] : [el('div', { className: 'row' }, snapBtn, hsSel)]), // sandbox: no known spot to stand on
-    el('label', { htmlFor: 'ar-freeze' }, freeze, ' Freeze GPS (hold position)'),
-    el('label', {}, 'Camera FOV (long side) ', fovLabel, fov),
+    el('label', { htmlFor: 'ar-freeze' }, freeze, ` ${tr('Freeze GPS (hold position)')}`),
+    el('label', {}, `${tr('Camera FOV (long side)')} `, fovLabel, fov),
     el('div', { className: 'row' }, reset, offTxt));
-  const alignBtn = el('button', { type: 'button', textContent: 'Align…' });
+  const alignBtn = el('button', { type: 'button', textContent: tr('Align…') });
   alignBtn.addEventListener('click', () => { panel.hidden = !panel.hidden; if (panel.hidden) alignMode = null; syncAlign(); });
   function syncAlign() {
     rotBtn.classList.toggle('on', alignMode === 'rotate');
     shiftBtn.classList.toggle('on', alignMode === 'shift');
     app.classList.toggle('aligning', !!alignMode);
     const o = fusion.manualOffset();
-    offTxt.textContent = `offset ${o.de.toFixed(1)} E, ${o.dn.toFixed(1)} N, ${o.dyawDeg.toFixed(0)}°`;
+    offTxt.textContent = tr('offset {e} E, {n} N, {deg}°', { e: o.de.toFixed(1), n: o.dn.toFixed(1), deg: o.dyawDeg.toFixed(0) });
   }
   syncAlign();
   hud.controls.append(compassBtn, alignBtn, panel);
+
+  // --- One-tap anchor on the site's calibration points: "I'm standing at A" fixes the position, then "aim the
+  // centre cross at B and tap" fixes the heading. Both are manual offsets (fusion.js), so Reset clears them.
+  const anchors = results.noData ? [] : (m.sites?.[siteId]?.calibration_points || [])
+    .filter((c) => Number.isFinite(c.lat) && Number.isFinite(c.lon))
+    .map((c, i) => ({ id: String(i), label: c.label || `#${i + 1}`, ...llToEnu(c.lat, c.lon, mapper.origin) })); // site coordinates, like ar-webxr
+  let anchorA = null; // the point stood on, while aiming at B
+  const aSel = el('select', { ariaLabel: tr('Point you are standing at') });
+  const bSel = el('select', { ariaLabel: tr('Point to aim at') });
+  for (const a of anchors) aSel.add(new Option(a.label, a.id));
+  const standBtn = el('button', { type: 'button', className: 'chip-btn chip-primary' });
+  const aimBtn = el('button', { type: 'button', className: 'chip-btn chip-primary' });
+  const skipBtn = el('button', { type: 'button', className: 'chip-btn', textContent: tr('Skip') });
+  const anchorReset = el('button', { type: 'button', className: 'chip-btn', textContent: tr('Reset'), hidden: true });
+  const anchorMsg = el('div', { className: 'ar-anchor-msg', hidden: true });
+  const aimCross = el('div', { className: 'calib-cross ok ar-aim-cross', hidden: true }, el('span', { className: 'cross-dot' }));
+  const standRow = el('div', { className: 'row' }, standBtn, ...(anchors.length > 1 ? [aSel] : []));
+  const aimRow = el('div', { className: 'row' }, aimBtn, skipBtn, bSel);
+  const doneRow = el('div', { className: 'row' }, anchorMsg, anchorReset);
+  const anchorBar = el('div', { className: 'ar-anchor glass', hidden: !anchors.length }, standRow, aimRow, doneRow);
+  const byId = (id) => anchors.find((a) => a.id === id);
+  const anchorSay = (text) => { anchorMsg.textContent = text; anchorMsg.hidden = !text; };
+  function syncAnchor() {
+    standBtn.textContent = tr('I\'m standing at {name}', { name: byId(aSel.value)?.label ?? '' });
+    const aiming = !!anchorA; // compact while aiming: the centre of the view must stay clear for the cross
+    standRow.hidden = aiming;
+    aimRow.hidden = !aiming;
+    doneRow.hidden = aiming || (anchorMsg.hidden && anchorReset.hidden);
+    aimCross.hidden = !aiming;
+    bSel.hidden = anchors.filter((a) => a !== anchorA).length < 2;
+    if (aiming) aimBtn.textContent = tr('Aim the cross at {name}, then tap', { name: byId(bSel.value)?.label ?? '' });
+  }
+  function resetAnchor() { anchorA = null; anchorSay(''); anchorReset.hidden = true; syncAnchor(); }
+  aSel.addEventListener('change', () => { anchorA = null; syncAnchor(); });
+  bSel.addEventListener('change', syncAnchor);
+  standBtn.addEventListener('click', () => {
+    const a = byId(aSel.value), cur = fusion.pose();
+    if (!a) return;
+    if (cur.e == null) { anchorSay(tr('No GPS fix yet, wait a moment and tap again')); syncAnchor(); return; }
+    const off = standAtOffset(fusion.manualOffset(), cur, a);
+    fusion.setManualOffset(off);
+    display.e = a.e; display.n = a.n; display.init = true;
+    rec.push({ k: 'event', name: 'anchor', step: 'stand', point: a.label, de: off.de, dn: off.dn });
+    const others = anchors.filter((p) => p !== a);
+    anchorA = others.length ? a : null;
+    if (anchorA) {
+      bSel.replaceChildren(...others.map((p) => new Option(p.label, p.id)));
+      anchorSay('');
+    } else anchorSay(tr('Position set to {name}. Rotate in Align if the overlay is turned.', { name: a.label }));
+    anchorReset.hidden = false;
+    syncAnchor(); syncAlign(); statusDirty = true;
+  });
+  aimBtn.addEventListener('click', () => {
+    const b = byId(bSel.value);
+    if (!anchorA || !b || !pose) return;
+    const off = aimAtOffset(fusion.manualOffset(), pose.headingDeg, anchorA, b);
+    fusion.setManualOffset(off);
+    rec.push({ k: 'event', name: 'anchor', step: 'aim', from: anchorA.label, to: b.label, headingDeg: pose.headingDeg, dyawDeg: off.dyawDeg });
+    anchorSay(tr('Aligned: standing at {a}, facing {b}.', { a: anchorA.label, b: b.label }));
+    anchorA = null;
+    syncAnchor(); syncAlign(); statusDirty = true;
+  });
+  skipBtn.addEventListener('click', () => { anchorA = null; anchorSay(tr('Position set, heading from the compass.')); syncAnchor(); });
+  anchorReset.addEventListener('click', () => { fusion.setManualOffset({}); resetAnchor(); syncAlign(); statusDirty = true; });
+  syncAnchor();
+  if (anchors.length) { app.querySelector('.hud-bottom')?.prepend(anchorBar); app.append(aimCross); }
   // Skyline heading lock (skyline.js): the line lives in the three-ENU world; a lock corrects the manual yaw.
   let skyline = null;
   try {
@@ -447,7 +514,7 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
       hud.setDose(fp.e != null ? overlay?.userData.doseAt?.(pose.e, pose.n) ?? null : null);
       listDirty = false;
       // Only on the transition: note() marks the status dirty, which would force a redraw every frame.
-      if (fusion.compassDisturbed()) { if (!messages.has('compass-disturbed')) note('compass-disturbed', 'Compass disturbed (steel nearby?): holding the last good heading', false); }
+      if (fusion.compassDisturbed()) { if (!messages.has('compass-disturbed')) note('compass-disturbed', tr('Compass disturbed (steel nearby?): holding the last good heading'), false); }
       else clear('compass-disturbed');
       const bufR = bufferRadiusM(fp.accuracyM); // zone grown by the GPS 1-sigma
       hud.setOffLimits(Number.isFinite(offLevel) && fp.e != null && offLimitsProximity(pose, offFeatures, offLevel, bufR), bufR);
@@ -456,12 +523,12 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
         const live = orientationLive();
         const compass = compassSeen && (live || fake);
         const tracking = fake ? 'fake sensors'
-          : !lastFix ? 'waiting for GPS'
-          : frozen ? 'GPS frozen' : compass ? 'GPS + compass' : 'GPS only';
-        const stale = lastFix && now - lastFix.t > 5000 ? `GPS fix ${Math.round((now - lastFix.t) / 1000)} s old` : null;
+          : !lastFix ? tr('waiting for GPS')
+          : frozen ? tr('GPS frozen') : compass ? tr('GPS + compass') : tr('GPS only');
+        const stale = lastFix && now - lastFix.t > 5000 ? tr('GPS fix {s} s old', { s: Math.round((now - lastFix.t) / 1000) }) : null;
         const msgs = [...messages.values()];
         const o = fusion.manualOffset();
-        const aligned = o.de || o.dn || o.dyawDeg ? `aligned ${fmtDist(Math.hypot(o.de, o.dn))} / ${Math.round(o.dyawDeg)}°` : null;
+        const aligned = o.de || o.dn || o.dyawDeg ? tr('aligned {d} / {deg}°', { d: fmtDist(Math.hypot(o.de, o.dn)), deg: Math.round(o.dyawDeg) }) : null;
         hud.setStatus({
           gpsAccuracyM: lastFix?.accuracyM,
           tracking,
