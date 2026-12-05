@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hotspots · Site management</title>
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f3f5f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0d10" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@6.21.0/dist/maplibre-gl.css">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/desk.css">
+<link rel="stylesheet" href="css/manage.css">
+<link rel="stylesheet" href="css/manage-app.css">
+</head>
+<body class="dig">
+<aside id="side" class="dig-side">
+  <header class="side-head">
+    <h1 id="title">Site management</h1>
+    <span id="live" class="live" hidden>LIVE</span>
+    <div class="lang-tog" translate="no"></div>
+    <button id="tut-btn" type="button" class="icon-btn" title="Tutorial: how sites and sessions work" aria-label="Tutorial">?</button>
+    <button id="collapse" type="button" class="icon-btn" title="Hide the sidebar" aria-label="Hide the sidebar">‹</button>
+  </header>
+  <div id="side-body" class="side-body"></div>
+  <nav class="side-nav"><a href="manage.html">Sites &amp; sessions</a><a href="ops.html">Live ops</a><a href="./">Start</a><a href="./?tour=1">App tour</a><a href="admin.html">Admin</a></nav>
+</aside>
+<main id="stage" class="dig-stage">
+  <div id="map" class="map" aria-label="Map"></div>
+  <div id="globe" class="globe" hidden></div>
+  <button id="expand" type="button" class="icon-btn glass expand" title="Show the sidebar" aria-label="Show the sidebar" hidden>›</button>
+  <div id="modebar" class="modebar glass" data-tut="modebar" hidden></div>
+  <div class="map-ctl">
+    <div class="seg view-seg glass" role="radiogroup" aria-label="View">
+      <label><input type="radio" name="view" value="2d" checked><span>Map</span></label>
+      <label><input type="radio" name="view" value="3d"><span>3D</span></label>
+    </div>
+    <button id="layers-btn" type="button" class="btn btn-s glass" aria-haspopup="true">Layers</button>
+    <div id="layers" class="layers glass" hidden></div>
+  </div>
+  <div id="legend" class="legend glass"></div>
+  <div id="note3d" class="note3d glass" hidden></div>
+  <div id="panel" class="panel glass" hidden></div>
+  <div id="drop" class="drop" hidden></div>
+  <div id="toast" class="toast glass" role="status" aria-live="polite" hidden></div>
+</main>
+<div id="dialog" class="dlg-back" hidden></div>
+<script type="module" src="js/manage/manage.js"></script>
+<script type="module" src="js/lang-toggle.js"></script>
+</body>
+</html>

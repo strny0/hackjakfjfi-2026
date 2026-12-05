@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "name": "fixture",
+  "crs": "EPSG:3045",
+  "grid": {
+    "bounds_3045": [
+      0,
+      0,
+      101,
+      101
+    ],
+    "center_3045": [
+      50.5,
+      50.5
+    ],
+    "center_wgs84": [
+      14.41527,
+      50.09659
+    ],
+    "convergence_deg": -0.45,
+    "corners_wgs84": [
+      [
+        14.4145587,
+        50.0961396
+      ],
+      [
+        14.4159702,
+        50.0961324
+      ],
+      [
+        14.4159813,
+        50.0970404
+      ],
+      [
+        14.4145698,
+        50.0970476
+      ]
+    ]
+  },
+  "layers": [
+    {
+      "id": "dose",
+      "title": "H*(10) rate",
+      "kind": "raster",
+      "file": "app/dose.png",
+      "unit": "µSv/h",
+      "legend": {
+        "min": 0.1,
+        "max": 120,
+        "scale": "log",
+        "stops": [
+          [
+            0.1,
+            "#440154"
+          ],
+          [
+            3,
+            "#21908c"
+          ],
+          [
+            120,
+            "#fde725"
+          ]
+        ]
+      },
+      "visible": true
+    },
+    {
+      "id": "isolines",
+      "title": "Isolines",
+      "kind": "lines",
+      "file": "isolines_total.geojson",
+      "property": "level_uSv_h",
+      "colors": {
+        "1": "#ffd400",
+        "10": "#ff7f00",
+        "100": "#d7191c"
+      },
+      "visible": true
+    }
+  ],
+  "hotspots": "hotspots.geojson",
+  "off_limits_uSv_h": 10,
+  "sites": {
+    "original": {
+      "center_lat": 50.09659,
+      "center_lon": 14.41527,
+      "rotation_deg": 0
+    },
+    "ntk": {
+      "center_lat": 50.10395,
+      "center_lon": 14.3903,
+      "rotation_deg": 0
+    }
+  },
+  "default_site": "original",
+  "eye_height_m": 1.6,
+  "generated": "2026-12-04T00:00:00Z"
+}

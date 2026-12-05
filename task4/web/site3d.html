@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f3f5f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0d10" media="(prefers-color-scheme: dark)">
+<title>Hotspots · 3D site (map → splat)</title>
+<!-- CesiumJS 1.148 (not the app's 1.123): Gaussian-splat 3D Tiles with custom shaders need >= 1.148. -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.148.1/Build/Cesium/Widgets/widgets.css">
+<script>window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.148.1/Build/Cesium/';</script>
+<script src="https://cdn.jsdelivr.net/npm/cesium@1.148.1/Build/Cesium/Cesium.js"></script>
+<style>
+/* Light by default, dark with the system theme. The panels float over the 3D view: translucent cards with a blur. */
+:root { color-scheme: light dark; --fg: #12161c; --card: rgba(255,255,255,.88); --mutc: #4a5563; --h3: #44546a; --btn: #e6ebf2; --btn-h: #d5dde8; --link: #0060c7; --shd: #1c2a4430; --acc: #0060c7; --acc-h: #0a73e0; }
+@media (prefers-color-scheme: dark) { :root { --fg: #eee; --card: rgba(18,22,28,.88); --mutc: #9aa; --h3: #9ab; --btn: #2a3340; --btn-h: #36475c; --link: #6cf; --shd: #0007; --acc: #0a84ff; --acc-h: #3a9cff; } }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font: 14px/1.35 system-ui, sans-serif; color: var(--fg); }
+#view { position: absolute; inset: 0; }
+#panel { position: absolute; top: 10px; left: 10px; width: 270px; max-height: calc(100% - 20px); overflow: auto; background: var(--card); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  border-radius: 10px; padding: 10px 12px; box-shadow: 0 4px 18px var(--shd); z-index: 5; }
+#panel.collapsed > :not(#panelToggle) { display: none; }
+#panelToggle { float: right; background: none; border: 0; color: var(--mutc); font-size: 16px; cursor: pointer; }
+h2 { font-size: 15px; margin: 0 0 6px; } h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--h3); margin: 12px 0 4px; }
+button { display: block; width: 100%; text-align: left; margin: 3px 0; padding: 6px 8px; border: 0; border-radius: 6px; background: var(--btn); color: var(--fg); cursor: pointer; font: inherit; }
+button:hover { background: var(--btn-h); }
+button.primary { background: var(--acc); color: #fff; font-weight: 600; text-align: center; padding: 9px 8px; margin-top: 8px; } button.primary:hover { background: var(--acc-h); }
+label { display: block; margin: 2px 0; }
+[hidden] { display: none !important; }
+input[type=range] { width: 100%; }
+.mut { color: var(--mutc); font-size: 12px; }
+#mode { position: absolute; top: 10px; right: 10px; z-index: 5; background: var(--card); padding: 5px 10px; border-radius: 14px; font-weight: 600; }
+#readout { position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%); z-index: 5; background: var(--card); padding: 6px 12px; border-radius: 8px; text-align: center; }
+#readout:empty { display: none; }
+a { color: var(--link); }
+#walkHelp { position: absolute; bottom: 12px; right: 12px; z-index: 6; background: var(--card); border-radius: 10px; padding: 8px; max-width: 260px; text-align: center; }
+#walkHelp .pad { display: flex; gap: 8px; justify-content: center; margin-top: 6px; }
+#walkHelp .pad button { width: 64px; height: 56px; font-size: 22px; text-align: center; touch-action: none; user-select: none; }
+</style>
+</head>
+<body>
+<div id="view"></div>
+<div id="mode">loading…</div>
+<div id="readout"></div>
+<div id="walkHelp" hidden>
+  <div class="mut">drag = look · W/S/A/D or ▲▼ = walk · Shift = run · Q/E = lower/raise · scroll back / pinch = back to the map</div>
+  <div class="pad"><button id="wFwd">▲</button><button id="wBack">▼</button></div>
+</div>
+<div id="panel">
+  <button id="panelToggle" title="collapse">☰</button>
+  <h2>3D site <a id="backLink" href="index.html" style="float:right;font-size:12px;font-weight:400;margin-right:26px">‹ Back</a></h2>
+  <div class="mut" id="status">loading…</div>
+  <button id="walkBtn" class="primary">🚶 Walk on site</button>
+  <button id="simBtn" type="button">Open in simulator</button>
+
+  <h3>3D scans</h3>
+  <div id="scenes"></div>
+  <label><input type="checkbox" id="autoWalk" checked> Walk automatically when zoomed in close</label>
+  <button id="back">🗺 Back to the map</button>
+  <a id="arLink" href="splat.html"><button type="button">📱 Scan on a table in AR (Android)</button></a>
+
+  <h3>Hotspots</h3>
+  <div id="hotspots"></div>
+
+  <h3>Dose on the 3D scene</h3>
+  <div class="mut">Strength</div>
+  <input type="range" id="strength" min="0" max="1" step="0.05" value="0.85">
+  <div class="mut">Paint up to <span id="heightV">2.0</span> m above ground</div>
+  <input type="range" id="height" min="0.6" max="6" step="0.1" value="2">
+
+  <h3>Show</h3>
+  <label><input type="checkbox" id="showMap" checked> Base map (orthophoto / Google 3D)</label>
+  <label><input type="checkbox" id="showSplat" checked> Gaussian splat</label>
+  <label><input type="checkbox" id="showHaze"> Haze / gap-fill splats (fewer holes, more fog)</label>
+  <label><input type="checkbox" id="showData" checked> Survey overlays (dose, isolines, hotspots)</label>
+
+  <h3>Map layers</h3>
+  <div id="layers"></div>
+
+  <h3>Splat height</h3>
+  <div class="mut" id="heightInfo"></div>
+  <div class="mut">Lift / lower <span id="dzV">0.0</span> m</div>
+  <input type="range" id="dz" min="-15" max="15" step="0.1" value="0">
+
+  <h3>Data placement</h3>
+  <div class="mut" id="placeInfo"></div>
+  <a id="editLink" href="splat.html">Open the splat editor (move / rotate data, walk mode, AR table)</a>
+</div>
+<script type="module">
+import('./js/sim/site3d.js?v=14').catch((e) => {
+  document.getElementById('status').textContent = `error: ${e.message || e}`;
+  document.getElementById('mode').textContent = 'error';
+  console.error(e);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+kam-bagr.jastr.dev {
+	encode zstd gzip
+	# the app redirects / to /web/
+	reverse_proxy 127.0.0.1:8000
+}

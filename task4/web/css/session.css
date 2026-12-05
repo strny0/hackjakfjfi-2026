@@ -1,0 +1,71 @@
+/* Dig session on the phone (?session=ID, js/share/session-ui.js) and the start-screen session card.
+   Tokens come from app.css. */
+.sess-card { margin: 0 auto 16px; width: min(100%, 420px); padding: 12px 16px; border-radius: var(--r-m); background: var(--glass); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); box-shadow: var(--shadow); font-size: 14px; }
+.sess-card strong { display: block; font-size: 17px; margin: 2px 0; }
+.sess-card.err { color: var(--red); }
+.sess-card-cap { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--green); }
+.sess-card-sub { color: var(--fg2); }
+
+.sess-chip { position: absolute; left: 50%; bottom: calc(var(--sb) + 304px); transform: translateX(-50%); max-width: min(calc(100vw - 24px), 360px); display: flex; align-items: center; gap: 8px; padding: 6px 14px; min-height: 34px; border: 0; border-radius: 17px; color: var(--fg); font: 600 13px/1.2 var(--font); pointer-events: auto; white-space: nowrap; }
+.app:not(.xr) .sess-chip { background: var(--glass-strong); box-shadow: var(--shadow); }
+.sess-chip .sess-title { overflow: hidden; text-overflow: ellipsis; max-width: 52vw; }
+.sess-chip .sess-prog { color: var(--fg2); font-weight: 500; font-variant-numeric: tabular-nums; }
+.sess-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--fg2); flex: none; }
+.sess-dot.on { background: var(--green); }
+.sess-dot.off { background: var(--orange); }
+.app.xr.sheet-open .sess-chip { opacity: 0; pointer-events: none; }
+
+.sess-bar { height: 6px; border-radius: 3px; background: var(--fill); overflow: hidden; margin: 4px 0 10px; }
+.sess-bar > span { display: block; height: 100%; width: 0; background: var(--green); transition: width .4s var(--ease); }
+.sess-cur-name { font-weight: 600; font-size: 15px; }
+.sess-note { color: var(--fg2); font-size: 13px; white-space: pre-wrap; margin-top: 2px; }
+.sess-cur { margin-bottom: 8px; }
+.sess-read { gap: 6px; margin: 10px 0; }
+.sess-read .sess-val { width: 88px; flex: none; }
+.sess-read .sess-rnote { flex: 1; min-width: 0; }
+.sess-list li { align-items: center; }
+.sess-li-note { display: block; color: var(--fg2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sess-state { margin-left: auto; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: var(--fill); color: var(--fg2); flex: none; }
+.sess-state.s-arrived { background: rgba(100, 210, 255, .2); color: var(--cyan); }
+.sess-state.s-digging { background: rgba(255, 159, 10, .2); color: var(--orange); }
+.sess-state.s-done { background: rgba(48, 209, 88, .2); color: var(--green); }
+.sess-state.s-skipped { opacity: .6; text-decoration: line-through; }
+.sess-sync { font-size: 12px; margin-top: 8px; }
+.hud-controls .sheet-sec { margin-top: 8px; }
+
+.sess-card.mgr .sess-card-cap { color: #d9a6ff; }
+.sess-card a { color: var(--cyan); }
+
+/* custom dig spots in the session list (session-ui.js) */
+.sess-kind { font-size: 14px; }
+.sess-kind.k-source { color: #ff375f; }
+.sess-kind.k-pit { color: #bf5af2; }
+.sess-kind.k-note { color: #e5e5ea; }
+
+/* Manager toolbar in the views (js/manage/manager-bar.js) */
+.mgr-wrap { position: absolute; z-index: 15; right: calc(var(--sr) + 10px); bottom: calc(var(--sb) + 220px); width: min(calc(100vw - 20px), 400px); display: flex; flex-direction: column-reverse; align-items: flex-end; gap: 8px; pointer-events: none; }
+.mgr-wrap > * { pointer-events: auto; }
+.mgr-bar { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 6px; border-radius: 20px; }
+.mgr-bar .chip-btn { min-height: 36px; padding: 0 12px; font-size: 13px; white-space: nowrap; color: var(--fg); text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+.chip-btn.on { background: var(--accent); color: #fff; }
+.mgr-cap { text-align: center; padding: 2px 6px 0; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #d9a6ff; }
+.mgr-form { width: 100%; padding: 12px; border-radius: var(--r-m); display: flex; flex-direction: column; gap: 10px; }
+.mgr-form .row { display: flex; gap: 8px; }
+.mgr-form input[type=text], .mgr-form input[type=number] { flex: 1; min-width: 0; font: 16px var(--font); color: var(--fg); background: var(--fill); border: 1px solid var(--hair); border-radius: 10px; padding: 8px 10px; }
+.mgr-form input[type=number] { flex: 0 0 96px; }
+.mgr-form .btn-row { margin-top: 0; justify-content: flex-end; }
+.mgr-h { font-weight: 600; font-size: 14px; }
+.mgr-toast { padding: 8px 14px; border-radius: 16px; font-size: 13px; }
+.mgr-toast.err { color: var(--red); }
+
+/* Phone landscape: the chip goes to the top centre; the manager bar sits bottom right under the map thumbnail and
+   opens its form to the left. In WebXR the FAB owns the bottom right, so the bar moves to the left side. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .sess-chip { top: calc(var(--st) + 12px); bottom: auto; max-width: min(360px, 30vw); }
+  .mgr-wrap { bottom: calc(var(--sb) + 12px); width: auto; max-width: calc(100% - var(--sl) - var(--sr) - 20px); flex-direction: row-reverse; align-items: flex-end; }
+  .mgr-bar { gap: 4px; padding: 5px; }
+  .mgr-bar .chip-btn { min-height: 32px; }
+  .mgr-form { width: min(300px, 36vw); max-height: calc(100dvh - var(--st) - var(--sb) - 24px); overflow-y: auto; }
+  .app.xr .mgr-wrap { right: auto; left: calc(var(--sl) + 12px); top: calc(var(--st) + 108px); bottom: auto; flex-direction: row; align-items: flex-start; }
+  .app.xr .mgr-form { max-height: calc(100dvh - var(--st) - var(--sb) - 200px); }
+}

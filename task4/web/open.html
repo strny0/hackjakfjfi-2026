@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hotspots AR · Shared site</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f3f5f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0d10" media="(prefers-color-scheme: dark)">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<script>if ('serviceWorker' in navigator && !location.search.includes('nosw')) navigator.serviceWorker.register('sw.js');</script>
+<!-- The share QR code's landing page (js/share/open.js): AR on site, a tabletop view, or nothing. -->
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/site-picker.css">
+<link rel="stylesheet" href="css/open.css">
+</head>
+<body>
+<main id="start" class="start open">
+  <div class="lang-tog lang-fixed" translate="no"></div>
+  <div class="hero">
+    <svg class="app-mark" viewBox="0 0 64 64" aria-hidden="true">
+      <circle cx="32" cy="32" r="29" class="m-ring3"/><circle cx="32" cy="32" r="19.5" class="m-ring2"/>
+      <circle cx="32" cy="32" r="10" class="m-ring1"/><circle cx="32" cy="32" r="3.6" class="m-core"/>
+    </svg>
+    <p class="open-kicker">Shared with you · Hotspots AR</p>
+    <h1 id="open-name" translate="no">Loading…</h1>
+    <p id="open-sub" class="open-sub" translate="no"></p>
+    <p id="open-meta" class="open-meta" aria-live="polite"></p>
+  </div>
+
+  <nav class="pick open-pick" aria-label="How to open it">
+    <a class="pick-card k-ar" id="go-ar" href="./">
+      <span class="pick-ic" aria-hidden="true">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><path d="M12 7.5v4.5m0 0-3.6 2.1M12 12l3.6 2.1"/><circle cx="12" cy="12" r="1.2"/></svg>
+      </span>
+      <span class="pick-txt">
+        <strong>Open AR on site</strong>
+        <span class="pick-meta" id="ar-meta">At the site: the survey results on the ground where they were measured.</span>
+      </span>
+      <span class="pick-go" aria-hidden="true">›</span>
+    </a>
+    <a class="pick-card k-table busy" id="go-table" href="./" aria-busy="true">
+      <span class="pick-ic" aria-hidden="true">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M3 11.5 12 7l9 4.5-9 4.5z"/><path d="M5.5 14.5v4M18.5 14.5v4M12 16v4"/><path d="M9.5 9.2c.8-1.4 1.6-2.4 2.5-2.9.9.5 1.7 1.5 2.5 2.9"/></svg>
+      </span>
+      <span class="pick-txt">
+        <strong>Tabletop (indoor)</strong>
+        <span class="pick-meta" id="table-meta">Checking what this device can show…</span>
+      </span>
+      <span class="pick-go" aria-hidden="true">›</span>
+    </a>
+    <a class="start-link" id="go-screen" href="./" hidden>Or view it in 3D on this screen ›</a>
+    <a class="pick-card k-edit" id="go-manage" href="manage.html" hidden>
+      <span class="pick-ic" aria-hidden="true">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>
+      </span>
+      <span class="pick-txt">
+        <strong>View / edit in site management</strong>
+        <span class="pick-meta">The site is now in this device's site list: its data, placement and dig sessions.</span>
+      </span>
+      <span class="pick-go" aria-hidden="true">›</span>
+    </a>
+    <a class="btn open-cancel" id="go-cancel" href="./">Cancel</a>
+  </nav>
+
+  <p id="open-msg" class="msg open-msg" role="status"></p>
+  <p id="ar-mode" class="ar-mode">Checking AR support…</p>
+</main>
+<script type="module" src="js/share/open.js"></script>
+<script type="module" src="js/lang-toggle.js"></script>
+</body>
+</html>
