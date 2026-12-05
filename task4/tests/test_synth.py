@@ -93,8 +93,7 @@ def test_dejvice_synth_deterministic(tiny_survey, tmp_path):
 
 def test_measured_templates_free_of_other_candidate_lines():
     """A borrowed template must not carry another candidate's line (Co-60 hot set near Cs spots)."""
-    from hotspots.l3_unmix import line_net
-    from hotspots.synth import _build_templates
+    from hotspots.synth import _build_templates, _weights
     cfg = load_config(TASK4 / "config.yaml")
     from hotspots.io import resolve_input
     src = load_survey(resolve_input(cfg)[0])
@@ -102,4 +101,4 @@ def test_measured_templates_free_of_other_candidate_lines():
     for n, t in templates.items():
         for m in cfg.nuclides:
             if m != n:
-                assert abs(float(line_net(t[None, :], m, cfg)[0])) < 0.1, (n, m)
+                assert abs(float(_weights(m, cfg) @ t)) < 0.1, (n, m)  # window net of another candidate

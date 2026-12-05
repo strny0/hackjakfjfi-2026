@@ -1,31 +1,40 @@
 # Total H*(10) rate isolines
 
-| H*(10) rate level [uSv/h] | reached (raw) | reached (smoothed) | area raw [m2] | area smoothed [m2] |
+Method (`isoline_interpolation: log`): bilinear interpolation of log10(H10) of the raw grid, no smoothing, drawn on a 0.25 m step. Bilinear interpolation (of the values or of their log10) passes through the measured values and never overshoots them, so the maximum stays the measured maximum and no hotspot is invented.
+
+| H*(10) rate level [uSv/h] | reached | area [m2] | measured nodes above |
+|---|---|---|---|
+| 1 | yes | 1311.9 | 1311 |
+| 10 | yes | 23.3 | 22 |
+| 100 | **no** | 0.0 | 0 |
+
+Maximum: 49.593 uSv/h. Levels not reached: 100 uSv/h.
+
+## Why no smoothing
+
+| smoothing sigma [m] | max [uSv/h] | nodes >= 1 | nodes >= 10 | nodes >= 100 |
 |---|---|---|---|---|
-| 1 | yes | yes | 1310.9 | 1328.8 |
-| 10 | yes | yes | 23.2 | 26.0 |
-| 100 | no | no | 0.0 | 0.0 |
+| 0 | 49.59 | 1311 | 22 | 0 |
+| 1 | 28.75 | 1333 | 24 | 0 |
+| 2 | 15.99 | 1376 | 24 | 0 |
 
-Maximum raw: 49.593 uSv/h; maximum smoothed (sigma = 1 cells): 28.754 uSv/h.
+A point source seen from the detector height h = 1.05 m falls off as h^2 / (d^2 + h^2) with the horizontal distance d (1 m: 0.524, 2 m: 0.216, 3 m: 0.109 of the peak), so a hotspot is only a few grid points wide and smoothing lowers its maximum (table above). Smoothing would make the closed area smaller, the wrong direction for a safety map, so the raw grid is used. A hotspot smaller than the grid step between two points cannot be recovered by any method.
 
-The delivered isolines are computed from the **raw** grid. Gaussian smoothing (sigma = 1 cells) was evaluated for comparison: it lowers the maximum from 49.59 to 28.75 uSv/h (42 % lower), i.e. it flattens real peaks.
+## Check of the polygons
 
-- Level 1 uSv/h: area raw 1310.9 m2, smoothed 1328.8 m2, smoothed region larger (+1.4 %).
-- Level 10 uSv/h: area raw 23.2 m2, smoothed 26.0 m2, smoothed region larger (+12.1 %).
-- Level 100 uSv/h: not reached, raw or smoothed.
+| level [uSv/h] | measured nodes above but outside | polygons without a measured node above |
+|---|---|---|
+| 1 | 0 | 0 |
+| 10 | 0 | 0 |
 
-Smoothing spreads dose over neighbouring cells, so contours move outward or inward depending on the local shape and it can drop small hotspots altogether. Since the jury scores the isolines by IoU against the true field and each cell is an independent measurement, we keep the raw polygons, which preserve the hotspot maxima, and report the smoothed result only as a noise-robustness check.
+## Linear or logarithmic interpolation
 
-## Interpolation
-
-Isolines are traced on the measured grid only (no resampling, no smoothing): each crossing of a level sits on the edge between two neighbouring grid points and the crossings are joined by straight segments. With logarithmic interpolation the crossing is placed linearly in log10(H*(10)): between 0.5 and 1.5 uSv/h the 1 uSv/h line sits 63 % of the way from the 0.5 uSv/h point (ln 2 / ln 3), against 50 % with linear interpolation. Dose rate falls off roughly exponentially / as 1/r^2 around a source, so neighbouring values are better interpolated in log space.
-
-Configured method (`isoline_interpolation`): **log** -> isolines_total.geojson; the linear version is written to isolines_linear.geojson for comparison.
+Dose rate around a source falls off steeply (1/r^2), so the value between two grid points is closer to a straight line in log10(H*(10)) than in H*(10). Between 0.5 and 1.5 uSv/h the 1 uSv/h crossing sits 63 % of the way from the 0.5 uSv/h point with log interpolation (ln 2 / ln 3) and 50 % with linear: log interpolation draws the zones a little tighter. The linear version is written to `isolines_linear.geojson` for comparison.
 
 | level [uSv/h] | area log [m2] | area linear [m2] |
 |---|---|---|
-| 1 | 1310.9 | 1312.5 |
-| 10 | 23.2 | 23.9 |
+| 1 | 1311.9 | 1313.6 |
+| 10 | 23.3 | 24.2 |
 | 100 | 0.0 | 0.0 |
 
 ## Dose-vs-spectrum consistency
@@ -38,4 +47,4 @@ Site-wide proportionality across 10201 valid cells: median H*(10) rate / total_c
 | #2 | Cs-137 | Cs-137 | 9.50 | 17514.1 | 0.91x | -0.7 | yes |
 | #3 | Cs-137 | Cs-137 | 9.94 | 17133.6 | 0.97x | -0.2 | yes |
 
-- **Warning (#1):** H*(10) anomaly, not confirmed by spectrum: 49.59 uSv/h vs 712.0 cps total (116x site H*(10)/cps median, +33.3 MAD-sigma; weak Co-60 net 14.9 cps supports nuclide tag only). Kept off-limits conservatively; verify with a handheld dosimeter before excavation.
+- **Warning (#1):** H*(10) anomaly, not confirmed by spectrum: 49.59 uSv/h vs 712.0 cps total (116x site H*(10)/cps median, +33.3 MAD-sigma; weak Co-60 net 9.4 cps supports nuclide tag only). Kept off-limits conservatively; verify with a handheld dosimeter before excavation.

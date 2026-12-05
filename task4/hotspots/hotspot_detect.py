@@ -56,14 +56,29 @@ def _read_tif(path: Path, shape) -> np.ndarray | None:
     return a if a.shape == tuple(shape) else None
 
 
+def _mean3(a: np.ndarray) -> np.ndarray:
+    """NaN-aware 3x3 mean (same smoothing as the L3 contours)."""
+    ok = np.isfinite(a)
+    num = ndi.uniform_filter(np.where(ok, a, 0.0), 3, mode="nearest")
+    den = ndi.uniform_filter(ok.astype(float), 3, mode="nearest")
+    return np.where(ok & (den > 0), num / np.where(den > 0, den, 1.0), np.nan)
+
+
 def _read_map(cfg: Config, name: str, shape) -> np.ndarray | None:
-    """Smoothed per-nuclide map written by L3 as (ny, nx) with row 0 = south."""
-    return _read_tif(Path(cfg.out_dir) / "maps" / f"{name}_cps.tif", shape)
+    """3x3 mean of the raw per-nuclide net cps map written by L3, (ny, nx) with row 0 = south."""
+    m = _read_tif(Path(cfg.out_dir) / "maps" / f"{name}_cps.tif", shape)
+    return None if m is None else _mean3(m)
 
 
 def _read_err(cfg: Config, name: str, shape) -> np.ndarray | None:
-    """Propagated smoothed 1-sigma error map written by L3 as (ny, nx), row 0 = south."""
-    return _read_tif(Path(cfg.out_dir) / "maps" / f"{name}_err.tif", shape)
+    """1-sigma error of the 3x3 mean, from the per-point L3 error map (independent cells)."""
+    e = _read_tif(Path(cfg.out_dir) / "maps" / f"{name}_err.tif", shape)
+    if e is None:
+        return None
+    ok = np.isfinite(e)
+    n = ndi.uniform_filter(ok.astype(float), 3, mode="nearest") * 9
+    v = ndi.uniform_filter(np.where(ok, e ** 2, 0.0), 3, mode="nearest") * 9
+    return np.where(ok & (n > 0), np.sqrt(v) / np.where(n > 0, n, 1.0), np.nan)
 
 
 def find_hotspots(survey: Survey, l3: dict, cfg: Config) -> list[dict]:

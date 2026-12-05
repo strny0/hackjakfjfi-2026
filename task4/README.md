@@ -80,11 +80,15 @@ The defaults live in `hotspots/config.py`.
 |---|---|---|
 | `input`, `out_dir` | none | dataset (zip, directory or CSV) and output folder |
 | `isoline_levels_uSv_h` | `[1, 10, 100]` | isoline levels; levels never reached are listed in `results/isolines.md` |
+| `isoline_interpolation`, `isoline_fine_step_m` | `log`, 0.25 | L1: bilinear interpolation in log10(H\*(10)) (`log`) or in H\*(10) (`linear`), drawn on this step (m); the other method is written too |
 | `nuclides` | Co-57, Co-60, Cs-137, Ir-192 | candidate nuclides and their lines in keV (first line = main line) |
 | `force` | none | manual verdict per nuclide, `Co-60: true` or `Ir-192: false`, overrides the automatic verdict |
 | `live_time_s`, `fwhm_rel_662`, `fwhm_power` | 180, 0.07, 0.5 | detector: live time, FWHM at 662 keV (relative), FWHM growth with energy |
-| `window_k`, `significance_sigma` | 1.25, 5.0 | peak window half-width in FWHM, detection threshold |
-| `smoothing_sigma_cells`, `l3_smoothing_sigma_cells` | 1.0 | Gaussian smoothing of the dose map and of the nuclide maps (cells) |
+| `peak_k_sigma`, `side_gap_sigma`, `side_width_sigma` | 2, 1, 2 | photopeak window μ ± k σ, gap and width of the two side bands (in σ) |
+| `significance_sigma` | 5.0 | presence: 3×3-summed z in every window of the nuclide at one point |
+| `hot_percentile`, `cold_percentile`, `bg_percentile` | 90, 50, 2 | hot and cold sets for the hot-minus-cold spectrum; the cleanest points (lowest H\*(10)) as the natural-background reference |
+| `strip_pure_n`, `strip_highpass_m` | 50, 9 | stripping ratios: number of brightest points of the stronger nuclide, median-filter size (m) removing the slow field of far sources |
+| `smoothing_sigma_cells` | 1.0 | Gaussian smoothing of the dose map for the L1 smoothing check and hotspot detection (cells) |
 | `hotspot_threshold_uSv_h`, `hotspot_min_separation_m`, `off_limits_uSv_h` | 1, 5, 10 | hotspot detection and the "off limits" level shown in the app; `off_limits_uSv_h` must be one of `isoline_levels_uSv_h` |
 | `sites`, `default_site` | `original` | AR placement, see [Relocation](#relocating-the-site) |
 
@@ -116,21 +120,18 @@ Everything is written to `out_dir` (`results/` by default). `results/manifest.js
 
 | File | Format | CRS | Content |
 |---|---|---|---|
-| `REPORT.md` | Markdown | WGS 84 for positions | one-page summary: off-limits area and uncertainty band, hotspot table, decay projection, nuclide detection coverage, injection-recovery detection power, uncertainty budget, links to the detailed files |
+| `REPORT.md` | Markdown | WGS 84 for positions | one-page summary: off-limits area and uncertainty band, hotspot table, decay projection, nuclide detection coverage, uncertainty budget, links to the detailed files |
 | `rough.png` | PNG | Web Mercator axes | L0: H\*(10) raster over an aerial basemap |
-| `dose_smoothed.tif` | GeoTIFF, float32 | EPSG:3045 | smoothed H\*(10) rate in Sv/h (same unit as the input) |
-| `isolines_total.geojson` | GeoJSON polygons, properties `level_uSv_h`, `interpolation` | WGS 84 lon/lat (RFC 7946) | L1: area at or above each reached level, from the raw grid, log-interpolated crossings (config `isoline_interpolation`) |
+| `isolines_total.geojson` | GeoJSON polygons, properties `level_uSv_h`, `area_m2`, `measured_nodes_above`, `interpolation` | WGS 84 lon/lat (RFC 7946) | L1: area at or above each reached level, raw grid with bilinear interpolation in log10(H\*(10)) (config `isoline_interpolation`); levels not reached in the collection's `properties` |
 | `isolines_linear.geojson` | same schema | WGS 84 lon/lat | L1 comparison: the same isolines with linear interpolation (`isolines_log.geojson` when the config method is `linear`); app layer "Isolines (linear interp.)", off by default |
 | `offlimits_band.geojson` | GeoJSON polygons, property `band` (`inner`/`outer`) | WGS 84 | L1: off-limits line uncertainty at k = 2 (counting statistics + calibration + 1-cell positional erosion/dilation): high-confidence off-limits (k = 2) / possibly off-limits (k = 2) polygons |
-| `isolines.md` | Markdown | | L1: levels reached and not reached, raw versus smoothed areas, smoothing justification |
+| `isolines.md` | Markdown | | L1: levels reached and not reached, why no smoothing (numbers), check of the polygons against the measured points, log versus linear areas |
 | `summary_spectrum.png` | PNG | | L2: summary spectrum, hot minus cold spectrum, labelled peaks |
-| `nuclides.md`, `nuclides.json` | Markdown, JSON | | L2: verdict per nuclide, windows, statistics, method |
-| `maps/<nuclide>_cps.tif` | GeoTIFF, float32 | EPSG:3045 | L3: smoothed net count rate (cps) in the photopeak window |
-| `maps/<nuclide>_cps_raw.tif` | GeoTIFF, float32 | EPSG:3045 | L3: same, unsmoothed |
-| `maps/<nuclide>_err.tif` | GeoTIFF, float32 | EPSG:3045 | L3: 1-sigma error of the smoothed map |
-| `maps/<nuclide>_cps.geojson` | GeoJSON polygons | WGS 84 | L3: contours at 10, 25, 50, 75 % of the maximum (empty if absent) |
-| `maps/<nuclide>_cps.png` | PNG | | L3: figure of the map |
-| `maps/excess_100_150_kev_cps.tif` | GeoTIFF, float32 | EPSG:3045 | L2 check: cold-subtracted 100–150 keV count-rate excess (scattered photons), see `nuclides.md` |
+| `nuclides.md`, `nuclides.json` | Markdown, JSON | | L2: verdict per nuclide (z per window, where), stripping ratios, calibration check, method |
+| `maps/<nuclide>_cps.tif` | GeoTIFF, float32 | EPSG:3045 | L3: net count rate (cps) in the nuclide's photopeak window(s), per point, unsmoothed |
+| `maps/<nuclide>_err.tif` | GeoTIFF, float32 | EPSG:3045 | L3: its 1-sigma error |
+| `maps/<nuclide>_cps.geojson` | GeoJSON polygons, properties `level_cps`, `is_detection_limit` | WGS 84 | L3: contours of the 3×3 mean at the Currie detection limit L_D and at every decade above it (empty if absent) |
+| `maps/<nuclide>_cps.png`, `maps/nuclide_maps.png` | PNG | | L3: figures of the maps |
 | `hotspots.geojson` | GeoJSON points | WGS 84 | detected hotspots: nuclide, peak H\*(10) rate, radius, dose-vs-spectrum consistency flags/ratios, burial-depth estimates |
 | `spectra/hotspot_NN_<nuclide>.n42` | ANSI N42.42-2012 XML | | per hotspot: summed hot-cell spectrum (Foreground) and summed cold-cell spectrum (Background) with live times, for InterSpec or other gamma-spectroscopy software (not yet opened in InterSpec by the team) |
 | `app/*.png`, `app/dose_grid.json` | PNG, JSON | | layers prepared for the viewer (including `<nuclide>-mdl.png` "not proven clean" Currie L_D hatch layers for present nuclides) |
@@ -279,52 +280,57 @@ are EPSG:3045 easting and northing, transformed with `pyproj` (`always_xy=True`)
 
 ### L1. Isolines (`l1_isolines.py`)
 
-Levels 1, 10 and 100 µSv/h (config). The polygons are the regions at or above the level on the **raw** grid
-(`scikit-image` contours, then WGS 84). Each crossing sits on the edge between two neighbouring grid points and the
-crossings are joined by straight segments (no resampling, no smoothing). By default the crossing is placed
-**logarithmically**: linearly in log10(H\*(10)), because dose falls off roughly exponentially / as 1/r² around a source.
-Between 0.5 and 1.5 µSv/h the 1 µSv/h line sits 63 % of the way from the 0.5 µSv/h point (ln 2 / ln 3) instead of 50 %
-(linear). `isoline_interpolation: linear` in the config switches the submitted file back; the other method is always
-written as a comparison file, and `isolines.md` lists the areas of both. Smoothing (Gaussian, 1 cell) is only computed for comparison: it lowers the
-maximum of this dataset from 49.6 to 28.8 µSv/h and moves the 10 µSv/h contour by about 12 % of its area, because
-every cell is an independent measurement and the jury compares polygons against the true field. The 1 and 10 µSv/h
-levels are reached, **100 µSv/h is not reached** (maximum 49.6 µSv/h). See `results/isolines.md`.
+Levels 1, 10 and 100 µSv/h (config). **No smoothing:** a point source seen from the 1.05 m detector height falls to
+22 % of its peak 2 m away (1/r²), so a hotspot is only a few grid points wide; Gaussian smoothing of 1 cell lowers the
+maximum of this dataset from 49.6 to 28.8 µSv/h, which would make the closed zone smaller, the wrong direction for a
+safety map. The raw grid is **bilinearly interpolated** onto a 0.25 m step and thresholded at the level; bilinear
+interpolation passes through the measured values and never overshoots them, so no hotspot is lowered or invented.
+By default the interpolation is done in **log10(H\*(10))**, because dose falls off steeply around a source: between
+0.5 and 1.5 µSv/h the 1 µSv/h line sits 63 % of the way from the 0.5 µSv/h point (ln 2 / ln 3) instead of 50 %
+(linear). `isoline_interpolation: linear` switches the submitted file; the other method is always written as a
+comparison file (areas 1311.9 / 23.3 m² log, 1313.6 / 24.2 m² linear for 1 / 10 µSv/h). Every measured point above a
+level lies inside its polygon, and every polygon contains a measured point above the level (`isolines.md`). The 1 and
+10 µSv/h levels are reached, **100 µSv/h is not reached** (maximum 49.6 µSv/h).
 
-### L2. Which nuclides are present (`l2_nuclides.py`, `spectra.py`)
+### L2. Which nuclides are present (`l2_nuclides.py`, `windows.py`)
 
-1. All spectra are summed into the summary spectrum (`summary_spectrum.png`). Natural K-40, U and Th lines dominate it.
-2. A weak source hides in that sum, so presence is tested on **hot minus cold** mean spectra (hot: H\*(10) at or above the 90th
-   percentile, cold: at or below the median). Natural lines cancel. A second test uses a local hot set for each nuclide:
-   a disk around the maximum of its net-peak significance map. The look-elsewhere bias of that spatial search is
-   calibrated with null-injected Poisson scans (point 4).
-3. Peak windows are the line energy ± 1.25 FWHM, with FWHM(E) = r · 662 keV · (E / 662 keV)^p. r and p are fitted to strong natural and survey peaks
-   (r = 0.068, p = 0.5 on the provided data; `fwhm_rel_662` = 0.07 in the config is the fallback; L3 maps use config `fwhm_rel_662` = 0.07 rather than the L2-fitted r).
-   Continuum from one-FWHM side windows. The decision uses a Gaussian peak fit of known width on a quadratic continuum
-   (the straight side-band continuum fails under Compton edges), a centroid check, a peak-width test and a second-line check.
-4. The threshold is the larger of 5 σ and the largest value of the same statistic at peak-free control energies (20 on the provided data) without
-   lines, which accounts for the look-elsewhere effect. Every count in this dataset is a multiple of 6, so all
-   variances are 6 N, not N. The spatial scan is calibrated on 100 null-injected trials per candidate; the empirical
-   false-positive rate at 5 σ is 0/100 for Co-60, Cs-137 and Ir-192 and 1/100 for Co-57 (table in `results/nuclides.md`).
-5. Verdict on the provided data: **Cs-137 and Co-60 present, Co-57 and Ir-192 absent**
-   (Compton continuum of Cs-137 only mimics them). The verdicts and the evidence are in `results/nuclides.md`.
+The same method as the notebook [`../task4-manual-levels1-3/task4_analysis.ipynb`](../task4-manual-levels1-3/task4_analysis.ipynb),
+which derives every step on the data; the app reproduces its results exactly.
+
+1. All spectra are summed into the summary spectrum and the mean of the hot points (H\*(10) ≥ 90th percentile)
+   minus the cold points (≤ median) is formed (`summary_spectrum.png`); natural lines cancel in the difference. Peaks are
+   found with a zero-area Gaussian filter and labelled after the verdict.
+2. **Windows:** μ ± 2σ with σ = FWHM / 2.355 and FWHM = 7 % · 662 keV · √(E / 662 keV); lines whose windows overlap share
+   one (Ir-192 296/308/316, Co-57 122/136). A Gaussian fit of the Cs-137 peak checks it: centroid 667.1 keV (gain 0.8 %
+   off the readme, the windows still keep 94.6 % of the peak), FWHM 6.7 %. **Net counts** = window minus a linear
+   continuum from two side bands; every count in this dataset is a multiple of 6, so variances are 6 N.
+3. A window test on hot minus cold alone is fooled by the curved Cs-137 continuum (Compton edge at 477 keV, scattered
+   photons below 200 keV), so the verdict is spatial: per point, the natural background in each window is removed with
+   the median of the cleanest 2 % of points (its own error is carried as a correlated offset), and nuclides already
+   found are **stripped** from the highest energy down. The stripping ratio is the least-squares ratio of the fast
+   spatial parts (value minus a 9 m median) over the 50 brightest points of the stronger nuclide, so the slow field of
+   far sources does not enter it.
+4. **Present** = 3×3-summed significance above 5 in *every* window of the nuclide at the same point (the Bonferroni limit
+   for 10 201 points is 4.4).
+5. Verdict on the provided data: **Cs-137 (z = 1006) and Co-60 (z = 22, both lines) present, Co-57 (3.1) and Ir-192
+   (2.5) absent**. Small rings of residual stay around the Cs-137 sources in the Ir-192 window (one constant ratio cannot
+   follow the scattered fraction changing with distance); the 468 keV window is negative there, which is why every
+   window must agree.
 6. Every hotspot is checked for dose-vs-spectrum consistency (H\*(10) per total count rate against the site median).
    **Hotspot #1 (49.6 µSv/h) fails it:** the spectrometer sees only ~712 cps there, 116× the site's dose-per-count
-   ratio, and only a weak Co-60 excess (~15 cps net). It is reported as "H\*(10) anomaly, not confirmed by spectrum",
+   ratio, and only a weak Co-60 excess (~9 cps net). It is reported as "H\*(10) anomaly, not confirmed by spectrum",
    kept off-limits as the conservative choice, and should be checked with a handheld dosimeter before digging.
-7. **Detection limits.** `results/nuclides.md` reports Currie decision thresholds L_C and detection limits L_D (ISO 11929
-   style, with the 6 N variance) for the global test and for a single L3 map cell. One cell detects Cs-137 at about 3.8 cps
-   net (95 %), which is about 0.009 µSv/h of H\*(10) for an unshielded source. That conversion is approximate for Co-60
-   and Ir-192 and omitted for Co-57 (122 keV). "Absent" therefore means "below these limits", not "not there".
 
 ![Summary spectrum](results/summary_spectrum.png)
 
 ### L3. Net count-rate maps (`l3_unmix.py`)
 
-For every candidate, at every grid point: net photopeak area (Gaussian fit on a quadratic continuum over ± 2.5 FWHM,
-a fixed linear filter), then **stripping** of leaks from other present nuclides (non-negative least squares on templates
-taken from their hot sets, capped), then subtraction of the near-uniform natural contribution (median of the cold area),
-then Gaussian smoothing (1 cell). Contours (10, 25, 50, 75 % of the maximum) are drawn only for present nuclides and only
-through cells significant at 5 σ. Absent nuclides still get their rasters, so the residual can be inspected.
+For every candidate, at every grid point: the stripped, background-corrected net counts of L2, summed over the
+nuclide's windows (Co-60: 1173 + 1332 keV), divided by the live time (`<nuclide>_cps.tif`, unsmoothed) with the
+propagated error (`<nuclide>_err.tif`). Contours are drawn on the 3×3 mean (noise ÷ 3; the strongest maxima drop by
+2 % for Cs-137 and 11 % for Co-60) at the Currie detection limit L_D = (k² q + 2 k σ₀) / T, k = 1.645, σ₀ = median net
+error of the background-reference points (2.4 cps for Cs-137, 1.6 cps for Co-60), and at every decade above it, only
+for present nuclides. Absent nuclides still get their rasters, so the residual can be inspected.
 
 | Cs-137 (present) | Co-60 (present) |
 |---|---|
@@ -366,7 +372,7 @@ and `docs/field-test.md` (field measurements pending; AR errors are assumed, see
 ## Tests
 
 ```sh
-python -m pytest -q                      # Python tests, need only requirements.txt (about 5 minutes)
+python -m pytest -q                      # Python tests, need only requirements.txt (about 15 s)
 node --test web/js/test/*.test.mjs       # optional: viewer logic tests, need Node.js 20+
 ```
 
@@ -376,7 +382,7 @@ node --test web/js/test/*.test.mjs       # optional: viewer logic tests, need No
 task4/
   config.yaml, config.ntk.yaml, config.dejvice.yaml   dataset-specific settings (input, levels, nuclides, sites)
   requirements.txt, pyproject.toml
-  hotspots/                      pipeline and server: io, l0_overview, l1_isolines, l2_nuclides, l3_unmix,
+  hotspots/                      pipeline and server: io, l0_overview, l1_isolines, windows, l2_nuclides, l3_unmix,
                                  hotspot_detect, export_app, synth (synthetic datasets), server, certs, __main__ (CLI)
   web/                           the viewer: index.html, css/, js/ (simulator, ar-webxr, ar-basic, calib, overlay, ...), sw.js
   results/                       outputs for the provided dataset (see Outputs)

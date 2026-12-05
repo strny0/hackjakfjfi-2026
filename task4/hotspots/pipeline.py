@@ -13,10 +13,11 @@ from .hotspot_detect import append_consistency_reports, find_hotspots, write_hot
 from .io import cross_check_geotiff, load_survey, resolve_input, validate_live_time
 from .l0_overview import render_rough
 from .l1_isolines import run_l1
-from .l2_nuclides import estimate_injection_recovery, run_l2
-from .l3_unmix import append_low_energy_report, map_low_energy_excess, run_l3
+from .l2_nuclides import run_l2
+from .l3_unmix import run_l3
 from .n42_export import export_n42_spectra
 from .report import write_report
+from .windows import analyse
 
 log = logging.getLogger(__name__)
 
@@ -38,19 +39,18 @@ def run(cfg: Config) -> Path:
              len(survey.grid.xs), len(survey.grid.ys), survey.grid.dx, cfg.live_time_s)
     render_rough(survey, out / "rough.png")
     l1 = run_l1(survey, cfg)
-    l2 = run_l2(survey, cfg)
-    l3 = run_l3(survey, cfg, l2)
-    low_e = map_low_energy_excess(survey, l3, cfg)
-    append_low_energy_report(out, low_e)
+    wa = analyse(survey, cfg)
+    l2 = run_l2(survey, cfg, wa)
+    l3 = run_l3(survey, cfg, wa)
+    for name, entry in l3.items():  # site-wide L_D for the report
+        l2[name]["detection_limit_cps"] = entry["detection_limit_cps"]
     hotspots = find_hotspots(survey, l3, cfg)
     write_hotspots_geojson(hotspots, out / "hotspots.geojson")
     append_consistency_reports(out, survey, hotspots, cfg)
     export_n42_spectra(out / "spectra", survey, hotspots, cfg)
     manifest_path = write_manifest(cfg, survey, l1, l2, l3, hotspots)
     manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
-    inj_power = estimate_injection_recovery(survey, l2, cfg)
-    write_report(out, csv.name, cfg, survey, l1, l2, hotspots, manifest_data,
-                 injection_power=inj_power)
+    write_report(out, csv.name, cfg, survey, l1, l2, hotspots, manifest_data)
 
     log.info("verdicts: %s", ", ".join(
         f"{n}={'present' if r['present'] else 'absent'} ({r['significance']:.1f} sigma)"

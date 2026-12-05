@@ -65,7 +65,8 @@ def test_weak_cs137_and_co60_on_tail_attributed_correctly(tmp_path):
         "Co-57": {"present": False},
         "Ir-192": {"present": False},
     }
-    l3 = run_l3(survey, cfg, verdicts)
+    cfg.force = {n: v["present"] for n, v in verdicts.items()}  # pin the verdicts
+    l3 = run_l3(survey, cfg)
     hs = find_hotspots(survey, l3, cfg)
     assert len(hs) == 4
 
@@ -109,7 +110,8 @@ def test_dose_vs_spectrum_consistency_flags_anomalies_and_keeps_consistent(tmp_p
         "Co-57": {"present": True},
         "Ir-192": {"present": False},
     }
-    l3 = run_l3(survey, cfg, verdicts)
+    cfg.force = {n: v["present"] for n, v in verdicts.items()}  # pin the verdicts
+    l3 = run_l3(survey, cfg)
     hs = find_hotspots(survey, l3, cfg)
     assert len(hs) == 4
     rel = fit_dose_cps_relation(survey, cfg)

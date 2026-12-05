@@ -358,10 +358,9 @@ def test_report_md_contents_and_determinism(tmp_path, tiny_csv, monkeypatch):
     expected_pct = f"{100.0 * cs_mdl['legend']['undetected_fraction']:.1f}%"
     cs_row = next(ln for ln in rep1.splitlines() if ln.startswith("| Cs-137 |"))
     assert "| yes |" in cs_row
-    assert " / " in cs_row
+    assert "| 5.0 sigma |" in cs_row  # window-method threshold: z every window must exceed
     assert f"| {expected_pct} |" in cs_row
-    assert "Gaussian-smoothed (sigma = 1 cell) L3 map" in rep1
-    assert "unsmoothed single-cell value" in rep1
+    assert "raw L3 map (`*_cps.tif`)" in rep1
     for absent in ("Co-57", "Co-60", "Ir-192"):
         ab_row = next(ln for ln in rep1.splitlines() if ln.startswith(f"| {absent} |"))
         assert "| no |" in ab_row
@@ -372,13 +371,8 @@ def test_report_md_contents_and_determinism(tmp_path, tiny_csv, monkeypatch):
     if any((nuc_json.get(n) or {}).get("null_calibration") for n in nuc_json):
         assert "Null-cal FP" in rep1
 
-    # (5b) Injection-recovery detection power for absent candidates
-    assert "## Detection power (injection-recovery)" in rep1
-    assert "**Ir-192 absent means:**" in rep1
-    assert "would have been found with 95% probability." in rep1
-    inj_sec = rep1[rep1.index("## Detection power (injection-recovery)"):rep1.index("## Uncertainty budget")]
-    assert "| Ir-192 |" in inj_sec and "| Co-57 |" in inj_sec
-    assert "| Cs-137 |" not in inj_sec
+    # (5b) The window method has no injection-recovery section
+    assert "## Detection power (injection-recovery)" not in rep1
 
     # (5c) GUM-style uncertainty budget section
     assert "## Uncertainty budget" in rep1
@@ -393,14 +387,11 @@ def test_report_md_contents_and_determinism(tmp_path, tiny_csv, monkeypatch):
     # Uniform micro sign & updated labels across generated markdown files
     nuc_md = (r1 / "nuclides.md").read_text(encoding="utf-8")
     iso_md = (r1 / "isolines.md").read_text(encoding="utf-8")
-    assert "| not detected |" in nuc_md
-    assert "Second line net [counts/cell]" in nuc_md
-    assert "Threshold (max null/control z @ energy)" in nuc_md
-    assert "uSv/h" not in nuc_md
+    assert "| **not present** |" in nuc_md and "| **present** |" in nuc_md
+    assert "Stripping ratios:" in nuc_md and "3x3-summed significance" in nuc_md
     assert "µSv/h" not in iso_md
     assert "µSv/h" not in rep1
-    assert "(uSv/h)/cps" in iso_md
-    assert "(µSv/h)/cps" in nuc_md
+    assert "## Linear or logarithmic interpolation" in iso_md
 
     # (6) Links to other result files and decay projection section
     assert "## Decay projection" in rep1
@@ -448,7 +439,7 @@ def test_uncertainty_budget_pulls_calibration_from_config(tmp_path):
             "present": True,
             "significance": 10.0,
             "threshold": 5.0,
-            "detection_limits": {"l3_single_cell": {"currie_95": {"ld_cps": 3.21}}},
+            "detection_limit_cps": 3.21,
             "null_calibration": {
                 "n_trials": 100,
                 "fp_count_nominal": 0,

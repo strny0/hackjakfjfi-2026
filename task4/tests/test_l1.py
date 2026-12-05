@@ -3,7 +3,7 @@ import math
 
 import numpy as np
 import pytest
-from shapely.geometry import MultiPolygon, Point, Polygon
+from shapely.geometry import MultiPolygon, Point
 
 from hotspots.config import Config, load_config, validate_config
 from hotspots.io import Grid, Survey
@@ -14,13 +14,18 @@ from hotspots.l1_isolines import (
     CELL_POSSIBLY_ABOVE,
     classify_off_limits_cells,
     compute_off_limits_band,
-    contour_polygons,
     crossing_fraction,
+    level_polygons,
     run_l1,
 )
 from hotspots.rasterio_io import write_geotiff
 
 X0, Y0 = 458128.0, 5549483.0
+
+
+def contour_polygons(arr, grid, level, interpolation="linear", step=0.25):
+    """Isoline polygons as run_l1 draws them (bilinear field on a fine step)."""
+    return level_polygons(arr, grid, level, step, interpolation)
 
 
 def make_grid(n=41):
@@ -58,7 +63,6 @@ def test_level_not_reached(tmp_path):
     assert res["max_raw_uSv_h"] == pytest.approx(10.0)
     assert res["max_smoothed_uSv_h"] < 10.0
     assert (tmp_path / "out" / "isolines.md").exists()
-    assert (tmp_path / "out" / "dose_smoothed.tif").exists()
 
 
 def test_edge_hotspot_closed():
@@ -97,7 +101,9 @@ def test_geojson_property_and_crs(tmp_path):
     assert gj["type"] == "FeatureCollection" and len(gj["features"]) == 2
     for f in gj["features"]:
         assert "level_uSv_h" in f["properties"]
-        assert f["properties"]["smoothed"] is False
+        assert f["properties"]["interpolation"] == "log"  # default
+        assert "no smoothing" in f["properties"]["method"]
+        assert f["properties"]["measured_nodes_above"] > 0
         assert f["properties"]["area_m2"] > 0
         ring = f["geometry"]["coordinates"][0][0]
         lon, lat = ring[0][:2]
@@ -276,7 +282,7 @@ def test_crossing_fraction_user_example():
 @pytest.mark.parametrize("method,t", [("log", math.log(2) / math.log(3)), ("linear", 0.5)])
 def test_log_contour_on_ramp(method, t):
     a, g = _ramp()
-    mp = contour_polygons(a, g, 1.0, interpolation=method)
+    mp = contour_polygons(a, g, 1.0, interpolation=method, step=0.01)
     assert not mp.is_empty
     assert mp.bounds[0] == pytest.approx(X0 + t, abs=0.01)
 
@@ -337,7 +343,7 @@ def test_isolines_md_compares_methods(tmp_path):
     cfg = Config(name="t", input=tmp_path, out_dir=tmp_path / "out", isoline_levels_uSv_h=[1, 10])
     run_l1(make_survey(gauss(amp=20.0), grid), cfg)
     md = (tmp_path / "out" / "isolines.md").read_text()
-    assert "## Interpolation" in md
+    assert "## Linear or logarithmic interpolation" in md
     assert "63" in md and "0.5" in md and "1.5" in md
     assert "area log [m2]" in md and "area linear [m2]" in md
 

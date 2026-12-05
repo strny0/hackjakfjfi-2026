@@ -22,9 +22,9 @@ from .config import Config
 from .geo import from_wgs84
 from .io import CH_WIDTH_KEV, N_CH, Grid, Survey
 from .l2_nuclides import LINE_INTENSITY
-from .l3_unmix import _line_in_template, _template, line_net
 from .rasterio_io import write_geotiff
 from .spectra import count_quantum, fwhm_kev
+from .windows import net_weights, nuclide_windows
 
 HEIGHT_M = 1.05
 HOT_FRACTION = 0.003        # template hot set: top fraction of cells by line net
@@ -56,13 +56,32 @@ def _model_template(name: str, cfg: Config) -> np.ndarray:
     return t
 
 
+def _template(spec: np.ndarray, hot: np.ndarray, cold: np.ndarray,
+              quantum: float) -> tuple[np.ndarray, np.ndarray]:
+    """Mean(hot) - mean(cold) spectrum and its variance per channel."""
+    nh, nc = int(hot.sum()), int(cold.sum())
+    sh, sc = spec[hot].sum(0, dtype=float), spec[cold].sum(0, dtype=float)
+    var = quantum * np.maximum(sh / nh**2 + sc / nc**2, 1 / nh**2 + 1 / nc**2)
+    return sh / nh - sc / nc, var
+
+
+def _line_in_template(diff: np.ndarray, var: np.ndarray, name: str, cfg: Config) -> bool:
+    """Every window of the nuclide has a net above `significance_sigma` in the template."""
+    e = CH_WIDTH_KEV * np.arange(N_CH) + CH_WIDTH_KEV / 2
+    for w in nuclide_windows(cfg)[name]:
+        wt = net_weights(w, e, cfg)
+        if diff @ wt <= cfg.significance_sigma * np.sqrt(var @ wt**2):
+            return False
+    return True
+
+
 def _measured_template(spec: np.ndarray, valid: np.ndarray, hot: np.ndarray, cold: np.ndarray,
                        name: str, cfg: Config, quantum: float) -> np.ndarray | None:
     """Hot-minus-cold mean spectrum near the nuclide's lines and below; None if no line."""
     mh, mc = spec[hot].mean(0), spec[cold].mean(0)
     diff, var = _template(spec, hot, cold, quantum)
-    # same peak test as the pipeline: significant, detector-wide, well-centred main line
-    if not _line_in_template(diff, var, cfg.nuclides[name][0], cfg):
+    # every window of the nuclide must show a significant net in the template
+    if not _line_in_template(diff, var, name, cfg):
         return None
     t = mh - mc
     e = CH_WIDTH_KEV * np.arange(N_CH) + CH_WIDTH_KEV / 2
@@ -74,7 +93,9 @@ def _measured_template(spec: np.ndarray, valid: np.ndarray, hot: np.ndarray, col
 
 
 def _weights(name: str, cfg: Config) -> np.ndarray:
-    return np.asarray(line_net(np.eye(N_CH), name, cfg))
+    """Per-channel weights of the nuclide's net counts (sum of its window nets, as in Level 3)."""
+    e = CH_WIDTH_KEV * np.arange(N_CH) + CH_WIDTH_KEV / 2
+    return sum(net_weights(w, e, cfg) for w in nuclide_windows(cfg)[name])
 
 
 def _unit(t: np.ndarray, name: str, cfg: Config) -> np.ndarray:

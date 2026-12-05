@@ -1,6 +1,8 @@
 name: dejvice
 input: data/dejvice/Dataset_ntk.zip   # synth always writes Dataset_ntk.zip
 out_dir: results_dejvice
+# L1 isolines: bilinear interpolation between grid points in log10 H*(10) ('log', default) or in
+# H*(10) ('linear'). The other method is also written to results/isolines_<other>.geojson.
 isoline_interpolation: log
 # Synthetic survey: the three Letná hotspots (results/hotspots.geojson) with their peaks placed exactly
 # on three chosen points next to NTK in Dejvice. 'ntk' = 'original' here (data generated in place).

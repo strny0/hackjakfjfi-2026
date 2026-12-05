@@ -1,8 +1,8 @@
 name: ntk
 input: data/ntk/Dataset_ntk.zip
 out_dir: results_ntk
-# L1 isolines: where a level crosses between two grid points - 'log' (linear in log10 H*(10), default)
-# or 'linear'. The other method is also written to results/isolines_<other>.geojson for comparison.
+# L1 isolines: bilinear interpolation between grid points in log10 H*(10) ('log', default) or in
+# H*(10) ('linear'). The other method is also written to results/isolines_<other>.geojson.
 isoline_interpolation: log
 default_site: original   # synthetic data is already placed near NTK
 sites:

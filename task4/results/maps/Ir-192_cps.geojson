@@ -1,1 +1,1 @@
-{"type": "FeatureCollection", "features": []}
+{"type": "FeatureCollection", "name": "Ir-192_cps", "properties": {"nuclide": "Ir-192", "present": false, "unit": "net counts per second in photopeak window(s)", "windows_keV": [[296.0, 308.5, 316.5], [468.1]], "detection_limit_cps": 5.044, "max_cps_raw": 33.55, "smoothing_for_polygons": "3x3 mean", "peak_loss_by_smoothing": 0.464}, "features": []}

@@ -340,8 +340,7 @@ def _build_uncertainty_budget(cfg: Config, survey: Survey, l1: dict, l2: dict,
     nt_vals: list[int] = []
     for name in nuclides:
         entry = l2.get(name) or {}
-        dl_cell = ((entry.get("detection_limits") or {}).get("l3_single_cell") or {})
-        ld_v = ((dl_cell.get("currie_95") or {}).get("ld_cps"))
+        ld_v = entry.get("detection_limit_cps")
         if ld_v is not None and math.isfinite(float(ld_v)):
             ld_vals.append(float(ld_v))
         nc = entry.get("null_calibration")
@@ -418,7 +417,8 @@ def _build_uncertainty_budget(cfg: Config, survey: Survey, l1: dict, l2: dict,
         f"| A+B | {band_s} "
         "| Sets safety-zone margin in offlimits_band.geojson & AR `offlimits-band` layer; "
         "outer boundary recommended |",
-        f"| Nuclide identification | Spectral peak fit & local-hot scan (Currie L_D, null calibration) "
+        f"| Nuclide identification | Photopeak windows, stripping, 3x3 spatial z > "
+        f"{_fmt_num(cfg.significance_sigma)} in every window (Currie L_D) "
         f"| A | {nuc_s} "
         "| Controls detection verdicts & not-proven-clean masks in nuclides.md, nuclides.json "
         "& `app/*-mdl.png` |",
@@ -590,13 +590,13 @@ def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dic
     lines += ["", "## Nuclides and detection coverage", ""]
     if has_null_cal:
         lines += [
-            "| Nuclide | Detected | L2 significance | Threshold (global / local) | Not proven clean (MDL) "
+            "| Nuclide | Detected | L2 significance | Threshold | Not proven clean (MDL) "
             "| Null-cal FP (nom / cal) |",
             "|---|---|---|---|---|---|",
         ]
     else:
         lines += [
-            "| Nuclide | Detected | L2 significance | Threshold (global / local) | Not proven clean (MDL) |",
+            "| Nuclide | Detected | L2 significance | Threshold | Not proven clean (MDL) |",
             "|---|---|---|---|---|",
         ]
 
@@ -628,13 +628,12 @@ def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dic
             row += f" {_fmt_null_cal(r.get('null_calibration'))} |"
         lines.append(row)
 
-    l3_sig = _fmt_num(cfg.l3_smoothing_sigma_cells)
     footnote = (
         "*Not proven clean (MDL)* is the percentage of surveyed cells where the L3 net count rate "
         "is below the cell Currie detection limit L_D (k = 1.645, alpha = beta = 0.05), evaluated "
-        f"on the Gaussian-smoothed (sigma = {l3_sig} cell) L3 map and its propagated error "
-        "(`*_err.tif`). The single-cell L_D reported in `nuclides.md` is the unsmoothed "
-        "single-cell value, which is therefore ~2-3x higher."
+        "on the raw L3 map (`*_cps.tif`) and its propagated error (`*_err.tif`). *L2 significance* "
+        "is the largest 3x3-summed z of the weakest window of the nuclide; *threshold* is the z "
+        "every window must exceed at the same point."
     )
     if has_null_cal:
         footnote += (
@@ -706,9 +705,10 @@ def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dic
         "## Result files",
         "",
         "- [nuclides.md](nuclides.md) / [nuclides.json](nuclides.json) - "
-        "nuclide identification, Currie limits, null calibration, low-energy excess",
+        "nuclide identification: verdicts, stripping ratios, calibration check",
         "- [isolines.md](isolines.md) / [isolines_total.geojson](isolines_total.geojson) - "
-        "total H*(10) rate isolines and smoothing check",
+        "total H*(10) rate isolines (configured interpolation), smoothing and polygon checks; "
+        "the other interpolation in isolines_<other>.geojson",
         "- [offlimits_band.geojson](offlimits_band.geojson) - "
         f"uncertainty polygons: inner (`high-confidence off-limits (k = {k_band_lbl})`) "
         f"and outer (`possibly off-limits (k = {k_band_lbl})`)",

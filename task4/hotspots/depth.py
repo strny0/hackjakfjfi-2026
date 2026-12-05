@@ -46,8 +46,7 @@ from scipy.optimize import minimize, minimize_scalar
 from .config import Config
 from .io import Survey
 from .l2_nuclides import LINE_INTENSITY
-from .l3_unmix import _net_var, line_net, map_lines
-from .spectra import count_quantum
+from .l3_unmix import map_lines
 
 log = logging.getLogger(__name__)
 
@@ -352,20 +351,10 @@ def fit_buried_depth(x: np.ndarray, y: np.ndarray, z: np.ndarray, var: np.ndarra
     )
 
 
-def _local_l3_patch(survey: Survey, l3_entry: dict, nuclide: str, cfg: Config,
-                    patch_mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Reconstruct exact unsmoothed, unclipped, stripped L3 net cps and variance on `patch_mask`."""
-    lt = cfg.live_time_s
-    quantum = float(l3_entry.get("count_quantum") or count_quantum(survey.spectra))
-    spec_p = survey.spectra[patch_mask].astype(float)
-    c = line_net(spec_p, nuclide, cfg) / lt
-    v = _net_var(spec_p, nuclide, cfg, quantum) / (lt * lt)
-    for p, kp in (l3_entry.get("stripped") or {}).items():
-        if kp > 0.0 and p in cfg.nuclides:
-            c = c - kp * (line_net(spec_p, p, cfg) / lt)
-            v = v + (kp * kp) * (_net_var(spec_p, p, cfg, quantum) / (lt * lt))
-    med = float(l3_entry.get("cold_median_cps", 0.0))
-    return c - med, v
+def _local_l3_patch(l3_entry: dict, patch_mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Unsmoothed, unclipped, stripped L3 net cps and variance on `patch_mask`."""
+    return (np.asarray(l3_entry["net_cps"])[patch_mask],
+            np.asarray(l3_entry["var_cps"])[patch_mask])
 
 
 def estimate_hotspot_depths(survey: Survey, l3: dict, hotspots: list[dict],
@@ -415,7 +404,7 @@ def estimate_hotspot_depths(survey: Survey, l3: dict, hotspots: list[dict],
             estimates.append(_not_estimated(NOT_ESTIMATED_LOW_SNR))
             continue
 
-        net_p, var_p = _local_l3_patch(survey, entry, nuc, cfg, patch)
+        net_p, var_p = _local_l3_patch(entry, patch)
         # Check peak SNR inside inner 1.5*step around hotspot
         near_pk = r[patch] <= 1.5 * step
         if not near_pk.any():

@@ -36,15 +36,20 @@ class Config:
     out_dir: Path
     live_time_s: float = 180
     isoline_levels_uSv_h: list[float] = field(default_factory=lambda: [1, 10, 100])
-    smoothing_sigma_cells: float = 1.0
-    isoline_interpolation: str = "log"  # crossings placed linearly in log10(H10) or in H10
+    isoline_fine_step_m: float = 0.25  # L1: bilinear resampling step for drawing the polygons
+    isoline_interpolation: str = "log"  # L1: bilinear in log10(H10) ("log") or in H10 ("linear")
+    smoothing_sigma_cells: float = 1.0  # L1 smoothing check and hotspot detection (H10 only)
     fwhm_rel_662: float = 0.07
     fwhm_power: float = 0.5
-    window_k: float = 1.25
-    significance_sigma: float = 5.0
-    hot_percentile: float = 90.0   # L2 global hot set: H10 >= this percentile
-    cold_percentile: float = 50.0  # L2 cold (background) set: H10 <= this percentile
-    local_smoothing_m: float = 1.0  # L2 per-nuclide hot set: Gaussian sigma of the map, metres
+    peak_k_sigma: float = 2.0       # photopeak window mu +- k sigma
+    side_gap_sigma: float = 1.0     # gap between window and side band, in sigma
+    side_width_sigma: float = 2.0   # side band width, in sigma
+    significance_sigma: float = 5.0  # L2 presence: 3x3 z in every window of the nuclide
+    hot_percentile: float = 90.0   # L2 hot set (hot-minus-cold spectrum): H10 >= this percentile
+    cold_percentile: float = 50.0  # L2 cold set: H10 <= this percentile
+    bg_percentile: float = 2.0     # natural-background reference inside windows: H10 <= this percentile
+    strip_pure_n: int = 50         # brightest points of a present nuclide used for stripping ratios
+    strip_highpass_m: float = 9.0  # median filter size [m] removing the slow field of far sources
     nuclides: dict[str, list[float]] = field(default_factory=_default_nuclides)
     line_intensities: dict[float, float] = field(default_factory=_default_line_intensities)
     force: dict[str, bool] = field(default_factory=dict)
@@ -62,7 +67,6 @@ class Config:
     default_site: str = "original"
     eye_height_m: float = 1.6
     synth: dict = field(default_factory=dict)
-    l3_smoothing_sigma_cells: float = 1.0  # L3 per-nuclide maps: Gaussian sigma, cells
     # Directory of the config file (set by load_config; used for data/ cache).
     base_dir: Path = Path(".")
 
@@ -80,6 +84,15 @@ def validate_config(cfg: Config) -> None:
         raise ValueError(
             f"isoline_interpolation must be 'log' or 'linear', got {cfg.isoline_interpolation!r}"
         )
+    for key in ("isoline_fine_step_m", "peak_k_sigma", "side_width_sigma", "strip_highpass_m"):
+        v = getattr(cfg, key)
+        if not (isinstance(v, (int, float)) and math.isfinite(v) and v > 0):
+            raise ValueError(f"{key} must be a positive number, got {v!r}")
+    if not (0 <= cfg.side_gap_sigma and 0 < cfg.bg_percentile < cfg.cold_percentile < cfg.hot_percentile < 100):
+        raise ValueError("need side_gap_sigma >= 0 and 0 < bg_percentile < cold_percentile "
+                         "< hot_percentile < 100")
+    if int(cfg.strip_pure_n) < 1:
+        raise ValueError(f"strip_pure_n must be >= 1, got {cfg.strip_pure_n!r}")
     if cfg.off_limits_uSv_h <= 0:
         raise ValueError(
             f"off_limits_uSv_h must be positive, got {cfg.off_limits_uSv_h!r}"

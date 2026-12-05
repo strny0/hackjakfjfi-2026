@@ -15,9 +15,9 @@
     ],
     "center_wgs84": [
       14.415266819083167,
-      50.09658827616429
+      50.09658827616428
     ],
-    "convergence_deg": -0.4485710464993168,
+    "convergence_deg": -0.44857104650180446,
     "corners_wgs84": [
       [
         14.414566327461776,
@@ -29,7 +29,7 @@
       ],
       [
         14.415967324051158,
-        50.09704599825919
+        50.0970459982592
       ],
       [
         14.414555258876675,
@@ -124,7 +124,7 @@
       "present": false,
       "legend": {
         "min": 0.0,
-        "max": 18.43741226196289,
+        "max": 13.661249160766602,
         "scale": "linear",
         "stops": [
           [
@@ -132,7 +132,7 @@
             "#000000"
           ],
           [
-            18.43741226196289,
+            13.661249160766602,
             "#e41a1c"
           ]
         ]
@@ -158,7 +158,7 @@
       "present": true,
       "legend": {
         "min": 0.0,
-        "max": 14.853549003601074,
+        "max": 10.502242088317871,
         "scale": "linear",
         "stops": [
           [
@@ -166,7 +166,7 @@
             "#000000"
           ],
           [
-            14.853549003601074,
+            10.502242088317871,
             "#377eb8"
           ]
         ]
@@ -191,21 +191,21 @@
       "unit": "L_D cps",
       "present": true,
       "legend": {
-        "min": 0.6844304291076521,
-        "max": 1.031528314120279,
+        "min": 1.3595485397704443,
+        "max": 2.278623317731222,
         "scale": "linear",
         "stops": [
           [
-            0.6844304291076521,
+            1.3595485397704443,
             "#b8b8b8"
           ],
           [
-            1.031528314120279,
+            2.278623317731222,
             "#484848"
           ]
         ],
-        "description": "Hatched grey where net cps < cell Currie L_D (k=1.645, q=6, live time 180 s): no detection does not prove clean; transparent where detected. Local L_D ~ 0.0020-0.0031 µSv/h (approx., unshielded 1 m).",
-        "undetected_fraction": 0.8624
+        "description": "Hatched grey where net cps < cell Currie L_D (k=1.645, q=6, live time 180 s): no detection does not prove clean; transparent where detected.",
+        "undetected_fraction": 0.9641
       },
       "visible": false
     },
@@ -218,7 +218,7 @@
       "present": true,
       "legend": {
         "min": 0.0,
-        "max": 4118.06396484375,
+        "max": 4100.8837890625,
         "scale": "linear",
         "stops": [
           [
@@ -226,7 +226,7 @@
             "#000000"
           ],
           [
-            4118.06396484375,
+            4100.8837890625,
             "#4daf4a"
           ]
         ]
@@ -251,21 +251,21 @@
       "unit": "L_D cps",
       "present": true,
       "legend": {
-        "min": 0.9003260213203506,
-        "max": 1.8486327308483197,
+        "min": 2.0572497805484136,
+        "max": 2.7680024089940387,
         "scale": "linear",
         "stops": [
           [
-            0.9003260213203506,
+            2.0572497805484136,
             "#b8b8b8"
           ],
           [
-            1.8486327308483197,
+            2.7680024089940387,
             "#484848"
           ]
         ],
-        "description": "Hatched grey where net cps < cell Currie L_D (k=1.645, q=6, live time 180 s): no detection does not prove clean; transparent where detected. Local L_D ~ 0.0022-0.0044 µSv/h (unshielded 1 m).",
-        "undetected_fraction": 0.2756
+        "description": "Hatched grey where net cps < cell Currie L_D (k=1.645, q=6, live time 180 s): no detection does not prove clean; transparent where detected.",
+        "undetected_fraction": 0.1123
       },
       "visible": false
     },
@@ -278,7 +278,7 @@
       "present": false,
       "legend": {
         "min": 0.0,
-        "max": 12.424388885498047,
+        "max": 33.549354553222656,
         "scale": "linear",
         "stops": [
           [
@@ -286,7 +286,7 @@
             "#000000"
           ],
           [
-            12.424388885498047,
+            33.549354553222656,
             "#ff00ff"
           ]
         ]
@@ -309,7 +309,7 @@
   "off_limits_uSv_h": 10.0,
   "sites": {
     "original": {
-      "center_lat": 50.09658827616429,
+      "center_lat": 50.09658827616428,
       "center_lon": 14.415266819083167,
       "rotation_deg": 0
     },
@@ -381,5 +381,5 @@
   },
   "default_site": "ntk",
   "eye_height_m": 1.6,
-  "generated": "2026-12-05T10:33:37Z"
+  "generated": "2026-12-05T15:21:40Z"
 }

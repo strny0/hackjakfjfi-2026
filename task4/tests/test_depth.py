@@ -189,7 +189,8 @@ def test_end_to_end_buried_vs_surface_and_extended_hotspots(tmp_path):
         "Co-57": {"present": False},
         "Ir-192": {"present": False},
     }
-    l3 = run_l3(survey, cfg, verdicts)
+    cfg.force = {n: v["present"] for n, v in verdicts.items()}  # pin the verdicts
+    l3 = run_l3(survey, cfg)
     hs = find_hotspots(survey, l3, cfg)
     gj_path = tmp_path / "out" / "hotspots.geojson"
     write_hotspots_geojson(hs, gj_path)

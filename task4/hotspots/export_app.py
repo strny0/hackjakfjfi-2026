@@ -260,15 +260,10 @@ def write_manifest(cfg: Config, survey: Survey, l1: dict, l2: dict, l3: dict,
                        "file": f"maps/{name}_cps.geojson", "property": "level_cps",
                        "color": color, "present": present, "visible": False})
         if present and err_tif.exists():
-            dl = (l2.get(name) or {}).get("detection_limits") or {}
-            dl_cell = dl.get("l3_single_cell") or {}
-            quantum = float(dl.get("quantum", l3.get(name, {}).get("count_quantum", 1.0)))
-            gamma = float(dl_cell.get("gamma", 1.0))
+            quantum = float(l3.get(name, {}).get("count_quantum", 1.0))
             mdl_legend = nuclide_mdl_overlay(
                 cps_tif, err_tif, out / "app" / f"{name}-mdl.png",
-                cfg.live_time_s, quantum=quantum, gamma=gamma,
-                h10_per_net_cps=dl_cell.get("h10_per_net_cps_uSv_h"),
-                dose_defensible=str(dl_cell.get("dose_conversion_defensible", "no")),
+                cfg.live_time_s, quantum=quantum,
             )
             layers.append({"id": f"{name}-mdl", "title": f"{name} not proven clean",
                            "kind": "raster", "file": f"app/{name}-mdl.png",

@@ -1,437 +1,159 @@
-"""Level 3: per-nuclide net count-rate maps with interference handling.
+"""Level 3: per-nuclide net count-rate maps.
 
-For every candidate nuclide (present or not) the net count rate of its main
-line is mapped over the grid:
+The per-point net counts come from `windows.analyse` (window minus side-band continuum,
+natural background removed with the median of the cleanest points, higher-energy present
+nuclides stripped); a nuclide's value is the sum of its windows (Co-60: 1173 + 1332 keV).
+Net rate = net counts / live time, uncertainty = sqrt(propagated variance) / live time.
 
-1. **Net counts.** At every point, the area of a Gaussian of the known NaI
-   FWHM at the line energy is fitted on a quadratic continuum over
-   E +- 2.5 FWHM (`spectra.peak_amplitude`, a fixed linear filter). Unlike a
-   straight line through two side windows, the quadratic follows the curved
-   scatter continuum (backscatter peak, multiple-scatter hump) of strong
-   higher-energy sources. On the real data this cut the Cs-137 leak into the
-   Ir-192 window from -17..-23 % of the Cs net, varying with distance, to
-   about 0.2 %, and also lowered the noise. Lines emitted in (nearly) every
-   decay (intensity >= 90 % of the main line: Co-60 1173 + 1332) are summed.
-2. **Stripping.** What is left of another present nuclide P in the target
-   window (Compton continuum of a higher line, or a weak line of a lower-
-   energy nuclide) is proportional to P. For each P whose template (mean of
-   P's hot set minus the mean of a ring just outside it, so that smooth tails
-   of other sources cancel) gives a significantly positive T net, the
-   ratios net_T / net_P are solved jointly by non-negative least squares,
-   capped at STRIP_MAX, and k_P * map_P is subtracted. P is not stripped
-   when T itself shows a significant, well-centred, detector-width peak in
-   P's template (co-located sources), so a real line is not removed.
-3. **Natural contribution.** Natural lines inside the fit region (Bi-214 609
-   under Cs-137, K-40 near Co-60 1332, ...) are spatially near-uniform; the
-   median net cps over the cold area (H10 <= P`cold_percentile`) is
-   subtracted.
-4. **Map.** Raw map = clip(net, 0); smoothed map = clip(Gaussian(net), 0).
-   Contours at 10/25/50/75 % of the smoothed maximum are drawn only for
-   nuclides that Level 2 found present, and only through cells significant
-   at `significance_sigma` (Poisson error, scaled by the count quantum of
-   the data, propagated through filter, stripping and smoothing). An absent
-   nuclide therefore gets an empty FeatureCollection; its GeoTIFFs and PNG
-   are still written so the residual can be inspected.
+Per nuclide:
+
+* `maps/<n>_cps.tif`: raw net cps, no smoothing, no clipping (best for hotspot positions);
+  `maps/<n>_err.tif`: its 1-sigma uncertainty.
+* `maps/<n>_cps.geojson`: contour polygons of the 3x3 mean (noise sigma / 3) at the Currie
+  detection limit L_D = (k^2 q + 2 k sigma_0) / T with k = 1.645 (alpha = beta = 5 %; 2.71 + 3.29
+  sigma_0 for q = 1), sigma_0 = median net uncertainty [counts] of the natural-background
+  reference points (the null standard deviation of the net, side-band error included), and at
+  every decade (1, 10, 100, ... cps) up to the maximum. Only for present nuclides; an absent one
+  gets an empty collection, its GeoTIFFs are still written so the residual can be inspected.
+* `maps/<n>_cps.png` and `maps/nuclide_maps.png`: quick-look figures.
 """
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
+from matplotlib.colors import LogNorm  # noqa: E402
 import numpy as np  # noqa: E402
-import rasterio  # noqa: E402
-from scipy.ndimage import binary_dilation, gaussian_filter, label, maximum_filter  # noqa: E402
-from scipy.optimize import nnls  # noqa: E402
-from scipy.stats import spearmanr  # noqa: E402
+from scipy import ndimage as ndi  # noqa: E402
 
 from .config import Config  # noqa: E402
 from .io import Survey  # noqa: E402
-from .l1_isolines import contour_polygons, polygon_feature, smooth_nan  # noqa: E402
-from .l2_nuclides import LINE_INTENSITY, WIDTH_DCHI2, WIDTH_MAX  # noqa: E402
+from .l1_isolines import cell_polygons, polygon_feature  # noqa: E402
 from .rasterio_io import write_geotiff  # noqa: E402
-from .spectra import count_quantum, fit_peak, fwhm_kev, peak_amplitude  # noqa: E402
-
-CONTOUR_FRACTIONS = (0.10, 0.25, 0.50, 0.75)
-LOW_CONTOUR_FRACTIONS = (0.001, 0.003, 0.01, 0.03)  # added when strong secondary peaks sit < 10 % of max
-SUM_LINE_FRACTION = 0.9  # lines this strong relative to the main line are summed
-STRIP_MAX = 1.0  # cap on a stripping coefficient (leak per unit net of the source)
+from .spectra import currie_limits  # noqa: E402
+from .windows import WindowAnalysis, analyse  # noqa: E402
 
 
 def map_lines(name: str, cfg: Config) -> list[float]:
-    """Main line plus lines emitted in (nearly) every decay, e.g. Co-60 1173 + 1332."""
-    lines = cfg.nuclides[name]
-    tbl = cfg.line_intensities
-    i0 = tbl.get(float(lines[0]), 100.0)
-    return [lines[0]] + [e for e in lines[1:]
-                         if tbl.get(float(e), 0.0) >= SUM_LINE_FRACTION * i0
-                         and abs(e - lines[0]) >= 2 * fwhm_kev(lines[0], cfg.fwhm_rel_662, cfg.fwhm_power)]
+    """All lines of the nuclide: every window enters the nuclide's net."""
+    return sorted(float(e) for e in cfg.nuclides[name])
 
 
-def _weights(name: str, cfg: Config, n_ch: int) -> np.ndarray:
-    """Per-channel weights of the (linear) `line_net` filter."""
-    eye = np.eye(n_ch)
-    return sum(peak_amplitude(eye, e, cfg) for e in map_lines(name, cfg))
+def contour_levels(ld: float, max_cps: float) -> list[float]:
+    """L_D, then every decade above it below the maximum of the smoothed map."""
+    if not (ld > 0 and max_cps > ld):
+        return [ld] if ld > 0 else []
+    return [ld] + [10.0 ** e for e in range(math.ceil(math.log10(ld * 1.0001)),
+                                            math.ceil(math.log10(max_cps)))]
 
 
-def line_net(spec: np.ndarray, name: str, cfg: Config) -> np.ndarray:
-    """Summed Gaussian-on-quadratic areas of `map_lines`; vectorised over leading axes."""
-    spec = np.asarray(spec, dtype=float)
-    return spec @ _weights(name, cfg, spec.shape[-1])
-
-
-def _template(spec: np.ndarray, hot: np.ndarray, cold: np.ndarray,
-              quantum: float) -> tuple[np.ndarray, np.ndarray]:
-    """Mean(hot) - mean(background) spectrum and its variance per channel."""
-    nh, nc = int(hot.sum()), int(cold.sum())
-    sh, sc = spec[hot].sum(0, dtype=float), spec[cold].sum(0, dtype=float)
-    var = quantum * np.maximum(sh / nh**2 + sc / nc**2, 1 / nh**2 + 1 / nc**2)
-    return sh / nh - sc / nc, var
-
-
-def _line_in_template(diff: np.ndarray, var: np.ndarray, e: float, cfg: Config) -> bool:
-    """Is there a significant, well-centred photopeak of detector width at e?
-
-    Same width rule as Level 2: a broad scatter hump near e is not a peak.
-    """
-    fit = fit_peak(diff, var, e, cfg)
-    narrow = not (fit.width_ratio > WIDTH_MAX and fit.width_dchi2 > WIDTH_DCHI2)
-    return bool(fit.z >= cfg.significance_sigma and narrow
-                and abs(fit.centroid_kev - e) <= 0.5 * fwhm_kev(e, cfg.fwhm_rel_662, cfg.fwhm_power))
-
-
-def _net_var(spec: np.ndarray, name: str, cfg: Config, quantum: float) -> np.ndarray:
-    """Variance of `line_net` for independent channels of variance quantum*counts."""
-    w = _weights(name, cfg, spec.shape[-1])
-    return quantum * (np.maximum(spec, 0.0) @ (w**2))
-
-
-def _smoothed_var(var: np.ndarray, sigma: float) -> np.ndarray:
-    """Variance of smooth_nan(x, sigma) for independent cells of variance `var`.
-
-    smooth_nan divides by the kernel mass over valid cells (den < 1 at edges
-    and gaps), so var_s = sum(w^2 var) / den^2 with w the raw Gaussian kernel;
-    sum(w^2 var) is a Gaussian of sigma/sqrt(2) scaled by sum(w^2).
-    """
-    if sigma <= 0:
-        return var
-    delta = np.zeros((2 * int(4 * sigma) + 1,) * 2)
-    delta[delta.shape[0] // 2, delta.shape[1] // 2] = 1.0
-    sum_w2 = float((gaussian_filter(delta, sigma, mode="constant") ** 2).sum())
-    ok = np.isfinite(var)
-    num = gaussian_filter(np.where(ok, var, 0.0), sigma / np.sqrt(2), mode="constant") * sum_w2
-    den = gaussian_filter(ok.astype(float), sigma, mode="constant")
-    out = np.divide(num, den**2, out=np.full(var.shape, np.nan), where=den > 1e-9)
-    out[~ok] = np.nan
-    return out
-
-
-def _smooth(a: np.ndarray, sigma: float) -> np.ndarray:
-    return smooth_nan(a, sigma) if sigma > 0 else a
-
-
-def run_l3(survey: Survey, cfg: Config, verdicts: dict) -> dict[str, dict]:
-    """Write maps/<nuclide>_cps{.tif,_raw.tif,.geojson,.png} for every candidate."""
+def run_l3(survey: Survey, cfg: Config, wa: WindowAnalysis | None = None) -> dict[str, dict]:
+    """Write maps/<nuclide>_cps{.tif,.geojson,.png} and _err.tif for every candidate."""
+    wa = wa or analyse(survey, cfg)
     out = Path(cfg.out_dir) / "maps"
     out.mkdir(parents=True, exist_ok=True)
-    grid, h10, lt = survey.grid, survey.h10, cfg.live_time_s
-    valid = np.isfinite(h10) & np.isfinite(survey.spectra).all(-1)
-    if not valid.any():
-        raise ValueError("no valid survey points")
-    spec = np.where(valid[..., None], survey.spectra, 0.0).astype(float)
-    quantum = count_quantum(survey.spectra)
-    cold = valid & (h10 <= np.nanpercentile(np.where(valid, h10, np.nan), cfg.cold_percentile))
-    if not cold.any():
-        cold = valid
-    present = [n for n in cfg.nuclides if verdicts.get(n, {}).get("present")]
-    sigma = cfg.l3_smoothing_sigma_cells
-
-    cps = {n: np.where(valid, line_net(spec, n, cfg) / lt, np.nan) for n in cfg.nuclides}
-    var = {n: np.where(valid, _net_var(spec, n, cfg, quantum) / lt**2, np.nan)
-           for n in cfg.nuclides}
-
-    templates = {}
-    for p in present:
-        sm = _smooth(cps[p], sigma)
-        peak = np.nanmax(sm)
-        hot = (valid & (sm >= 0.5 * peak)) if peak > 0 else np.zeros_like(valid)
-        # local background: a ring one cell outside the hot set, so a smooth
-        # tail of another source cancels; global cold set if there is no ring
-        ring = valid & binary_dilation(hot, iterations=2) & ~binary_dilation(hot)
-        if hot.any():
-            templates[p] = _template(spec, hot, ring if ring.any() else cold & ~hot, quantum)
-
+    grid, lt, valid = survey.grid, cfg.live_time_s, wa.valid
     results: dict[str, dict] = {}
-    for t in cfg.nuclides:
-        src, k = _strip_coefficients(t, templates, t in present, cfg)
-        c, v = cps[t].copy(), var[t].copy()
-        for kp, p in zip(k, src):
-            c -= kp * cps[p]
-            v += kp**2 * var[p]
-        med = float(np.nanmedian(c[cold]))
-        results[t] = _write_maps(t, c - med, v, grid, cfg, out, cold, t in present)
-        results[t].update({"cold_median_cps": med, "lines_kev": map_lines(t, cfg),
-                           "stripped": {p: float(kp) for p, kp in zip(src, k)},
-                           "count_quantum": quantum})
+    for nuc in cfg.nuclides:
+        present = nuc in wa.present
+        cps = np.where(valid, wa.nuc_net[nuc] / lt, np.nan)
+        err = np.where(valid, np.sqrt(np.maximum(wa.nuc_var[nuc], 0.0)) / lt, np.nan)
+        sig_bg = float(np.median(err[wa.bg_ref]))
+        ld = currie_limits(sig_bg * lt, q_eff=wa.quantum, live_time_s=lt)[1]
+        sm = ndi.uniform_filter(np.where(valid, cps, 0.0), 3, mode="nearest")
+        sm = np.where(valid, sm, np.nan)
+        max_raw = float(np.nanmax(cps))
+        max_sm = float(np.nanmax(sm))
+        write_geotiff(out / f"{nuc}_cps.tif", cps, grid)
+        write_geotiff(out / f"{nuc}_err.tif", err, grid)
+
+        levels = contour_levels(ld, max_sm) if present else []
+        feats = []
+        for lv in levels:
+            mp = cell_polygons(sm, grid, lv)
+            if mp.is_empty:
+                continue
+            feats.append(polygon_feature(mp, {"nuclide": nuc, "level_cps": round(float(lv), 3),
+                                              "is_detection_limit": bool(lv == ld),
+                                              "area_m2": round(mp.area, 1)}))
+        iy, ix = np.unravel_index(int(np.nanargmax(cps)), cps.shape)
+        loss = max_sm / max_raw if max_raw > 0 else float("nan")
+        (out / f"{nuc}_cps.geojson").write_text(json.dumps({
+            "type": "FeatureCollection", "name": f"{nuc}_cps",
+            "properties": {"nuclide": nuc, "present": present,
+                           "unit": "net counts per second in photopeak window(s)",
+                           "windows_keV": wa.windows[nuc], "detection_limit_cps": round(ld, 3),
+                           "max_cps_raw": round(max_raw, 2), "smoothing_for_polygons": "3x3 mean",
+                           "peak_loss_by_smoothing": round(loss, 3) if math.isfinite(loss) else None},
+            "features": feats}))
+        _plot(nuc, cps, ld, feats_levels(feats), grid, present, out / f"{nuc}_cps.png", sm)
+        results[nuc] = {
+            "present": present, "max_cps": max_raw, "max_cps_smoothed": max_sm,
+            "levels_cps": [f["properties"]["level_cps"] for f in feats],
+            "noise_cps": sig_bg, "detection_limit_cps": ld,
+            "max_index": [int(iy), int(ix)], "max_xy": [float(grid.xs[ix]), float(grid.ys[iy])],
+            "max_err_cps": float(err[iy, ix]),
+            "points_above_ld": int(np.sum(cps[valid] > ld)),
+            "negative_3sigma": int(np.sum(cps[valid] < -3 * err[valid])),
+            "lines_kev": map_lines(nuc, cfg), "windows_kev": wa.windows[nuc],
+            "count_quantum": wa.quantum,
+            # per-point arrays for depth estimation (not serialised)
+            "net_cps": cps, "var_cps": err ** 2,
+        }
+    _overview(results, cfg, grid, Path(cfg.out_dir) / "maps" / "nuclide_maps.png")
     return results
 
 
-def _strip_coefficients(t: str, templates: dict, t_present: bool,
-                        cfg: Config) -> tuple[list[str], np.ndarray]:
-    """Sources P to strip from T's map and their leak ratios k_P >= 0.
-
-    Any present P (higher or lower in energy: lower-energy nuclides have weak
-    lines inside higher windows, e.g. Ir-192 588-612 keV under Cs-137) whose
-    template gives a significantly positive T net. A negative leak only pulls
-    the map down and is left alone. P is skipped when T is present and its
-    own photopeak shows in P's template (co-located sources), unless P has a
-    known line within 0.5 FWHM of T's line: then the peak is attributed to P,
-    as NaI cannot separate the two. Ratios are
-    solved jointly by non-negative least squares (templates overlap, e.g. a
-    Cs tail at the Co-60 spot) and capped at STRIP_MAX, so near-identical
-    templates cannot produce large or negative coefficients.
-    """
-    e_t = cfg.nuclides[t][0]
-    half = 0.5 * fwhm_kev(e_t, cfg.fwhm_rel_662, cfg.fwhm_power)
-    src = []
-    for p, (diff, var) in templates.items():
-        if p == t:
-            continue
-        own_line = any(abs(e - e_t) <= half for e in cfg.nuclides[p])  # P explains a peak at e_t
-        if t_present and not own_line and _line_in_template(diff, var, e_t, cfg):
-            continue
-        w = _weights(t, cfg, diff.shape[-1])
-        if diff @ w > cfg.significance_sigma * np.sqrt(var @ w**2):
-            src.append(p)
-    if not src:
-        return [], np.zeros(0)
-    m = np.array([[line_net(templates[p][0], q, cfg) for q in src] for p in src])
-    b = np.array([line_net(templates[p][0], t, cfg) for p in src])
-    k = np.clip(nnls(m, b)[0], 0.0, STRIP_MAX)
-    return src, k
+def feats_levels(feats: list[dict]) -> list[float]:
+    return [f["properties"]["level_cps"] for f in feats]
 
 
-def _contour_fractions(cont: np.ndarray, err: np.ndarray, significant: np.ndarray,
-                       max_sig: float, noise_cps: float, grid, cfg: Config) -> tuple[float, ...]:
-    """Standard contour fractions, extended downward if prominent secondary peaks sit below 10 %."""
-    if max_sig <= 0:
-        return ()
-    min_std = CONTOUR_FRACTIONS[0]
-    size = max(3, int(round(cfg.hotspot_min_separation_m / min(grid.dx, grid.dy))))
-    ok = np.isfinite(cont)
-    filled = np.where(ok, cont, -np.inf)
-    is_pk = (filled == maximum_filter(filled, size=size, mode="nearest")) \
-        & significant & (cont < min_std * max_sig)
-    if not is_pk.any():
-        return CONTOUR_FRACTIONS
-    lab, n = label(is_pk, structure=np.ones((3, 3)))
-    yy, xx = np.mgrid[:cont.shape[0], :cont.shape[1]]
-    low_fracs: list[float] = []
-    for k in range(1, n + 1):
-        iy, ix = (int(v) for v in np.argwhere(lab == k)[0])
-        r = np.hypot(yy - iy, xx - ix)
-        ring = ok & (r >= size) & (r <= 2 * size)
-        bg = float(np.median(cont[ring])) if ring.any() else 0.0
-        val = float(cont[iy, ix])
-        prom = val - bg
-        e_loc = float(err[iy, ix]) if np.isfinite(err[iy, ix]) else noise_cps
-        if prom >= 2.0 * cfg.significance_sigma * e_loc and prom >= 0.5 * val:
-            low_fracs.append(val / max_sig)
-    if not low_fracs:
-        return CONTOUR_FRACTIONS
-    target = 0.5 * min(low_fracs)
-    floor_frac = (cfg.significance_sigma * noise_cps / max_sig) if noise_cps > 0 else 0.0
-    below = [f for f in LOW_CONTOUR_FRACTIONS if f <= target]
-    lowest = max(below) if below else LOW_CONTOUR_FRACTIONS[0]
-    extra = tuple(f for f in LOW_CONTOUR_FRACTIONS if f >= lowest and f >= floor_frac)
-    return extra + CONTOUR_FRACTIONS
-
-
-def _write_maps(name: str, net: np.ndarray, var: np.ndarray, grid, cfg: Config,
-                out: Path, cold: np.ndarray, present: bool) -> dict:
-    sigma = cfg.l3_smoothing_sigma_cells
-    finite = np.isfinite(net)
-    raw = np.where(finite, np.maximum(net, 0.0), np.nan)
-    sm_signed = _smooth(net, sigma)
-    sm = np.where(np.isfinite(sm_signed), np.maximum(sm_signed, 0.0), np.nan)
-    err = np.sqrt(np.maximum(_smoothed_var(var, sigma), 0.0))
-    ok = np.isfinite(sm)
-    significant = ok & present & (sm >= cfg.significance_sigma * np.where(ok, err, np.inf))
-    cont = np.where(significant, sm, np.where(ok, 0.0, np.nan))
-
-    write_geotiff(out / f"{name}_cps.tif", sm, grid)
-    write_geotiff(out / f"{name}_cps_raw.tif", raw, grid)
-    write_geotiff(out / f"{name}_err.tif", err, grid)
-
-    max_cps = float(np.nanmax(sm)) if ok.any() else 0.0
-    max_sig = float(np.nanmax(cont)) if ok.any() else 0.0
-    noise_cps = float(np.nanmedian(err[cold]))
-    fractions = _contour_fractions(cont, err, significant, max_sig, noise_cps, grid, cfg)
-    features = []
-    for f in fractions:
-        lvl = f * max_sig
-        mp = contour_polygons(cont, grid, lvl)
-        if not mp.is_empty:
-            features.append(polygon_feature(mp, {"nuclide": name, "level_cps": lvl,
-                                                 "fraction_of_max": f,
-                                                 "area_m2": round(mp.area, 2)}))
-    (out / f"{name}_cps.geojson").write_text(
-        json.dumps({"type": "FeatureCollection", "features": features}))
-    levels = [f["properties"]["level_cps"] for f in features]
-
-    iy, ix = np.unravel_index(np.nanargmax(sm), sm.shape) if max_cps > 0 else (0, 0)
-    _plot(name, sm, cont, levels, grid, present, max_cps, out / f"{name}_cps.png")
-    return {"present": bool(present), "max_cps": max_cps, "levels_cps": levels,
-            "noise_cps": noise_cps,
-            "max_index": [int(iy), int(ix)],
-            "max_xy": [float(grid.xs[ix]), float(grid.ys[iy])]}
-
-
-def _plot(name, sm, cont, levels, grid, present, max_cps, path: Path) -> None:
+def _extent(grid) -> tuple[float, float, float, float]:
     xmin, ymin, xmax, ymax = grid.bounds
+    return xmin, xmax, ymin, ymax
+
+
+def _plot(name, cps, ld, levels, grid, present, path: Path, sm) -> None:
     fig, ax = plt.subplots(figsize=(7, 6))
-    im = ax.imshow(sm, origin="lower", extent=(xmin, xmax, ymin, ymax), cmap="magma",
-                   vmin=0, vmax=max(max_cps, 1e-9))
+    vmax = float(np.nanmax(cps))
+    if present and vmax > ld > 0:
+        im = ax.imshow(np.clip(cps, ld / 3, None), origin="lower", extent=_extent(grid),
+                       cmap="viridis", norm=LogNorm(ld / 3, vmax))
+    else:
+        im = ax.imshow(cps, origin="lower", extent=_extent(grid), cmap="RdBu_r",
+                       vmin=-max(abs(np.nanmin(cps)), vmax, 1e-9), vmax=max(abs(np.nanmin(cps)), vmax, 1e-9))
     fig.colorbar(im, ax=ax, label="net count rate [cps]")
     if levels:
-        ax.contour(grid.xs, grid.ys, np.nan_to_num(cont), levels=levels,
-                   colors="cyan", linewidths=0.8)
-    verdict = "present" if present else "absent"
-    note = "" if levels else ("\nno significant region" if present else "\nno contours (absent)")
-    ax.set_title(f"{name} net count rate ({verdict}), max {max_cps:.3g} cps{note}")
-    ax.set_xlabel("E [m, EPSG:3045]")
-    ax.set_ylabel("N [m, EPSG:3045]")
+        ax.contour(grid.xs, grid.ys, np.nan_to_num(sm, nan=-np.inf), levels=sorted(levels),
+                   colors=["w"] + ["cyan"] * (len(levels) - 1), linewidths=1.0)
+    ax.set_title(f"{name}: net count rate ({'present' if present else 'absent: residual'})")
     ax.ticklabel_format(useOffset=False, style="plain")
     fig.tight_layout()
     fig.savefig(path, dpi=110)
     plt.close(fig)
 
 
-LOW_ENERGY_BAND_KEV = (100.0, 150.0)
-
-
-def map_low_energy_excess(survey: Survey, l3: dict, cfg: Config) -> dict:
-    """Map the 100-150 keV cold-subtracted excess and correlate it with the Cs-137 L3 map.
-
-    Writes `maps/excess_100_150_kev_cps.tif` and returns correlation statistics.
-    """
-    out = Path(cfg.out_dir) / "maps"
-    out.mkdir(parents=True, exist_ok=True)
-    grid, h10, lt = survey.grid, survey.h10, cfg.live_time_s
-    valid = np.isfinite(h10) & np.isfinite(survey.spectra).all(-1)
-    cold = valid & (h10 <= np.nanpercentile(np.where(valid, h10, np.nan), cfg.cold_percentile))
-    if not cold.any():
-        cold = valid
-
-    lo_e, hi_e = LOW_ENERGY_BAND_KEV
-    band = (survey.e_mid >= lo_e) & (survey.e_mid <= hi_e)
-    band_cps = np.where(valid, survey.spectra[..., band].sum(-1, dtype=float) / lt, np.nan)
-    cold_med = float(np.nanmedian(band_cps[cold])) if cold.any() else 0.0
-    excess_raw = band_cps - cold_med
-    excess_sm = _smooth(excess_raw, cfg.l3_smoothing_sigma_cells)
-    write_geotiff(out / "excess_100_150_kev_cps.tif",
-                  np.where(np.isfinite(excess_sm), np.maximum(excess_sm, 0.0), np.nan), grid)
-
-    info: dict = {
-        "band_kev": [lo_e, hi_e],
-        "cold_median_cps": cold_med,
-        "max_excess_cps": float(np.nanmax(excess_sm)) if np.isfinite(excess_sm).any() else 0.0,
-        "map_file": "maps/excess_100_150_kev_cps.tif",
-        "cs137_present": bool(l3.get("Cs-137", {}).get("present")),
-        "pearson_r": None,
-        "spearman_rho": None,
-        "r_squared": None,
-        "max_residual_cps": None,
-        "peak_distance_m": None,
-    }
-    cs_tif = out / "Cs-137_cps.tif"
-    if not info["cs137_present"] or not cs_tif.exists():
-        return info
-
-    with rasterio.open(cs_tif) as ds:
-        cs_sm = np.flipud(ds.read(1).astype(float))
-    if cs_sm.shape != excess_sm.shape:
-        return info
-
-    m = valid & np.isfinite(excess_sm) & np.isfinite(cs_sm)
-    if int(m.sum()) < 3:
-        return info
-    bx, cx = excess_sm[m], cs_sm[m]
-    if float(np.std(bx)) <= 1e-12 or float(np.std(cx)) <= 1e-12:
-        return info
-
-    r_p = float(np.corrcoef(bx, cx)[0, 1])
-    rho_s = float(spearmanr(bx, cx).statistic)
-    slope = float((bx @ cx) / max(float(cx @ cx), 1e-12))
-    resid = bx - slope * cx
-    r2 = float(1.0 - np.var(resid) / max(float(np.var(bx)), 1e-12))
-    ib = np.unravel_index(int(np.nanargmax(np.where(m, excess_sm, -np.inf))), excess_sm.shape)
-    ic = np.unravel_index(int(np.nanargmax(np.where(m, cs_sm, -np.inf))), cs_sm.shape)
-    dist_m = float(np.hypot((grid.xs[ib[1]] - grid.xs[ic[1]]), (grid.ys[ib[0]] - grid.ys[ic[0]])))
-
-    info.update({
-        "pearson_r": r_p,
-        "spearman_rho": rho_s,
-        "r_squared": r2,
-        "cs137_slope": slope,
-        "max_residual_cps": float(np.max(resid)),
-        "peak_distance_m": dist_m,
-    })
-    return info
-
-
-def append_low_energy_report(out_dir: Path, diag: dict) -> None:
-    """Append the 100-150 keV spatial scatter diagnostic section to nuclides.md."""
-    p = Path(out_dir) / "nuclides.md"
-    if not p.exists():
+def _overview(results: dict, cfg: Config, grid, path: Path) -> None:
+    present = [n for n, r in results.items() if r["present"]]
+    if not present:
         return
-    lo_e, hi_e = diag["band_kev"]
-    lines = [f"## Low-energy ({lo_e:g}–{hi_e:g} keV) scatter check", ""]
-    lines.append(
-        f"The cold-subtracted {lo_e:g}–{hi_e:g} keV count-rate excess is mapped to "
-        f"`{diag['map_file']}` (cold median {diag['cold_median_cps']:.1f} cps, "
-        f"smoothed max {diag['max_excess_cps']:.1f} cps)."
-    )
-    if diag.get("pearson_r") is None:
-        lines.append("Cs-137 is absent or has zero spatial variance; spatial correlation against "
-                     "the Cs-137 L3 map is not applicable.")
-    else:
-        r = diag["pearson_r"]
-        rho = diag["spearman_rho"]
-        r2 = diag["r_squared"]
-        dist = diag["peak_distance_m"]
-        max_res = diag["max_residual_cps"]
-        lines += [
-            "",
-            "| Metric (100–150 keV excess vs Cs-137 L3 map) | Value |",
-            "|---|---:|",
-            f"| Pearson r | {r:.4f} |",
-            f"| Spearman rho | {rho:.4f} |",
-            f"| Variance explained (R²) | {r2:.4f} |",
-            f"| Peak-to-peak offset | {dist:.2f} m |",
-            f"| Max positive residual after linear Cs-137 subtraction | {max_res:.1f} cps |",
-            "",
-        ]
-        if r >= 0.95 and r2 >= 0.90:
-            lines.append(
-                f"Spatial correlation is very strong (r = {r:.4f}, R² = {r2:.4f}, peak offset "
-                f"{dist:.2f} m): the {lo_e:g}–{hi_e:g} keV excess is dominated by multiple-scatter "
-                "/ backscatter continuum tracking the Cs-137 footprint, with no spatially resolved "
-                f"independent Co-57 source above the residual ({max_res:.1f} cps max positive "
-                "residual) and L2 detection power (see `REPORT.md`); a weak co-located Co-57 "
-                "component below those limits cannot be ruled out."
-            )
-        else:
-            lines.append(
-                f"Spatial correlation with Cs-137 is modest (r = {r:.4f}, R² = {r2:.4f}, peak offset "
-                f"{dist:.2f} m, max residual {max_res:.1f} cps): an independent low-energy source "
-                "component is spatially distinct from Cs-137."
-            )
-    section = "\n" + "\n".join(lines) + "\n"
-    txt = p.read_text(encoding="utf-8")
-    marker = f"\n## Low-energy ({lo_e:g}–{hi_e:g} keV) scatter check\n"
-    if marker in txt:
-        txt = txt[:txt.index(marker)]
-    p.write_text(txt.rstrip() + "\n" + section, encoding="utf-8")
+    fig, axs = plt.subplots(1, len(present), figsize=(6.5 * len(present), 5.8), squeeze=False)
+    for ax, nuc in zip(axs[0], present):
+        r = results[nuc]
+        cps, ld = r["net_cps"], r["detection_limit_cps"]
+        im = ax.imshow(np.clip(cps, ld / 3, None), origin="lower", extent=_extent(grid), cmap="viridis",
+                       norm=LogNorm(ld / 3, max(float(np.nanmax(cps)), ld)))
+        fig.colorbar(im, ax=ax, label="net cps (raw, clipped at L_D/3)", shrink=0.8)
+        ax.set_title(f"{nuc}: net count rate, contours at L_D (white) and decades")
+        ax.ticklabel_format(useOffset=False, style="plain")
+        sm = ndi.uniform_filter(np.nan_to_num(cps), 3, mode="nearest")
+        if r["levels_cps"]:
+            ax.contour(grid.xs, grid.ys, sm, levels=sorted(r["levels_cps"]),
+                       colors=["w"] + ["cyan"] * (len(r["levels_cps"]) - 1), linewidths=1.0)
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)

@@ -1,1 +1,1 @@
-{"type": "FeatureCollection", "features": []}
+{"type": "FeatureCollection", "name": "Co-57_cps", "properties": {"nuclide": "Co-57", "present": false, "unit": "net counts per second in photopeak window(s)", "windows_keV": [[122.1, 136.5]], "detection_limit_cps": 7.421, "max_cps_raw": 13.66, "smoothing_for_polygons": "3x3 mean", "peak_loss_by_smoothing": 0.241}, "features": []}
