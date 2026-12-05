@@ -268,7 +268,10 @@ function exitWalk() {
   ssc.enableInputs = true;
   if (walk.fov0) viewer.camera.frustum.fov = walk.fov0;
   walk.cooldown = performance.now() + 4000;            // don't auto-enter again while flying out
-  if (s) flyToScene(s, 2.2);
+  // Back up to a map view above the scene (splat still visible, map around it); zooming out further = map.
+  if (s) viewer.camera.flyToBoundingSphere(new Cs.BoundingSphere(s.centre, 20), {
+    offset: new Cs.HeadingPitchRange(viewer.camera.heading, Cs.Math.toRadians(-50), 140), duration: 2.2,
+    easingFunction: Cs.EasingFunction.QUADRATIC_IN_OUT });
 }
 
 function walkTick() {
@@ -300,17 +303,37 @@ viewer.scene.postRender.addEventListener(() => {
 });
 
 const canvas = viewer.scene.canvas;
-canvas.addEventListener('pointerdown', (e) => { if (walk.on) { walk.drag = { x: e.clientX, y: e.clientY, h: walk.heading, p: walk.pitch }; canvas.setPointerCapture(e.pointerId); } });
+const touches = new Map();
+let pinch0 = null;
+canvas.addEventListener('pointerdown', (e) => { touches.set(e.pointerId, [e.clientX, e.clientY]); if (touches.size === 2) { const [a, b] = [...touches.values()]; pinch0 = Math.hypot(a[0] - b[0], a[1] - b[1]); walk.drag = null; } });
 canvas.addEventListener('pointermove', (e) => {
-  if (!walk.on || !walk.drag) return;
+  if (!touches.has(e.pointerId)) return;
+  touches.set(e.pointerId, [e.clientX, e.clientY]);
+  if (walk.on && touches.size === 2 && pinch0) {
+    const [a, b] = [...touches.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+    if (d < pinch0 * 0.7) { pinch0 = null; exitWalk(); }          // pinch in = zoom out = back to the map
+  }
+});
+for (const ev of ['pointerup', 'pointercancel']) canvas.addEventListener(ev, (e) => { touches.delete(e.pointerId); if (touches.size < 2) pinch0 = null; });
+canvas.addEventListener('pointerdown', (e) => { if (walk.on && touches.size === 1) { walk.drag = { x: e.clientX, y: e.clientY, h: walk.heading, p: walk.pitch }; canvas.setPointerCapture(e.pointerId); } });
+canvas.addEventListener('pointermove', (e) => {
+  if (!walk.on || !walk.drag || touches.size > 1) return;
   walk.heading = walk.drag.h - (e.clientX - walk.drag.x) * 0.004;   // drag the scene (like a phone panorama)
   walk.pitch = Math.max(-1.4, Math.min(1.2, walk.drag.p + (e.clientY - walk.drag.y) * 0.004));
 });
 canvas.addEventListener('pointerup', () => { walk.drag = null; });
+// Zooming out while walking (wheel back / pinch in) returns to the map; wheel forward steps forward.
+let zoomOut = { sum: 0, t: 0 };
 canvas.addEventListener('wheel', (e) => {
   if (!walk.on) return;
   e.preventDefault();
-  const s = walk.scene, p = toENU(s, viewer.camera.positionWC), d = -Math.sign(e.deltaY) * 0.8;
+  if (e.deltaY > 0) {
+    const now = performance.now();
+    zoomOut = { sum: (now - zoomOut.t < 400 ? zoomOut.sum : 0) + e.deltaY, t: now };
+    if (zoomOut.sum > 120) { zoomOut.sum = 0; exitWalk(); }       // a deliberate scroll, not trackpad jitter
+    return;
+  }
+  const s = walk.scene, p = toENU(s, viewer.camera.positionWC), d = 0.8;
   viewer.camera.setView({ destination: toWC(s, p.x + Math.sin(walk.heading) * d, p.y + Math.cos(walk.heading) * d, walk.h), orientation: { heading: walk.heading, pitch: walk.pitch, roll: 0 } });
 }, { passive: false });
 addEventListener('keydown', (e) => {
