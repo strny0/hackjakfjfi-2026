@@ -15,8 +15,8 @@ Storage, one directory per site in sites_dir (outside the deployed app tree, so 
   <id>/job.log       the job's stdout + stderr
   <id>/results/      the output (written to results.tmp, renamed when the job succeeds)
 Only results/ is served (GET /results/sites/<id>/<path>). The built-in "ntk" site is the server's own results
-directory. Creating needs X-Hotspots-Admin = HOTSPOTS_ADMIN_TOKEN; with no token configured site creation is
-disabled. One pipeline run at a time (a queue, one worker thread, a subprocess per run).
+directory. Anyone may create a site (no token; at most CREATE_RATE uploads per client address, the admin token
+is not limited; MAX_SITES and the upload limit evict the oldest). One pipeline run at a time (a queue, one worker thread, a subprocess per run).
 
 Per-device ownership, no login: site.json records owner = the uploading device's anonymous uid (sessions.uid_of:
 X-Hotspots-User header or hs_uid cookie; a random id, nothing personal). The owner device or the admin token may
@@ -70,7 +70,7 @@ from fastapi.responses import FileResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from ..config import Config
-from .sessions import _origin, chooser_url, key_hash, uid_of
+from .sessions import RateLimiter, _origin, chooser_url, client_addr, key_hash, uid_of
 from ..io.site_import import plan_site
 
 log = logging.getLogger(__name__)
@@ -85,6 +85,7 @@ MAX_FILES = 20                  # uploaded files / zip members
 MAX_PARTS = 30                  # multipart parts
 MAX_FIELD_BYTES = 4096
 MAX_LANDMARKS = 20              # landmarks (calibration points) per upload
+CREATE_RATE = (10, 3600.0)       # site uploads per client address per window (no token needed)
 MAX_SITES = 20                  # uploaded sites (the built-in one not counted)
 JOB_TIMEOUT_S = 15 * 60
 LOG_TAIL_BYTES = 4096
@@ -713,6 +714,8 @@ def add_site_routes(app: FastAPI, cfg: Config, sites_dir: Path, results_dir: Pat
                     admin_token: Callable[[], str | None]) -> SiteStore:
     store = SiteStore(cfg, sites_dir, results_dir)
 
+    create_limit = RateLimiter(*CREATE_RATE)
+
     def is_admin(request: Request) -> bool:
         token = admin_token()
         return bool(token) and hmac.compare_digest(request.headers.get("X-Hotspots-Admin", "").encode(), token.encode())
@@ -753,7 +756,7 @@ def add_site_routes(app: FastAPI, cfg: Config, sites_dir: Path, results_dir: Pat
             meta = store.meta(sid)
             if meta and (admin or (uid and (store.is_owner(sid, uid, meta) or store.is_editor(sid, uid, meta)))):
                 items.append(store.summary(sid, meta, uid))
-        return {"sites": items, "creation_enabled": bool(admin_token()), "max_sites": MAX_SITES,
+        return {"sites": items, "creation_enabled": True, "max_sites": MAX_SITES,
                 "max_upload_mb": MAX_UPLOAD_BYTES >> 20, "nuclides": list(cfg.nuclides),
                 "upload_limit_bytes": upload_limit_bytes(), "used_bytes": store.used_bytes()}
 
@@ -778,7 +781,8 @@ def add_site_routes(app: FastAPI, cfg: Config, sites_dir: Path, results_dir: Pat
 
     @app.post("/api/sites", status_code=202)
     async def sites_create(request: Request):
-        check_admin(request)
+        if not is_admin(request) and not create_limit.allow(client_addr(request)):
+            raise HTTPException(429, "too many uploads from this address, try again later")
         if int(request.headers.get("content-length") or 0) > MAX_UPLOAD_BYTES + 64 * 1024:
             raise HTTPException(413, f"upload larger than {MAX_UPLOAD_BYTES >> 20} MB")
         ctype = request.headers.get("content-type") or ""
