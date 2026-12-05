@@ -87,6 +87,7 @@ export const CS = {
   'WebXR AR (ARCore tracking)': 'WebXR AR (sledování ARCore)',
   'The indoor test needs WebXR AR (Android with ARCore). Camera AR cannot track your position indoors.': 'Test v interiéru vyžaduje WebXR AR (Android s ARCore). AR přes kameru v interiéru nesleduje vaši polohu.',
   'Here: {why}.': 'Zde: {why}.',
+  'Check the site settings for this page (the icon left of the address, Site settings): Motion sensors and Augmented reality must be allowed, then reload.': 'Zkontrolujte nastavení webu pro tuto stránku (ikona vlevo od adresy, Nastavení webu): Snímače pohybu a Rozšířená realita musí být povolené, pak stránku obnovte.',
   'Open this page in Google Chrome (other Chromium browsers often lack WebXR AR) and install or update Google Play Services for AR.': 'Otevřete stránku v Google Chrome (jiné prohlížeče na Chromiu WebXR AR často nemají) a nainstalujte nebo aktualizujte Služby Google Play pro AR.',
   'No GPS fix yet.': 'Zatím žádný fix GPS.',
   'Simulator not available ({err}).': 'Simulátor není k dispozici ({err}).',

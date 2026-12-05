@@ -355,7 +355,7 @@ async function startApp() {
   if (mode === 'ar' && (forceBasic || arChoice.mode === 'basic') && launchPlan().siteId === 'room') {
     // say why WebXR AR is off here and what fixes it (a Chromium build without ARCore, no Play Services for AR, a failed start)
     const why = forceBasic ? t('camera AR (WebXR failed to start)') : arChoice.reason;
-    say($('start-msg'), `${t('The indoor test needs WebXR AR (Android with ARCore). Camera AR cannot track your position indoors.')} ${t('Here: {why}.', { why })} ${t('Open this page in Google Chrome (other Chromium browsers often lack WebXR AR) and install or update Google Play Services for AR.')}`, true);
+    say($('start-msg'), `${t('The indoor test needs WebXR AR (Android with ARCore). Camera AR cannot track your position indoors.')} ${t('Here: {why}.', { why })} ${t('Check the site settings for this page (the icon left of the address, Site settings): Motion sensors and Augmented reality must be allowed, then reload.')} ${t('Open this page in Google Chrome (other Chromium browsers often lack WebXR AR) and install or update Google Play Services for AR.')}`, true);
     return;
   }
   // Permissions first, each from its own tap (permissions.js): a prompt raised by this click would end up
