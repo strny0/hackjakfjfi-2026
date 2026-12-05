@@ -188,15 +188,15 @@ def test_lower_energy_source_does_not_leak_up(tmp_path, name, lines, fn):
 @pytest.mark.parametrize("co_at", [CS_AT, (4, 4)])
 def test_colocated_templates_give_bounded_strip(tmp_path, co_at):
     """Cs-137 (leaking into the Ir-192 window) and Co-60 (not leaking) at the
-    same or adjacent cell: templates are identical or nearly so and each
-    contains the other source. The solve must stay finite, non-negative and
-    capped (unconstrained least squares gives k_Co60 = -0.005 at (4, 4))."""
+    same or adjacent cell: the two maps are nearly collinear. The fit must stay
+    finite, non-negative and capped."""
     cfg = _cfg(tmp_path)
     hump = np.exp(-0.5 * ((E - 330) / 25) ** 2)
     cs = lambda a: _cs137(a) + 0.03 * a * hump  # noqa: E731
     v = dict(VERDICTS, **{"Co-60": {"present": True}})
     res = run_l3(_survey([(cs, CS_AT, 50000), (_co60, co_at, 50000)], seed=1), cfg, v)
-    assert len(res["Ir-192"]["stripped"]) == 2  # both sources enter the joint solve
+    # the leaking Cs-137 is stripped; the collinear, non-leaking Co-60 drops out of the joint fit
+    assert "Cs-137" in res["Ir-192"]["stripped"]
     for name, r in res.items():
         assert np.isfinite(r["max_cps"]) and r["max_cps"] >= 0
         for k in r["stripped"].values():
@@ -298,3 +298,47 @@ def test_cold_median_offset_error_added_to_err_map(tmp_path):
         with rasterio.open(out / "Cs-137_err.tif") as ds:
             errs.append(ds.read(1))
     np.testing.assert_allclose(errs[1] ** 2, errs[0] ** 2 + 0.5, rtol=1e-5)
+
+
+def test_co60_lines_fitted_jointly():
+    """Each Co-60 line lies inside the other's fit region: fitted one by one, a unit
+    area in both lines read ~2.35 (each fit takes part of the other line); fitted
+    jointly the map reads 2, and a lone line reads 1."""
+    from hotspots.l3_unmix import line_net
+    cfg = Config(name="t", input="in.csv", out_dir="o")
+    both = _gauss(1173.2, 1.0) + _gauss(1332.5, 1.0)
+    assert line_net(both, "Co-60", cfg) == pytest.approx(2.0, rel=0.02)
+    assert line_net(_gauss(1173.2, 1.0), "Co-60", cfg) == pytest.approx(1.0, rel=0.02)
+    assert line_net(_gauss(1332.5, 1.0), "Co-60", cfg) == pytest.approx(1.0, rel=0.02)
+    # a resolved natural line in the region (K-40 1461 next to 1332) is not read as Co-60
+    assert abs(line_net(_gauss(1460.8, 1.0), "Co-60", cfg)) < 0.02
+
+
+def test_energy_calibration_moves_the_filter():
+    """With the peak at 667 keV (+5.3 keV, as in the hackathon data) a filter at
+    661.7 keV loses area; the calibrated filter recovers it."""
+    from hotspots.l3_unmix import line_net
+    cfg = Config(name="t", input="in.csv", out_dir="o", fwhm_rel_662=0.068)
+    peak = _gauss(667.0, 1.0, rel=0.068)
+    assert line_net(peak, "Cs-137", cfg, (5.3, 1.0)) == pytest.approx(1.0, rel=0.01)
+    assert line_net(peak, "Cs-137", cfg) < 0.99
+
+
+def test_weak_source_not_mapped_on_cs_leak(tmp_path):
+    """A strong Cs-137 source leaks a scatter hump into the Co-57 122 keV region; a
+    weak real Co-57 source sits elsewhere. The leak must be stripped (it is fitted
+    cell by cell over the Cs-137 footprint), so the Co-57 map peaks on the real
+    source, not on the Cs-137 hotspot."""
+    cfg = _cfg(tmp_path)
+    # scatter hump 2.3x the detector FWHM: too broad for a photopeak, too narrow for the
+    # quadratic continuum; unstripped it reads ~23 cps at the Cs spot against 15 cps of Co-57
+    hump = np.exp(-0.5 * ((E - 120) / 20) ** 2)
+    cs = lambda a: _cs137(a) + 0.02 * a * hump  # noqa: E731
+    co57 = lambda a: _gauss(122.1, a) + _gauss(136.5, 0.125 * a)  # noqa: E731
+    v = dict(VERDICTS, **{"Co-57": {"present": True}})
+    res = run_l3(_survey([(cs, CS_AT, 200000), (co57, (9, 9), 6000)], seed=2), cfg, v)
+    assert "Cs-137" in res["Co-57"]["stripped"]
+    with rasterio.open(cfg.out_dir / "maps" / "Co-57_cps.tif") as ds:
+        co = np.flipud(ds.read(1))
+    assert np.unravel_index(np.nanargmax(co), co.shape) == (9, 9)
+    assert co[CS_AT] < 0.25 * co[9, 9]

@@ -3,24 +3,31 @@
 For every candidate nuclide (present or not) the net count rate of its main
 line is mapped over the grid:
 
-1. **Net counts.** At every point, the area of a Gaussian of the known NaI
-   FWHM at the line energy is fitted on a quadratic continuum over
-   E +- 2.5 FWHM (`spectra.peak_amplitude`, a fixed linear filter). Unlike a
-   straight line through two side windows, the quadratic follows the curved
-   scatter continuum (backscatter peak, multiple-scatter hump) of strong
-   higher-energy sources. On the real data this cut the Cs-137 leak into the
-   Ir-192 window from -17..-23 % of the Cs net, varying with distance, to
-   about 0.2 %, and also lowered the noise. Lines emitted in (nearly) every
-   decay (intensity >= 90 % of the main line: Co-60 1173 + 1332) are summed.
+1. **Net counts.** At every point, the area of a Gaussian of the NaI FWHM
+   calibrated by Level 2, at the calibrated line position, is fitted on a
+   quadratic continuum (`spectra.joint_line_weights`, a fixed linear
+   filter). Unlike a straight line through two side windows, the quadratic
+   follows the curved scatter continuum (backscatter peak, multiple-scatter
+   hump) of strong higher-energy sources. Lines emitted in (nearly) every
+   decay (intensity >= 90 % of the main line: Co-60 1173 + 1332) are fitted
+   jointly in one region and their areas summed: fitted one by one, each
+   region holds the other line and its down-scatter, which read Co-60
+   1.2x (core) to 2x (tails) too high. Natural lines resolved from the
+   target (> 1 FWHM) get their own Gaussian, so a non-uniform natural
+   background is not mapped as the nuclide.
 2. **Stripping.** What is left of another present nuclide P in the target
-   window (Compton continuum of a higher line, or a weak line of a lower-
-   energy nuclide) is proportional to P. For each P whose template (mean of
-   P's hot set minus the mean of a ring just outside it, so that smooth tails
-   of other sources cancel) gives a significantly positive T net, the
-   ratios net_T / net_P are solved jointly by non-negative least squares,
-   capped at STRIP_MAX, and k_P * map_P is subtracted. P is not stripped
-   when T itself shows a significant, well-centred, detector-width peak in
-   P's template (co-located sources), so a real line is not removed.
+   map (Compton continuum of a higher line, multiple scatter, or a weak line
+   of a lower-energy nuclide) is proportional to P. The ratios k_P are
+   fitted per cell, T = sum k_P * P + const, by weighted least squares over
+   the cells where some P is >= STRIP_MASK_FRACTION of its maximum; each
+   significant k_P (> significance_sigma standard errors) is refitted with
+   0 <= k_P <= STRIP_MAX and k_P * map_P subtracted. (A hot-minus-ring
+   template, used before, cancels most of the leak itself, as the ring is
+   P-dominated too: it saw the Cs-137 leak into Co-57 at 2.9 sigma and
+   0.13 % instead of 0.5 %, so nothing was stripped and a weak Co-57 source
+   was mapped onto the Cs-137 hotspots.) P is not stripped when T itself
+   shows a significant, well-centred, detector-width peak in P's template
+   (co-located sources), so a real line is not removed.
 3. **Natural contribution.** Natural lines inside the fit region (Bi-214 609
    under Cs-137, K-40 near Co-60 1332, ...) are spatially near-uniform; the
    median net cps over the cold area (H10 <= P`cold_percentile`) is
@@ -44,7 +51,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import rasterio  # noqa: E402
 from scipy.ndimage import binary_dilation, gaussian_filter, label, maximum_filter  # noqa: E402
-from scipy.optimize import nnls  # noqa: E402
+from scipy.optimize import lsq_linear  # noqa: E402
 from scipy.stats import spearmanr  # noqa: E402
 
 from .config import Config  # noqa: E402
@@ -52,12 +59,15 @@ from .io import Survey  # noqa: E402
 from .l1_isolines import contour_polygons, polygon_feature, smooth_nan  # noqa: E402
 from .l2_nuclides import LINE_INTENSITY, WIDTH_DCHI2, WIDTH_MAX  # noqa: E402
 from .rasterio_io import write_geotiff  # noqa: E402
-from .spectra import count_quantum, fit_peak, fwhm_kev, peak_amplitude  # noqa: E402
+from .spectra import (NATURAL_LINES, count_quantum, fit_peak, fwhm_kev,  # noqa: E402
+                      joint_line_weights)
 
 CONTOUR_FRACTIONS = (0.10, 0.25, 0.50, 0.75)
 LOW_CONTOUR_FRACTIONS = (0.001, 0.003, 0.01, 0.03)  # added when strong secondary peaks sit < 10 % of max
 SUM_LINE_FRACTION = 0.9  # lines this strong relative to the main line are summed
 STRIP_MAX = 1.0  # cap on a stripping coefficient (leak per unit net of the source)
+STRIP_MASK_FRACTION = 0.1  # stripping ratios are fitted where a source is >= this x its maximum
+IDENTITY_ECAL = (0.0, 1.0)
 
 
 def map_lines(name: str, cfg: Config) -> list[float]:
@@ -70,16 +80,18 @@ def map_lines(name: str, cfg: Config) -> list[float]:
                          and abs(e - lines[0]) >= 2 * fwhm_kev(lines[0], cfg.fwhm_rel_662, cfg.fwhm_power)]
 
 
-def _weights(name: str, cfg: Config, n_ch: int) -> np.ndarray:
+def _weights(name: str, cfg: Config, n_ch: int,
+             ecal: tuple[float, float] = IDENTITY_ECAL) -> np.ndarray:
     """Per-channel weights of the (linear) `line_net` filter."""
-    eye = np.eye(n_ch)
-    return sum(peak_amplitude(eye, e, cfg) for e in map_lines(name, cfg))
+    nuisance = tuple(NATURAL_LINES.values()) + tuple(cfg.nuclides[name])
+    return joint_line_weights(map_lines(name, cfg), cfg, nuisance, ecal)[:n_ch]
 
 
-def line_net(spec: np.ndarray, name: str, cfg: Config) -> np.ndarray:
-    """Summed Gaussian-on-quadratic areas of `map_lines`; vectorised over leading axes."""
+def line_net(spec: np.ndarray, name: str, cfg: Config,
+             ecal: tuple[float, float] = IDENTITY_ECAL) -> np.ndarray:
+    """Summed jointly fitted Gaussian areas of `map_lines`; vectorised over leading axes."""
     spec = np.asarray(spec, dtype=float)
-    return spec @ _weights(name, cfg, spec.shape[-1])
+    return spec @ _weights(name, cfg, spec.shape[-1], ecal)
 
 
 def _template(spec: np.ndarray, hot: np.ndarray, cold: np.ndarray,
@@ -102,9 +114,10 @@ def _line_in_template(diff: np.ndarray, var: np.ndarray, e: float, cfg: Config) 
                 and abs(fit.centroid_kev - e) <= 0.5 * fwhm_kev(e, cfg.fwhm_rel_662, cfg.fwhm_power))
 
 
-def _net_var(spec: np.ndarray, name: str, cfg: Config, quantum: float) -> np.ndarray:
+def _net_var(spec: np.ndarray, name: str, cfg: Config, quantum: float,
+             ecal: tuple[float, float] = IDENTITY_ECAL) -> np.ndarray:
     """Variance of `line_net` for independent channels of variance quantum*counts."""
-    w = _weights(name, cfg, spec.shape[-1])
+    w = _weights(name, cfg, spec.shape[-1], ecal)
     return quantum * (np.maximum(spec, 0.0) @ (w**2))
 
 
@@ -132,8 +145,13 @@ def _smooth(a: np.ndarray, sigma: float) -> np.ndarray:
     return smooth_nan(a, sigma) if sigma > 0 else a
 
 
-def run_l3(survey: Survey, cfg: Config, verdicts: dict) -> dict[str, dict]:
-    """Write maps/<nuclide>_cps{.tif,_raw.tif,.geojson,.png} for every candidate."""
+def run_l3(survey: Survey, cfg: Config, verdicts: dict,
+           ecal: tuple[float, float] = IDENTITY_ECAL) -> dict[str, dict]:
+    """Write maps/<nuclide>_cps{.tif,_raw.tif,.geojson,.png} for every candidate.
+
+    `cfg` should carry Level 2's calibrated FWHM and `ecal` its energy calibration
+    (`l2_nuclides.response_calibration`), so both levels use one detector response.
+    """
     out = Path(cfg.out_dir) / "maps"
     out.mkdir(parents=True, exist_ok=True)
     grid, h10, lt = survey.grid, survey.h10, cfg.live_time_s
@@ -148,8 +166,8 @@ def run_l3(survey: Survey, cfg: Config, verdicts: dict) -> dict[str, dict]:
     present = [n for n in cfg.nuclides if verdicts.get(n, {}).get("present")]
     sigma = cfg.l3_smoothing_sigma_cells
 
-    cps = {n: np.where(valid, line_net(spec, n, cfg) / lt, np.nan) for n in cfg.nuclides}
-    var = {n: np.where(valid, _net_var(spec, n, cfg, quantum) / lt**2, np.nan)
+    cps = {n: np.where(valid, line_net(spec, n, cfg, ecal) / lt, np.nan) for n in cfg.nuclides}
+    var = {n: np.where(valid, _net_var(spec, n, cfg, quantum, ecal) / lt**2, np.nan)
            for n in cfg.nuclides}
 
     templates = {}
@@ -165,7 +183,7 @@ def run_l3(survey: Survey, cfg: Config, verdicts: dict) -> dict[str, dict]:
 
     results: dict[str, dict] = {}
     for t in cfg.nuclides:
-        src, k = _strip_coefficients(t, templates, t in present, cfg)
+        src, k = _strip_coefficients(t, cps, var, valid, templates, present, cfg)
         c, v = cps[t].copy(), var[t].copy()
         for kp, p in zip(k, src):
             c -= kp * cps[p]
@@ -178,42 +196,68 @@ def run_l3(survey: Survey, cfg: Config, verdicts: dict) -> dict[str, dict]:
         results[t] = _write_maps(t, c - med, v, grid, cfg, out, cold, t in present, off_var)
         results[t].update({"cold_median_cps": med, "lines_kev": map_lines(t, cfg),
                            "stripped": {p: float(kp) for p, kp in zip(src, k)},
-                           "count_quantum": quantum})
+                           "count_quantum": quantum,
+                           "fwhm_rel_662": cfg.fwhm_rel_662, "energy_calibration": list(ecal)})
     return results
 
 
-def _strip_coefficients(t: str, templates: dict, t_present: bool,
-                        cfg: Config) -> tuple[list[str], np.ndarray]:
+def _strip_coefficients(t: str, cps: dict, var: dict, valid: np.ndarray, templates: dict,
+                        present: list[str], cfg: Config) -> tuple[list[str], np.ndarray]:
     """Sources P to strip from T's map and their leak ratios k_P >= 0.
 
-    Any present P (higher or lower in energy: lower-energy nuclides have weak
-    lines inside higher windows, e.g. Ir-192 588-612 keV under Cs-137) whose
-    template gives a significantly positive T net. A negative leak only pulls
-    the map down and is left alone. P is skipped when T is present and its
-    own photopeak shows in P's template (co-located sources), unless P has a
-    known line within 0.5 FWHM of T's line: then the peak is attributed to P,
-    as NaI cannot separate the two. Ratios are
-    solved jointly by non-negative least squares (templates overlap, e.g. a
-    Cs tail at the Co-60 spot) and capped at STRIP_MAX, so near-identical
-    templates cannot produce large or negative coefficients.
+    Every present P (higher or lower in energy: lower-energy nuclides have weak
+    lines inside higher windows, e.g. Ir-192 588-612 keV under Cs-137) is a
+    candidate. P is skipped when T is present and its own photopeak shows in
+    P's template (co-located sources), unless P has a known line within
+    0.5 FWHM of T's line: then the peak is attributed to P, as NaI cannot
+    separate the two. The ratios are fitted per cell, T = sum k_P P + c, by
+    weighted least squares over the cells where some P is >= STRIP_MASK_FRACTION
+    of its smoothed maximum (the constant takes T's local background). Ratios
+    above significance_sigma standard errors (scaled by sqrt(chi2_red) when > 1)
+    are refitted jointly with 0 <= k_P <= STRIP_MAX; a negative leak only pulls
+    the map down and is left alone.
     """
     e_t = cfg.nuclides[t][0]
     half = 0.5 * fwhm_kev(e_t, cfg.fwhm_rel_662, cfg.fwhm_power)
     src = []
-    for p, (diff, var) in templates.items():
+    for p in present:
         if p == t:
             continue
         own_line = any(abs(e - e_t) <= half for e in cfg.nuclides[p])  # P explains a peak at e_t
-        if t_present and not own_line and _line_in_template(diff, var, e_t, cfg):
+        if t in present and not own_line and p in templates \
+                and _line_in_template(*templates[p], e_t, cfg):
             continue
-        w = _weights(t, cfg, diff.shape[-1])
-        if diff @ w > cfg.significance_sigma * np.sqrt(var @ w**2):
-            src.append(p)
+        src.append(p)
+    sigma = cfg.l3_smoothing_sigma_cells
+    mask = np.zeros_like(valid)
+    for p in src:
+        sm = _smooth(cps[p], sigma)
+        peak = np.nanmax(sm)
+        if peak > 0:
+            mask |= valid & (sm >= STRIP_MASK_FRACTION * peak)
+    mask &= np.isfinite(cps[t]) & (var[t] > 0)
+    if not src or mask.sum() <= len(src) + 1:
+        return [], np.zeros(0)
+    w = 1.0 / np.sqrt(var[t][mask])
+    y = cps[t][mask] * w
+
+    def design(ps):
+        return np.column_stack([cps[p][mask] for p in ps] + [np.ones(int(mask.sum()))]) * w[:, None]
+
+    while src:  # drop insignificant ratios until all left are significant
+        a = design(src)
+        coef, *_ = np.linalg.lstsq(a, y, rcond=None)
+        chi2_red = float(((y - a @ coef) ** 2).sum()) / max(len(y) - a.shape[1], 1)
+        se = np.sqrt(np.diag(np.linalg.pinv(a.T @ a)) * max(chi2_red, 1.0))
+        z = coef[:-1] / se[:-1]
+        if z.min() > cfg.significance_sigma:
+            break
+        src = [p for i, p in enumerate(src) if i != int(np.argmin(z))]
     if not src:
         return [], np.zeros(0)
-    m = np.array([[line_net(templates[p][0], q, cfg) for q in src] for p in src])
-    b = np.array([line_net(templates[p][0], t, cfg) for p in src])
-    k = np.clip(nnls(m, b)[0], 0.0, STRIP_MAX)
+    lo = [0.0] * len(src) + [-np.inf]
+    hi = [STRIP_MAX] * len(src) + [np.inf]
+    k = lsq_linear(a, y, bounds=(lo, hi)).x[:-1]
     return src, k
 
 
