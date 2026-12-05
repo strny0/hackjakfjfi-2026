@@ -17,6 +17,7 @@ from pathlib import Path
 import numpy as np
 
 A, E2 = 6378137.0, 6.69437999014e-3
+ROUTE_GROUND_M = 15.0   # haze splats below 1.5 m within this distance of the walked route are dropped
 
 
 def enu_to_ecef_matrix(lat, lon, h=0.0):
@@ -60,11 +61,28 @@ def main(scene_dir: Path, max_splats: int):
     # views but fog other viewpoints: they go to a separate tileset (haze.json) the viewer can switch on.
     big = raw["s"].max(1)
     haze = ((big > 0.6) & (raw["c"][:, 3] < 0.35 * 255)) | (big > 2.5)
+    p, z = raw["p"], raw["p"][:, 2] - float(sc.get("ground_z", 0.0))
+    # Haze lying on the ground along the walked route only fogs the street and the dose painted on it (the ground
+    # there is well covered by sharp splats): drop it, keep the haze that fills buildings, trees and sky.
+    drop = np.zeros(len(raw), bool)
+    route = np.asarray(sc.get("route") or [], dtype=np.float32).reshape(-1, 2)
+    if len(route):
+        d2 = np.full(len(raw), np.inf, np.float32)
+        for i in range(0, len(route), 64):
+            d2 = np.minimum(d2, ((p[:, None, :2] - route[None, i:i + 64]) ** 2).sum(-1).min(1))
+        drop = haze & (d2 < ROUTE_GROUND_M ** 2) & (z < 1.5)
+    # The camera operator at the first frames leaves a bright cloud of floaters around the start point.
+    floaters = np.zeros(len(raw), bool)
+    if sc.get("start"):
+        st = sc["start"]
+        floaters = (np.hypot(p[:, 0] - st["x"], p[:, 1] - st["y"]) < 3.5) & (z > 0.3)
     out = scene_dir / "tiles"
     out.mkdir(exist_ok=True)
-    write_tiles(raw[~haze][:max_splats], sc, out, "splats.glb", "tileset.json")   # file is sorted by importance
+    floaters |= drop
+    main_ = ~haze & ~floaters
+    write_tiles(raw[main_][:max_splats], sc, out, "splats.glb", "tileset.json")   # file is sorted by importance
     if haze.any():
-        write_tiles(raw[haze], sc, out, "haze.glb", "haze.json")
+        write_tiles(raw[haze & ~floaters], sc, out, "haze.glb", "haze.json")
 
 
 def write_tiles(raw, sc, out: Path, glb_name: str, ts_name: str):
