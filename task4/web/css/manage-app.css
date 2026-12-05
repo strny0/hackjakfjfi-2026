@@ -199,6 +199,9 @@ body.dig .layers input { width: 16px; height: 16px; padding: 0; accent-color: va
 .sc-more .btn-danger { flex: 0 0 auto; margin-left: auto; }
 .sc-more:empty, .site-card:not(.on) .sc-more { display: none; }
 .sc-go .btn:disabled { opacity: .45; cursor: not-allowed; }
+/* Walk in 3D: the wrapper holds the hover help, so it shows on the disabled button too */
+.sc-walk { display: flex; flex: 1 1 0; min-width: max-content; cursor: help; }
+.sc-walk .btn:disabled { pointer-events: none; }
 .sc-why { flex: 1 0 100%; align-self: center; font-size: 11.5px; }
 .badge.st-builtin { background: rgba(10, 132, 255, .2); color: var(--cyan); }
 .badge.st-queued, .badge.st-running { background: rgba(255, 159, 10, .18); color: var(--orange); }

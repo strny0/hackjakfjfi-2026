@@ -346,18 +346,20 @@ let scenes = []; // Gaussian splat scans (splat-source.js): Walk in 3D is on for
 listScenes().then((x) => { scenes = Array.isArray(x) ? x : []; syncWalk(); onMapView(); }).catch(() => {});
 const hasScan = (x) => !!siteScan(x, footprints[x.id], scenes);
 /** Walk in 3D of site x (site3d.html, the map turning into its scan; Back returns here): off without a scan. */
+// the hover help sits on a wrapper: a disabled button shows no tooltip in most browsers
 function walkButton(x, label, cls) {
-  const b = button(label, (e) => { e.stopPropagation(); location.href = siteLinksHere(x).walk; }, cls, { 'data-walk': x.id });
-  setWalk(b, hasScan(x));
-  return b;
+  const b = button(label, (e) => { e.stopPropagation(); location.href = siteLinksHere(x).walk; }, cls);
+  const w = el('span', { className: 'sc-walk', 'data-walk': x.id }, b);
+  setWalk(w, hasScan(x));
+  return w;
 }
-function setWalk(b, on) {
-  b.disabled = !on;
-  b.title = on ? t('Walk the site in 3D (its Back link returns here)') : t('No 3D scan at this site');
+function setWalk(w, on) {
+  w.firstChild.disabled = !on;
+  w.title = on ? t('Walk the site’s 3D scan (only where the area has a 3D scan; its Back link returns here)') : t('Only where there is a 3D scan of the area; this site has none');
 }
 /** The scans or the sites' data areas arrived: the Walk in 3D buttons on or off. */
 function syncWalk() {
-  for (const b of document.querySelectorAll('[data-walk]')) { const x = sites.find((s) => s.id === b.dataset.walk); if (x) setWalk(b, hasScan(x)); }
+  for (const w of document.querySelectorAll('[data-walk]')) { const x = sites.find((s) => s.id === w.dataset.walk); if (x) setWalk(w, hasScan(x)); }
 }
 queueMicrotask(() => { overviewOn = true; });
 
@@ -604,7 +606,7 @@ function siteCard(x, on, nSessions, scope) {
       go ? el('a', { className: 'btn btn-s btn-primary', href: go.view, target: '_blank', rel: 'noopener', textContent: t('Detailed view'), title: t('Open the site in the simulator (new tab), where the map looks if it looks at the site'), onclick: (e) => { stop(e); e.currentTarget.href = siteLinksHere(x).view; } })
         : el('button', { type: 'button', className: 'btn btn-s', disabled: true, textContent: t('Detailed view') }),
       go ? walkButton(x, t('Walk in 3D'), 'btn btn-s')
-        : el('button', { type: 'button', className: 'btn btn-s', disabled: true, textContent: t('Walk in 3D') }),
+        : el('span', { className: 'sc-walk', title: t('Only where there is a 3D scan of the area, once the site is processed') }, el('button', { type: 'button', className: 'btn btn-s', disabled: true, textContent: t('Walk in 3D') })),
       x.ready ? el('a', { className: 'btn btn-s sc-sel', href: siteOpenLink(x, location.href), target: '_blank', rel: 'noopener', textContent: t('Open in AR'), title: t('On this device in AR, or on a table'), onclick: stop }) : null,
       why ? el('span', { className: 'sc-why muted', textContent: t(why) }) : null),
     el('span', { className: 'sc-more' },
