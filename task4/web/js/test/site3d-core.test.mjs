@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   atParam, backHref, cesiumAtLeast, parseAt, parsePlace, pickScenes, pickSiteId, placementFor, savedFor, scanNearSite, simBackHref, site3dHref, wheelPx, zoomPast,
-} from '../sim/site3d-core.js';
-import { enuToLl } from '../core/geo.js';
+} from '../site3d-core.js';
+import { enuToLl } from '../geo.js';
 
 const NTK = { lat: 50.1038874, lon: 14.3889236 };
 const manifest = {

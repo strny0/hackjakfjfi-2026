@@ -2,8 +2,8 @@
 // sparse models rejected, freeze, dispose; fakeProfile shape.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cacheGet, cachePut, createSkylineModel, fakeProfile, groundCandidates } from '../ar/skyline-model.js';
-import { coverageDeg, emptyProfile } from '../core/skyline-core.js';
+import { cacheGet, cachePut, createSkylineModel, fakeProfile, groundCandidates } from '../skyline-model.js';
+import { coverageDeg, emptyProfile } from '../skyline-core.js';
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const at = (e, n) => ({ lat: 50, lon: 14, e, n });

@@ -103,7 +103,7 @@ def validate_config(cfg: Config) -> None:
             f"isoline_levels_uSv_h ({levels}) so the off-limits polygon is emitted "
             "in isolines_total.geojson"
         )
-    # 'scale' is permitted only for the tabletop 'room' site (outdoor sites must be 1:1).
+    # Finding 18: 'scale' is permitted only for the tabletop 'room' site (outdoor sites must be 1:1).
     for sid, site in (cfg.sites or {}).items():
         if isinstance(site, dict) and "scale" in site:
             if str(sid).strip().lower() != "room":
@@ -114,7 +114,7 @@ def validate_config(cfg: Config) -> None:
             sc = site["scale"]
             if isinstance(sc, bool) or not isinstance(sc, (int, float)) or not math.isfinite(sc) or sc <= 0:
                 raise ValueError(f"site {sid!r} 'scale' must be a positive number, got {sc!r}")
-    # Every configured nuclide line must have a known positive emission intensity.
+    # Finding 19: every configured nuclide line must have a known positive emission intensity.
     intens = {float(k): float(v) for k, v in (cfg.line_intensities or {}).items()}
     for name, lines in (cfg.nuclides or {}).items():
         if not lines:

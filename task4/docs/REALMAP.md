@@ -2,7 +2,7 @@
 
 A walkable 3D Gaussian splat of one Prague street, trained from the Mosaic Prague REALMAP demo
 imagery. The Task 4 survey overlays and hotspot guidance are shown on top of it.
-Licence: CC BY-NC 4.0, see [`../LICENSE-DATA.md`](../LICENSE-DATA.md).
+The data is CC BY-NC 4.0 (Mosaic) and is not in this repository.
 
 ## Dataset
 
@@ -118,7 +118,7 @@ Query parameters of `realmap.html`: `results=` (results folder or `manifest.json
 `../results/`), `site=` (manifest site, default `realmap`), `scene=` (default `../realmap/scene.json`).
 The mode needs results loaded from a URL; a local results zip is not supported.
 
-The viewer is its own page (`web/realmap.html` + `web/js/sim/realmap.js`) because Spark 2.4 needs
+The viewer is its own page (`web/realmap.html` + `web/js/realmap.js`) because Spark 2.4 needs
 three.js ≥ 0.180, while `index.html` (Cesium simulator, AR) stays on three 0.170. Libraries come from
 jsDelivr: three 0.180.0 and `@sparkjsdev/spark` 2.4.0.
 

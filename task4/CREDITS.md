@@ -14,8 +14,6 @@ metadata; check the upstream project for the authoritative text.
 | Esri World Imagery (`server.arcgisonline.com`) | satellite layer of the site-management map; basemap of `results/rough.png` (via contextily) | © Esri and its data providers ("Esri, Maxar, Earthstar Geographics, and the GIS User Community"); Esri terms of use; attribution shown on the map and printed on the image |
 | Google Photorealistic 3D Tiles (Map Tiles API, optional) | simulator, tabletop view, minimap, skyline lock, `results/tabletop.mp4` | Google Maps Platform Terms; "Map data ©Google" and the Google logo are shown by the viewer (also in the video); needs your own API key; no tiles are stored in this repository, and skyline profiles computed from them are not cached |
 | Cesium ion World Terrain and OSM Buildings (optional) | terrain, buildings | Cesium ion Terms of Service; attribution shown by the viewer; needs your own ion token |
-| Prague REALMAP (Mosaic), demo subset | optional walkthrough `web/realmap.html` only; raw data, splat and screenshots are not in the repository | CC BY-NC 4.0, © Mosaic; not covered by CC BY-SA. Two small derived metadata files are tracked: see `LICENSE-DATA.md` |
-| Own splat captures `dlouhej-3`, `ntk-walk` (and their `-difix` variants), hosted at `huggingface.co/datasets/basta/hotspots-splats` | splat view, tabletop splat AR | CC BY-SA 4.0, © **TODO (team): the capture author's full name** (git author "basta"), 2026 |
 
 ## JavaScript (loaded from the jsDelivr CDN, pinned, not vendored)
 
@@ -31,8 +29,6 @@ metadata; check the upstream project for the authoritative text.
 
 - Needle Go App Clip (Apple App Clip `tools.needle.launch-app.Clip`): opens the WebXR pages on iOS. A third-party
   app under Needle Tools' terms; nothing of it is bundled.
-- Difix3D+ (NVIDIA): used offline to clean the `*-difix` splat variants. **TODO (team): the licence of the
-  Difix3D+ model and code as used.** COLMAP and Brush (splat training) were also used offline; nothing of them is bundled.
 - FastAPI's bundled API docs (Swagger UI, ReDoc): MIT / Apache-2.0. Turned off on the public server.
 - [InterSpec](https://github.com/sandialabs/InterSpec) (Sandia National Laboratories, open source): suggested for
   manual nuclide identification, not bundled.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   DOSE_RAMP, DOSE_ALPHA_MAX, rampColor, rampLut, rampCss, doseT, doseAlpha, decodeDoseGrid, makeDoseSampler,
   pitProfile, pitSpec, pitRadius, fmtDose, fmtLen, labelHeight, hotspotName, spectrumUnconfirmed, stakeoutPegs,
-} from '../ar/overlay-math.js';
+} from '../overlay-math.js';
 
 const close = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) <= eps, `${a} != ${b}`);
 

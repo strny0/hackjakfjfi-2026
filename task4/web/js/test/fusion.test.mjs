@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GpsCompassFusion, orientationQuaternion, quatHeadingDeg, yawQuaternion, quatMul, poseQuaternion } from '../core/fusion.js';
+import { GpsCompassFusion, orientationQuaternion, quatHeadingDeg, yawQuaternion, quatMul, poseQuaternion } from '../fusion.js';
 
 // Seeded PRNG (mulberry32) + Box-Muller.
 function rng(seed) {

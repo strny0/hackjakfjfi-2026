@@ -1,10 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CS } from '../i18n/i18n-cs.js';
-import { csPlural, detectLang, format, lang, langSwitchUrl, setLang, t, tn } from '../i18n/i18n.js';
+import { CS } from '../i18n-cs.js';
+import { csPlural, detectLang, format, lang, langSwitchUrl, setLang, t, tn } from '../i18n.js';
 
 test('detectLang: ?lang= first, then the stored choice, then the browser languages, else English', () => {
   assert.equal(detectLang({ search: '?lang=cs', languages: ['en-US'] }), 'cs');
@@ -71,12 +70,9 @@ test('every literal t() / tn() text in web/js has a Czech entry', () => {
   let found = 0;
   const lit = String.raw`('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")`;
   const re = new RegExp(String.raw`(?<![\w.$])(?:tr?\(\s*|tn\([^,()]+(?:\([^()]*\))?,\s*)${lit}`, 'g');
-  // Recursive: the feature folders (ar/, sim/, manage/, share/, ...) import '../i18n/i18n.js'.
-  const files = fs.readdirSync(dir, { recursive: true }).map((x) => x.split(path.sep).join('/'))
-    .filter((x) => x.endsWith('.js') && !x.startsWith('test/') && !path.basename(x).startsWith('i18n'));
-  for (const f of files) {
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.js') && !x.startsWith('i18n'))) {
     const src = fs.readFileSync(dir + f, 'utf8');
-    if (!/from '(?:\.\.?\/)+(?:i18n\/)?i18n\.js'/.test(src)) continue;
+    if (!/from '\.\/i18n\.js'/.test(src)) continue;
     const keys = [...src.matchAll(re)].map((m) => m[1]);
     // t(cond ? 'a' : 'b'): the branches of a one-line ternary (tr: the alias where t is a local name)
     for (const m of src.matchAll(new RegExp(String.raw`(?<![\w.$])tr?\([^'"()?]+\?\s*${lit}\s*:\s*${lit}\s*[,)]`, 'g'))) keys.push(m[1], m[2]);

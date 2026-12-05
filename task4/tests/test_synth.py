@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 
 from hotspots.geo import from_wgs84
-from hotspots.io.survey import load_survey
-from hotspots.analysis.synth import generate
+from hotspots.io import load_survey
+from hotspots.synth import generate
 
 LON, LAT = 14.39030, 50.10395
 
@@ -32,7 +32,7 @@ def test_synth_roundtrip(tiny_survey, tmp_path):
     iy, ix = np.unravel_index(np.nanargmax(s.h10), s.h10.shape)
     ex, ey = cx + 2.0, cy + 2.0
     assert np.hypot(s.grid.xs[ix] - ex, s.grid.ys[iy] - ey) <= 2.0
-    # header layout of the hackathon CSV
+    # counts keep the source survey's quantum and header layout
     head = (tmp_path / "out" / "Hackathon_data.csv").read_text().splitlines()[0]
     assert head.startswith("X,Y,Z,H10,ch_0,ch_1")
 
@@ -47,7 +47,7 @@ def test_synth_quantum_and_determinism(tiny_survey, tmp_path):
     a = (tmp_path / "a" / "Hackathon_data.csv").read_bytes()
     assert a == (tmp_path / "b" / "Hackathon_data.csv").read_bytes()
     s = load_survey(tmp_path / "a" / "Hackathon_data.csv")
-    from hotspots.analysis.spectra import count_quantum
+    from hotspots.spectra import count_quantum
     q = count_quantum(src.spectra[np.isfinite(src.spectra)])
     assert count_quantum(s.spectra) % q == 0
 
@@ -58,7 +58,7 @@ def test_unknown_nuclide_raises(tiny_survey, tmp_path):
                                                     "north_m": 0, "peak_cps": 1}])
 
 
-# Dejvice dataset: Letná hotspot peaks placed exactly on three chosen points.
+# --- Dejvice dataset: Letná hotspot peaks placed exactly on three chosen points ------------------
 
 from pathlib import Path  # noqa: E402
 
@@ -93,10 +93,10 @@ def test_dejvice_synth_deterministic(tiny_survey, tmp_path):
 
 def test_measured_templates_free_of_other_candidate_lines():
     """A borrowed template must not carry another candidate's line (Co-60 hot set near Cs spots)."""
-    from hotspots.analysis.unmix import line_net
-    from hotspots.analysis.synth import _build_templates
+    from hotspots.l3_unmix import line_net
+    from hotspots.synth import _build_templates
     cfg = load_config(TASK4 / "config.yaml")
-    from hotspots.io.survey import resolve_input
+    from hotspots.io import resolve_input
     src = load_survey(resolve_input(cfg)[0])
     templates, measured, *_ = _build_templates(src, cfg)
     for n, t in templates.items():

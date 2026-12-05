@@ -4,9 +4,9 @@ import numpy as np
 import pytest
 
 from hotspots.config import Config
-from hotspots.io.survey import Grid, Survey
-from hotspots.analysis.nuclides import run_l2
-from hotspots.analysis.spectra import fwhm_kev, net_counts
+from hotspots.io import Grid, Survey
+from hotspots.l2_nuclides import run_l2
+from hotspots.spectra import fwhm_kev, net_counts
 
 E = 3.0 * np.arange(1024) + 1.5
 
@@ -238,8 +238,8 @@ def test_constant_h10_falls_back(tmp_path):
 def test_count_quantum_scales_significance(tmp_path, monkeypatch):
     """Counts recorded as 6 x Poisson events: same verdicts and significances as the
     raw Poisson survey; ignoring the quantum would inflate side-band z by sqrt(6)."""
-    import hotspots.analysis.nuclides as l2
-    from hotspots.analysis.spectra import count_quantum
+    import hotspots.l2_nuclides as l2
+    from hotspots.spectra import count_quantum
     co57 = _source([(122.1, 400), (136.5, 50)])
     extra = {(iy, ix): (co57, 1.5) for iy in (3, 4, 5) for ix in (3, 4, 5)}
     extra.update({(14, 14): (_cs137(), 50.0), (14, 15): (_cs137(), 50.0)})
@@ -331,8 +331,8 @@ def test_narrow_high_stats_co57_doublet_passes_local_fit(tmp_path):
 def test_control_energies_exclude_candidate_fit_windows(tmp_path):
     """No control energy's fit window may overlap a candidate photopeak
     (specifically 743.9 keV must not leak the Cs-137 661.7 keV peak tail)."""
-    from hotspots.analysis.nuclides import control_energies
-    from hotspots.analysis.spectra import FIT_HALF_FWHM
+    from hotspots.l2_nuclides import control_energies
+    from hotspots.spectra import FIT_HALF_FWHM
 
     cfg = _cfg(tmp_path)
     controls = control_energies(cfg)
@@ -375,7 +375,7 @@ def test_ir192_at_several_strengths_keeps_co57_absent(tmp_path, area, seed):
 def test_calibrate_fwhm_rel_recovers_detector_resolution(tmp_path):
     """Data-driven FWHM calibration from K-40, Cs-137, and Co-60 recovers a
     non-default NaI resolution without relying on the 0.07 config default."""
-    from hotspots.analysis.spectra import calibrate_fwhm_rel
+    from hotspots.spectra import calibrate_fwhm_rel
 
     cfg = _cfg(tmp_path)  # nominal fwhm_rel_662 = 0.07
     true_rel = 0.088
@@ -390,7 +390,7 @@ def test_calibrate_fwhm_rel_recovers_detector_resolution(tmp_path):
 def test_calibrate_fwhm_fits_power_law_with_low_e_peak(tmp_path):
     """When a strong low-energy peak (e.g. Pb-212 238.6 keV) is present alongside
     higher-energy lines, calibrate_fwhm recovers both rel_662 and the E^a power."""
-    from hotspots.analysis.spectra import calibrate_fwhm
+    from hotspots.spectra import calibrate_fwhm
 
     cfg = _cfg(tmp_path)
     true_rel, true_pow = 0.075, 0.65
@@ -410,7 +410,7 @@ def test_calibrate_fwhm_fits_power_law_with_low_e_peak(tmp_path):
 def test_width_refit_propagates_width_uncertainty(tmp_path):
     """Physical NaI width grids stay >= 0.65x, and when fit_peak refits width on
     a high-statistics peak, the propagated sigma exceeds the fixed-width sigma."""
-    from hotspots.analysis.spectra import WIDTH_FIT_GRID, WIDTH_SCAN, _fit_design, _wls_solve, fit_peak
+    from hotspots.spectra import WIDTH_FIT_GRID, WIDTH_SCAN, _fit_design, _wls_solve, fit_peak
 
     assert float(WIDTH_SCAN.min()) >= 0.6
     assert float(WIDTH_FIT_GRID.min()) >= 0.65
@@ -430,7 +430,7 @@ def test_width_refit_propagates_width_uncertainty(tmp_path):
 
 def test_stripping_coefficients_clamped_non_negative(tmp_path):
     """_strip_diff and _strip_map never apply negative stripping coefficients."""
-    from hotspots.analysis.nuclides import _strip_diff, _strip_map
+    from hotspots.l2_nuclides import _strip_diff, _strip_map
 
     cfg = _cfg(tmp_path)
     # Template for Cs-137 with a positive 661.7 keV peak and a negative dip at 316.5 keV
@@ -461,7 +461,7 @@ def test_stripping_coefficients_clamped_non_negative(tmp_path):
 def test_local_only_confirmation_does_not_cascade_to_templates(tmp_path, monkeypatch):
     """Only globally confirmed nuclides are turned into stripping templates; local-only
     confirmations must not cascade into stripping for later nuclides."""
-    import hotspots.analysis.nuclides as l2
+    import hotspots.l2_nuclides as l2
 
     cfg = _cfg(tmp_path)
     n = 16
@@ -498,7 +498,7 @@ def test_local_only_confirmation_does_not_cascade_to_templates(tmp_path, monkeyp
 
 def test_null_calibration_at_least_100_trials_and_reports_fp_rate(tmp_path):
     """Null calibration runs >= 100 trials per nuclide and reports empirical FP rates."""
-    from hotspots.analysis.nuclides import NULL_CALIBRATION_TRIALS
+    from hotspots.l2_nuclides import NULL_CALIBRATION_TRIALS
 
     assert NULL_CALIBRATION_TRIALS >= 100
     cfg = _cfg(tmp_path)
@@ -517,7 +517,7 @@ def test_null_calibration_at_least_100_trials_and_reports_fp_rate(tmp_path):
 
 def test_currie_limits_identities_and_quantum_scaling():
     """Verify Currie (1968) L_C/L_D formulas, asymmetric power equation, and q-scaling."""
-    from hotspots.analysis.spectra import CURRIE_K_95, currie_limits
+    from hotspots.spectra import CURRIE_K_95, currie_limits
 
     # Classic Currie 1968: L_C = 1.645 * sigma0, L_D = 2.71 + 3.29 * sigma0 (q=1, gamma=1, lt=1)
     s0 = 100.0
@@ -602,7 +602,7 @@ def test_run_l2_currie_detection_limits_and_quantum_invariance(tmp_path):
 
 def test_injection_recovery_strong_detected_zero_matches_null_fp(tmp_path):
     """Strong point-source injection is always detected; zero amplitude matches the null FP rate."""
-    from hotspots.analysis.nuclides import estimate_injection_recovery
+    from hotspots.l2_nuclides import estimate_injection_recovery
 
     cfg = _cfg(tmp_path)
     survey = _survey({(7, 7): (_cs137(), 50.0), (7, 8): (_cs137(20000), 25.0)})

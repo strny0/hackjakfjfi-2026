@@ -1,7 +1,7 @@
 // Calibrator.addHeadingObservation (skyline heading lock) and how it fuses with compass, walk and landmarks.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Calibrator, invApplyT, wrapPi } from '../core/calib.js';
+import { Calibrator, invApplyT, wrapPi } from '../calib.js';
 
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const T0 = { theta: 37 * D2R, te: 12.5, tn: -4 };

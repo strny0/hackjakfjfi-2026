@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { measKeys, nearestWithin } from '../core/meas-select.js';
+import { measKeys, nearestWithin } from '../meas-select.js';
 
 const meas = (n, v = 1) => Array.from({ length: n }, (_, i) => ({ id: `imp-${i}`, lat: 50.1 + i * 1e-5, lon: 14.4, uSv_h: v * (1 + i) }));
 

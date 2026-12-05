@@ -38,7 +38,7 @@ on feature branches: it wrote code, ran the tests and the pipeline, and proposed
 - The automated tests: `python -m pytest -q` and `node --test web/js/test/*.test.mjs`. The whole pipeline was re-run
   after each change.
 - Synthetic datasets with known sources, positions and activities, used to check verdicts and maps against the truth.
-- The independent notebook in `task4/notebooks/manual_levels1-3.ipynb` recomputes Levels 1 to 3 as a sanity check of the pipeline.
+- The independent notebook in `task4-manual-levels1-3/` recomputes Levels 1 to 3 as a sanity check of the pipeline.
 - The team reviewed the diffs and the results (spectra, verdicts, maps). **[TEAM: confirm whether InterSpec was used as a cross-check.]**
 - The team tested the app on their own phones and tablets (Android WebXR, iPhone and iPad), indoors and on site.
 - Numbers in the documentation come from the generated results files and the code, not from the model's memory.

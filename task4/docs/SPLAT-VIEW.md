@@ -89,7 +89,7 @@ Scene folders are too big for git, so they are published to a public Hugging Fac
 
     uv run --with huggingface_hub python realmap/scripts/publish_splats.py basta/hotspots-splats <scene> [...]
 
-`web/js/sim/splat-source.js` resolves a scene: `?splats=<base>` → local `../realmap/<id>/` (if the server has
+`web/js/splat-source.js` resolves a scene: `?splats=<base>` → local `../realmap/<id>/` (if the server has
 it) → the public dataset. So a deployed app with no `data/realmap` loads the scenes from Hugging Face.
 
 ## AR table

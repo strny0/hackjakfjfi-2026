@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canReadAsync, createReadback, downsample2x } from '../ar/xr-readback.js';
+import { canReadAsync, createReadback, downsample2x } from '../xr-readback.js';
 
 /** Minimal WebGL2 stand-in: one framebuffer of pixels, PBOs, fences the test signals by hand. */
 function fakeGl(pixels) {

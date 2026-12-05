@@ -1,10 +1,10 @@
 // HUD shared by simulator and AR: layer toggles, legend, hotspot list, guidance arrow, status, off-limits.
-import { SIGMA_RING_MAX_M, fmtLen, hotspotName } from './ar/overlay-math.js';
-import { SOUND_HINT, SOUND_LABEL, createMapClicks, loadSoundPref, saveSoundPref } from './ar/sonify.js';
-import { digCue, digSigmaEff, offLimitsAlarm, offLimitsNote, safetyLines } from './ar/guidance.js';
+import { SIGMA_RING_MAX_M, fmtLen, hotspotName } from './overlay-math.js';
+import { SOUND_HINT, SOUND_LABEL, createMapClicks, loadSoundPref, saveSoundPref } from './sonify.js';
+import { digCue, digSigmaEff, offLimitsAlarm, offLimitsNote, safetyLines } from './guidance.js';
 import { haptic } from './glass.js';
-import { VOICE_HINT, VOICE_LABEL, createVoice, loadVoicePref, saveVoicePref } from './ar/voice.js';
-import { t } from './i18n/i18n.js';
+import { VOICE_HINT, VOICE_LABEL, createVoice, loadVoicePref, saveVoicePref } from './voice.js';
+import { t } from './i18n.js';
 
 const h = (tag, attrs = {}, ...kids) => {
   const el = document.createElement(tag);

@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   aimAtOffset, enBearingDeg, orientationQuaternion, quatHeadingDeg, quatMul, yawQuaternion,
-} from '../core/fusion.js';
-import { bearingDeg, distanceM, llToEnu } from '../core/geo.js';
+} from '../fusion.js';
+import { bearingDeg, distanceM, llToEnu } from '../geo.js';
 
 const angDiff = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
 // The FJFI demo anchors: the statue and the organizer's alternative.

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanHeights, doseRgba, gridPoint, gridUv, heightAt, rampStops } from '../sim/sim-core.js';
-import { DOSE_RAMP, DOSE_ALPHA_MAX } from '../ar/overlay-math.js';
+import { cleanHeights, doseRgba, gridPoint, gridUv, heightAt, rampStops } from '../sim-core.js';
+import { DOSE_RAMP, DOSE_ALPHA_MAX } from '../overlay-math.js';
 
 // A 100 x 50 m grid rotated 30 deg about (10, 20), corners SW SE NE NW.
 const rot = (e, n, a = Math.PI / 6) => ({ e: 10 + e * Math.cos(a) - n * Math.sin(a), n: 20 + e * Math.sin(a) + n * Math.cos(a) });

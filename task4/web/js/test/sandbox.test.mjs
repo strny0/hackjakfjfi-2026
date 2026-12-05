@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSandbox, dropWait, fmtDist, fmtDose, labelHeightM, markerEvent, testDrop } from '../ar/sandbox.js';
+import { createSandbox, dropWait, fmtDist, fmtDose, labelHeightM, markerEvent, testDrop } from '../sandbox.js';
 
 const seq = (...v) => { let i = 0; return () => v[i++ % v.length]; };
 

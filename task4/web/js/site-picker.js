@@ -1,8 +1,8 @@
 // What the on-site worker loads (start screen, js/start.js): the default site (all pipeline hotspots and layers, no
-// server session), the sandbox (AR at the GPS fix without data, js/ar/sandbox.js test markers), the indoor room test,
+// server session), the sandbox (AR at the GPS fix without data, js/sandbox.js test markers), the indoor room test,
 // or the dig session of a ?session= link. DOM-free (node tests).
 
-import { t } from './i18n/i18n.js';
+import { t } from './i18n.js';
 
 export const PRESET_SITE = 'ntk';
 /** Display names (English keys, t() them) and start-card descriptions of the built-in results' known sites. */

@@ -35,5 +35,4 @@ based on the HackFJFI 2026 Task 4 dataset (CC BY-SA 4.0)".
 
 ## Exceptions
 
-Third-party material keeps its own licence, see [THIRD_PARTY.md](THIRD_PARTY.md). The REALMAP imagery used by the
-optional walkthrough is CC BY-NC 4.0, see [task4/LICENSE-DATA.md](task4/LICENSE-DATA.md); the trained splat is not in this repository.
+Third-party material keeps its own licence, see [THIRD_PARTY.md](THIRD_PARTY.md).

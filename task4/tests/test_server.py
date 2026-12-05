@@ -6,9 +6,9 @@ import types
 import pytest
 from fastapi.testclient import TestClient
 
-from hotspots.server.certs import ensure_cert
+from hotspots.certs import ensure_cert
 from hotspots.config import Config
-from hotspots.server.app import create_app
+from hotspots.server import create_app
 
 
 @pytest.fixture
@@ -49,7 +49,7 @@ def test_api_config_key(env, monkeypatch):
     c = client(env)
     assert c.get("/api/config").json() == {
         "googleMapsApiKey": None, "cesiumIonToken": None, "resultsUrl": "../results/",
-        "liveLink": "auto"}
+        "liveLink": "off"}
     monkeypatch.setenv("GOOGLE_MAPS_API_KEY", "abc")
     monkeypatch.setenv("CESIUM_ION_TOKEN", "ion")
     j = c.get("/api/config").json()
@@ -82,13 +82,13 @@ def test_api_run_uses_served_dir_and_reports_errors(env, monkeypatch):
                         types.SimpleNamespace(run=boom))
     r = client(env).post("/api/run")
     assert r.status_code == 500 and r.json() == {"ok": False, "error": "bad data"}
-    import hotspots.server.app as s
+    import hotspots.server as s
     assert s._RUN_LOCK.acquire(blocking=False)  # lock released after failure
     s._RUN_LOCK.release()
 
 
 def test_read_dotenv_and_precedence(env, monkeypatch):
-    from hotspots.server.app import maps_api_key, read_dotenv
+    from hotspots.server import maps_api_key, read_dotenv
     f = env[1].parent / ".env"
     f.write_text('# c\n\nOTHER=1\nexport GOOGLE_MAPS_API_KEY="fromfile"\n')
     assert read_dotenv(f)["GOOGLE_MAPS_API_KEY"] == "fromfile"
@@ -114,7 +114,7 @@ def test_cert_regenerated_for_new_host(tmp_path):
 
 
 def test_api_run_busy(env, monkeypatch):
-    import hotspots.server.app as s
+    import hotspots.server as s
     monkeypatch.setitem(sys.modules, "hotspots.pipeline",
                         types.SimpleNamespace(run=lambda cfg: None))
     app = s.create_app(*env[:1], env[1], env[2])
@@ -183,7 +183,7 @@ def test_logs_slug_sanitized_and_capped(env, tmp_path, monkeypatch):
 
 def test_logs_rejects_non_json_and_oversize(env, tmp_path, monkeypatch):
     monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
-    import hotspots.server.app as s
+    import hotspots.server as s
     monkeypatch.setattr(s, "MAX_LOG_BYTES", 100)
     c = logs_client(env, tmp_path)
     assert c.post("/api/logs", content=b"not json").status_code == 400
@@ -225,6 +225,7 @@ def test_live_streams_pruned_after_retention(env, tmp_path, monkeypatch):
     import os
     import time
     monkeypatch.setenv("HOTSPOTS_LOG_TOKEN", "s3cret")
+    monkeypatch.setenv("HOTSPOTS_LIVE", "auto")
     c = logs_client(env, tmp_path)
     ok = {"X-Log-Token": "s3cret"}
     assert c.post("/api/live/old-run", json={"events": [{"k": "gps", "t": 1}]}).status_code == 200
@@ -254,8 +255,8 @@ def test_serve_lan_banner_only_on_all_interfaces(host, banner, monkeypatch, caps
     import uvicorn
 
     from hotspots import __main__ as cli
-    from hotspots.server import certs
-    from hotspots.server.app import TASK_DIR
+    from hotspots import certs
+    from hotspots.server import TASK_DIR
     qr_urls, runs = [], []
 
     class FakeQR:
@@ -309,7 +310,7 @@ def test_sessions_create_get_and_capability_id(env, tmp_path, monkeypatch):
 
 def test_sessions_reject_bad_bodies(env, tmp_path, monkeypatch):
     monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
-    import hotspots.server.sessions as hs
+    import hotspots.sessions as hs
     c = sess_client(env, tmp_path)
     assert c.post("/api/sessions", content=b"nope").status_code == 400
     assert c.post("/api/sessions", json=[1]).status_code == 400
@@ -373,7 +374,7 @@ def test_sessions_status_heartbeat_and_events(env, tmp_path, monkeypatch):
 
 def test_sessions_caps(env, tmp_path, monkeypatch):
     monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
-    import hotspots.server.sessions as hs
+    import hotspots.sessions as hs
     monkeypatch.setattr(hs, "MAX_EVENTS", 5)
     monkeypatch.setattr(hs, "MAX_DEVICES", 2)
     c = sess_client(env, tmp_path)
@@ -421,7 +422,7 @@ def test_sessions_sse_stream(env, tmp_path, monkeypatch):
     monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
     import json as _json
 
-    import hotspots.server.sessions as hs
+    import hotspots.sessions as hs
     monkeypatch.setattr(hs, "SSE_POLL_S", 0.01)
     monkeypatch.setattr(hs, "SSE_MAX_S", 0.2)
     c = sess_client(env, tmp_path)
@@ -538,7 +539,7 @@ def test_sessions_patch_fields_spots_measurements(env, tmp_path, monkeypatch):
 
 def test_sessions_spot_limits(env, tmp_path, monkeypatch):
     monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
-    import hotspots.server.sessions as hs
+    import hotspots.sessions as hs
     monkeypatch.setattr(hs, "MAX_SPOTS", 2)
     monkeypatch.setattr(hs, "MAX_MEASUREMENTS", 1)
     c = sess_client(env, tmp_path)
@@ -592,7 +593,7 @@ def test_my_sessions_by_uid(env, tmp_path, monkeypatch):
 
 def test_sessions_create_rate_limited(env, tmp_path, monkeypatch):
     monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
-    import hotspots.server.sessions as hs
+    import hotspots.sessions as hs
     monkeypatch.setattr(hs, "CREATE_RATE", (2, 3600.0))
     c = sess_client(env, tmp_path)
     assert [c.post("/api/sessions", json=SESSION).status_code for _ in range(3)] == [200, 200, 429]
@@ -600,7 +601,7 @@ def test_sessions_create_rate_limited(env, tmp_path, monkeypatch):
 
 def test_sessions_qr_is_operator_link(env, tmp_path, monkeypatch):
     monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
-    import hotspots.server.sessions as hs
+    import hotspots.sessions as hs
     seen = []
     import qrcode
     real = qrcode.make
@@ -613,7 +614,7 @@ def test_sessions_qr_is_operator_link(env, tmp_path, monkeypatch):
 
 def test_sessions_sse_hides_secrets(env, tmp_path, monkeypatch):
     monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
-    import hotspots.server.sessions as hs
+    import hotspots.sessions as hs
     monkeypatch.setattr(hs, "SSE_POLL_S", 0.01)
     monkeypatch.setattr(hs, "SSE_MAX_S", 0.1)
     c = sess_client(env, tmp_path)
@@ -647,7 +648,7 @@ def test_analytics_append_and_validate(env, tmp_path, monkeypatch):
 
 def test_analytics_rate_limit_and_rollover(env, tmp_path, monkeypatch):
     monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
-    import hotspots.server.analytics as ha
+    import hotspots.analytics as ha
     monkeypatch.setattr(ha, "UID_RATE", (3, 60.0))
     monkeypatch.setattr(ha, "MAX_FILE_BYTES", 400)
     c = sess_client(env, tmp_path)
@@ -682,6 +683,7 @@ def test_admin_stats(env, tmp_path, monkeypatch):
 
 def test_live_link_append_and_read(env, tmp_path, monkeypatch):
     monkeypatch.setenv("HOTSPOTS_LOG_TOKEN", "s3cret")
+    monkeypatch.setenv("HOTSPOTS_LIVE", "auto")
     cfg, res, web = env
     c = TestClient(create_app(cfg, res, web, logs_dir=tmp_path / "logs", dotenv_path=res.parent / "none.env"))
     ok = {"X-Log-Token": "s3cret"}
@@ -704,11 +706,12 @@ def test_live_link_server_setting(env, tmp_path, monkeypatch):
     cfg, res, web = env
     c = TestClient(create_app(cfg, res, web, logs_dir=tmp_path / "logs", dotenv_path=res.parent / "none.env"))
     monkeypatch.delenv("HOTSPOTS_LIVE", raising=False)
-    assert c.get("/api/config").json()["liveLink"] == "auto"  # default: every AR run streams
+    assert c.get("/api/config").json()["liveLink"] == "off"  # default: no live link
+    assert c.post("/api/live/run-1", json={"events": [{"k": "gps", "t": 1}]}).status_code == 403
     monkeypatch.setenv("HOTSPOTS_LIVE", "OptIn")
     assert c.get("/api/config").json()["liveLink"] == "optin"
     monkeypatch.setenv("HOTSPOTS_LIVE", "bogus")
-    assert c.get("/api/config").json()["liveLink"] == "auto"
+    assert c.get("/api/config").json()["liveLink"] == "off"
     monkeypatch.setenv("HOTSPOTS_LIVE", "off")
     assert c.get("/api/config").json()["liveLink"] == "off"
     assert c.post("/api/live/run-1", json={"events": [{"k": "gps", "t": 1}]}).status_code == 403
@@ -717,8 +720,8 @@ def test_live_link_server_setting(env, tmp_path, monkeypatch):
 def test_live_link_drops_oldest_streams_when_full(env, tmp_path, monkeypatch):
     import os
     import time
-    import hotspots.server.app as srv
-    monkeypatch.delenv("HOTSPOTS_LIVE", raising=False)
+    import hotspots.server as srv
+    monkeypatch.setenv("HOTSPOTS_LIVE", "auto")
     monkeypatch.setattr(srv, "MAX_LIVE_STREAMS", 2)
     cfg, res, web = env
     c = TestClient(create_app(cfg, res, web, logs_dir=tmp_path / "logs", dotenv_path=res.parent / "none.env"))
@@ -738,7 +741,7 @@ def test_sessions_operator_key_and_private_positions(env, tmp_path, monkeypatch)
     monkeypatch.setenv("HOTSPOTS_LOG_TOKEN", "s3cret")
     import json as _json
 
-    import hotspots.server.sessions as hs
+    import hotspots.sessions as hs
     monkeypatch.setattr(hs, "SSE_POLL_S", 0.01)
     monkeypatch.setattr(hs, "SSE_MAX_S", 0.1)
     seen = []

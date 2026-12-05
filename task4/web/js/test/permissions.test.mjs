@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allSettled, deniedHelp, platform } from '../ar/permissions.js';
+import { allSettled, deniedHelp, platform } from '../permissions.js';
 
 const ua = {
   braveAndroid: { userAgent: 'Mozilla/5.0 (Linux; Android 14; SM-S921B) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36', brave: {} },

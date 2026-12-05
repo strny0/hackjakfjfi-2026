@@ -1,6 +1,6 @@
 import pytest
 from hotspots import geo
-from hotspots.io.survey import Grid
+from hotspots.io import Grid
 import numpy as np
 
 GRID = Grid(xs=np.array([458128.0, 458228.0]), ys=np.array([5549483.0, 5549583.0]), dx=100.0, dy=100.0)

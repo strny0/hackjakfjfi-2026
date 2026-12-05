@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildPins, compassNeedsCheck, deviceTag, fmtAccuracy, guidedStep, loadSaved, logLabel, nearestPins, nextRunName, persistSaved, storageKey,
-} from '../ar/calib-ui.js';
-import { Calibrator } from '../core/calib.js';
+} from '../calib-ui.js';
+import { Calibrator } from '../calib.js';
 
 const memStorage = () => {
   const m = new Map();

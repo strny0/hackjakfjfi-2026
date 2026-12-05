@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TUTORIAL_KEY, TUTORIAL_STEPS, tutorialStep, shouldOfferTutorial, markTutorialSeen, findTarget } from '../manage/manage-tutorial.js';
+import { TUTORIAL_KEY, TUTORIAL_STEPS, tutorialStep, shouldOfferTutorial, markTutorialSeen, findTarget } from '../manage-tutorial.js';
 
 test('TUTORIAL_STEPS: the six steps in order', () => {
   assert.deepEqual(TUTORIAL_STEPS.map((s) => s.id), ['site', 'view', 'session', 'spots', 'share', 'new-site']);

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {
   sessionIdFromSearch, orderHotspots, initState, reduce, nextOpen, progress, siteToData, headingToData,
   buildStatus, HeartbeatQueue, deviceLabel,
-} from '../share/session.js';
-import { siteMapper } from '../core/geo.js';
+} from '../session.js';
+import { siteMapper } from '../geo.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg ?? ''} ${a} vs ${b} (tol ${tol})`);
 const SESSION = { id: 'abcdefghijklmnop1234', hotspots: ['3', '1', '2'] };

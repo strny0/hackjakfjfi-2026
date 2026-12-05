@@ -66,8 +66,8 @@ def _synth(args) -> None:
     from pathlib import Path
 
     from .config import load_config
-    from .io.survey import load_survey, resolve_input
-    from .analysis.synth import generate
+    from .io import load_survey, resolve_input
+    from .synth import generate
 
     cfg = load_config(args.config)
     sy = cfg.synth
@@ -106,7 +106,7 @@ def _run(args) -> None:
 def _pack(args) -> None:
     import os
 
-    from .report.export_app import pack_results
+    from .export_app import pack_results
 
     zpath = pack_results(os.path.abspath(args.out),
                          os.path.abspath(args.zip) if args.zip else None)
@@ -118,9 +118,9 @@ def _serve(args) -> None:
 
     import uvicorn
 
-    from .server.certs import ensure_cert, lan_ips
+    from .certs import ensure_cert, lan_ips
     from .config import load_config
-    from .server.app import TASK_DIR, create_app
+    from .server import TASK_DIR, create_app
 
     cfg = load_config(args.config)
     results = Path(args.results) if args.results else cfg.out_dir

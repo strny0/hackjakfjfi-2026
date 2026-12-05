@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { arHref, cancelHref, chooserUrl, joinOutcome, manageHref, parseShare, previewOf, shownSite, stampDate, tabletopPlan } from '../share/open-core.js';
+import { arHref, cancelHref, chooserUrl, joinOutcome, manageHref, parseShare, previewOf, shownSite, stampDate, tabletopPlan } from '../open-core.js';
 
 const SID = 'AAAAAAAAAAAAAAAAAAAAAA';
 const M = { name: 'hackathon', default_site: 'ntk', generated: '2026-12-05T10:33:37Z', sites: { ntk: {}, original: {} } };

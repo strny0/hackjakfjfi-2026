@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createLiveLinkUi, liveStartMode, liveStreamName } from '../ar/live-link-ui.js';
+import { createLiveLinkUi, liveStartMode, liveStreamName } from '../live-link-ui.js';
 
-test('liveStartMode: ?live= wins, then the server setting; no config stays opt-in', () => {
-  for (const cfg of ['auto', 'optin', 'off', undefined]) {
+test('liveStartMode: server off hides it; otherwise ?live= wins, then the server setting; no config stays opt-in', () => {
+  assert.equal(liveStartMode('1', 'off'), 'hide');
+  for (const cfg of ['auto', 'optin', undefined]) {
     assert.equal(liveStartMode('1', cfg), 'start');
     assert.equal(liveStartMode('0', cfg), 'optin');
   }

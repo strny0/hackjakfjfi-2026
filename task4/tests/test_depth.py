@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from hotspots.config import Config
-from hotspots.analysis.depth import (
+from hotspots.depth import (
     DEPTH_METHOD,
     NOT_ESTIMATED_EDGE,
     NOT_ESTIMATED_EXTENDED,
@@ -20,10 +20,10 @@ from hotspots.analysis.depth import (
     soil_dose_buildup,
     soil_mu_m,
 )
-from hotspots.analysis.hotspots import find_hotspots, write_hotspots_geojson
-from hotspots.io.survey import Grid, Survey, load_survey
-from hotspots.analysis.unmix import run_l3
-from hotspots.analysis.spectra import fwhm_kev
+from hotspots.hotspot_detect import find_hotspots, write_hotspots_geojson
+from hotspots.io import Grid, Survey, load_survey
+from hotspots.l3_unmix import run_l3
+from hotspots.spectra import fwhm_kev
 
 E = 3.0 * np.arange(1024) + 1.5
 
@@ -140,7 +140,7 @@ def test_end_to_end_buried_vs_surface_and_extended_hotspots(tmp_path):
     lam = np.broadcast_to(_background(), (n, n, 1024)).copy()
     h10 = np.full((n, n), 1e-7)
 
-    # 1. Buried Cs-137 at (9, 9), depth = 0.20 m, with soil-scattered Compton continuum
+    # 1. Buried Cs-137 at (9, 9), depth = 0.20 m, with realistic soil-scattered Compton continuum
     d_bur = 0.20
     mu_cs = soil_mu_m(661.7, 1.6)
     H = d_bur + h

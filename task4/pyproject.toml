@@ -3,8 +3,8 @@ name = "hotspots"
 version = "0.1.0"
 requires-python = ">=3.12"
 
-[tool.setuptools.packages.find]
-include = ["hotspots*"]
+[tool.setuptools]
+packages = ["hotspots"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

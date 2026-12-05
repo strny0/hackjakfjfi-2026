@@ -1,4 +1,4 @@
-# Burial-Depth Estimation (`hotspots/analysis/depth.py`)
+# Burial-Depth Estimation (`hotspots/depth.py`)
 
 Each detected hotspot in `results/hotspots.geojson` carries four optional properties:
 `depth_m`, `depth_lo_m`, `depth_hi_m`, and `depth_method` (`"l3_profile"` when constrained,

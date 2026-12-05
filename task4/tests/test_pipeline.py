@@ -1,4 +1,5 @@
 import json
+import os
 import zipfile
 
 import pytest
@@ -25,7 +26,7 @@ def _cfg(tmp_path, tiny_zip):
 
 
 def test_run_end_to_end(tmp_path, tiny_zip, monkeypatch):
-    import hotspots.analysis.dose as l0
+    import hotspots.l0_overview as l0
     orig = l0.render_rough
     monkeypatch.setattr(pipeline, "render_rough",
                         lambda s, p, basemap=True: orig(s, p, basemap=False))
@@ -162,8 +163,8 @@ def test_flat_survey_no_hotspots(tmp_path, tiny_csv, monkeypatch):
 
 def test_cell_currie_ld_matches_scalar_currie_limits():
     import numpy as np
-    from hotspots.report.export_app import cell_currie_ld_cps
-    from hotspots.analysis.spectra import CURRIE_K_95, currie_limits
+    from hotspots.export_app import cell_currie_ld_cps
+    from hotspots.spectra import CURRIE_K_95, currie_limits
 
     errs = np.array([0.0, 0.15, 0.43, 1.85, 4.2])
     lds = cell_currie_ld_cps(errs, live_time_s=180.0, quantum=6.0, gamma=1.86)
@@ -175,8 +176,8 @@ def test_present_nuclide_mdl_hatch_layer_and_no_dose_err(tmp_path, tiny_csv, mon
     import numpy as np
     import pandas as pd
     from PIL import Image
-    from hotspots.report.export_app import MDL_HATCH_SCALE
-    from hotspots.analysis.spectra import fwhm_kev
+    from hotspots.export_app import MDL_HATCH_SCALE
+    from hotspots.spectra import fwhm_kev
 
     _quiet(monkeypatch)
     # Add a clear Cs-137 661.7 keV photopeak at hot cell (i=3, j=2) so Cs-137 is present
@@ -233,7 +234,7 @@ def test_present_nuclide_mdl_hatch_layer_and_no_dose_err(tmp_path, tiny_csv, mon
 
 def test_cli_pack_results_zip(tmp_path, tiny_zip, monkeypatch):
     from hotspots import __main__ as cli
-    from hotspots.report.export_app import pack_results
+    from hotspots.export_app import pack_results
 
     _quiet(monkeypatch)
     res = tmp_path / "res"
@@ -279,7 +280,7 @@ def test_report_md_contents_and_determinism(tmp_path, tiny_csv, monkeypatch):
     import numpy as np
     import pandas as pd
     from hotspots.geo import to_wgs84
-    from hotspots.analysis.spectra import fwhm_kev
+    from hotspots.spectra import fwhm_kev
 
     _quiet(monkeypatch)
     df = pd.read_csv(tiny_csv)
@@ -390,7 +391,7 @@ def test_report_md_contents_and_determinism(tmp_path, tiny_csv, monkeypatch):
     assert "not given in dataset" in ub_sec
     assert "assumed, not field-measured" in ub_sec
 
-    # Micro sign and column labels in the generated markdown files
+    # Uniform micro sign & updated labels across generated markdown files
     nuc_md = (r1 / "nuclides.md").read_text(encoding="utf-8")
     iso_md = (r1 / "isolines.md").read_text(encoding="utf-8")
     assert "| not detected |" in nuc_md
@@ -415,8 +416,8 @@ def test_report_md_contents_and_determinism(tmp_path, tiny_csv, monkeypatch):
 def test_uncertainty_budget_pulls_calibration_from_config(tmp_path):
     """Uncertainty budget section exists and dynamically reflects config calibration uncertainty."""
     import numpy as np
-    from hotspots.io.survey import Grid, Survey
-    from hotspots.report.report import build_report
+    from hotspots.io import Grid, Survey
+    from hotspots.report import build_report
 
     grid = Grid(xs=np.arange(5, dtype=float), ys=np.arange(4, dtype=float), dx=1.0, dy=1.0)
     h10 = np.full((4, 5), 2e-7, dtype=float)

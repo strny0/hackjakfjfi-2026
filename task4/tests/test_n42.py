@@ -13,8 +13,8 @@ import pytest
 
 from hotspots import pipeline
 from hotspots.config import Config
-from hotspots.io.n42 import N42_NS, cold_background_mask, hotspot_cells_mask
-from hotspots.analysis.spectra import fwhm_kev
+from hotspots.n42_export import N42_NS, cold_background_mask, hotspot_cells_mask
+from hotspots.spectra import fwhm_kev
 
 NS = {"n42": N42_NS}
 
@@ -123,7 +123,7 @@ def test_n42_structure_counts_and_determinism(tmp_path, tiny_csv, monkeypatch):
     assert set(by_class) == {"Foreground", "Background"}
 
     # Recompute exact CSV masks to verify channel counts sum to the summed CSV counts
-    from hotspots.io.survey import load_survey
+    from hotspots.io import load_survey
     survey = load_survey(csv_path)
     hs_gj = json.loads((r1 / "hotspots.geojson").read_text(encoding="utf-8"))
     hs_props = hs_gj["features"][0]["properties"]

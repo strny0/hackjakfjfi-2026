@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   applyT, invApplyT, solveRigid2D, solveRobust, compassPrior, stepToward, enuToXrMatrix, enuHeadingDeg,
   Calibrator, DEFAULTS, wrapPi, xrToUv, wrap180, wrap360,
-} from '../core/calib.js';
+} from '../calib.js';
 
 function rng(seed) {
   let a = seed >>> 0;

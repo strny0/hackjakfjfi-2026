@@ -1,4 +1,4 @@
-"""Hotspot decay projection: half-life math, threshold crossing, and the anomaly skip."""
+"""Tests for hotspot decay projection math, threshold crossing, and anomaly skip."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -7,8 +7,8 @@ import numpy as np
 import pytest
 
 from hotspots.config import Config
-from hotspots.io.survey import Grid, Survey
-from hotspots.report.report import (
+from hotspots.io import Grid, Survey
+from hotspots.report import (
     DAYS_PER_YEAR,
     NUCLIDE_HALF_LIFE_Y,
     build_report,

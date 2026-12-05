@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { appClipHref, isAppleMobile, clipPageUrl } from '../ar/ios-xr.js';
+import { appClipHref, isAppleMobile, clipPageUrl } from '../ios-xr.js';
 
 test('appClipHref encodes the page url', () => {
   assert.equal(appClipHref('https://x.dev/web/?session=a&b=1'), 'https://appclip.apple.com/id?p=tools.needle.launch-app.Clip&url=https%3A%2F%2Fx.dev%2Fweb%2F%3Fsession%3Da%26b%3D1');

@@ -1,12 +1,12 @@
 // Start page, Sites column (index.html #my-sites): the sites this device uploaded or joined with a share link, plus
 // the built-in one, each with Use in AR (the start page on its results), Manage and Share (manage.html). Hidden
 // when the device has no site of its own or the server has no /api/sites (static hosting).
-import { apiHeaders } from './share/identity.js';
+import { apiHeaders } from './identity.js';
 import { resultsUrlFromLocation } from './data.js';
-import { shapeSites, siteStateText, startSiteRows } from './manage/manage-sites.js';
+import { shapeSites, siteStateText, startSiteRows } from './manage-sites.js';
 import { uploadedSiteId } from './site-picker.js';
 import { el } from './glass.js';
-import { t } from './i18n/i18n.js';
+import { t } from './i18n.js';
 
 const box = document.getElementById('my-sites');
 const KIND = { mine: ['st-mine', 'My upload'], shared: ['st-shared', 'Shared with you'] };
