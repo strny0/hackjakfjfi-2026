@@ -265,6 +265,26 @@ function syncClip() {
   const site = pick.kind === 'room' ? 'room' : (pick.kind === 'preset' ? siteOverride : null);
   $('clip-btn').href = appClipHref(clipPageUrl(location.href, { site }));
 }
+let clipDeclined = false; // "Camera AR in Safari" was chosen: Start goes straight on from then on
+function showClipPrompt() {
+  syncClip();
+  const room = launchPlan().siteId === 'room';
+  const d = document.createElement('dialog');
+  d.className = 'clip-prompt';
+  d.innerHTML = `<h2>Open in the App Clip</h2>
+    <p>On iPhone and iPad, full AR (the data stays put on the ground, like on Android) runs in Needle's free App Clip. Nothing to install.</p>
+    <a class="clip-btn" target="_blank" rel="noopener">Open the App Clip</a>
+    ${room ? '<p class="clip-note">The indoor test needs it: camera AR in Safari cannot track your position.</p>'
+      : '<button type="button" class="clip-alt" data-k="safari">Camera AR in Safari instead</button>'}
+    <button type="button" class="clip-alt" data-k="cancel">Cancel</button>`;
+  d.querySelector('a').href = $('clip-btn').href;
+  d.querySelector('a').addEventListener('click', () => d.close());
+  d.querySelector('[data-k=safari]')?.addEventListener('click', () => { clipDeclined = true; d.close(); startApp(); });
+  d.querySelector('[data-k=cancel]').addEventListener('click', () => d.close());
+  d.addEventListener('close', () => d.remove());
+  document.body.append(d);
+  d.showModal();
+}
 async function detectAr() {
   // An App Clip (Needle Go) may add navigator.xr after the page's scripts ran: wait for it a little on Apple devices.
   const apple = isAppleMobile();
@@ -304,6 +324,8 @@ async function startApp() {
     location.href = `realmap.html?${new URLSearchParams({ results: results.base.href, site: 'realmap' })}`;
     return;
   }
+  // iOS Safari: full AR (WebXR) runs in Needle's App Clip, so Start asks to open it first; Safari keeps camera AR.
+  if (mode === 'ar' && clipEligible && !clipDeclined) { showClipPrompt(); return; }
   // The indoor test's two marks need WebXR position tracking and hit tests; camera AR has neither.
   if (mode === 'ar' && (forceBasic || arChoice.mode === 'basic') && launchPlan().siteId === 'room') {
     say($('start-msg'), 'The indoor test needs WebXR AR (Android with ARCore). Camera AR cannot track your position indoors.', true);
