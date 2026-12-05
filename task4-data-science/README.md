@@ -5,9 +5,12 @@
 `task4_analysis.ipynb` is the first step of the pipeline: it reads the dataset and writes the deliverables to `results/` (`rough.png`, `isolines_total.geojson`, `summary_spectrum.png`, `nuclides.md`, `maps/<nuclide>_cps.geojson` + `.tif`). Methods, justifications and the calculations behind every chosen number are in the notebook cells.
 
 ```sh
-uv pip install --python ../task4/.venv/bin/python nbclient ipykernel   # once; or open it in Jupyter / VS Code
-../task4/.venv/bin/jupyter execute --inplace task4_analysis.ipynb
+python3.12 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/jupyter execute --inplace task4_analysis.ipynb   # headless run
 ```
+
+Or open the notebook in VS Code / Jupyter, select `.venv` as the kernel and Run All.
 
 All dataset-specific settings sit in the first code cell (tagged `parameters`). For another survey, change `DATA` (a zip or a folder with `Hackathon_data.csv` + `Complete_dose_map.tif`).
 
