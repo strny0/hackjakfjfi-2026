@@ -195,22 +195,24 @@ def find_hotspots(survey: Survey, l3: dict, cfg: Config) -> list[dict]:
     return out
 
 
-def format_consistency_markdown(survey: Survey, hotspots: list[dict], cfg: Config) -> str:
-    """Markdown section documenting site-wide H*(10)/cps consistency and any flagged hotspots."""
+def format_consistency_markdown(survey: Survey, hotspots: list[dict], cfg: Config,
+                                *, micro: str = "u") -> str:
+    """Markdown section documenting site-wide H*(10) rate / cps consistency and any flagged hotspots."""
     rel = fit_dose_cps_relation(survey, cfg)
     lines = ["## Dose-vs-spectrum consistency", ""]
     if rel["n_cells"] == 0:
-        lines.append("Insufficient positive H*(10) and total-count cells to fit the site-wide "
-                     "H*(10)/cps relation.")
+        lines.append("Insufficient positive H*(10) rate and total-count cells to fit the site-wide "
+                     "H*(10) rate / cps relation.")
         return "\n".join(lines) + "\n"
+    unit = f"{micro}Sv/h"
     lines.append(
         f"Site-wide proportionality across {rel['n_cells']} valid cells: median "
-        f"H*(10)/total_cps = **{rel['median_ratio']:.3e} uSv/h/cps** "
+        f"H*(10) rate / total_cps = **{rel['median_ratio']:.3e} ({unit})/cps** "
         f"(robust spread 1.4826 x MAD = {rel['sigma_log10']:.3f} dex in log10 space). "
-        f"A hotspot is flagged as **`{ANOMALY_LABEL}`** when its H*(10)/cps exceeds the site "
+        f"A hotspot is flagged as **`{ANOMALY_LABEL}`** when its H*(10) rate / cps exceeds the site "
         f"median by both > {SPECTRUM_CONSISTENCY_K:g} MAD-sigma and "
         f">= {SPECTRUM_CONSISTENCY_MIN_FOLD:g}x (one-sided high-dose excess; low-energy "
-        "sources such as Co-57 naturally yield more counts per uSv/h and are not penalised). "
+        f"sources such as Co-57 naturally yield more counts per {unit} and are not penalised). "
         "Its nuclide tag is retained only when L3 net cps is independently significant."
     )
     lines.append("")
@@ -218,7 +220,7 @@ def format_consistency_markdown(survey: Survey, hotspots: list[dict], cfg: Confi
         lines.append("No hotspots detected above threshold.")
         return "\n".join(lines) + "\n"
     lines += [
-        "| # | Label | Nuclide | Peak H*(10) [uSv/h] | Total cps | H*(10)/cps vs site "
+        f"| # | Label | Nuclide | Peak H*(10) rate [{unit}] | Total cps | H*(10) rate / cps vs site "
         "| Deviation [MAD-sigma] | Consistent |",
         "|---|---|---|---:|---:|---:|---:|---|",
     ]
@@ -237,7 +239,8 @@ def format_consistency_markdown(survey: Survey, hotspots: list[dict], cfg: Confi
     if flagged:
         lines.append("")
         for h in flagged:
-            lines.append(f"- **Warning (#{h['id']}):** {h['note']} Kept off-limits conservatively; "
+            note = h["note"].replace("uSv/h", unit)
+            lines.append(f"- **Warning (#{h['id']}):** {note} Kept off-limits conservatively; "
                          "verify with a handheld dosimeter before excavation.")
     return "\n".join(lines) + "\n"
 
@@ -245,10 +248,10 @@ def format_consistency_markdown(survey: Survey, hotspots: list[dict], cfg: Confi
 def append_consistency_reports(out_dir: Path, survey: Survey, hotspots: list[dict],
                                cfg: Config) -> None:
     """Append the dose-vs-spectrum consistency section to nuclides.md and isolines.md."""
-    section = "\n" + format_consistency_markdown(survey, hotspots, cfg)
-    for fname in ("nuclides.md", "isolines.md"):
+    for fname, micro in (("nuclides.md", "µ"), ("isolines.md", "u")):
         p = Path(out_dir) / fname
         if p.exists():
+            section = "\n" + format_consistency_markdown(survey, hotspots, cfg, micro=micro)
             txt = p.read_text(encoding="utf-8")
             marker = "\n## Dose-vs-spectrum consistency\n"
             if marker in txt:

@@ -84,6 +84,17 @@ def test_threshold_crossing_years_background_floor_and_never():
     assert p_below["below_off_limits_y"] == 0.0
     assert p_below["below_off_limits_label"] == "already below"
 
+    p_outer = project_hotspot_decay(
+        {"id": 3, "nuclide": "Cs-137", "peak_uSv_h": 9.5, "spectrum_consistent": True},
+        off_limits_uSv_h=10.0,
+        bg_uSv_h=0.2,
+        in_outer_band=True,
+        k_sigma=2.0,
+    )
+    assert p_outer["projected"] is True
+    assert p_outer["below_off_limits_y"] == 0.0
+    assert p_outer["below_off_limits_label"] == "below nominally; inside outer k=2 band"
+
     p_unk = project_hotspot_decay(
         {"id": 4, "nuclide": "unknown", "peak_uSv_h": 15.0, "spectrum_consistent": True},
         off_limits_uSv_h=10.0,
@@ -141,14 +152,33 @@ def test_anomaly_hotspot_is_not_projected_and_report_renders_table():
     md = build_report("dummy.csv", cfg, survey, l1, l2, [anom, above, below], {"layers": []})
 
     assert "## Decay projection" in md
+    assert "| Co-60? (unconfirmed, 14.9 cps, site L2 49.9 sigma) | ANOMALY (116x, +33.3 MAD-sigma) |" in md
+    assert "| Cs-137 (8000.0 cps, site L2 254.1 sigma) |" in md
     assert "Site natural background floor: **0.200 uSv/h**" in md
     assert "| #1 | Co-60? (unconfirmed) | 5.271 y | 49.59 | - | - | - | not projected: nuclide not confirmed by spectrum |" in md
     # Net decay above 0.200 uSv/h floor:
     # 20.0 -> 0.2 + 19.8 * 2^(-t/30.08): +1y=19.55, +5y=17.85, +30y=10.12, below 10 -> +30.5 y
     assert "| #2 | Cs-137 | 30.08 y | 20.00 | 19.55 | 17.85 | 10.12 | +30.5 y |" in md
-    # 9.5 -> 0.2 + 9.3 * 2^(-t/30.08): +1y=9.29, +5y=8.49, +30y=4.86, already below
+    # 9.5 -> 0.2 + 9.3 * 2^(-t/30.08): +1y=9.29, +5y=8.49, +30y=4.86, already below (no band passed)
     assert "| #3 | Cs-137 | 30.08 y | 9.50 | 9.29 | 8.49 | 4.86 | already below |" in md
     assert "above the constant natural background floor" in md.lower()
+
+    # With off-limits band: 9.5 uSv/h falls inside outer k=2 band, 5.0 uSv/h stays already below
+    far_below = {
+        "id": 4, "e": 458150.0, "n": 5549500.0, "lat": 50.096300, "lon": 14.414880,
+        "peak_uSv_h": 5.0, "nuclide": "Cs-137", "net_cps": 2000.0,
+        "spectrum_consistent": True, "h10_per_cps_ratio": 0.95, "h10_per_cps_sigma": -0.2,
+        "depth_m": None, "depth_method": "not_estimated:extended",
+    }
+    l1_band = dict(l1, off_limits_band={
+        "inner_area_m2": 10.0, "nominal_area_m2": 23.9, "outer_area_m2": 153.4,
+        "n_certainly_above": 10, "n_possibly_above": 40, "n_below": 50,
+        "count_quantum": 6.0, "median_rel_stat": 0.01, "cal_rel_uncertainty": 0.15,
+        "k_sigma": 2.0, "pos_cells": 1, "pos_m": 1.0,
+    })
+    md_band = build_report("dummy.csv", cfg, survey, l1_band, l2, [below, far_below], {"layers": []})
+    assert "| #3 | Cs-137 | 30.08 y | 9.50 | 9.29 | 8.49 | 4.86 | below nominally; inside outer k=2 band |" in md_band
+    assert "| #4 | Cs-137 | 30.08 y | 5.00 |" in md_band and "| already below |" in md_band
 
     # High-background survey where background >= threshold reports never
     survey_hi = Survey(

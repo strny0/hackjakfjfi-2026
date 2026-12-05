@@ -222,6 +222,10 @@ def test_off_limits_band_geojson_crs_and_properties(tmp_path):
     assert gj["type"] == "FeatureCollection"
     feats = gj["features"]
     assert [f["properties"]["band"] for f in feats] == ["inner", "outer"]
+    assert [f["properties"]["label"] for f in feats] == [
+        "high-confidence off-limits (k = 2)",
+        "possibly off-limits (k = 2)",
+    ]
     for f in feats:
         props = f["properties"]
         assert props["level_uSv_h"] == pytest.approx(10.0)

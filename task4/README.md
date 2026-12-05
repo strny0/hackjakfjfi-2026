@@ -112,11 +112,11 @@ Everything is written to `out_dir` (`results/` by default). `results/manifest.js
 
 | File | Format | CRS | Content |
 |---|---|---|---|
-| `REPORT.md` | Markdown | WGS 84 for positions | one-page summary: off-limits area, hotspot table, nuclide detection coverage, links to the detailed files |
+| `REPORT.md` | Markdown | WGS 84 for positions | one-page summary: off-limits area and uncertainty band, hotspot table, decay projection, nuclide detection coverage, injection-recovery detection power, uncertainty budget, links to the detailed files |
 | `rough.png` | PNG | Web Mercator axes | L0: H\*(10) raster over an aerial basemap |
 | `dose_smoothed.tif` | GeoTIFF, float32 | EPSG:3045 | smoothed H\*(10) rate in Sv/h (same unit as the input) |
 | `isolines_total.geojson` | GeoJSON polygons, property `level_uSv_h` | WGS 84 lon/lat (RFC 7946) | L1: area at or above each reached level, from the raw grid |
-| `offlimits_band.geojson` | GeoJSON polygons, property `band` (`inner`/`outer`) | WGS 84 | L1: off-limits line uncertainty at k = 2 (counting statistics + calibration): certainly / possibly at or above the off-limits level |
+| `offlimits_band.geojson` | GeoJSON polygons, property `band` (`inner`/`outer`) | WGS 84 | L1: off-limits line uncertainty at k = 2 (counting statistics + calibration + 1-cell positional erosion/dilation): high-confidence off-limits (k = 2) / possibly off-limits (k = 2) polygons |
 | `isolines.md` | Markdown | | L1: levels reached and not reached, raw versus smoothed areas, smoothing justification |
 | `summary_spectrum.png` | PNG | | L2: summary spectrum, hot minus cold spectrum, labelled peaks |
 | `nuclides.md`, `nuclides.json` | Markdown, JSON | | L2: verdict per nuclide, windows, statistics, method |
@@ -126,7 +126,7 @@ Everything is written to `out_dir` (`results/` by default). `results/manifest.js
 | `maps/<nuclide>_cps.geojson` | GeoJSON polygons | WGS 84 | L3: contours at 10, 25, 50, 75 % of the maximum (empty if absent) |
 | `maps/<nuclide>_cps.png` | PNG | | L3: figure of the map |
 | `maps/excess_100_150_kev_cps.tif` | GeoTIFF, float32 | EPSG:3045 | L2 check: cold-subtracted 100–150 keV count-rate excess (scattered photons), see `nuclides.md` |
-| `hotspots.geojson` | GeoJSON points | WGS 84 | detected hotspots: nuclide, peak H\*(10), radius |
+| `hotspots.geojson` | GeoJSON points | WGS 84 | detected hotspots: nuclide, peak H\*(10) rate, radius, dose-vs-spectrum consistency flags/ratios, burial-depth estimates |
 | `spectra/hotspot_NN_<nuclide>.n42` | ANSI N42.42-2012 XML | | per hotspot: summed hot-cell spectrum (Foreground) and summed cold-cell spectrum (Background) with live times, opens in InterSpec or other gamma-spectroscopy software |
 | `app/*.png`, `app/dose_grid.json` | PNG, JSON | | layers prepared for the viewer (including `<nuclide>-mdl.png` "not proven clean" Currie L_D hatch layers for present nuclides) |
 | `manifest.json` | JSON | EPSG:3045 | grid bounds, layer list, legends, hotspots, relocation sites |
@@ -276,7 +276,7 @@ levels are reached, **100 µSv/h is not reached** (maximum 49.6 µSv/h). See `re
    a disk around the maximum of its net-peak significance map. The look-elsewhere bias of that spatial search is
    calibrated with null-injected Poisson scans (point 4).
 3. Peak windows are the line energy ± 1.25 FWHM, with FWHM(E) = r · 662 keV · (E / 662 keV)^p. r and p are fitted to strong natural and survey peaks
-   (r = 0.068, p = 0.5 on the provided data; `fwhm_rel_662` = 0.07 in the config is the fallback).
+   (r = 0.068, p = 0.5 on the provided data; `fwhm_rel_662` = 0.07 in the config is the fallback; L3 maps use config `fwhm_rel_662` = 0.07 rather than the L2-fitted r).
    Continuum from one-FWHM side windows. The decision uses a Gaussian peak fit of known width on a quadratic continuum
    (the straight side-band continuum fails under Compton edges), a centroid check, a peak-width test and a second-line check.
 4. The threshold is the larger of 5 σ and the largest value of the same statistic at peak-free control energies (20 on the provided data) without
@@ -323,8 +323,8 @@ the orbiting overview shown at the top. The recording is [`results/tabletop.mp4`
 
 WebXR (ARCore) tracking fused with GPS and compass: the compass gives a first heading, walking refines it, marked landmarks give the
 final fit with an error estimate. The dose map is drawn on the ground (`web/js/overlay.js`), with contours, per-nuclide
-layers and dig pits at the hotspots. Method and measured error: `docs/specs/2026-12-04-hotspots-ar-design.md`,
-and `docs/field-test.md`. Video: `demo/README.md`.
+layers and dig pits at the hotspots. Method and planned field-test protocol: `docs/specs/2026-12-04-hotspots-ar-design.md`,
+and `docs/field-test.md` (field measurements pending; AR errors are assumed, see REPORT uncertainty budget). Video: `demo/README.md`.
 
 ## Known limits
 
@@ -344,7 +344,7 @@ and `docs/field-test.md`. Video: `demo/README.md`.
 ## Tests
 
 ```sh
-python -m pytest -q                      # Python tests, need only requirements.txt (about 1.5 minutes)
+python -m pytest -q                      # Python tests, need only requirements.txt (about 5 minutes)
 node --test web/js/test/*.test.mjs       # optional: viewer logic tests, need Node.js 20+
 ```
 

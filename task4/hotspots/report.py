@@ -79,7 +79,10 @@ def _fmt_half_life(half_life_y: float | None) -> str:
 
 def project_hotspot_decay(hs: dict, off_limits_uSv_h: float,
                           horizons_y: tuple[float, ...] = DECAY_HORIZONS_Y,
-                          bg_uSv_h: float = 0.0) -> dict:
+                          bg_uSv_h: float = 0.0,
+                          *,
+                          in_outer_band: bool = False,
+                          k_sigma: float = 2.0) -> dict:
     """Compute pure-decay projection for one hotspot above a constant background floor."""
     nuc = str(hs.get("nuclide") or "unknown")
     peak = float(hs.get("peak_uSv_h", float("nan")))
@@ -114,7 +117,11 @@ def project_hotspot_decay(hs: dict, off_limits_uSv_h: float,
     thr = float(off_limits_uSv_h)
     if peak < thr:
         below_y = 0.0
-        below_lbl = "already below"
+        below_lbl = (
+            f"below nominally; inside outer k={float(k_sigma):g} band"
+            if in_outer_band
+            else "already below"
+        )
     elif bg >= thr:
         below_y = float("inf")
         below_lbl = "never (background >= threshold)"
@@ -179,14 +186,41 @@ def _hotspot_off_limits_areas(hotspots: list[dict], polys: list[Polygon],
     ]
 
 
+def _hotspot_in_outer_band(hs: dict, band: dict | None, off_limits_uSv_h: float,
+                           cfg: Config) -> tuple[bool, float]:
+    """Return (inside_outer_band, k_sigma) for a hotspot relative to the L1 off-limits band."""
+    if not isinstance(band, dict):
+        return False, float(cfg.off_limits_band_k)
+    k_sig = float(band.get("k_sigma", cfg.off_limits_band_k))
+    outer_poly = band.get("outer_poly")
+    if outer_poly is not None and not outer_poly.is_empty:
+        e_val, n_val = hs.get("e"), hs.get("n")
+        if e_val is not None and n_val is not None:
+            pt = Point(float(e_val), float(n_val))
+            if outer_poly.buffer(1e-6).contains(pt):
+                return True, k_sig
+    peak = float(hs.get("peak_uSv_h", float("nan")))
+    cal_u = float(band.get("cal_rel_uncertainty", cfg.dose_cal_rel_uncertainty))
+    stat_u = float(band.get("median_rel_stat", 0.0))
+    u_rel = math.hypot(cal_u, stat_u)
+    if math.isfinite(peak) and peak * (1.0 + k_sig * u_rel) >= float(off_limits_uSv_h):
+        return True, k_sig
+    return False, k_sig
+
+
 def _fmt_nuclide_verdict(hs: dict, l2: dict) -> str:
     nuc = str(hs.get("nuclide") or "unknown")
     net = float(hs.get("net_cps", 0.0))
+    consistent = bool(hs.get("spectrum_consistent", True))
     if nuc != "unknown" and nuc in l2:
         sig = l2[nuc].get("significance")
         sig_s = f"{float(sig):.1f} sigma" if sig is not None and math.isfinite(float(sig)) else "n/a"
-        return f"{nuc} ({net:.1f} cps, {sig_s})"
-    return f"{nuc} ({net:.1f} cps, n/a)"
+    else:
+        sig_s = "n/a"
+    if not consistent:
+        nuc_lbl = f"{nuc}?" if nuc != "unknown" else "unknown"
+        return f"{nuc_lbl} (unconfirmed, {net:.1f} cps, site L2 {sig_s})"
+    return f"{nuc} ({net:.1f} cps, site L2 {sig_s})"
 
 
 def _fmt_consistency(hs: dict) -> str:
@@ -200,7 +234,7 @@ def _fmt_consistency(hs: dict) -> str:
     if has_ratio and has_sigma:
         r = float(ratio)
         r_s = f"{r:.0f}x" if r >= 10.0 else f"{r:.2f}x"
-        return f"ANOMALY ({r_s}, {float(sigma):+.1f} sigma)"
+        return f"ANOMALY ({r_s}, {float(sigma):+.1f} MAD-sigma)"
     if has_ratio:
         r = float(ratio)
         r_s = f"{r:.0f}x" if r >= 10.0 else f"{r:.2f}x"
@@ -356,11 +390,12 @@ def _build_uncertainty_budget(cfg: Config, survey: Survey, l1: dict, l2: dict,
         "",
         "| Quantity | Source | Type (A/B) | Value (1 sigma) | How it propagates / where it shows |",
         "|---|---|---|---|---|",
-        f"| H*(10) dose rate | Dosimeter calibration & energy/angular response (IEC 60846-1) "
+        f"| H*(10) rate | Dosimeter calibration & energy/angular response (IEC 60846-1) "
         f"| B | {cal_pct:g}% rel. "
-        f"| Uniform scale on H*(10); combined in quadrature with counting noise (k = {k_sig:g}) "
+        f"| Uniform scale on H*(10) rate; combined in quadrature with counting noise (k = {k_sig:g}) "
         "in offlimits_band.geojson |",
-        f"| Per-cell H*(10) & spectra | Poisson counting statistics (total counts, quantum q = {q_val:g}) "
+        f"| Per-cell spectra (counting proxy for H*(10) rate) | Poisson counting statistics "
+        f"(total counts, quantum q = {q_val:g}; dosimeter per-reading statistics not given in the CSV) "
         f"| A | {stat_s} "
         "| Per-cell random error; combined in quadrature in offlimits_band.geojson and propagated "
         "into L3 `*_err.tif` & `*-mdl.png` |",
@@ -373,7 +408,7 @@ def _build_uncertainty_budget(cfg: Config, survey: Survey, l1: dict, l2: dict,
         f"| B | +/-{_fmt_num(half_cell)} m half-cell ({rect_sigma:.2f} m rect. 1-sigma) "
         "| Quantises hotspot peak coordinates and contour vertices in isolines_total.geojson "
         "& hotspots.geojson |",
-        f"| Peak H*(10) & contour bias | Smoothing choice (raw vs Gaussian sigma = "
+        f"| Peak H*(10) rate & contour bias | Smoothing choice (raw vs Gaussian sigma = "
         f"{_fmt_num(cfg.smoothing_sigma_cells)} cell) "
         f"| B | {smooth_s} "
         "| Raw grid kept for isolines_total.geojson to preserve peaks; smoothed check reported "
@@ -429,12 +464,17 @@ def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dic
         f"- **Off-limits level:** {_fmt_num(off_lvl)} uSv/h",
         f"- **Total area above off-limits:** {off_raw_m2:.1f} m2 "
         f"(smoothed check: {off_sm_m2:.1f} m2)",
-        f"- **Peak H*(10):** {max_raw_s} (raw), {max_sm_s} (smoothed)",
+        f"- **Peak H*(10) rate:** {max_raw_s} (raw), {max_sm_s} (smoothed)",
         f"- **Isoline levels reached:** {_fmt_levels(l1.get('reached') or [])} | "
         f"**Not reached:** {_fmt_levels(l1.get('not_reached') or [])}",
     ]
 
     band = l1.get("off_limits_band")
+    k_band_lbl = (
+        f"{float(band.get('k_sigma', cfg.off_limits_band_k)):g}"
+        if isinstance(band, dict)
+        else f"{float(cfg.off_limits_band_k):g}"
+    )
     if isinstance(band, dict):
         cal_pct = 100.0 * float(band.get("cal_rel_uncertainty", cfg.dose_cal_rel_uncertainty))
         stat_pct = 100.0 * float(band.get("median_rel_stat", 0.0))
@@ -448,11 +488,11 @@ def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dic
             "",
             "| Band | Definition | Area [m2] | Cells |",
             "|---|---|---|---|",
-            f"| Inner (certainly off-limits) | Lower {k_sig:g}-sigma bound > {_fmt_num(off_lvl)} uSv/h "
+            f"| Inner: high-confidence off-limits (k = {k_sig:g}) | Lower k = {k_sig:g} bound > {_fmt_num(off_lvl)} uSv/h "
             f"(eroded by {pos_c} cell) | {float(band['inner_area_m2']):.1f} "
             f"| {int(band['n_certainly_above'])} |",
             f"| Nominal | Raw {_fmt_num(off_lvl)} uSv/h contour | {float(band['nominal_area_m2']):.1f} | - |",
-            f"| Outer (possibly off-limits) | Upper {k_sig:g}-sigma bound >= {_fmt_num(off_lvl)} uSv/h "
+            f"| Outer: possibly off-limits (k = {k_sig:g}) | Upper k = {k_sig:g} bound >= {_fmt_num(off_lvl)} uSv/h "
             f"(dilated by {pos_c} cell) | {float(band['outer_area_m2']):.1f} "
             f"| {int(band['n_certainly_above']) + int(band['n_possibly_above'])} "
             f"({int(band['n_possibly_above'])} straddling) |",
@@ -460,10 +500,11 @@ def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dic
             f"Assumptions: per-cell Poisson counting uncertainty from total spectrum counts "
             f"(median {stat_pct:.2f}% at count quantum q={q_val:g}) combined in quadrature with "
             f"{cal_pct:g}% (1-sigma) dosimeter calibration/response uncertainty (IEC 60846-1 field "
-            f"H*(10) assumption) at k = {k_sig:g}, plus {pos_c}-cell ({_fmt_num(pos_m)} m) "
+            f"H*(10) rate assumption) at k = {k_sig:g}, plus {pos_c}-cell ({_fmt_num(pos_m)} m) "
             "positional erosion/dilation. "
-            "**Recommendation:** use the **outer** (possibly off-limits) boundary for the operational "
-            "site safety plan so hotspots near the threshold are conservatively enclosed.",
+            f"**Recommendation:** use the **outer** (*possibly off-limits (k = {k_sig:g})*) "
+            "boundary for the operational site safety plan so hotspots near the threshold are "
+            "conservatively enclosed.",
         ]
 
     lines += [
@@ -480,8 +521,8 @@ def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dic
         polys = list(l1.get("off_limits_polys") or [])
         hs_areas = _hotspot_off_limits_areas(hotspots, polys, off_lvl, max(g.dx, g.dy))
         lines += [
-            "| ID | Lat, Lon (WGS84) | Peak H*(10) [uSv/h] | Off-limits area [m2] "
-            "| Nuclide (net cps, L2 sig.) | Dose-vs-spectrum | Depth |",
+            "| ID | Lat, Lon (WGS84) | Peak H*(10) rate [uSv/h] | Off-limits area [m2] "
+            "| Nuclide (net cps, site L2 sig.) | Dose-vs-spectrum | Depth |",
             "|---|---|---|---|---|---|---|",
         ]
         for hs, (area_m2, shared) in zip(hotspots, hs_areas):
@@ -502,7 +543,7 @@ def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dic
             "## Decay projection",
             "",
             f"Site natural background floor: **{bg_floor:.3f} uSv/h** "
-            f"(median H*(10) of {n_cold} cold cells, bottom {_fmt_num(cfg.cold_percentile)}% H*(10)); "
+            f"(median H*(10) rate of {n_cold} cold cells, bottom {_fmt_num(cfg.cold_percentile)}% H*(10) rate); "
             "only the net excess (peak - floor) decays.",
             "",
             f"| Hotspot | Nuclide | Half-life | Now [uSv/h] | +1 y [uSv/h] | +5 y [uSv/h] "
@@ -510,7 +551,10 @@ def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dic
             "|---|---|---|---|---|---|---|---|",
         ]
         for hs in hotspots:
-            dp = project_hotspot_decay(hs, off_lvl, bg_uSv_h=bg_floor)
+            in_outer, k_sig_hs = _hotspot_in_outer_band(hs, band, off_lvl, cfg)
+            dp = project_hotspot_decay(
+                hs, off_lvl, bg_uSv_h=bg_floor, in_outer_band=in_outer, k_sigma=k_sig_hs
+            )
             now_s = f"{dp['now_uSv_h']:.2f}" if math.isfinite(dp["now_uSv_h"]) else "n/a"
             if dp["projected"]:
                 p1 = f"{dp['projected_uSv_h'][1.0]:.2f}"
@@ -530,7 +574,7 @@ def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dic
             )
         lines += [
             "",
-            "Caveat: pure physical radioactive decay of net peak H*(10) above the constant "
+            "Caveat: pure physical radioactive decay of net peak H*(10) rate above the constant "
             "natural background floor only; ignores weathering, migration, shielding changes, "
             "or source removal.",
         ]
@@ -546,13 +590,13 @@ def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dic
     lines += ["", "## Nuclides and detection coverage", ""]
     if has_null_cal:
         lines += [
-            "| Nuclide | Detected | L2 significance | Threshold | Not proven clean (MDL) "
+            "| Nuclide | Detected | L2 significance | Threshold (global / local) | Not proven clean (MDL) "
             "| Null-cal FP (nom / cal) |",
             "|---|---|---|---|---|---|",
         ]
     else:
         lines += [
-            "| Nuclide | Detected | L2 significance | Threshold | Not proven clean (MDL) |",
+            "| Nuclide | Detected | L2 significance | Threshold (global / local) | Not proven clean (MDL) |",
             "|---|---|---|---|---|",
         ]
 
@@ -562,8 +606,15 @@ def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dic
         det_s = "yes (forced)" if (present and r.get("forced")) else ("yes" if present else "no")
         sig = r.get("significance")
         sig_s = f"{float(sig):.1f} sigma" if sig is not None and math.isfinite(float(sig)) else "n/a"
-        thr = r.get("threshold", cfg.significance_sigma)
-        thr_s = f"{float(thr):.1f} sigma" if thr is not None and math.isfinite(float(thr)) else "n/a"
+        bhs = r.get("by_hot_set") if isinstance(r.get("by_hot_set"), dict) else None
+        g_thr = (bhs.get("global") or {}).get("threshold") if bhs else None
+        l_thr = (bhs.get("local") or {}).get("threshold") if bhs else None
+        if (g_thr is not None and l_thr is not None
+                and math.isfinite(float(g_thr)) and math.isfinite(float(l_thr))):
+            thr_s = f"{float(g_thr):.1f} / {float(l_thr):.1f} sigma"
+        else:
+            thr = r.get("threshold", cfg.significance_sigma)
+            thr_s = f"{float(thr):.1f} sigma" if thr is not None and math.isfinite(float(thr)) else "n/a"
         mdl_layer = layers_by_id.get(f"{name}-mdl")
         frac = ((mdl_layer or {}).get("legend") or {}).get("undetected_fraction")
         if frac is not None and math.isfinite(float(frac)):
@@ -577,9 +628,13 @@ def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dic
             row += f" {_fmt_null_cal(r.get('null_calibration'))} |"
         lines.append(row)
 
+    l3_sig = _fmt_num(cfg.l3_smoothing_sigma_cells)
     footnote = (
         "*Not proven clean (MDL)* is the percentage of surveyed cells where the L3 net count rate "
-        "is below the cell Currie detection limit L_D (k = 1.645, alpha = beta = 0.05)."
+        "is below the cell Currie detection limit L_D (k = 1.645, alpha = beta = 0.05), evaluated "
+        f"on the Gaussian-smoothed (sigma = {l3_sig} cell) L3 map and its propagated error "
+        "(`*_err.tif`). The single-cell L_D reported in `nuclides.md` is the unsmoothed "
+        "single-cell value, which is therefore ~2-3x higher."
     )
     if has_null_cal:
         footnote += (
@@ -606,7 +661,7 @@ def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dic
             "trials per amplitude). Power is in net main-line photopeak cps in the cell above the source.",
             "",
             "| Absent nuclide | Main line [keV] | Threshold | 50% power [net cps] "
-            "| 95% power [net cps] | 95% power H*(10) at 1 m [uSv/h] | Dose conv. |",
+            "| 95% power [net cps] | 95% power H*(10) rate at 1 m [uSv/h] | Dose conv. |",
             "|---|---|---|---|---|---|---|",
         ]
         summary_bullets: list[str] = []
@@ -636,7 +691,7 @@ def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dic
                     qual = "approx." if ddef == "approximate" else "unshielded 1 m"
                     dose_part = f" (~{float(h10_95):.3f} uSv/h at 1 m, {qual})"
                 else:
-                    dose_part = f" (H*(10) conversion omitted: not defensible at {_fmt_num(e_main)} keV)"
+                    dose_part = f" (H*(10) rate conversion omitted: not defensible at {_fmt_num(e_main)} keV)"
                 summary_bullets.append(
                     f"- **{nm} absent means:** a point source giving >= {float(s95):.1f} net main-line peak cps in the cell above it"
                     f"{dose_part} would have been found with 95% probability."
@@ -653,9 +708,10 @@ def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dic
         "- [nuclides.md](nuclides.md) / [nuclides.json](nuclides.json) - "
         "nuclide identification, Currie limits, null calibration, low-energy excess",
         "- [isolines.md](isolines.md) / [isolines_total.geojson](isolines_total.geojson) - "
-        "total H*(10) isolines and smoothing check",
+        "total H*(10) rate isolines and smoothing check",
         "- [offlimits_band.geojson](offlimits_band.geojson) - "
-        "inner (certainly off-limits) and outer (possibly off-limits) uncertainty polygons",
+        f"uncertainty polygons: inner (`high-confidence off-limits (k = {k_band_lbl})`) "
+        f"and outer (`possibly off-limits (k = {k_band_lbl})`)",
         "- [hotspots.geojson](hotspots.geojson) - "
         "hotspot locations, consistency flags, and burial-depth estimates",
         "- [rough.png](rough.png) / [summary_spectrum.png](summary_spectrum.png) - "

@@ -243,10 +243,11 @@ def run_l1(survey: Survey, cfg: Config) -> dict:
         json.dumps({"type": "FeatureCollection", "features": features}))
 
     band = compute_off_limits_band(survey, cfg)
+    k_lbl = f"{band['k_sigma']:g}"
     band_features = []
     for key, label, poly in (
-        ("inner", "certainly off-limits", band["inner_poly"]),
-        ("outer", "possibly off-limits", band["outer_poly"]),
+        ("inner", f"high-confidence off-limits (k = {k_lbl})", band["inner_poly"]),
+        ("outer", f"possibly off-limits (k = {k_lbl})", band["outer_poly"]),
     ):
         if not poly.is_empty:
             band_features.append(polygon_feature(poly, {
@@ -264,8 +265,8 @@ def run_l1(survey: Survey, cfg: Config) -> dict:
         newline="\n",
     )
 
-    md = ["# Total dose-rate isolines (H*(10))", "",
-          "| level [uSv/h] | reached (raw) | reached (smoothed) | area raw [m2] "
+    md = ["# Total H*(10) rate isolines", "",
+          "| H*(10) rate level [uSv/h] | reached (raw) | reached (smoothed) | area raw [m2] "
           "| area smoothed [m2] |", "|---|---|---|---|---|"]
     for lvl, hr, hs, ar, as_ in rows:
         md.append(f"| {_fmt(lvl)} | {'yes' if hr else 'no'} | {'yes' if hs else 'no'} "

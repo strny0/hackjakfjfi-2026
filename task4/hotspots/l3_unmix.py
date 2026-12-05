@@ -417,8 +417,11 @@ def append_low_energy_report(out_dir: Path, diag: dict) -> None:
         if r >= 0.95 and r2 >= 0.90:
             lines.append(
                 f"Spatial correlation is very strong (r = {r:.4f}, R² = {r2:.4f}, peak offset "
-                f"{dist:.2f} m): the {lo_e:g}–{hi_e:g} keV excess tracks the Cs-137 footprint "
-                "as multiple-scatter / backscatter continuum rather than an independent Co-57 source."
+                f"{dist:.2f} m): the {lo_e:g}–{hi_e:g} keV excess is dominated by multiple-scatter "
+                "/ backscatter continuum tracking the Cs-137 footprint, with no spatially resolved "
+                f"independent Co-57 source above the residual ({max_res:.1f} cps max positive "
+                "residual) and L2 detection power (see `REPORT.md`); a weak co-located Co-57 "
+                "component below those limits cannot be ruled out."
             )
         else:
             lines.append(

@@ -1191,10 +1191,10 @@ def _markdown(results: dict, natural: dict, cfg: Config, n_hot: int, n_cold: int
     """Verdict table and method description."""
     s = cfg.significance_sigma
     rows = ["| Nuclide | Verdict | Main line [keV] | Peak-fit significance | Threshold "
-            "| Side-band significance | Centroid offset [keV] | Hot set | Second line net |",
+            "| Side-band significance | Centroid offset [keV] | Hot set | Second line net [counts/cell] |",
             "|---|---|---|---|---|---|---|---|---|"]
     for name, r in results.items():
-        verdict = ("**present**" if r["present"] else "absent") + (" (forced)" if r["forced"] else "")
+        verdict = ("**present**" if r["present"] else "not detected") + (" (forced)" if r["forced"] else "")
         sec = r["second_line"]
         sec_txt = "–"
         if sec is not None:
@@ -1212,7 +1212,7 @@ def _markdown(results: dict, natural: dict, cfg: Config, n_hot: int, n_cold: int
             win.append(f"| {name} | {e:g} | {fwhm_kev(e, cfg.fwhm_rel_662, cfg.fwhm_power):.1f} "
                        f"| {w.lo_kev:.0f}–{w.hi_kev:.0f} "
                        f"| {lft.lo_kev:.0f}–{lft.hi_kev:.0f}, {rgt.lo_kev:.0f}–{rgt.hi_kev:.0f} |")
-    sets = ["| Nuclide | Hot set | Points | Peak-fit σ | Threshold (largest control z @ energy) "
+    sets = ["| Nuclide | Hot set | Points | Peak-fit σ | Threshold (max null/control z @ energy) "
             "| Side-band σ | Centroid offset [keV] | Width [× FWHM] | Passes |",
             "|---|---|---|---|---|---|---|---|---|"]
     for name, r in results.items():
@@ -1247,7 +1247,7 @@ def _markdown(results: dict, natural: dict, cfg: Config, n_hot: int, n_cold: int
     dl_cell = [
         f"| Nuclide | L3 lines [keV] | σ₀ [cps] | Currie 95% L_C [cps] | Currie 95% L_D [cps] "
         f"| {s:g}σ L_C [cps] | {s:g}σ L_D (β=0.05) [cps] | {s:g}σ L_D (sym) [cps] "
-        f"| MDA H*(10) 95% / {s:g}σ (β=0.05) [µSv/h] | Dose conv. |",
+        f"| MDA H*(10) rate 95% / {s:g}σ (β=0.05) [µSv/h] | Dose conv. |",
         "|---|---|---:|---:|---:|---:|---:|---:|---|---|",
     ]
     r_site_val: float | None = None
@@ -1277,7 +1277,7 @@ def _markdown(results: dict, natural: dict, cfg: Config, n_hot: int, n_cold: int
             f"| {dc['pipeline_sigma']['ld_cps_sym']:.3f} | {mda_txt} "
             f"| {dc['dose_conversion_defensible']} |"
         )
-    r_site_txt = (f"{r_site_val:.3e} µSv/h per total cps"
+    r_site_txt = (f"{r_site_val:.3e} (µSv/h)/cps"
                   if r_site_val is not None and np.isfinite(r_site_val)
                   else "unavailable")
     return "\n".join([
@@ -1285,22 +1285,31 @@ def _markdown(results: dict, natural: dict, cfg: Config, n_hot: int, n_cold: int
         "## Verdict", "", *rows, "",
         f"A nuclide is **present** when, in at least one hot-minus-cold difference spectrum, "
         f"its main line passes all of: (a) peak-fit significance ≥ the calibrated threshold "
-        f"(max of {s:g} σ and the largest value at control energies) — this is the decision "
-        f"statistic shown in the table; (b) side-band window net ≥ {SIDEBAND_CONFIRM_SIGMA:g} σ "
+        f"(max of {s:g} σ, the largest value at peak-free control energies, and — for local hot "
+        f"sets — the largest null-injected spatial-scan z at the candidate energy) — this is "
+        f"the decision statistic shown in the table; (b) side-band window net ≥ {SIDEBAND_CONFIRM_SIGMA:g} σ "
         "(independent confirmation by the window method); (c) fitted centroid within ±0.5 FWHM "
         f"of the line energy; (d) peak not significantly broader than {WIDTH_MAX:g}× the "
         "detector FWHM; (e) where the nuclide has another line with ≥ 5 % emission "
         "probability, positive net counts in that second line. "
+        "Verdicts of *not detected* mean no photopeak passed these criteria, not guaranteed "
+        "absence; see the Currie detection limits below and the injection-recovery detection "
+        "power in `REPORT.md`. "
+        "*Second line net [counts/cell]* is the linear side-band net count per cell in the "
+        "reported hot set: a positive value on a *not detected* nuclide (e.g. Ir-192 468.1 keV "
+        "sitting on the 477.3 keV Cs-137 Compton edge) can reflect continuum-edge interference "
+        "rather than a photopeak, which is rejected by the main-line Gaussian peak-fit and "
+        "width tests (Method §5). "
         "Verdicts marked *forced* come from the `force` entry of the config.", "",
         "## Method", "",
         "1. **Summary spectrum.** All valid points are summed (top panel of `summary_spectrum.png`). "
         "Natural lines (K-40, U-238 and Th-232 series) dominate it, so presence is decided on "
         "difference spectra, not on the sum.",
-        f"2. **Global hot vs cold.** Hot = points with H*(10) ≥ P{cfg.hot_percentile:g} "
-        f"({n_hot} points); cold = H*(10) ≤ P{cfg.cold_percentile:g} ({n_cold} points). "
+        f"2. **Global hot vs cold.** Hot = points with H*(10) rate ≥ P{cfg.hot_percentile:g} "
+        f"({n_hot} points); cold = H*(10) rate ≤ P{cfg.cold_percentile:g} ({n_cold} points). "
         "Difference = mean hot spectrum − mean cold spectrum per point, which removes the "
         "natural background common to both.",
-        "3. **Per-nuclide local hot set** (finds weak, localised sources that the H*(10) "
+        "3. **Per-nuclide local hot set** (finds weak, localised sources that the H*(10) rate "
         "selection dilutes). For each nuclide, the quadratic-continuum-subtracted multiplet "
         "peak amplitude and its Poisson variance are mapped at every point, cold-median "
         "subtracted, and stripped (non-negatively via NNLS) of any globally confirmed nuclides "
@@ -1350,8 +1359,9 @@ def _markdown(results: dict, natural: dict, cfg: Config, n_hot: int, n_cold: int
         "0.5-FWHM steps over the whole spectrum, excluding ±1.5 FWHM around every natural "
         "and candidate line and around the backscatter peak and Compton edge of every "
         "candidate line. A candidate needs a peak-fit significance above both "
-        f"{s:g} σ and the largest control value; when continuum systematics make the "
-        "statistic run high, the bar rises with it. Control energies: "
+        f"{s:g} σ and the largest control value (and, for local hot sets, the largest "
+        "null-injected spatial-scan z at its own energy); when continuum systematics or "
+        "spatial look-elsewhere make the statistic run high, the bar rises with it. Control energies: "
         + ", ".join(f"{e:.0f}" for e in controls) + " keV.",
         "7. **Interferences.** Cs-137 662 vs Bi-214 609 / Tl-208 583, Co-60 1173 vs Bi-214 "
         "1120/1238, Co-60 1332 vs K-40 1461 and Ir-192 vs Pb-214 295/352 are natural lines "
@@ -1378,23 +1388,23 @@ def _markdown(results: dict, natural: dict, cfg: Config, n_hot: int, n_cold: int
         "points; $H_0$ variance keeps the hot continuum excess while removing the candidate's own "
         "photopeak):", "", *dl_global, "",
         "**(b) Single grid cell of the L3 map** (median cold-background cell, before spatial "
-        "smoothing; `MDA H*(10)` converts $L_D$ via the site median "
-        f"$H^*(10)/\\text{{total cps}} =$ {r_site_txt} divided by a field 2\" NaI peak-to-total "
+        "smoothing; `MDA H*(10) rate` converts $L_D$ via the site median "
+        f"$H^*(10)\\text{{ rate}}/\\text{{total cps}} =$ {r_site_txt} divided by a field 2\" NaI peak-to-total "
         "fraction $f_{\\text{peak}}$):", "", *dl_cell, "",
-        "**When H*(10) conversion is defensible:**",
+        "**When H*(10) rate conversion is defensible:**",
         "- *Global hot-minus-cold (`no`):* global $L_D$ is a mean over all "
         f"{n_hot} hot points; a localised 1 m source is diluted by its footprint / {n_hot}, so "
         "converting global mean cps to a 1 m source dose rate is not defensible without assuming "
         "source extent.",
         "- *Single-cell L3, 500–800 keV (`yes`, e.g. Cs-137):* matches the site median "
-        "$H^*(10)/\\text{total cps}$ energy regime (within ~25% for an unshielded surface/1 m "
+        "$H^*(10)\\text{ rate}/\\text{total cps}$ energy regime (within ~25% for an unshielded surface/1 m "
         "source); invalid for buried or heavily shielded sources.",
         "- *Single-cell L3, 250–500 or 800–2000 keV (`approximate`, e.g. Ir-192, Co-60):* "
-        "order-of-magnitude only (factor ~2–3) because true NaI $H^*(10)/\\text{total cps}$ "
+        "order-of-magnitude only (factor ~2–3) because true NaI $H^*(10)\\text{ rate}/\\text{total cps}$ "
         "varies strongly with photon energy (~0.4× site median at 316 keV, ~1.8× at 1.25 MeV); "
         "invalid for buried/shielded sources or dose/spectrum anomalies.",
         "- *Single-cell L3, < 250 keV (`no`, e.g. Co-57 at 122 keV):* omitted because NaI "
-        "$H^*(10)/\\text{total cps}$ is ~7–8× lower than the site median, soil/container "
+        "$H^*(10)\\text{ rate}/\\text{total cps}$ is ~7–8× lower than the site median, soil/container "
         "attenuation is severe, and 100–150 keV sits in the higher-energy Compton scatter hump.", "",
         "## Sanity check: natural lines in the global difference spectrum", "",
         "Natural-only lines should give no peak in hot − cold. A clear positive peak here "

@@ -313,10 +313,12 @@ def test_report_md_contents_and_determinism(tmp_path, tiny_csv, monkeypatch):
     # Off-limits boundary uncertainty section & area ordering (inner <= nominal <= outer)
     assert "## Off-limits boundary uncertainty" in rep1
     assert "**Recommendation:** use the **outer**" in rep1
+    assert "Lower k = 2 bound > 10 uSv/h" in rep1
+    assert "Upper k = 2 bound >= 10 uSv/h" in rep1
     band_areas = {}
-    for key, prefix in (("inner", "| Inner (certainly off-limits) |"),
+    for key, prefix in (("inner", "| Inner: high-confidence off-limits (k = 2) |"),
                         ("nominal", "| Nominal |"),
-                        ("outer", "| Outer (possibly off-limits) |")):
+                        ("outer", "| Outer: possibly off-limits (k = 2) |")):
         line = next(ln for ln in rep1.splitlines() if ln.startswith(prefix))
         cols = [c.strip() for c in line.strip("|").split("|")]
         band_areas[key] = float(cols[2])
@@ -337,8 +339,8 @@ def test_report_md_contents_and_determinism(tmp_path, tiny_csv, monkeypatch):
     assert "| 15.00 |" in row
     cols = [c.strip() for c in row.strip("|").split("|")]
     assert float(cols[3].split()[0]) > 0.0  # off-limits area > 0 m2
-    assert "Cs-137 (" in cols[4] and "cps," in cols[4] and "sigma)" in cols[4]
-    assert ("consistent" in cols[5]) or ("ANOMALY" in cols[5])
+    assert "Cs-137" in cols[4] and "cps, site L2" in cols[4] and "sigma)" in cols[4]
+    assert ("consistent" in cols[5]) or ("MAD-sigma)" in cols[5])
     assert cols[6] != ""
 
     # (3) Off-limits level and total area
@@ -352,7 +354,10 @@ def test_report_md_contents_and_determinism(tmp_path, tiny_csv, monkeypatch):
     expected_pct = f"{100.0 * cs_mdl['legend']['undetected_fraction']:.1f}%"
     cs_row = next(ln for ln in rep1.splitlines() if ln.startswith("| Cs-137 |"))
     assert "| yes |" in cs_row
+    assert " / " in cs_row
     assert f"| {expected_pct} |" in cs_row
+    assert "Gaussian-smoothed (sigma = 1 cell) L3 map" in rep1
+    assert "unsmoothed single-cell value" in rep1
     for absent in ("Co-57", "Co-60", "Ir-192"):
         ab_row = next(ln for ln in rep1.splitlines() if ln.startswith(f"| {absent} |"))
         assert "| no |" in ab_row
@@ -376,8 +381,22 @@ def test_report_md_contents_and_determinism(tmp_path, tiny_csv, monkeypatch):
     ub_sec = rep1[rep1.index("## Uncertainty budget"):rep1.index("## Result files")]
     assert "| Quantity | Source | Type (A/B) | Value (1 sigma) | How it propagates / where it shows |" in ub_sec
     assert "15% rel." in ub_sec
+    assert "Per-cell spectra (counting proxy for H*(10) rate)" in ub_sec
+    assert "dosimeter per-reading statistics not given in the CSV" in ub_sec
     assert "not given in dataset" in ub_sec
     assert "assumed, not field-measured" in ub_sec
+
+    # Uniform micro sign & updated labels across generated markdown files
+    nuc_md = (r1 / "nuclides.md").read_text(encoding="utf-8")
+    iso_md = (r1 / "isolines.md").read_text(encoding="utf-8")
+    assert "| not detected |" in nuc_md
+    assert "Second line net [counts/cell]" in nuc_md
+    assert "Threshold (max null/control z @ energy)" in nuc_md
+    assert "uSv/h" not in nuc_md
+    assert "µSv/h" not in iso_md
+    assert "µSv/h" not in rep1
+    assert "(uSv/h)/cps" in iso_md
+    assert "(µSv/h)/cps" in nuc_md
 
     # (6) Links to other result files and decay projection section
     assert "## Decay projection" in rep1
@@ -446,7 +465,7 @@ def test_uncertainty_budget_pulls_calibration_from_config(tmp_path):
     rep = build_report("in.csv", cfg, survey, l1, l2, [], {"layers": []})
     assert "## Uncertainty budget" in rep
     ub = rep[rep.index("## Uncertainty budget"):rep.index("## Result files")]
-    assert "| H*(10) dose rate |" in ub
+    assert "| H*(10) rate |" in ub
     assert "| B | 22% rel. |" in ub
     assert "15% rel." not in ub
     assert "3.10% median rel." in ub

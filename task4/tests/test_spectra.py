@@ -562,7 +562,7 @@ def test_run_l2_currie_detection_limits_and_quantum_invariance(tmp_path):
     js = json.loads((tmp_path / "q6" / "out" / "nuclides.json").read_text(encoding="utf-8"))
     md = (tmp_path / "q6" / "out" / "nuclides.md").read_text(encoding="utf-8")
     assert "## Detection limits (Currie)" in md
-    assert "When H*(10) conversion is defensible" in md
+    assert "When H*(10) rate conversion is defensible" in md
 
     expected_def = {"Cs-137": "yes", "Co-60": "approximate", "Ir-192": "approximate", "Co-57": "no"}
     for name in ("Co-57", "Co-60", "Cs-137", "Ir-192"):
