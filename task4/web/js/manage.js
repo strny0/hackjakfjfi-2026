@@ -382,7 +382,7 @@ function drawOffer(at) {
   const here = new URL(`manage.html?site=${encodeURIComponent(s.id)}`, location.href).href;
   const go = siteViewLinks(s, here, { at, splat: !!scene });
   offer.replaceChildren(
-    el('span', { className: 'zo-text', textContent: `${t('Zoomed in on {name}.', { name: s.name })}${scene ? ` ${t('A 3D scan covers this spot.')}` : ''} ${t('See it in 3D from here:')}` }),
+    el('span', { className: 'zo-text', textContent: t('See this spot in 3D:') }),
     el('a', { className: 'btn btn-s btn-primary', href: go.view, target: '_blank', rel: 'noopener', textContent: t('Open 3D simulator here') }),
     el('a', { className: 'btn btn-s', href: go.walk, textContent: t('Walk in 3D here') }),
     button('×', () => { offerOff = true; offer.hidden = true; }, 'btn btn-s btn-quiet zo-x', { 'aria-label': t('Hide'), title: t('Hide until the next zoom in') }));
