@@ -26,7 +26,7 @@ export async function createMinimap(container, results, mapper, opts = {}) {
   const Cs = globalThis.Cesium;
   const viewer = await createViewer(container, { googleKey: opts.googleKey, ionToken: opts.ionToken, minimal: true });
   viewer.scene.screenSpaceCameraController.enableInputs = false;
-  const layers = await addDataLayers(viewer, results, mapper, { hotspots: opts.hotspots || [], lineWidth: 2, labels: false });
+  const layers = await addDataLayers(viewer, results, mapper, { hotspots: opts.hotspots || [], lineWidth: 2, labels: false, rasterAlpha: 0.5 });
 
   const user = viewer.entities.add({
     position: Cs.Cartesian3.fromDegrees(mapper.origin.lon, mapper.origin.lat, 0),

@@ -73,15 +73,17 @@ export async function createViewer(container, { googleKey = null, minimal = fals
     selectionIndicator: false, vrButton: false, scene3DOnly: true,
     terrainProvider: new Cs.EllipsoidTerrainProvider(),
     msaaSamples: minimal ? 1 : 4,
+    // Minimap: render at the device's pixel ratio (capped at 2x), not CSS pixels, so the small map stays sharp.
+    useBrowserRecommendedResolution: !minimal,
   });
   viewer.cesiumWidget.screenSpaceEventHandler.removeInputAction(Cs.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
   viewer.scene.globe.depthTestAgainstTerrain = true;
   viewer.camera.frustum.near = 0.2;
   if (minimal) {
-    // Minimap budget (tablets): lower resolution, coarser LOD, small caches, render only on request.
+    // Minimap budget (tablets): <= 2x pixel ratio, small caches, render only on request.
     viewer.scene.skyAtmosphere.show = false;
     viewer.scene.fog.enabled = false;
-    viewer.resolutionScale = 0.75;
+    viewer.resolutionScale = Math.min(1, 2 / (globalThis.devicePixelRatio || 1));
     viewer.scene.globe.maximumScreenSpaceError = 4;
     viewer.scene.globe.tileCacheSize = 50;
     viewer.scene.requestRenderMode = true;
@@ -94,8 +96,8 @@ export async function createViewer(container, { googleKey = null, minimal = fals
     try {
       Cs.GoogleMaps.defaultApiKey = googleKey;
       const tileset = await Cs.createGooglePhotorealistic3DTileset(undefined, {
-        showCreditsOnScreen: true, maximumScreenSpaceError: minimal ? 32 : 16,
-        cacheBytes: minimal ? 64 * 1024 * 1024 : 512 * 1024 * 1024,
+        showCreditsOnScreen: true, maximumScreenSpaceError: minimal ? 12 : 16,
+        cacheBytes: minimal ? 160 * 1024 * 1024 : 512 * 1024 * 1024,
       });
       viewer.scene.primitives.add(tileset);
       viewer.scene.globe.show = false;
@@ -180,9 +182,10 @@ function lineParts(geometry) {
 
 function fmtDose(v) { return v >= 10 ? Math.round(v).toString() : v.toFixed(1); }
 
-/** addDataLayers(viewer, results, mapper, {hotspots, lineWidth}) -> {setVisible(id, bool), sources}.
+/** addDataLayers(viewer, results, mapper, {hotspots, lineWidth, labels, rasterAlpha}) -> {setVisible(id, bool), sources}.
+ *  rasterAlpha: opacity of raster layers (the dose colour map), so the ground shows through.
  *  hotspots: already mapped list [{id, lat, lon, nuclide, peak_uSv_h, radius_m}] (site coords). */
-export async function addDataLayers(viewer, results, mapper, { hotspots = [], lineWidth = 3, labels = true } = {}) {
+export async function addDataLayers(viewer, results, mapper, { hotspots = [], lineWidth = 3, labels = true, rasterAlpha = 1 } = {}) {
   const Cs = C();
   const m = results.manifest;
   const sources = new Map();
@@ -204,7 +207,7 @@ export async function addDataLayers(viewer, results, mapper, { hotspots = [], li
         ds.entities.add({
           rectangle: {
             coordinates: Cs.Rectangle.fromDegrees(r.west, r.south, r.east, r.north),
-            material: new Cs.ImageMaterialProperty({ image: r.canvas, transparent: true }),
+            material: new Cs.ImageMaterialProperty({ image: r.canvas, transparent: true, color: Cs.Color.WHITE.withAlpha(rasterAlpha) }),
             classificationType: Cs.ClassificationType.BOTH,
             zIndex: z,
           },
