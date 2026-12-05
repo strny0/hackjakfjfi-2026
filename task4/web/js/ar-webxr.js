@@ -26,7 +26,7 @@ import { createLiveLinkUi } from './live-link-ui.js';
 import { DRAG_DEG_PER_PX, WALK_KEYS, stepWalk } from './walker.js';
 import { createTouchControls, wantTouchControls } from './touchpad.js';
 import {
-  GroundEstimator, cameraHeadingFromOrientation, floorHit, gauss, isFloorHit, makeAr1, simXrPose, userPoseFromT,
+  GroundEstimator, HitSmoother, cameraHeadingFromOrientation, floorHit, gauss, isFloorHit, makeAr1, simXrPose, userPoseFromT,
 } from './xr-math.js';
 import { buildPins, createCalibUi, loadSaved, logLabel, nextRunName, persistSaved } from './calib-ui.js';
 import { sessionHotspots } from './session.js';
@@ -418,6 +418,7 @@ export async function startXrAr(app, results, siteId, opts) {
     memGB: navigator.deviceMemory ?? null, fbScale: lowTier ? FB_SCALE_LOW : 1, antialias: !lowTier });
   let ground = new GroundEstimator();
   let lastPose = null, lastFix = null, lastHeading = null, floor = null;
+  const aimSmoother = new HitSmoother({ windowMs: 500, radius: room ? 0.1 : 0.25 });
   let lastPoseAdd = -Infinity, lastHeadingAdd = -Infinity, lastHitLog = -Infinity, lastEstT = -Infinity, lastFrameT = null;
   let snapNext = true, trackingState = 'init', everOk = false, lostSince = null, lostReset = false, ended = false;
   let runName = nextRunName(globalThis.localStorage);
@@ -739,13 +740,14 @@ export async function startXrAr(app, results, siteId, opts) {
     if (!ok && lostSince != null && !lostReset && t - lostSince > TRACKING_RESET_MS) { lostReset = true; frameReset('tracking lost'); }
 
     floor = null;
+    if (!ok || !isFloorHit(hit, xp?.p?.[1])) aimSmoother.add(t, null);
     if (ok) {
       const yaw = quatHeadingDeg(xp.q);
       lastPose = { p: xp.p, q: xp.q, yaw, t };
       if (t - lastPoseAdd >= POSE_MS) { lastPoseAdd = t; cal.addPose(t, xp.p); }
       rec.push({ k: 'pose', p: xp.p, q: xp.q, yaw });
       if (isFloorHit(hit, xp.p[1])) {
-        floor = hit;
+        floor = aimSmoother.add(t, hit); // reticle and Mark: steadied; the ground estimate keeps the raw hits
         ground.add(t, hit.p[1]);
         if (t - lastHitLog >= HIT_LOG_MS) { lastHitLog = t; rec.push({ k: 'hit', p: hit.p }); }
       }

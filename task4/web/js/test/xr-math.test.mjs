@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  GroundEstimator, cameraHeadingFromOrientation, chooseArMode, floorHit, isFloorHit, makeAr1, median, quatUp,
+  GroundEstimator, HitSmoother, cameraHeadingFromOrientation, chooseArMode, floorHit, isFloorHit, makeAr1, median, quatUp,
   simXrPose, snapToPin, userPoseFromT,
 } from '../xr-math.js';
 import { Calibrator, applyT, xrToUv } from '../calib.js';
@@ -150,4 +150,19 @@ test('snapToPin: nearest within range', () => {
   assert.equal(snapToPin([2.2, 0], pins).id, 'b');
   assert.equal(snapToPin([10, 10], pins), null);
   assert.equal(snapToPin([0, 2.6], pins, 2.5), null);
+});
+
+test('HitSmoother: median while held, follows a deliberate move, forgets on no hit', () => {
+  const sm = new HitSmoother({ windowMs: 500, radius: 0.2 });
+  const jit = [[0.03, 0, -0.02], [-0.02, 0, 0.03], [0.01, 0, 0.0], [0.04, 0, 0.01], [-0.03, 0, -0.01]];
+  let out;
+  jit.forEach((d, i) => { out = sm.add(i * 16, { p: [1 + d[0], -1.5, 2 + d[2]], q: [0, 0, 0, 1] }); });
+  near(out.p[0], 1.01, 1e-9, 'x median'); near(out.p[2], 2.0, 1e-9, 'z median'); assert.equal(out.n, 5);
+  assert.deepEqual(out.q, [0, 0, 0, 1]);
+  out = sm.add(100, { p: [2, -1.5, 2], q: [0, 0, 0, 1] });
+  assert.deepEqual(out.p, [2, -1.5, 2]); assert.equal(out.n, 1);
+  out = sm.add(800, { p: [2.05, -1.5, 2], q: [0, 0, 0, 1] });
+  assert.equal(out.n, 1, 'old hits age out');
+  assert.equal(sm.add(900, null), null);
+  assert.equal(sm.add(916, { p: [2.1, -1.5, 2], q: [0, 0, 0, 1] }).n, 1);
 });

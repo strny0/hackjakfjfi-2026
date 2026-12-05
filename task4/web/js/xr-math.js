@@ -59,6 +59,26 @@ export class GroundEstimator {
   }
 }
 
+/**
+ * Steadier aim point for the reticle and Mark: the per-axis median of the floor hits of the last windowMs that lie
+ * within radius m of the newest one. Moving the aim further than radius drops the older hits at once, so the
+ * point follows a deliberate move without lag but no longer jitters while held still. Keeps the newest hit's q.
+ */
+export class HitSmoother {
+  constructor({ windowMs = 500, radius = 0.2 } = {}) { this.windowMs = windowMs; this.radius = radius; this.hits = []; }
+  reset() { this.hits = []; }
+  /** Add a hit {p:[x,y,z], q} at time t (ms); returns the smoothed hit, or null for no hit (and forgets the old ones). */
+  add(t, hit) {
+    if (!hit) { this.hits = []; return null; }
+    const r2 = this.radius * this.radius;
+    const near = (h) => (h.p[0] - hit.p[0]) ** 2 + (h.p[1] - hit.p[1]) ** 2 + (h.p[2] - hit.p[2]) ** 2 <= r2;
+    this.hits = this.hits.filter((h) => t - h.t <= this.windowMs && near(h));
+    this.hits.push({ t, p: hit.p });
+    const p = [0, 1, 2].map((i) => median(this.hits.map((h) => h.p[i])));
+    return { ...hit, p, n: this.hits.length };
+  }
+}
+
 /** Local +y axis of quaternion q [x, y, z, w] (a hit pose's surface normal). */
 export function quatUp(q) {
   const [x, y, z, w] = q;
