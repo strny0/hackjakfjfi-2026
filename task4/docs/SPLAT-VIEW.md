@@ -92,6 +92,11 @@ Scene folders are too big for git, so they are published to a public Hugging Fac
 `web/js/splat-source.js` resolves a scene: `?splats=<base>` → local `../realmap/<id>/` (if the server has
 it) → the public dataset. So a deployed app with no `data/realmap` loads the scenes from Hugging Face.
 
+`index.json` is kept sorted best scan first: lowest georeference RMS, then the Difix variant before the plain
+one. This matters because site3d (`pickScenes`) loads only the first scan of captures within 30 m of each
+other, so the first entry is the scan the deployed app shows. Run the script with no scene names to only
+re-sort an existing index.
+
 ## AR table
 
 `splat.html` → AR (Android Chrome / Quest; iOS has no WebXR AR). The diorama is the walked route's corridor
