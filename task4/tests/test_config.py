@@ -27,11 +27,17 @@ def test_synth_passthrough(tmp_path):
     assert load_config(c).synth == {"seed": 1}
 
 
-def test_off_limits_must_be_in_isoline_levels(tmp_path):
+def test_off_limits_level_is_added_to_isoline_levels(tmp_path):
+    """Any isoline levels are allowed: a config listing only its own levels still loads,
+    with the off-limits level added so its polygon is in isolines_total.geojson."""
     c = tmp_path / "c.yaml"
+    c.write_text("name: t\ninput: a\nout_dir: o\nisoline_levels_uSv_h: [0.5, 2, 5]\n")
+    assert load_config(c).isoline_levels_uSv_h == [0.5, 2, 5, 10.0]
     c.write_text("name: t\ninput: a\nout_dir: o\nisoline_levels_uSv_h: [1, 5, 50]\noff_limits_uSv_h: 10\n")
-    with pytest.raises(ValueError, match="off_limits_uSv_h"):
-        load_config(c)
+    assert load_config(c).isoline_levels_uSv_h == [1, 5, 10, 50]
+    from hotspots.config import Config, validate_config
+    with pytest.raises(ValueError, match="off_limits_uSv_h"):  # programmatic configs are still checked
+        validate_config(Config(name="t", input="a", out_dir="o", isoline_levels_uSv_h=[1, 5]))
     c.write_text("name: t\ninput: a\nout_dir: o\nisoline_levels_uSv_h: [1, 5, 50]\noff_limits_uSv_h: 5.0\n")
     assert load_config(c).off_limits_uSv_h == 5.0
 

@@ -386,7 +386,7 @@ def test_report_md_contents_and_determinism(tmp_path, tiny_csv, monkeypatch):
     ub_sec = rep1[rep1.index("## Uncertainty budget"):rep1.index("## Result files")]
     assert "| Quantity | Source | Type (A/B) | Value (1 sigma) | How it propagates / where it shows |" in ub_sec
     assert "15% rel." in ub_sec
-    assert "Per-cell spectra (counting proxy for H*(10) rate)" in ub_sec
+    assert "| Per-cell H*(10) rate |" in ub_sec
     assert "dosimeter per-reading statistics not given in the CSV" in ub_sec
     assert "not given in dataset" in ub_sec
     assert "assumed, not field-measured" in ub_sec

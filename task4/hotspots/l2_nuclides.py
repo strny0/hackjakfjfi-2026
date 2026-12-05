@@ -131,7 +131,7 @@ def _evaluate(diff: np.ndarray, var: np.ndarray, lines: list[float], cfg: Config
     others, mult = _neighbours(main, lines, cfg)
     out_lines = []
     for e in lines:
-        net, sig = net_counts(diff, e, cfg, var=var)
+        net, sig = net_counts(diff, e, cfg, var=var, exclude=tuple(o for o in lines if o != e))
         out_lines.append({"e": e, "net": float(net), "sigma": float(sig)})
     fit = fit_peak(diff, var, main, cfg, others, mult)
     half_fwhm = 0.5 * fwhm_kev(main, cfg.fwhm_rel_662, cfg.fwhm_power)
@@ -681,7 +681,8 @@ def estimate_injection_recovery(
                     continue
                 if fit.width_ratio > WIDTH_MAX and fit.width_dchi2 > WIDTH_DCHI2:
                     continue
-                sb_net, sb_sig = net_counts(full_d, t_e, cfg_cal, var=full_v)
+                sb_net, sb_sig = net_counts(full_d, t_e, cfg_cal, var=full_v,
+                                            exclude=tuple(others) + tuple(o for o, _ in mult))
                 if not (sb_sig > 0.0 and (sb_net / sb_sig) >= SIDEBAND_CONFIRM_SIGMA):
                     continue
                 if second is not None:

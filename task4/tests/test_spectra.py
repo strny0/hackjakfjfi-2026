@@ -638,3 +638,24 @@ def test_injection_recovery_strong_detected_zero_matches_null_fp(tmp_path):
     assert p1["Co-57"]["s95_h10_uSv_h"] is None
     assert p1["Ir-192"]["dose_conversion_defensible"] == "approximate"
     assert p1["Ir-192"]["s95_h10_uSv_h"] is not None and p1["Ir-192"]["s95_h10_uSv_h"] > 0.0
+
+
+def test_net_counts_excludes_same_nuclide_line_from_side_bands(tmp_path):
+    """Co-60: the right side band of 1173 keV holds the 1332 keV peak and vice versa.
+    With the other line excluded the side-band net recovers each area."""
+    cfg = _cfg(tmp_path)
+    e = 3.0 * np.arange(1024) + 1.5
+
+    def g(e0, area):
+        s = fwhm_kev(e0, 0.07) / 2.355
+        return area * 3.0 * np.exp(-0.5 * ((e - e0) / s) ** 2) / (s * np.sqrt(2 * np.pi))
+
+    from math import erf, sqrt
+    inside = 10000.0 * erf(1.25 * 2.355 / sqrt(2))  # area inside the +-1.25 FWHM window
+    spec = 50.0 + g(1173.2, 10000.0) + g(1332.5, 10000.0)
+    for line, other in ((1173.2, 1332.5), (1332.5, 1173.2)):
+        biased, _ = net_counts(spec, line, cfg)
+        net, sigma = net_counts(spec, line, cfg, exclude=(other,))
+        assert biased < 0.85 * inside        # the old bands read 26-32 % low on the data
+        assert net == pytest.approx(inside, rel=0.02)
+        assert sigma > 0
