@@ -35,7 +35,7 @@ a { color: #6cf; }
 <div id="mode">loading…</div>
 <div id="readout"></div>
 <div id="walkHelp" hidden>
-  <div class="mut">drag = look · W/S/A/D or ▲▼ = walk · Shift = run · Q/E = lower/raise · Esc = leave</div>
+  <div class="mut">drag = look · W/S/A/D or ▲▼ = walk · Shift = run · Q/E = lower/raise · scroll back / pinch = back to the map</div>
   <div class="pad"><button id="wFwd">▲</button><button id="wBack">▼</button></div>
 </div>
 <div id="panel">
@@ -71,7 +71,7 @@ a { color: #6cf; }
   <a id="editLink" href="splat.html">Open the splat editor (move / rotate data, walk mode, AR table)</a>
 </div>
 <script type="module">
-import('./js/site3d.js?v=5').catch((e) => {
+import('./js/site3d.js?v=6').catch((e) => {
   document.getElementById('status').textContent = `error: ${e.message || e}`;
   document.getElementById('mode').textContent = 'error';
   console.error(e);
