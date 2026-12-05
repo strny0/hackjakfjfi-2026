@@ -18,7 +18,7 @@ import { coverFovDeg } from './skyline-core.js';
 import { createMinimap } from './minimap.js';
 import { createSandbox } from './sandbox.js';
 import {
-  GpsCompassFusion, aimAtOffset, orientationQuaternion, poseQuaternion, quatMul, standAtOffset, yawQuaternion, quatHeadingDeg, wrap360,
+  GpsCompassFusion, aimAtOffset, orientationQuaternion, poseQuaternion, quatMul, yawQuaternion, quatHeadingDeg, wrap360,
 } from './fusion.js';
 import { startSensors } from './sensors.js';
 import { Recorder } from './recorder.js';
@@ -279,12 +279,18 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
   };
   const rotBtn = modeBtn('rotate', tr('Rotate (drag ↔)'));
   const shiftBtn = modeBtn('shift', tr('Shift (drag ground)'));
+  // Spots to stand on: the site's calibration points first (site ENU, like ar-webxr), then the hotspots.
+  const calPts = results.noData ? [] : (m.sites?.[siteId]?.calibration_points || [])
+    .filter((c) => Number.isFinite(c.lat) && Number.isFinite(c.lon))
+    .map((c, i) => ({ id: `cp${i}`, label: c.label || `#${i + 1}`, ...llToEnu(c.lat, c.lon, mapper.origin) }));
   const hsSel = el('select', { ariaLabel: tr('Hotspot to snap to') });
+  for (const c of calPts) hsSel.add(new Option(c.label, c.id));
   for (const hs of hotspots) hsSel.add(new Option(`#${hs.id}`, String(hs.id)));
   const snapBtn = el('button', { type: 'button', textContent: tr('I\'m standing on') });
-  snapBtn.disabled = !hotspots.length;
-  snapBtn.addEventListener('click', () => {
-    const hs = hotspots.find((h) => String(h.id) === hsSel.value);
+  snapBtn.disabled = !hotspots.length && !calPts.length;
+  let aimFrom = null; // the calibration point just snapped to, while aiming the centre cross at the next one
+  const snap = () => {
+    const hs = calPts.find((c) => c.id === hsSel.value) || hotspots.find((h) => String(h.id) === hsSel.value);
     const p = fusion.pose();
     if (!hs) return;
     const off = fusion.manualOffset();
@@ -292,12 +298,15 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
     const cur = p.e == null ? display : p;
     fusion.setManualOffset({ ...off, de: off.de + (hs.e - cur.e), dn: off.dn + (hs.n - cur.n) });
     if (p.e == null) { display.e = hs.e; display.n = hs.n; }
+    aimFrom = calPts.length > 1 && calPts.includes(hs) ? hs : null;
+    syncAim();
     statusDirty = true;
-  });
+  };
+  snapBtn.addEventListener('click', snap);
   const freeze = el('input', { type: 'checkbox', id: 'ar-freeze' });
   freeze.addEventListener('change', () => { frozen = freeze.checked; statusDirty = true; });
   const reset = el('button', { type: 'button', textContent: tr('Reset alignment') });
-  reset.addEventListener('click', () => { fusion.setManualOffset({}); resetAnchor(); statusDirty = true; });
+  reset.addEventListener('click', () => { fusion.setManualOffset({}); aimFrom = null; syncAim(); statusDirty = true; });
   const offTxt = el('small');
   const panel = el('div', { className: 'ar-align', hidden: true },
     el('div', { className: 'row' }, rotBtn, shiftBtn),
@@ -317,71 +326,35 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
   syncAlign();
   hud.controls.append(compassBtn, alignBtn, panel);
 
-  // --- One-tap anchor on the site's calibration points: "I'm standing at A" fixes the position, then "aim the
-  // centre cross at B and tap" fixes the heading. Both are manual offsets (fusion.js), so Reset clears them.
-  const anchors = results.noData ? [] : (m.sites?.[siteId]?.calibration_points || [])
-    .filter((c) => Number.isFinite(c.lat) && Number.isFinite(c.lon))
-    .map((c, i) => ({ id: String(i), label: c.label || `#${i + 1}`, ...llToEnu(c.lat, c.lon, mapper.origin) })); // site coordinates, like ar-webxr
-  let anchorA = null; // the point stood on, while aiming at B
-  const aSel = el('select', { ariaLabel: tr('Point you are standing at') });
-  const bSel = el('select', { ariaLabel: tr('Point to aim at') });
-  for (const a of anchors) aSel.add(new Option(a.label, a.id));
+  // The same snap as one visible button when the site has calibration points, then the heading step: aim the
+  // centre cross at the next point and tap (manual yaw offset, fusion.js aimAtOffset). Reset alignment clears both.
+  const aimTo = () => calPts[(calPts.indexOf(aimFrom) + 1) % calPts.length];
   const standBtn = el('button', { type: 'button', className: 'chip-btn chip-primary' });
   const aimBtn = el('button', { type: 'button', className: 'chip-btn chip-primary' });
   const skipBtn = el('button', { type: 'button', className: 'chip-btn', textContent: tr('Skip') });
-  const anchorReset = el('button', { type: 'button', className: 'chip-btn', textContent: tr('Reset'), hidden: true });
-  const anchorMsg = el('div', { className: 'ar-anchor-msg', hidden: true });
-  const aimCross = el('div', { className: 'calib-cross ok ar-aim-cross', hidden: true }, el('span', { className: 'cross-dot' }));
-  const standRow = el('div', { className: 'row' }, standBtn, ...(anchors.length > 1 ? [aSel] : []));
-  const aimRow = el('div', { className: 'row' }, aimBtn, skipBtn, bSel);
-  const doneRow = el('div', { className: 'row' }, anchorMsg, anchorReset);
-  const anchorBar = el('div', { className: 'ar-anchor glass', hidden: !anchors.length }, standRow, aimRow, doneRow);
-  const byId = (id) => anchors.find((a) => a.id === id);
-  const anchorSay = (text) => { anchorMsg.textContent = text; anchorMsg.hidden = !text; };
-  function syncAnchor() {
-    standBtn.textContent = tr('I\'m standing at {name}', { name: byId(aSel.value)?.label ?? '' });
-    const aiming = !!anchorA; // compact while aiming: the centre of the view must stay clear for the cross
-    standRow.hidden = aiming;
-    aimRow.hidden = !aiming;
-    doneRow.hidden = aiming || (anchorMsg.hidden && anchorReset.hidden);
-    aimCross.hidden = !aiming;
-    bSel.hidden = anchors.filter((a) => a !== anchorA).length < 2;
-    if (aiming) aimBtn.textContent = tr('Aim the cross at {name}, then tap', { name: byId(bSel.value)?.label ?? '' });
-  }
-  function resetAnchor() { anchorA = null; anchorSay(''); anchorReset.hidden = true; syncAnchor(); }
-  aSel.addEventListener('change', () => { anchorA = null; syncAnchor(); });
-  bSel.addEventListener('change', syncAnchor);
-  standBtn.addEventListener('click', () => {
-    const a = byId(aSel.value), cur = fusion.pose();
-    if (!a) return;
-    if (cur.e == null) { anchorSay(tr('No GPS fix yet, wait a moment and tap again')); syncAnchor(); return; }
-    const off = standAtOffset(fusion.manualOffset(), cur, a);
-    fusion.setManualOffset(off);
-    display.e = a.e; display.n = a.n; display.init = true;
-    rec.push({ k: 'event', name: 'anchor', step: 'stand', point: a.label, de: off.de, dn: off.dn });
-    const others = anchors.filter((p) => p !== a);
-    anchorA = others.length ? a : null;
-    if (anchorA) {
-      bSel.replaceChildren(...others.map((p) => new Option(p.label, p.id)));
-      anchorSay('');
-    } else anchorSay(tr('Position set to {name}. Rotate in Align if the overlay is turned.', { name: a.label }));
-    anchorReset.hidden = false;
-    syncAnchor(); syncAlign(); statusDirty = true;
-  });
+  const aimCross = el('div', { className: 'calib-cross ok', hidden: true }, el('span', { className: 'cross-dot' }));
+  standBtn.addEventListener('click', snap);
   aimBtn.addEventListener('click', () => {
-    const b = byId(bSel.value);
-    if (!anchorA || !b || !pose) return;
-    const off = aimAtOffset(fusion.manualOffset(), pose.headingDeg, anchorA, b);
+    const b = aimTo();
+    if (!aimFrom || !pose) return;
+    const off = aimAtOffset(fusion.manualOffset(), pose.headingDeg, aimFrom, b);
     fusion.setManualOffset(off);
-    rec.push({ k: 'event', name: 'anchor', step: 'aim', from: anchorA.label, to: b.label, headingDeg: pose.headingDeg, dyawDeg: off.dyawDeg });
-    anchorSay(tr('Aligned: standing at {a}, facing {b}.', { a: anchorA.label, b: b.label }));
-    anchorA = null;
-    syncAnchor(); syncAlign(); statusDirty = true;
+    rec.push({ k: 'event', name: 'anchor', from: aimFrom.label, to: b.label, headingDeg: pose.headingDeg, dyawDeg: off.dyawDeg });
+    aimFrom = null;
+    syncAim();
+    statusDirty = true;
   });
-  skipBtn.addEventListener('click', () => { anchorA = null; anchorSay(tr('Position set, heading from the compass.')); syncAnchor(); });
-  anchorReset.addEventListener('click', () => { fusion.setManualOffset({}); resetAnchor(); syncAlign(); statusDirty = true; });
-  syncAnchor();
-  if (anchors.length) { app.querySelector('.hud-bottom')?.prepend(anchorBar); app.append(aimCross); }
+  skipBtn.addEventListener('click', () => { aimFrom = null; syncAim(); });
+  hsSel.addEventListener('change', () => { aimFrom = null; syncAim(); });
+  function syncAim() {
+    standBtn.textContent = tr('I\'m standing at {name}', { name: hsSel.selectedOptions[0]?.text ?? '' });
+    standBtn.hidden = !!aimFrom;
+    aimBtn.hidden = skipBtn.hidden = aimCross.hidden = !aimFrom;
+    if (aimFrom) aimBtn.textContent = tr('Aim the cross at {name}, then tap', { name: aimTo().label });
+    syncAlign();
+  }
+  syncAim();
+  if (calPts.length) { app.querySelector('.hud-bottom')?.prepend(el('div', { className: 'ar-anchor' }, standBtn, aimBtn, skipBtn)); app.append(aimCross); }
   // Skyline heading lock (skyline.js): the line lives in the three-ENU world; a lock corrects the manual yaw.
   let skyline = null;
   try {

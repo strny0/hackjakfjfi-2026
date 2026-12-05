@@ -157,12 +157,6 @@ export class GpsCompassFusion {
 /** Bearing (deg, 0 = north, clockwise) from ENU point a {e, n} to b. */
 export const enBearingDeg = (a, b) => wrap360(Math.atan2(b.e - a.e, b.n - a.n) / D2R);
 
-/** "I'm standing at pt": the manual offset that moves the shown position cur {e, n} (offset included) onto
- *  pt {e, n}. The heading correction is kept. */
-export function standAtOffset(off, cur, pt) {
-  return { de: (off.de || 0) + pt.e - cur.e, dn: (off.dn || 0) + pt.n - cur.n, dyawDeg: off.dyawDeg || 0 };
-}
-
 /** Standing at a, the view centre aimed at b: the manual offset whose yaw turns the shown heading (offset
  *  included) into the a-to-b bearing; the yaw is wrapped to +-180. Position is kept. */
 export function aimAtOffset(off, shownHeadingDeg, a, b) {

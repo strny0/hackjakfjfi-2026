@@ -1022,18 +1022,9 @@ export const CS = {
   'Google tiles failed ({err})': 'Dlaždice Google selhaly ({err})',
   'Hold to drop the point': 'Podržením umístíte bod',
   'Simulated GPS noise (σ {m} m)': 'Simulovaný šum GPS (σ {m} m)',
-  // --- One-tap anchor on calibration points (js/ar-basic.js, js/calib-ui.js) ---
+  // --- One-tap anchor on calibration points (js/ar-basic.js) ---
   "I'm standing at {name}": 'Stojím na: {name}',
-  'Point you are standing at': 'Bod, na kterém stojíte',
-  'Point to aim at': 'Bod, na který míříte',
-  'Reset': 'Obnovit',
   'Aim the cross at {name}, then tap': 'Namiřte kříž na: {name} a klepněte',
-  'No GPS fix yet, wait a moment and tap again': 'Zatím bez polohy GPS, chvíli počkejte a klepněte znovu',
-  'Position set to {name}. Rotate in Align if the overlay is turned.': 'Poloha nastavena na: {name}. Pokud je překryv pootočený, otočte ho v nabídce Zarovnat.',
-  'Aligned: standing at {a}, facing {b}.': 'Zarovnáno: stojíte na {a}, díváte se na {b}.',
-  'Position set, heading from the compass.': 'Poloha nastavena, směr z kompasu.',
-  'Tracking not ready, move the phone slowly and tap again': 'Sledování není připraveno, pomalu pohněte telefonem a klepněte znovu',
-  '{a} marked. Walk to {b} and tap again to lock the heading.': '{a} označeno. Dojděte na {b} a klepněte znovu, tím se zafixuje směr.',
   // Site management: Import dataset, own / joined sites, sharing with the QR code, the upload limit; start page columns
   'Upload limit {gb} GB reached: removed the oldest uploads {names}.': 'Dosažen limit nahrávání {gb} GB: odstraněna nejstarší nahrání {names}.',
   '+ Import dataset': '+ Importovat data',

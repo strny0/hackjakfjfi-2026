@@ -14,7 +14,6 @@ const COMPASS_SNOOZE_MS = 60000;
 export const PIN_SNAP_M = 2.5;     // a map tap this close to a known point uses the point
 export const PIN_SIGMA_M = 0.3;    // landmark sigma: surveyed calibration point / saved landmark
 export const TAP_SIGMA_M = 0.4;    // ... free tap on the minimap
-const STAND_SIGMA_M = 0.5;         // ... "I'm standing at": the phone is held a little ahead of the feet
 export const MAX_PIN_BUTTONS = 6;  // known-point buttons in the map step (nearest first)
 const RUN_KEY = 'hotspots.runN';
 
@@ -134,8 +133,7 @@ const SOURCE_TEXT = { compass: 'Compass', walk: 'Walk', landmarks: 'Landmarks', 
  *        the next spot and marks it as that point, no map or point list; then Done and the normal HUD),
  *        onLandmark({id, xrPoint, en, sigma, label}) -> optional warning text, onRemoveLandmark(id), onRecalibrate(), onClearLandmarks(),
  *        onSaveLog(runName) -> Promise<string>, onMarkMode(mode),
- *        nextHotspot() -> boolean (focus the next hotspot; false when there is none), hasHotspots() -> boolean,
- *        standPoints ([{id, en, sigma, label}]: one-tap "I'm standing at" points), standXrPoint() -> [x, y, z] | null}
+ *        nextHotspot() -> boolean (focus the next hotspot; false when there is none), hasHotspots() -> boolean}
  *
  * Layout: status pill (top left; tap = details sheet, hold = recalibrate), slot for the layers button (top
  * right), one floating primary button (bottom centre; tap = primary, hold = the other action), the
@@ -256,40 +254,9 @@ export function createCalibUi(app, opts) {
         : armedBtn(t('Clear landmarks'), t('Tap again: also forgets saved ones'), () => { opts.onClearLandmarks(); renderSheet(); }, 'btn btn-quiet')),
       saveMsg));
   const toggleSheet = () => { sheet.toggle(); if (sheet.isOpen()) renderSheet(); };
-  sheet.onChange((on) => { app.classList.toggle('sheet-open', on); if (on) renderSheet(); syncStand(); });
+  sheet.onChange((on) => { app.classList.toggle('sheet-open', on); if (on) renderSheet(); });
 
-  // --- One tap "I'm standing at <known point>": a landmark at the floor under the phone, no aiming or map step.
-  // Two of them far enough apart lock position and heading (calib.js lockSpanM). ---
-  const standPts = opts.standPoints || [];
-  let standPick = null; // chosen in the select, cleared after a tap
-  const standBtn = btn('', () => standHere(), 'chip-btn chip-primary');
-  const standSel = el('select', { 'aria-label': t('Point you are standing at') });
-  for (const p of standPts) standSel.add(new Option(p.label, p.id));
-  standSel.addEventListener('change', () => { standPick = standSel.value; syncStand(); });
-  const standRow = el('div', { className: 'calib-stand', hidden: true }, standBtn, standPts.length > 1 ? standSel : '');
-  const standNext = () => standPts.find((p) => p.id === standPick) ?? standPts.find((p) => !cal?.landmarks.has(p.id)) ?? standPts[0];
-  function syncStand() {
-    setHidden(standRow, !standPts.length || !!mode || sheet.isOpen());
-    standBtn.classList.toggle('chip-primary', standPts.some((q) => !cal?.landmarks.has(q.id))); // quieter once all are marked
-    const p = standNext();
-    if (!p) return;
-    setText(standBtn, t('I\'m standing at {name}', { name: p.label }));
-    if (standSel.value !== p.id) standSel.value = p.id;
-  }
-  function standHere() {
-    const p = standNext(), xr = opts.standXrPoint?.();
-    if (!p) return;
-    if (!xr || tracking !== 'ok') { toast(t('Tracking not ready, move the phone slowly and tap again')); return; }
-    cancelMark();
-    captured = xr;
-    const warn = finish([...p.en], { ...p, sigma: Math.max(p.sigma ?? PIN_SIGMA_M, STAND_SIGMA_M) });
-    standPick = null;
-    const next = standPts.find((q) => q.id !== p.id && !cal?.landmarks.has(q.id));
-    if (typeof warn !== 'string' && next) toast(t('{a} marked. Walk to {b} and tap again to lock the heading.', { a: p.label, b: next.label }), 6000);
-    syncStand();
-  }
-
-  const ui = el('div', { className: 'calib-ui' }, cross, top, standRow, banner, lost, toastEl, fabRow, sheet.el);
+  const ui = el('div', { className: 'calib-ui' }, cross, top, banner, lost, toastEl, fabRow, sheet.el);
   app.append(ui);
 
   firstRunHint(ui, `${opts.hintKey ?? 'hotspots.hint.v1'}${opts.noMark ? '.sandbox' : ''}`, [
@@ -321,7 +288,6 @@ export function createCalibUi(app, opts) {
     cross.hidden = m !== 'aim';
     opts.onMarkMode?.(m);
     refreshFab();
-    syncStand();
   };
   const AIM_TEXT = t('Put the cross on a spot you can also find on the map: a corner, post or manhole.');
   const NO_FLOOR_TEXT = t('Point at the ground until the ring turns green.');
@@ -434,7 +400,6 @@ export function createCalibUi(app, opts) {
     }
     toast(typeof warn === 'string' ? warn : t('Point “{label}” added', { label: lm.label }), typeof warn === 'string' ? 8000 : 3000);
     cancelMark();
-    return warn;
   }
 
   function cancelMark() {
@@ -507,7 +472,6 @@ export function createCalibUi(app, opts) {
 
   refreshFab();
   syncGuided();
-  syncStand();
   return {
     update(e, c) {
       est = e; cal = c;
@@ -521,7 +485,6 @@ export function createCalibUi(app, opts) {
       refreshPrompts();
       syncGuided();
       refreshFab();
-      syncStand();
       renderSheet(false);
     },
     setTracking(state) {

@@ -488,10 +488,6 @@ export async function startXrAr(app, results, siteId, opts) {
     idleText: room ? tr('Mark 2 spots') : undefined,
     steps: room ? roomSteps(calibPoints, site.room_ab_m) : undefined, // indoor test: spot 1, then spot 2, no map
     noMark: !!results.noData,
-    // One tap "I'm standing at <calibration point>": the floor under the phone becomes that landmark (no sim corners).
-    standPoints: room || results.noData ? [] : calibPoints.filter((c) => String(c.id).startsWith('cp')),
-    standXrPoint: () => (lastPose && trackingState === 'ok'
-      ? [lastPose.p[0], ground.value(lastPose.t) ?? lastPose.p[1] - (Number(m.eye_height_m) || 1.6), lastPose.p[2]] : null),
     onLandmark({ id, xrPoint, en, sigma, label }) {
       // Diagnostics: where the drawn overlay put this ground point before the mark (preErrM = how far off it
       // was), and how far from the phone it was hit-tested (hit-test error grows with distance).
