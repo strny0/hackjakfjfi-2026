@@ -36,6 +36,7 @@ import { createSkyline } from './skyline.js';
 import { createFramePerf } from './perf.js';
 import { createSandbox } from './sandbox.js';
 import { roomSteps } from './room.js';
+import { isAppleMobile } from './ios-xr.js';
 
 // Frame-time profile of the AR loop (sections: xr, pose, overlay, hud, slow, skyline, render, skylineXr); a summary
 // goes to the recorder every 15 s as a 'perf' event.
@@ -60,12 +61,24 @@ export function createWebXrProvider(session) {
   let afterRender = null; // skyline.js: camera image readback (valid only inside the XR frame)
   return {
     kind: 'webxr',
-    async start({ renderer: r, scene, camera, onEnd }) {
+    async start({ renderer: r, scene, camera, view, onEnd }) {
       renderer = r;
       renderer.xr.enabled = true;
+      // iOS WebXR wrappers draw the XR frames into the page's own canvas, composited over the native camera view:
+      // it has to be in the page, full screen, under the HUD. Chrome on Android uses its own XR layer instead.
+      if (isAppleMobile() && view && !renderer.domElement.isConnected) {
+        Object.assign(renderer.domElement.style, { width: '100%', height: '100%', display: 'block' });
+        view.append(renderer.domElement);
+      }
       renderer.xr.setReferenceSpaceType('local-floor');
-      session.addEventListener('end', () => { ended = true; renderer.setAnimationLoop(null); onEnd?.(); });
+      // iOS WebXR wrappers (XR Browser, Needle App Clip) draw the camera natively behind a transparent web view: the
+      // page's own backgrounds must be see-through while the session runs (css/app.css html.xr-session).
+      document.documentElement.classList.add('xr-session');
+      session.addEventListener('end', () => { ended = true; document.documentElement.classList.remove('xr-session'); renderer.setAnimationLoop(null); onEnd?.(); });
       await renderer.xr.setSession(session);
+      // iOS wrappers lay out their camera layer on a resize (seen on iPad: the camera only appeared after resizing
+      // the app): nudge them a few times once the session runs. Harmless elsewhere (resize() skips XR sizing).
+      if (isAppleMobile()) for (const ms of [0, 250, 1000, 2500]) setTimeout(() => dispatchEvent(new Event('resize')), ms);
       const refSpace = renderer.xr.getReferenceSpace();
       // The UA re-centred the space (tracking recovered elsewhere): the XR frame jumped. iOS WebXR wrappers (XR Browser,
       // the Needle App Clip) give reference spaces without addEventListener: no reset event there.

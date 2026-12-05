@@ -290,6 +290,9 @@ button.primary:active { transform: scale(.97); }
 
 /* ---- WebXR AR (ar-webxr.js, calib-ui.js, xr-hud.js) ---- */
 .app.ar.xr { background: transparent; }
+/* iOS WebXR wrappers show the camera behind the web view: nothing opaque may cover it during the session. */
+html.xr-session, html.xr-session body { background: transparent !important; }
+html.xr-session #start, html.xr-session #tour-btn { display: none !important; }
 .app.xr .view canvas { display: block; width: 100%; height: 100%; }
 .app.xr.off-limits::after { content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 12; }
 .calib-ui { position: absolute; inset: 0; pointer-events: none; z-index: 15; }
