@@ -152,17 +152,37 @@ test('snapToPin: nearest within range', () => {
   assert.equal(snapToPin([0, 2.6], pins, 2.5), null);
 });
 
-test('HitSmoother: median while held, follows a deliberate move, forgets on no hit', () => {
-  const sm = new HitSmoother({ windowMs: 500, radius: 0.2 });
-  const jit = [[0.03, 0, -0.02], [-0.02, 0, 0.03], [0.01, 0, 0.0], [0.04, 0, 0.01], [-0.03, 0, -0.01]];
-  let out;
-  jit.forEach((d, i) => { out = sm.add(i * 16, { p: [1 + d[0], -1.5, 2 + d[2]], q: [0, 0, 0, 1] }); });
-  near(out.p[0], 1.01, 1e-9, 'x median'); near(out.p[2], 2.0, 1e-9, 'z median'); assert.equal(out.n, 5);
-  assert.deepEqual(out.q, [0, 0, 0, 1]);
-  out = sm.add(100, { p: [2, -1.5, 2], q: [0, 0, 0, 1] });
-  assert.deepEqual(out.p, [2, -1.5, 2]); assert.equal(out.n, 1);
-  out = sm.add(800, { p: [2.05, -1.5, 2], q: [0, 0, 0, 1] });
-  assert.equal(out.n, 1, 'old hits age out');
-  assert.equal(sm.add(900, null), null);
-  assert.equal(sm.add(916, { p: [2.1, -1.5, 2], q: [0, 0, 0, 1] }).n, 1);
+test('HitSmoother: damps jitter while held and while moving slowly, follows fast moves, restarts on jumps', () => {
+  const g = rng(7);
+  const spread = (a) => { const m = a.reduce((s, v) => s + v, 0) / a.length; return Math.sqrt(a.reduce((s, v) => s + (v - m) ** 2, 0) / a.length); };
+  // held still with 2 cm noise: output noise well below input
+  let sm = new HitSmoother();
+  const raw = [], out = [];
+  for (let i = 0; i < 120; i++) {
+    const x = 1 + 0.02 * g();
+    raw.push(x); out.push(sm.add(i * 16, { p: [x, -1.5, 2], q: [0, 0, 0, 1] }).p[0]);
+  }
+  assert.ok(spread(out.slice(30)) < spread(raw.slice(30)) / 3, `held: ${spread(out.slice(30))} vs ${spread(raw.slice(30))}`);
+  // slow drift 5 cm/s with noise: residual jitter around the true path small, lag small
+  sm = new HitSmoother();
+  const res = [];
+  for (let i = 0; i < 180; i++) {
+    const t = i * 16, truth = 1 + 0.05 * t / 1000;
+    const o = sm.add(t, { p: [truth + 0.02 * g(), -1.5, 2], q: [0, 0, 0, 1] }).p[0];
+    if (i > 60) res.push(o - truth);
+  }
+  const d = res.slice(1).map((v, i) => v - res[i]);
+  assert.ok(spread(d) < 0.004, `slow frame-to-frame jitter ${spread(d)}`);
+  assert.ok(Math.abs(res.reduce((s, v) => s + v, 0) / res.length) < 0.05, 'slow lag');
+  // fast sweep 1 m/s: lag stays under 10 cm
+  sm = new HitSmoother({ jumpM: 1 });
+  let o;
+  for (let i = 0; i < 60; i++) o = sm.add(i * 16, { p: [1 + i * 0.016, -1.5, 2], q: [0, 0, 0, 1] });
+  assert.ok(1 + 59 * 0.016 - o.p[0] < 0.1, `fast lag ${1 + 59 * 0.016 - o.p[0]}`);
+  assert.deepEqual(o.q, [0, 0, 0, 1]);
+  // jump to another surface, gap, and no hit restart at the raw hit
+  o = sm.add(1000, { p: [5, -1.5, 2], q: [0, 0, 0, 1] }); assert.deepEqual(o.p, [5, -1.5, 2]); assert.equal(o.n, 1);
+  o = sm.add(2000, { p: [5.1, -1.5, 2], q: [0, 0, 0, 1] }); assert.equal(o.n, 1, 'gap restarts');
+  assert.equal(sm.add(2016, null), null);
+  assert.equal(sm.add(2032, { p: [5.2, -1.5, 2], q: [0, 0, 0, 1] }).n, 1);
 });

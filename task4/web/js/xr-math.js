@@ -64,18 +64,33 @@ export class GroundEstimator {
  * within radius m of the newest one. Moving the aim further than radius drops the older hits at once, so the
  * point follows a deliberate move without lag but no longer jitters while held still. Keeps the newest hit's q.
  */
+/**
+ * Steadies the aim point (reticle and Mark): a One Euro filter on the hit position. Slow aim, strong smoothing
+ * (cutoff minCutoff Hz); fast aim, cutoff rises by beta per m/s so the ring follows without lag. A jump farther
+ * than jumpM (another surface) or a gap longer than gapMs starts over at the new hit.
+ */
 export class HitSmoother {
-  constructor({ windowMs = 500, radius = 0.2 } = {}) { this.windowMs = windowMs; this.radius = radius; this.hits = []; }
-  reset() { this.hits = []; }
-  /** Add a hit {p:[x,y,z], q} at time t (ms); returns the smoothed hit, or null for no hit (and forgets the old ones). */
+  constructor({ minCutoff = 0.3, beta = 3, dCutoff = 0.5, jumpM = 0.3, gapMs = 300 } = {}) {
+    Object.assign(this, { minCutoff, beta, dCutoff, jumpM, gapMs });
+    this.reset();
+  }
+  reset() { this.x = null; this.dx = [0, 0, 0]; this.t = 0; this.n = 0; }
+  /** Add a hit {p:[x,y,z], q} at time t (ms); returns the smoothed hit, or null for no hit (and forgets the state). */
   add(t, hit) {
-    if (!hit) { this.hits = []; return null; }
-    const r2 = this.radius * this.radius;
-    const near = (h) => (h.p[0] - hit.p[0]) ** 2 + (h.p[1] - hit.p[1]) ** 2 + (h.p[2] - hit.p[2]) ** 2 <= r2;
-    this.hits = this.hits.filter((h) => t - h.t <= this.windowMs && near(h));
-    this.hits.push({ t, p: hit.p });
-    const p = [0, 1, 2].map((i) => median(this.hits.map((h) => h.p[i])));
-    return { ...hit, p, n: this.hits.length };
+    if (!hit) { this.reset(); return null; }
+    const z = hit.p;
+    const dt = (t - this.t) / 1000;
+    if (!this.x || dt <= 0 || dt * 1000 > this.gapMs || Math.hypot(z[0] - this.x[0], z[1] - this.x[1], z[2] - this.x[2]) > this.jumpM) {
+      this.x = [...z]; this.dx = [0, 0, 0]; this.t = t; this.n = 1;
+      return { ...hit, p: [...z], n: 1 };
+    }
+    const alpha = (fc) => { const r = 2 * Math.PI * fc * dt; return r / (r + 1); };
+    const ad = alpha(this.dCutoff);
+    this.dx = this.dx.map((d, i) => d + ad * ((z[i] - this.x[i]) / dt - d));
+    const a = alpha(this.minCutoff + this.beta * Math.hypot(...this.dx));
+    this.x = this.x.map((x, i) => x + a * (z[i] - x));
+    this.t = t; this.n += 1;
+    return { ...hit, p: [...this.x], n: this.n };
   }
 }
 

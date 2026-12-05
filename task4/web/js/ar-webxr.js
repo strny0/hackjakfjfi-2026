@@ -418,7 +418,7 @@ export async function startXrAr(app, results, siteId, opts) {
     memGB: navigator.deviceMemory ?? null, fbScale: lowTier ? FB_SCALE_LOW : 1, antialias: !lowTier });
   let ground = new GroundEstimator();
   let lastPose = null, lastFix = null, lastHeading = null, floor = null;
-  const aimSmoother = new HitSmoother({ windowMs: 500, radius: room ? 0.1 : 0.25 });
+  const aimSmoother = new HitSmoother({ jumpM: room ? 0.3 : 0.75 });
   let lastPoseAdd = -Infinity, lastHeadingAdd = -Infinity, lastHitLog = -Infinity, lastEstT = -Infinity, lastFrameT = null;
   let snapNext = true, trackingState = 'init', everOk = false, lostSince = null, lostReset = false, ended = false;
   let runName = nextRunName(globalThis.localStorage);
