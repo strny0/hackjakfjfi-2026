@@ -1,0 +1,404 @@
+{
+  "version": 1,
+  "name": "hackathon",
+  "crs": "EPSG:3045",
+  "grid": {
+    "bounds_3045": [
+      458127.528,
+      5549483.132,
+      458228.528,
+      5549584.132
+    ],
+    "center_3045": [
+      458178.028,
+      5549533.632
+    ],
+    "center_wgs84": [
+      14.415266819083167,
+      50.09658827616429
+    ],
+    "convergence_deg": -0.4485710464993168,
+    "corners_wgs84": [
+      [
+        14.414566327461776,
+        50.09613054985399
+      ],
+      [
+        14.415978365943056,
+        50.09613766129257
+      ],
+      [
+        14.415967324051158,
+        50.09704599825919
+      ],
+      [
+        14.414555258876675,
+        50.097038886593
+      ]
+    ]
+  },
+  "layers": [
+    {
+      "id": "dose",
+      "title": "H*(10) rate",
+      "kind": "raster",
+      "file": "app/dose.png",
+      "unit": "µSv/h",
+      "legend": {
+        "min": 0.1603740297,
+        "max": 49.59291998,
+        "scale": "log",
+        "stops": [
+          [
+            0.1603740297,
+            "#440154"
+          ],
+          [
+            0.6725203825144656,
+            "#3b528b"
+          ],
+          [
+            2.8201802108699097,
+            "#21918c"
+          ],
+          [
+            11.826283081630129,
+            "#5ec962"
+          ],
+          [
+            49.592919980000026,
+            "#fde725"
+          ]
+        ]
+      },
+      "data": {
+        "file": "app/dose_grid.json",
+        "encoding": "log10-json"
+      },
+      "visible": true
+    },
+    {
+      "id": "isolines",
+      "title": "Isolines (log interp.)",
+      "kind": "lines",
+      "file": "isolines_total.geojson",
+      "property": "level_uSv_h",
+      "colors": {
+        "1": "#ffd400",
+        "10": "#ff7f00",
+        "100": "#d7191c"
+      },
+      "visible": true
+    },
+    {
+      "id": "isolines-linear",
+      "title": "Isolines (linear interp.)",
+      "kind": "lines",
+      "file": "isolines_linear.geojson",
+      "property": "level_uSv_h",
+      "colors": {
+        "1": "#ffd400",
+        "10": "#ff7f00",
+        "100": "#d7191c"
+      },
+      "visible": false
+    },
+    {
+      "id": "offlimits-band",
+      "title": "Off-limits uncertainty band",
+      "kind": "lines",
+      "file": "offlimits_band.geojson",
+      "property": "band",
+      "colors": {
+        "inner": "#d7191c",
+        "outer": "#ffae42"
+      },
+      "visible": false
+    },
+    {
+      "id": "Co-57",
+      "title": "Co-57 net count rate",
+      "kind": "raster",
+      "file": "app/Co-57.png",
+      "unit": "cps",
+      "present": false,
+      "legend": {
+        "min": 0.0,
+        "max": 18.43741226196289,
+        "scale": "linear",
+        "stops": [
+          [
+            0.0,
+            "#000000"
+          ],
+          [
+            18.43741226196289,
+            "#e41a1c"
+          ]
+        ]
+      },
+      "visible": false
+    },
+    {
+      "id": "Co-57-lines",
+      "title": "Co-57 contours",
+      "kind": "lines",
+      "file": "maps/Co-57_cps.geojson",
+      "property": "level_cps",
+      "color": "#e41a1c",
+      "present": false,
+      "visible": false
+    },
+    {
+      "id": "Co-60",
+      "title": "Co-60 net count rate",
+      "kind": "raster",
+      "file": "app/Co-60.png",
+      "unit": "cps",
+      "present": true,
+      "legend": {
+        "min": 0.0,
+        "max": 14.853549003601074,
+        "scale": "linear",
+        "stops": [
+          [
+            0.0,
+            "#000000"
+          ],
+          [
+            14.853549003601074,
+            "#377eb8"
+          ]
+        ]
+      },
+      "visible": false
+    },
+    {
+      "id": "Co-60-lines",
+      "title": "Co-60 contours",
+      "kind": "lines",
+      "file": "maps/Co-60_cps.geojson",
+      "property": "level_cps",
+      "color": "#377eb8",
+      "present": true,
+      "visible": false
+    },
+    {
+      "id": "Co-60-mdl",
+      "title": "Co-60 not proven clean",
+      "kind": "raster",
+      "file": "app/Co-60-mdl.png",
+      "unit": "L_D cps",
+      "present": true,
+      "legend": {
+        "min": 0.6855180447466235,
+        "max": 1.0321556357211927,
+        "scale": "linear",
+        "stops": [
+          [
+            0.6855180447466235,
+            "#b8b8b8"
+          ],
+          [
+            1.0321556357211927,
+            "#484848"
+          ]
+        ],
+        "description": "Hatched grey where net cps < cell Currie L_D (k=1.645, q=6, live time 180 s): no detection does not prove clean; transparent where detected. Local L_D ~ 0.0021-0.0031 µSv/h (approx., unshielded 1 m).",
+        "undetected_fraction": 0.8625
+      },
+      "visible": false
+    },
+    {
+      "id": "Cs-137",
+      "title": "Cs-137 net count rate",
+      "kind": "raster",
+      "file": "app/Cs-137.png",
+      "unit": "cps",
+      "present": true,
+      "legend": {
+        "min": 0.0,
+        "max": 4118.06396484375,
+        "scale": "linear",
+        "stops": [
+          [
+            0.0,
+            "#000000"
+          ],
+          [
+            4118.06396484375,
+            "#4daf4a"
+          ]
+        ]
+      },
+      "visible": false
+    },
+    {
+      "id": "Cs-137-lines",
+      "title": "Cs-137 contours",
+      "kind": "lines",
+      "file": "maps/Cs-137_cps.geojson",
+      "property": "level_cps",
+      "color": "#4daf4a",
+      "present": true,
+      "visible": false
+    },
+    {
+      "id": "Cs-137-mdl",
+      "title": "Cs-137 not proven clean",
+      "kind": "raster",
+      "file": "app/Cs-137-mdl.png",
+      "unit": "L_D cps",
+      "present": true,
+      "legend": {
+        "min": 0.9035495503313616,
+        "max": 1.8500401353902893,
+        "scale": "linear",
+        "stops": [
+          [
+            0.9035495503313616,
+            "#b8b8b8"
+          ],
+          [
+            1.8500401353902893,
+            "#484848"
+          ]
+        ],
+        "description": "Hatched grey where net cps < cell Currie L_D (k=1.645, q=6, live time 180 s): no detection does not prove clean; transparent where detected. Local L_D ~ 0.0022-0.0044 µSv/h (unshielded 1 m).",
+        "undetected_fraction": 0.2758
+      },
+      "visible": false
+    },
+    {
+      "id": "Ir-192",
+      "title": "Ir-192 net count rate",
+      "kind": "raster",
+      "file": "app/Ir-192.png",
+      "unit": "cps",
+      "present": false,
+      "legend": {
+        "min": 0.0,
+        "max": 12.424388885498047,
+        "scale": "linear",
+        "stops": [
+          [
+            0.0,
+            "#000000"
+          ],
+          [
+            12.424388885498047,
+            "#ff00ff"
+          ]
+        ]
+      },
+      "visible": false
+    },
+    {
+      "id": "Ir-192-lines",
+      "title": "Ir-192 contours",
+      "kind": "lines",
+      "file": "maps/Ir-192_cps.geojson",
+      "property": "level_cps",
+      "color": "#ff00ff",
+      "present": false,
+      "visible": false
+    }
+  ],
+  "hotspots": "hotspots.geojson",
+  "report": "REPORT.md",
+  "off_limits_uSv_h": 10.0,
+  "sites": {
+    "original": {
+      "center_lat": 50.09658827616429,
+      "center_lon": 14.415266819083167,
+      "rotation_deg": 0
+    },
+    "field": {
+      "center_lat": 50.070041,
+      "center_lon": 14.449862,
+      "rotation_deg": 0
+    },
+    "ntk": {
+      "center_lat": 50.1038874,
+      "center_lon": 14.3889236,
+      "rotation_deg": -90.9,
+      "calibration_points": [
+        {
+          "lat": 50.1038468,
+          "lon": 14.389516,
+          "label": "1 lawn corner (W)",
+          "note": "East (sharp) corner of the rectangular lawn with the wooden structure, west of the forecourt across the path"
+        },
+        {
+          "lat": 50.1037278,
+          "lon": 14.3895038,
+          "label": "2 path cover (W)",
+          "note": "Centre of the round cover in the asphalt path, 13 m south of point 1"
+        },
+        {
+          "lat": 50.1036957,
+          "lon": 14.3900864,
+          "label": "3 forecourt cover",
+          "note": "Centre of the round cover in the forecourt paving south-west of the building, south-east of the café seating"
+        },
+        {
+          "lat": 50.1035892,
+          "lon": 14.3902708,
+          "label": "4 forecourt cover (S)",
+          "note": "Centre of the next round cover in the forecourt paving, 18 m south-east of point 3"
+        },
+        {
+          "lat": 50.103441,
+          "lon": 14.3903726,
+          "label": "5 bench end (S)",
+          "note": "North-west end of the bench by the tree row on the south edge of the forecourt, 18 m south of point 4"
+        },
+        {
+          "lat": 50.1034852,
+          "lon": 14.3908179,
+          "label": "6 cover by zigzag (SE)",
+          "note": "Centre of the round cover at the south-east corner of the forecourt, 4 m south-east of the tip of the yellow zigzag marking"
+        },
+        {
+          "lat": 50.1036574,
+          "lon": 14.3910035,
+          "label": "7 pavement cover (E)",
+          "note": "Centre of the round cover (~0.6 m) on the pavement between the building and the parking lane on the east side"
+        },
+        {
+          "lat": 50.1044734,
+          "lon": 14.3905944,
+          "label": "8 zebra stripe end (N)",
+          "note": "South-east end of the zebra stripe nearest NTK on the pedestrian crossing at the north corner of the building"
+        }
+      ]
+    },
+    "fjfi": {
+      "center_lat": 50.10287,
+      "center_lon": 14.4029233,
+      "rotation_deg": 0,
+      "calibration_points": [
+        {
+          "lat": 50.10287,
+          "lon": 14.4029233,
+          "label": "1 statue (recommended anchor)",
+          "note": "The statue, easier to target; hotspot #1 (max H*(10)) is placed here"
+        },
+        {
+          "lat": 50.1028922,
+          "lon": 14.4028053,
+          "label": "2 alternative anchor",
+          "note": "Organizer's alternative anchor, 8.8 m west-north-west of the statue (14°24'10.099\"E, 50°6'10.412\"N)"
+        }
+      ]
+    },
+    "realmap": {
+      "center_lat": 50.0837589,
+      "center_lon": 14.4228519,
+      "rotation_deg": 41
+    }
+  },
+  "default_site": "fjfi",
+  "eye_height_m": 1.6,
+  "generated": "2026-12-05T18:54:43Z"
+}

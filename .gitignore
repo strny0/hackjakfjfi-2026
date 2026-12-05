@@ -221,3 +221,22 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Downloaded third-party papers (copyrighted; keep notes in Markdown, not the PDFs)
+docs/research/**/papers/*.pdf
+# Prototype scratch data and outputs
+examples/prototype/data/
+examples/prototype/out/
+.superpowers/
+
+# Session logs uploaded from devices
+task4/logs/
+# Dig sessions (task4/hotspots/sessions.py)
+task4/sessions/
+# Anonymous usage events (task4/hotspots/analytics.py)
+task4/analytics/
+# Uploaded sites and their pipeline runs (task4/hotspots/sites.py)
+task4/sites/
+task4/live/
+*.splat
+*.sog

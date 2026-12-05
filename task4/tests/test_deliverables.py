@@ -1,0 +1,184 @@
+import io
+import json
+import sys
+import time
+import zipfile
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+
+from hotspots.config import Config
+from hotspots.report import deliverables
+from hotspots.server import sites
+from hotspots.server.app import create_app
+
+ISO = {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"level_uSv_h": 1},
+       "geometry": {"type": "Polygon", "coordinates": [[[14.41, 50.09], [14.42, 50.09], [14.42, 50.1], [14.41, 50.09]]]}}]}
+
+
+def write(p, data=b"x"):
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(data if isinstance(data, bytes) else json.dumps(data).encode())
+
+
+def pipeline_results(d, crs="EPSG:3045", default_site="ntk"):
+    write(d / "manifest.json", {"name": "t", "crs": crs, "default_site": default_site, "sites": {
+        "original": {"center_lat": 50.09, "center_lon": 14.41, "rotation_deg": 0},
+        "ntk": {"center_lat": 50.1, "center_lon": 14.39, "rotation_deg": -90.9}},
+        "layers": [{"id": "dose"}, {"id": "Cs-137", "present": True}, {"id": "Cs-137-lines", "present": True},
+                   {"id": "Co-57", "present": False}, {"id": "Co-57-lines", "present": False}]})
+    write(d / "rough.png", b"\x89PNG" + bytes(100))
+    write(d / "isolines_total.geojson", ISO)
+    write(d / "isolines.md", b"# isolines")
+    write(d / "summary_spectrum.png", b"\x89PNG")
+    write(d / "nuclides.md", b"# nuclides")
+    for n in ("Cs-137", "Co-57"):
+        write(d / "maps" / f"{n}_cps.geojson", ISO)
+        write(d / "maps" / f"{n}_cps.tif", b"II*\x00")
+        write(d / "maps" / f"{n}_cps_raw.tif", b"II*\x00")
+        write(d / "maps" / f"{n}_cps.png", b"\x89PNG")
+    write(d / "maps" / "excess_100_150_kev_cps.tif", b"II*\x00")
+    write(d / "app" / "dose.png", b"\x89PNG")
+
+
+def uploaded(sites_dir, sid, state="done", **meta):
+    d = sites_dir / sid
+    write(d / "site.json", {"id": sid, "name": f"Site {sid}", "state": state, **meta})
+    (d / "results").mkdir(parents=True, exist_ok=True)
+    return d / "results"
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    for k in ("HOTSPOTS_ADMIN_TOKEN", "GOOGLE_MAPS_API_KEY"):
+        monkeypatch.delenv(k, raising=False)
+    web, res = tmp_path / "web", tmp_path / "results"
+    web.mkdir()
+    pipeline_results(res)
+    cfg = Config(name="t", input=tmp_path / "in", out_dir=res, base_dir=tmp_path)
+
+    def make():
+        return TestClient(create_app(cfg, res, web, logs_dir=tmp_path / "logs", dotenv_path=tmp_path / "none.env",
+                                     sites_dir=tmp_path / "sites"))
+    return make, tmp_path
+
+
+def unzip(r):
+    assert r.status_code == 200, r.text
+    assert r.headers["content-type"] == "application/zip"
+    z = zipfile.ZipFile(io.BytesIO(r.content))
+    assert z.testzip() is None
+    return z
+
+
+def test_builtin_site_zip_has_every_deliverable_in_the_assignment_layout(client):
+    make, tmp = client
+    c = make()
+    r = c.get("/api/sites/ntk/deliverables.zip")
+    assert 'filename="ntk-deliverables.zip"' in r.headers["content-disposition"]
+    z = unzip(r)
+    assert sorted(z.namelist()) == sorted([
+        "README.txt", "results/rough.png", "results/isolines_total.geojson", "results/isolines.md",
+        "results/summary_spectrum.png", "results/nuclides.md", "results/maps/Co-57_cps.geojson",
+        "results/maps/Co-57_cps.tif", "results/maps/Cs-137_cps.geojson", "results/maps/Cs-137_cps.tif"])
+    # copied as written: original coordinates, never the placement
+    assert z.read("results/isolines_total.geojson") == (tmp / "results" / "isolines_total.geojson").read_bytes()
+    readme = z.read("README.txt").decode()
+    assert "RFC 7946" in readme and "EPSG:3045" in readme and "not applied to any file" in readme
+    assert "results/tabletop.mp4  [L4]  a hand-made screen recording" in readme
+    j = c.get("/api/sites/ntk/deliverables").json()
+    assert j["kind"] == "pipeline" and j["zip"] == "/api/sites/ntk/deliverables.zip"
+    assert [m["path"] for m in j["missing"]] == ["results/tabletop.mp4"]
+    assert next(f for f in j["files"] if f["path"] == "results/rough.png")["bytes"] == 104
+    assert "(present)" in next(f["what"] for f in j["files"] if f["path"] == "results/maps/Cs-137_cps.tif")
+    assert all("src" not in f for f in j["files"])
+
+
+def test_tabletop_video_is_included_when_recorded(client):
+    make, tmp = client
+    write(tmp / "results" / "tabletop.mp4", bytes(3 * deliverables.CHUNK + 5))
+    z = unzip(make().get("/api/sites/ntk/deliverables.zip"))
+    info = z.getinfo("results/tabletop.mp4")
+    assert info.file_size == 3 * deliverables.CHUNK + 5 and info.compress_type == zipfile.ZIP_STORED
+    assert "Nothing: every deliverable is here." in z.read("README.txt").decode()
+
+
+def test_the_zip_is_streamed_in_chunks(tmp_path):
+    pipeline_results(tmp_path)
+    write(tmp_path / "tabletop.mp4", bytes(4 * deliverables.CHUNK))
+    chunks = [c for c in deliverables.stream_zip("ntk", "NTK", deliverables.collect(tmp_path, None)) if c]
+    assert len(chunks) > 4 and max(map(len, chunks)) <= deliverables.CHUNK + 4096
+
+
+def test_dose_only_site_lists_what_is_missing_and_why(client):
+    make, tmp = client
+    res = uploaded(tmp / "sites", "dose-abc123", kind="dataset", mode="convert", crs="EPSG:5514")
+    write(res / "manifest.json", {"crs": "EPSG:5514", "default_site": "original", "sites": {}, "layers": []})
+    write(res / "isolines_total.geojson", ISO)
+    write(res / "hotspots.geojson", {"type": "FeatureCollection", "features": []})
+    c = make()
+    j = c.get("/api/sites/dose-abc123/deliverables").json()
+    assert j["kind"] == "dose-only" and [f["path"] for f in j["files"]] == ["results/isolines_total.geojson"]
+    reasons = {m["path"]: m["reason"] for m in j["missing"]}
+    assert set(reasons) == {"results/rough.png", "results/summary_spectrum.png", "results/nuclides.md",
+                            "results/maps/<nuclide>_cps.geojson", "results/tabletop.mp4"}
+    assert "no spectra" in reasons["results/nuclides.md"] and "dose-only" in reasons["results/rough.png"]
+    z = unzip(c.get("/api/sites/dose-abc123/deliverables.zip"))
+    assert sorted(z.namelist()) == ["README.txt", "results/isolines_total.geojson"]
+    readme = z.read("README.txt").decode()
+    assert "EPSG:5514" in readme and "dose-only import" in readme and "relocated" not in readme
+
+
+def test_results_only_site_and_a_pipeline_site_in_another_crs(client):
+    make, tmp = client
+    res = uploaded(tmp / "sites", "kmz-abc123", kind="results", mode="convert")
+    write(res / "manifest.json", {"crs": "EPSG:3045", "default_site": "placed", "layers": [{"id": "Cs-137-lines"}],
+                                  "sites": {"placed": {"center_lat": 50.1, "center_lon": 14.4, "rotation_deg": 0}}})
+    write(res / "maps" / "Cs-137_cps.geojson", ISO)
+    res2 = uploaded(tmp / "sites", "krovak-abc123", kind="dataset", mode="pipeline", crs="EPSG:5514")
+    pipeline_results(res2, crs="EPSG:5514", default_site="original")
+    c = make()
+    j = c.get("/api/sites/kmz-abc123/deliverables").json()
+    assert j["kind"] == "results-only" and [f["path"] for f in j["files"]] == ["results/maps/Cs-137_cps.geojson"]
+    assert "no isolines" in next(m["reason"] for m in j["missing"] if m["path"] == "results/isolines_total.geojson")
+    j = c.get("/api/sites/krovak-abc123/deliverables").json()
+    assert "results/rough.png" not in [f["path"] for f in j["files"]]  # drawn as EPSG:3045: misplaced
+    assert "EPSG:5514" in next(m["reason"] for m in j["missing"] if m["path"] == "results/rough.png")
+    assert "results/maps/Cs-137_cps.tif" in [f["path"] for f in j["files"]]
+
+
+@pytest.mark.parametrize("url,code", [
+    ("/api/sites/nope-abc123/deliverables.zip", 404),
+    ("/api/sites/Bad_Id/deliverables.zip", 404),
+    ("/api/sites/..%2F..%2Fresults/deliverables.zip", 404),
+    ("/api/sites/%2e%2e/deliverables", 404),
+    ("/api/sites/busy-abc123/deliverables.zip", 409),
+])
+def test_unknown_bad_and_unfinished_sites(client, url, code):
+    make, tmp = client
+    uploaded(tmp / "sites", "busy-abc123", state="running", kind="dataset", mode="pipeline")
+    assert make().get(url).status_code == code
+
+
+def test_a_real_dose_only_import_exports_its_isolines(client, monkeypatch):
+    from test_sites import bump, geotiff
+    make, tmp = client
+    monkeypatch.setenv("HOTSPOTS_ADMIN_TOKEN", "t0ken")
+    monkeypatch.setattr(sites, "pipeline_cmd", lambda conf: [sys.executable, "-c", "raise SystemExit(5)"])
+    c = make()
+    r = c.post("/api/sites", headers={"X-Hotspots-Admin": "t0ken"}, data={"name": "Dose", "lat": "50.1", "lon": "14.4"},
+               files=[("files[]", ("Complete_dose_map.tif", geotiff(bump(40))))])
+    assert r.status_code == 202, r.text
+    sid = r.json()["id"]
+    t0 = time.time()
+    while c.get(f"/api/sites/{sid}/job").json()["state"] not in ("done", "failed"):
+        assert time.time() - t0 < 180
+        time.sleep(0.2)
+    z = unzip(c.get(f"/api/sites/{sid}/deliverables.zip"))
+    assert sorted(z.namelist()) == ["README.txt", "results/isolines_total.geojson"]
+    iso = json.loads(z.read("results/isolines_total.geojson"))
+    lon, lat = np.array([pt for f in iso["features"] for ring in f["geometry"]["coordinates"][0]
+                         for pt in ring]).mean(0)
+    assert abs(lat - 50.096) < 0.01 and abs(lon - 14.41) < 0.02  # the survey's place (Letna), not the placement
+    assert "relocated (centre 50.100000, 14.400000" in z.read("README.txt").decode()
