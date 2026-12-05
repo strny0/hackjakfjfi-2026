@@ -1,11 +1,11 @@
 // "+ New site" wizard (manage.html): files (survey data for the pipeline, or finished results) -> name -> placement
-// (+ CSV coordinate system, nuclides) -> admin token and Run, then the job's progress (GET /api/sites/{id}/job every
+// (+ CSV coordinate system, nuclides) -> Run, then the job's progress (GET /api/sites/{id}/job every
 // 2 s) and, when done, "Open in AR" / "Share" / "Plan a session". Next to the files: where the site goes (placement
 // presets, manage-sites.js PLACEMENT_PRESETS) and the area video for a splat (not available yet). Server: POST /api/sites (multipart files[] + fields, header
 // X-Hotspots-Admin), hotspots/sites.py. Checks: manage-sites.js.
 import { el } from '../glass.js';
 import {
-  WIZARD_STEPS, FORMATS, ADMIN_TOKEN_KEY, validateWizard, checkDatasetFiles, wizardFields, jobView, siteArLink, planReport,
+  WIZARD_STEPS, FORMATS, validateWizard, checkDatasetFiles, wizardFields, jobView, siteArLink, planReport,
   PLACEMENT_PRESETS, presetPlacement,
 } from './manage-sites.js';
 import { t, tn } from '../i18n/i18n.js';
@@ -33,15 +33,12 @@ function postWithProgress(url, body, headers, onProgress) {
  *     server: GET /api/sites body or null ({creation_enabled, nuclides}), jobId (show this site's job only),
  *     plan: that site's GET /api/sites entry ({kind, files}: the recognised-files report),
  *     onCreated(id, upload reply | undefined), onOpenSite(id), onPlanSession(id), onShare(id), onPreview({lat, lon, landmarks} | null): show where
- *     the new site goes on the map, builtin: the built-in results manifest (its ntk placement preset), fetch?, storage? (sessionStorage)}
+ *     the new site goes on the map, builtin: the built-in results manifest (its ntk placement preset), fetch?}
  */
 export function openSiteWizard(o) {
   const doFetch = o.fetch || ((...a) => globalThis.fetch(...a));
-  const store = o.storage || globalThis.sessionStorage;
-  let token = '';
-  try { token = store.getItem(ADMIN_TOKEN_KEY) || ''; } catch { /* storage off */ }
   const start = presetPlacement('ntk', o.builtin); // the wizard starts on the NTK forecourt placement
-  const v = { files: [], kind: 'auto', name: '', lat: start.lat, lon: start.lon, rotation: start.rotation, crs: '', nuclides: '', token,
+  const v = { files: [], kind: 'auto', name: '', lat: start.lat, lon: start.lon, rotation: start.rotation, crs: '', nuclides: '',
     preset: 'ntk', landmarks: start.landmarks };
   let splatNote = false;
   let step = 0, pollTimer = null, closed = false, plan = planReport(o.plan); // what the server recognised per file
@@ -73,11 +70,10 @@ export function openSiteWizard(o) {
   const known = Array.isArray(o.server?.nuclides) ? o.server.nuclides : [];
   const nucl = el('input', { type: 'text', placeholder: known.length ? t('blank: all ({list})', { list: known.join(', ') }) : t('optional, e.g. Cs-137, Co-60, Am-241') });
   const crs = el('input', { type: 'text', placeholder: 'EPSG:3045' });
-  const tok = el('input', { type: 'password', autocomplete: 'off', value: token, placeholder: 'HOTSPOTS_ADMIN_TOKEN' });
   const sync = () => {
-    Object.assign(v, { name: name.value, lat: lat.value, lon: lon.value, rotation: rot.value, crs: crs.value, nuclides: nucl.value, token: tok.value });
+    Object.assign(v, { name: name.value, lat: lat.value, lon: lon.value, rotation: rot.value, crs: crs.value, nuclides: nucl.value });
   };
-  for (const i of [name, lat, lon, rot, crs, nucl, tok]) i.addEventListener('input', () => { sync(); i.classList.remove('need'); });
+  for (const i of [name, lat, lon, rot, crs, nucl]) i.addEventListener('input', () => { sync(); i.classList.remove('need'); });
   for (const i of [lat, lon, rot]) i.addEventListener('change', () => { custom(); sync(); preview(); });
   const placeBlock = () => el('div', { className: 'wz-place' },
     field(t('Place it at'), presetSel, presetHint()),
@@ -118,7 +114,6 @@ export function openSiteWizard(o) {
         placeBlock(),
         d?.ok ? el('p', { className: 'ok small', textContent: `${v.kind === 'auto' && d.form !== 'zip' ? (d.kind === 'results' ? t('Detected: finished results. ') : t('Detected: survey data. ')) : ''}${okText[d.form]}` }) : null,
         errLine(errors, 'files'),
-        o.server && o.server.creation_enabled === false ? el('p', { className: 'warn small', textContent: t('Site creation is off on this server (HOTSPOTS_ADMIN_TOKEN is not set): Run will be refused.') }) : null,
         el('p', { className: 'muted small', textContent: t('Not here: {what}', { what: t(FORMATS.readings) }) }),
         splatBlock(),
       ];
@@ -157,7 +152,7 @@ export function openSiteWizard(o) {
         el('dt', { textContent: t('Name') }), el('dd', { textContent: v.name.trim() }),
         el('dt', { textContent: t('Placement') }), el('dd', { textContent: `${t('{preset}: {pos} · rotation {deg}°', { preset: PLACEMENT_PRESETS.find((p) => p.id === v.preset)?.name || t('Custom'), pos, deg: Number(v.rotation) || 0 })}${v.landmarks.length && v.lat !== '' ? tn(v.landmarks.length, ' · {n} landmarks', ' · {n} landmarks') : ''}` }),
         el('dt', { textContent: t('Nuclides') }), el('dd', { textContent: v.nuclides.trim() || t('default') })),
-      field(t('Admin token'), tok, t('The server\'s HOTSPOTS_ADMIN_TOKEN. Kept in this tab only (sessionStorage).')), errLine(errors, 'token', tok),
+      errLine(errors, 'run'),
       el('p', { className: 'muted small', textContent: t('A pipeline run takes a few minutes; one site is processed at a time.') }),
     ];
   }
@@ -185,7 +180,6 @@ export function openSiteWizard(o) {
       const r = validateWizard(WIZARD_STEPS[i].id, v);
       if (!r.ok) { step = i; render(r.errors); return; }
     }
-    try { store.setItem(ADMIN_TOKEN_KEY, v.token.trim()); } catch { /* storage off */ }
     const fd = new FormData();
     for (const f of v.files) fd.append('files[]', f, f.name);
     for (const [k, x] of wizardFields(v)) fd.append(k, x);
@@ -193,23 +187,20 @@ export function openSiteWizard(o) {
     progress({ label: t('Uploading {size}…', { size: mb(total) }), log: '' });
     let res;
     try {
-      const headers = { ...apiHeaders(), 'X-Hotspots-Admin': v.token.trim() }; // the uid: this device owns the upload
+      const headers = apiHeaders(); // the uid: this device owns the upload
       const onProgress = (done, all) => progress({ label: `${t('Uploading: {p} % of {size}', { p: Math.round((100 * done) / all), size: mb(all) })}${done >= all ? t('. Checking the files…') : ''}`, log: '', pct: done / all });
       const r = o.fetch || typeof XMLHttpRequest === 'undefined'
         ? await doFetch('/api/sites', { method: 'POST', body: fd, headers })
         : await postWithProgress('/api/sites', fd, headers, onProgress);
       const j = await r.json().catch(() => ({}));
       if (r.status === 404) throw new Error(t('this server cannot create sites (no /api/sites). Update the server.'));
-      if (r.status === 401 || r.status === 403) {
-        try { store.removeItem(ADMIN_TOKEN_KEY); } catch { /* storage off */ }
-        throw new Error(j.detail || t('the admin token was not accepted (or site creation is off on this server).'));
-      }
+      if (r.status === 429) throw new Error(t('too many uploads from this address. Try again in an hour.'));
       if (!r.ok) throw new Error(j.detail || `HTTP ${r.status}`);
       res = j;
       plan = planReport(j);
     } catch (e) {
       step = WIZARD_STEPS.length - 1;
-      render({ token: t('Could not start: {msg}', { msg: e.message }) });
+      render({ run: t('Could not start: {msg}', { msg: e.message }) });
       return;
     }
     o.onCreated?.(res.id, res);

@@ -376,8 +376,6 @@ export function validateWizard(step, v) {
     if (!blank(v.rotation) && !(Number.isFinite(num(v.rotation)) && Math.abs(num(v.rotation)) <= 360)) errors.rotation = t('Rotation: degrees, -360 to 360.');
     if (parseCrs(v.crs) === null) errors.crs = t('Coordinate system: an EPSG code like 3045 or EPSG:5514 (or blank).');
     if (parseNuclides(v.nuclides) === null) errors.nuclides = t('Nuclides like Cs-137, Co-60, Am-241, separated by commas.');
-  } else if (step === 'run') {
-    if (!String(v.token || '').trim()) errors.token = t('The admin token is needed to start the pipeline.');
   }
   return { ok: !Object.keys(errors).length, errors };
 }

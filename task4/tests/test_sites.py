@@ -113,17 +113,21 @@ def wait(c, sid, timeout=30):
     raise AssertionError(f"job still {j['state']}")
 
 
-def test_list_builtin_and_creation_disabled_without_token(env, tiny_csv):
+def test_list_builtin_and_creation_open_without_token(env, tiny_csv, monkeypatch):
+    monkeypatch.setattr(sites, "CREATE_RATE", (2, 3600.0))
     make, _ = env
     c = make()
     r = c.get("/api/sites").json()
-    assert r["creation_enabled"] is False
+    assert r["creation_enabled"] is True
     assert r["sites"] == [{"id": "ntk", "name": "NTK site", "builtin": True, "results_url": "/results/",
                            "center": {"lat": 50.1, "lon": 14.39}, "rotation_deg": -90.9, "created": None,
                            "state": "done"}]
-    r = post(c, [("d.zip", dataset_zip(tiny_csv))])
-    assert r.status_code == 403 and "HOTSPOTS_ADMIN_TOKEN" in r.json()["detail"]
-    assert c.delete("/api/sites/x", headers=ADMIN).status_code == 403
+    # no token needed to upload (an empty upload gets past the gate and is refused as empty)
+    assert post(c, [], headers={}).status_code == 400
+    assert post(c, [], headers={}).status_code == 400
+    r = post(c, [], headers={})  # per client address: at most CREATE_RATE uploads per window
+    assert r.status_code == 429
+    assert c.delete("/api/sites/x", headers=ADMIN).status_code == 403  # deleting another's site still needs the token
     assert c.get("/results/manifest.json").status_code == 200  # the built-in results are still the /results mount
 
 
@@ -131,7 +135,6 @@ def test_create_run_and_serve(env, tiny_csv, monkeypatch):
     monkeypatch.setenv("HOTSPOTS_ADMIN_TOKEN", TOKEN)
     make, tmp = env
     c = make()
-    assert post(c, [("d.zip", dataset_zip(tiny_csv))], headers={"X-Hotspots-Admin": "nope"}).status_code == 401
     r = post(c, [("Dataset.zip", dataset_zip(tiny_csv))], lat="50.08", lon="14.42", rotation_deg="30",
              nuclides="cs-137, Co-60")
     assert r.status_code == 202, r.text

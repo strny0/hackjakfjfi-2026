@@ -172,7 +172,7 @@ test('parseCrs / parseNuclides', () => {
 });
 
 test('validateWizard: per step', () => {
-  const v = { files: [f('Dataset.zip')], kind: 'auto', name: 'Test', lat: '', lon: '', rotation: '0', crs: '', nuclides: '', token: 'x' };
+  const v = { files: [f('Dataset.zip')], kind: 'auto', name: 'Test', lat: '', lon: '', rotation: '0', crs: '', nuclides: '' };
   for (const s of ['data', 'name', 'place', 'run']) assert.equal(validateWizard(s, v).ok, true, s);
   assert.ok(validateWizard('data', { ...v, files: [] }).errors.files);
   assert.ok(validateWizard('name', { ...v, name: '  ' }).errors.name);
@@ -181,13 +181,12 @@ test('validateWizard: per step', () => {
   assert.deepEqual(Object.keys(e).sort(), ['crs', 'lat', 'nuclides', 'rotation']);
   assert.ok(validateWizard('place', { ...v, lat: '50' }).errors.lon, 'one of lat / lon alone is not enough');
   assert.equal(validateWizard('place', { ...v, lat: '50.1', lon: '14.39', rotation: '-90' }).ok, true);
-  assert.ok(validateWizard('run', { ...v, token: ' ' }).errors.token);
   assert.equal(firstInvalidStep(v), -1);
   assert.equal(firstInvalidStep({ ...v, name: '' }), 1);
 });
 
 test('wizardFields: the POST /api/sites form', () => {
-  const v = { files: [f('a.tif'), f('b.csv')], kind: 'auto', name: ' Test ', lat: '50.1', lon: '14.39', rotation: '', crs: '5514', nuclides: 'cs137, Co-60', token: 'x' };
+  const v = { files: [f('a.tif'), f('b.csv')], kind: 'auto', name: ' Test ', lat: '50.1', lon: '14.39', rotation: '', crs: '5514', nuclides: 'cs137, Co-60' };
   assert.deepEqual(wizardFields(v), [['name', 'Test'], ['kind', 'dataset'], ['lat', '50.1'], ['lon', '14.39'], ['rotation_deg', '0'], ['crs', 'EPSG:5514'], ['nuclides', 'Cs-137,Co-60']]);
   const r = wizardFields({ ...v, files: [f('iso.geojson')], lat: '', crs: '', nuclides: 'Cs-137', rotation: '12.5' });
   assert.deepEqual(r, [['name', 'Test'], ['kind', 'results'], ['rotation_deg', '12.5']], 'results: no placement override, no nuclides');
