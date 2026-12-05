@@ -793,7 +793,7 @@ export const CS = {
   'Dejvice: in front of Stavárna': 'Dejvice: před Stavárnou',
   'FSv ČVUT, Thákurova 7: 50.10412, 14.38811. Centre of the data there, not turned.': 'FSv ČVUT, Thákurova 7: 50.10412, 14.38811. Střed dat tam, bez otočení.',
   'Three points': 'Tři body',
-  'Centre of the data on the middle of the three points, not turned. The points are kept as landmarks on the map.': 'Střed dat doprostřed tří bodů, bez otočení. Body zůstanou na mapě jako orientační body.',
+  'The three hotspots of the data on the three points (shift and rotation, no scaling; within 3.2 m). The points are kept as landmarks on the map.': 'Tři hotspoty dat na tři body (posun a otočení, bez změny měřítka; do 3,2 m). Body zůstanou na mapě jako orientační body.',
   "The dataset's own coordinates": 'Vlastní souřadnice datové sady',
   'Where the survey was measured (the hackathon data: Letná).': 'Tam, kde se průzkum měřil (data z hackathonu: Letná).',
   'Custom': 'Vlastní',

@@ -127,12 +127,14 @@ const THREE_POINTS = [
   { lat: 50.10308281093881, lon: 14.402756662687136, label: 'Point 3' },
 ];
 const NTK_FALLBACK = { lat: 50.1038874, lon: 14.3889236, rotation: -90.9 }; // config.yaml sites.ntk
-/** Where a new site can go. ntk: the built-in site's placement (and its landmarks); three: centred on the three
- *  points' centroid, not turned, the points kept as landmarks; own: the dataset's coordinates; custom: typed in. */
+/** Where a new site can go. ntk: the built-in site's placement (and its landmarks); three: the Letná hotspots fitted
+ *  onto the three points (config.yaml sites.mentor), the points kept as landmarks; a preset with points but no
+ *  lat/lon is centred on their centroid, not turned; own: the dataset's coordinates; custom: typed in. */
 export const PLACEMENT_PRESETS = [
   { id: 'ntk', name: t('NTK (default)'), hint: t('Where the built-in site is: the forecourt of the National Technical Library, Dejvice. Same placement and landmarks.') },
   { id: 'stavarna', name: t('Dejvice: in front of Stavárna'), hint: t('FSv ČVUT, Thákurova 7: 50.10412, 14.38811. Centre of the data there, not turned.'), lat: 50.10412, lon: 14.38811 },
-  { id: 'three', name: t('Three points'), hint: t('Centre of the data on the middle of the three points, not turned. The points are kept as landmarks on the map.'), points: THREE_POINTS },
+  { id: 'three', name: t('Three points'), hint: t('The three hotspots of the data on the three points (shift and rotation, no scaling; within 3.2 m). The points are kept as landmarks on the map.'),
+    lat: 50.1028686, lon: 14.4027801, rotation: -155.7, points: THREE_POINTS }, // config.yaml sites.mentor
   { id: 'own', name: t('The dataset\'s own coordinates'), hint: t('Where the survey was measured (the hackathon data: Letná).') },
   { id: 'custom', name: t('Custom'), hint: t('Type the centre and rotation on the Placement step, or pick it on the map.') },
 ];
@@ -159,8 +161,8 @@ export function presetPlacement(id, builtin = null) {
   const p = PLACEMENT_PRESETS.find((x) => x.id === id);
   if (!p || id === 'custom') return null;
   if (id === 'own') return { lat: '', lon: '', rotation: '0', landmarks: [] };
-  if (p.points) { const c = centroid(p.points); return { lat: r7(c.lat), lon: r7(c.lon), rotation: '0', landmarks: p.points.map((x) => ({ ...x })) }; }
-  return { lat: r7(p.lat), lon: r7(p.lon), rotation: '0', landmarks: [] };
+  if (p.points && p.lat == null) { const c = centroid(p.points); return { lat: r7(c.lat), lon: r7(c.lon), rotation: '0', landmarks: p.points.map((x) => ({ ...x })) }; }
+  return { lat: r7(p.lat), lon: r7(p.lon), rotation: String(p.rotation ?? 0), landmarks: (p.points ?? []).map((x) => ({ ...x })) };
 }
 
 // ---------- overview map ----------

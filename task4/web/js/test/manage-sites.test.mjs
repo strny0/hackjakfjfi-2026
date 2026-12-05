@@ -250,7 +250,7 @@ test('siteViewLinks: simulator and 3D walk links, both with ?site=', () => {
   assert.equal(new URL(siteViewLinks({ id: 'ntk', builtin: true, resultsUrl: '/results/' }, here, { at }).view).searchParams.has('splat'), false);
 });
 
-test('placement presets: NTK from the built-in manifest, Stavárna, three points as centroid + landmarks', () => {
+test('placement presets: NTK from the built-in manifest, Stavárna, three points fitted + landmarks', () => {
   assert.deepEqual(PLACEMENT_PRESETS.map((p) => p.id), ['ntk', 'stavarna', 'three', 'own', 'custom']);
   const withLm = { ...manifest, sites: { ...manifest.sites, ntk: { ...manifest.sites.ntk, calibration_points: [{ lat: 50.104, lon: 14.389, label: 'Lamp' }, { lat: 'x', lon: 1 }] } } };
   const n = presetPlacement('ntk', withLm);
@@ -258,10 +258,8 @@ test('placement presets: NTK from the built-in manifest, Stavárna, three points
   assert.deepEqual(presetPlacement('ntk', null), { lat: '50.1038874', lon: '14.3889236', rotation: '-90.9', landmarks: [] }, 'no manifest: config.yaml values');
   assert.deepEqual(presetPlacement('stavarna'), { lat: '50.10412', lon: '14.38811', rotation: '0', landmarks: [] });
   const t = presetPlacement('three');
-  const c = centroid([{ lat: 50.10289, lon: 14.40281 }, { lat: 50.10296759071703, lon: 14.40305029104932 }, { lat: 50.10308281093881, lon: 14.402756662687136 }]);
-  assert.equal(t.lat, String(Math.round(c.lat * 1e7) / 1e7));
-  assert.equal(t.lon, String(Math.round(c.lon * 1e7) / 1e7));
-  assert.equal(t.rotation, '0');
+  assert.deepEqual([t.lat, t.lon, t.rotation], ['50.1028686', '14.4027801', '-155.7'], 'config.yaml sites.mentor fit');
+  assert.deepEqual(centroid([{ lat: 0, lon: 0 }, { lat: 2, lon: 4 }]), { lat: 1, lon: 2 });
   assert.deepEqual(t.landmarks.map((p) => p.label), ['Point 1', 'Point 2', 'Point 3']);
   assert.equal(t.landmarks[1].lat, 50.10296759071703);
   assert.deepEqual(presetPlacement('own'), { lat: '', lon: '', rotation: '0', landmarks: [] });
