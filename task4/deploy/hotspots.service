@@ -1,0 +1,18 @@
+[Unit]
+Description=Show Me the Hotspots (FastAPI)
+After=network.target
+
+[Service]
+User=hotspots
+Group=hotspots
+WorkingDirectory=/srv/hotspots/app/task4
+EnvironmentFile=/etc/hotspots.env
+# The hotspots user has no home: matplotlib (pipeline jobs for uploaded sites) caches here instead.
+CacheDirectory=hotspots
+Environment=MPLCONFIGDIR=/var/cache/hotspots/matplotlib
+ExecStart=/srv/hotspots/app/task4/.venv/bin/python -m hotspots serve --http --no-run --host 127.0.0.1 --port 8000 --public-host kam-bagr.jastr.dev --logs /srv/hotspots/logs --sessions /srv/hotspots/sessions --sites /srv/hotspots/sites
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
