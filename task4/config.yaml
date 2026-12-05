@@ -50,4 +50,4 @@ sites:
          note: "South-east end of the zebra stripe nearest NTK on the pedestrian crossing at the north corner of the building"}
   # REALMAP splat street (28. října): segment centre, grid axes along the street (bearing ~41°)
   realmap: {lat: 50.0837589, lon: 14.4228519, rotation_deg: 41}
-default_site: original
+default_site: ntk
