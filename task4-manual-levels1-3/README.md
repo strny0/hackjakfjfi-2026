@@ -44,6 +44,7 @@ or `linear` interpolation for the isolines.
 | `maps/<nuclide>_cps.tif` | L3 | net count rate per point (cps), EPSG:3045, present nuclides |
 | `maps/<nuclide>_cps.geojson` | L3 | contours of the 3×3 mean at the Currie detection limit and every decade above, property `level_cps` |
 | `maps/nuclide_maps.png` | L3 | figure of the maps with contours |
+| `geojson_preview.png` | L1, L3 | the GeoJSON files above read back from the disk and drawn over the aerial photo |
 | `tabletop.mp4` | L4 | recording of the tabletop 3D demonstration, made by hand (not written by the notebook) |
 
 GeoJSON files are WGS 84 lon/lat (RFC 7946); GeoTIFFs are north-up EPSG:3045.
