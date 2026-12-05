@@ -366,18 +366,6 @@ class SiteStore:
         return {"id": BUILTIN_ID, "name": BUILTIN_NAME, "builtin": True, "results_url": "/results/",
                 "center": center, "rotation_deg": rot, "created": None, "state": "done"}
 
-    def default_placement(self) -> str:
-        """The manifest site the built-in results are shown at (default_site, e.g. fjfi): what a link to the
-        built-in site names as ?site=. The start page reads ?site= as a manifest site, so the built-in id would
-        put the data at the NTK placement whatever the default is."""
-        try:
-            m = json.loads((self.results_dir / "manifest.json").read_text(encoding="utf-8"))
-            if isinstance(m.get("default_site"), str) and m["default_site"] in m.get("sites", {}):
-                return m["default_site"]
-        except (OSError, ValueError, TypeError, AttributeError):
-            pass
-        return self.cfg.default_site or BUILTIN_ID
-
     def placements(self) -> dict[str, str]:
         """Named placements of the built-in results (manifest sites with a name, config.yaml sites.<id>.name):
         id -> name. Site management lists each as a built-in site of its own (same results, other place)."""
@@ -703,14 +691,12 @@ class SiteStore:
             self._sizes.pop(sid, None)
 
 
-def site_start_url(origin: str, sid: str, key: str | None = None, builtin: bool | None = None,
-                   place: str | None = None) -> str:
-    """The field app's start page with site sid preselected (manage-sites.js siteShareUrl builds the same link);
+def site_start_url(origin: str, sid: str, key: str | None = None, builtin: bool | None = None) -> str:
+    """The field app's start page with site sid preselected (manage-sites.js siteStartUrl builds the same link);
     key: the site's share key (the page joins the site with it); builtin: sid is the built-in site or one of its
-    named placements (default: sid is the built-in id); place: the manifest site to name instead of sid (the
-    built-in site's default placement, SiteStore.default_placement)."""
+    named placements (default: sid is the built-in id)."""
     if sid == BUILTIN_ID if builtin is None else builtin:
-        return f"{origin}/web/?" + urlencode({"site": place or sid})
+        return f"{origin}/web/?" + urlencode({"site": sid})
     return f"{origin}/web/?" + urlencode({"results": f"/results/sites/{sid}/", "site": sid,
                                           **({"key": key} if key else {})})
 
@@ -744,8 +730,7 @@ def add_site_routes(app: FastAPI, cfg: Config, sites_dir: Path, results_dir: Pat
     store.check_owner, store.check_edit = check_owner, check_edit  # for site edit routes elsewhere
 
     def share_reply(request: Request, sid: str, key: str | None, origin: str | None) -> dict:
-        start = site_start_url(_origin(request, origin), sid, key, builtin=store.is_builtin(sid),
-                               place=store.default_placement() if sid == BUILTIN_ID else None)
+        start = site_start_url(_origin(request, origin), sid, key, builtin=store.is_builtin(sid))
         return {"id": sid, "key": key, "url": chooser_url(start), "start_url": start,
                 "qr": f"/api/sites/{sid}/qr.svg" + ("?" + urlencode({"key": key}) if key else "")}
 
