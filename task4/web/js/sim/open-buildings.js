@@ -7,6 +7,7 @@
 export const OFM_TILEJSON = 'https://tiles.openfreemap.org/planet';
 export const OVERPASS_URLS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
 export const CELL_Z = 14;
+export const CREDIT = '3D buildings: OpenFreeMap © OpenMapTiles, data © OpenStreetMap contributors';
 export const MAX_CELLS = 12;
 const AROUND_M = 450; // also load the neighbour tiles within this distance of the view centre
 const CACHE_NAME = 'hotspots-osm-buildings-v1';
@@ -276,7 +277,11 @@ export function watchOpenBuildings(viewer, { Cs = globalThis.Cesium, maxAltM = 5
         const list = await cellList(cell);
         if (stopped || viewer.isDestroyed?.()) return;
         const prim = buildPrimitive(Cs, list);
-        if (prim) { prims.push(viewer.scene.primitives.add(prim)); viewer.scene.requestRender(); }
+        if (prim) {
+          if (!prims.length) viewer.creditDisplay?.addStaticCredit?.(new Cs.Credit(CREDIT, true));
+          prims.push(viewer.scene.primitives.add(prim));
+          viewer.scene.requestRender();
+        }
         note('ok');
       } catch (e) {
         loaded.delete(cell.key);

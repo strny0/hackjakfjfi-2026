@@ -16,7 +16,7 @@ export const SPOT_COLORS = { source: '#ff375f', pit: '#bf5af2', note: '#e5e5ea' 
 export const BASEMAPS = {
   osm: { name: 'Map', layers: ['bm-osm'] },
   sat: { name: 'Satellite', layers: ['bm-sat'] },
-  ortho: { name: 'Orthophoto CZ', layers: ['bm-sat', 'bm-ortho'] },
+  ortho: { name: 'Orthophoto CZ', layers: ['bm-osm', 'bm-ortho'] }, // open data only: OSM outside Czechia
 };
 const VIEW_KEY = 'hotspots.digmap.view';
 const EMPTY = { type: 'FeatureCollection', features: [] };
