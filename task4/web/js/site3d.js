@@ -99,7 +99,7 @@ for (const id of sceneIds) {
       billboard: { image: pinSvg(), verticalOrigin: Cs.VerticalOrigin.BOTTOM, distanceDisplayCondition: new Cs.DistanceDisplayCondition(FAR * 0.6, 2e7), heightReference: Cs.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY, scale: 0.9 },
       label: { text: sc.name, font: '600 14px system-ui, sans-serif', pixelOffset: new Cs.Cartesian2(0, -48), fillColor: Cs.Color.WHITE, outlineColor: Cs.Color.BLACK, outlineWidth: 3, style: Cs.LabelStyle.FILL_AND_OUTLINE, heightReference: Cs.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY, distanceDisplayCondition: new Cs.DistanceDisplayCondition(FAR * 0.6, 2e6) },
     });
-    const s = { id, sc, ts, haze, pin, ground: 0, centre: Cs.Cartesian3.fromDegrees(o.lon, o.lat, 0), hull, area: scanArea(sc) || hull };
+    const s = { id, sc, ts, haze, pin, ground: 0, centre: Cs.Cartesian3.fromDegrees(o.lon, o.lat, 0), hull, area: hull || scanArea(sc) };
     pin.sceneRef = s;
     scenes.push(s);
     const b = Object.assign(document.createElement('button'), { textContent: `📍 ${sc.name}` });

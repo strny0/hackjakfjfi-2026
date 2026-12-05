@@ -132,7 +132,7 @@ export async function initSimSplat(sim) {
         for (const t of st.hidden) t.show = false;
       } else {
         st.clipped = map;
-        clipMap(Cs, map, st.scan.frame, scanArea(st.scan.sc) || st.scan.hull);
+        clipMap(Cs, map, st.scan.frame, st.scan.hull || scanArea(st.scan.sc));
       }
     } else {
       if (st.depth0 != null) sc.globe.depthTestAgainstTerrain = st.depth0;
