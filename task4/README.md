@@ -63,9 +63,10 @@ Run everything from the `task4/` folder.
 git clone <repository-url>
 cd <repository>/task4
 
-python -m venv .venv
 # Linux / macOS:
+python3 -m venv .venv
 source .venv/bin/activate
+# Windows:               python -m venv .venv, then
 # Windows (PowerShell):  .venv\Scripts\Activate.ps1
 # Windows (Git Bash):    source .venv/Scripts/activate
 
@@ -85,7 +86,7 @@ python -m hotspots run --config config.yaml
 ```
 
 The committed `results/` is the output of this command, so the viewer works without running it. A fresh run
-reproduces it: in a fresh clone, only the `generated` timestamp in `manifest.json` changed (line endings aside).
+reproduces it: `REPORT.md` is identical; other files may differ in the last float digits and in PNG encoding on another OS or Python version.
 Level 0 downloads aerial tiles (Esri World Imagery) for `rough.png`; offline, the plot is written without a
 basemap and the run continues.
 
@@ -225,7 +226,8 @@ Automation parameters: `?mode=sim|ar|basic`, `?site=<id>`, `?view=tabletop`, `?n
 ### 4. Uploaded sites (site management)
 
 A server can turn uploaded files into a new site and serve it. The **Site management** page
-(`/web/manage.html`) uses this API; the token is set on the server:
+(`/web/manage.html`) uses this API. Anyone can create a site without a token (see the limits below); the optional
+admin token, set on the server, lets you delete or manage any site and list all of them:
 
 ```sh
 HOTSPOTS_ADMIN_TOKEN=<secret> python -m hotspots serve --config config.yaml --sites sites
@@ -248,9 +250,9 @@ Two kinds of site (field `kind`, `dataset` or `results`; without it the server p
   if the values are tiny) gives the dose map, isolines and peaks. Detection is best effort: the response says what
   each file was read as.
 
-- `GET /api/sites` lists the sites: the built-in `ntk` site first (`results_url` `/results/`), then the uploaded
-  ones (`id`, `name`, `kind`, `files`, `results_url`, `center`, `rotation_deg`, `created`, `state`).
-- `POST /api/sites` (header `X-Hotspots-Admin: <secret>`, multipart): `files[]` (one zip or the separate files);
+- `GET /api/sites` lists the sites visible to the caller: the built-in `ntk` site first (`results_url` `/results/`), then
+  the caller's own and joined uploads (the admin token sees all; an unlisted site stays readable by URL) (`id`, `name`, `kind`, `files`, `results_url`, `center`, `rotation_deg`, `created`, `state`).
+- `POST /api/sites` (no token; multipart): `files[]` (one zip or the separate files);
   fields `name`, `kind`, `crs`, optional `lat` + `lon` (where to place the data-area centre; without them the
   data's own coordinates are used), `rotation_deg`, `landmarks` (JSON list of `{lat, lon, label}`, at most 20,
   needs `lat` + `lon`; stored as the placed site's `calibration_points`), `nuclides` (comma list, a subset of the
@@ -259,7 +261,7 @@ Two kinds of site (field `kind`, `dataset` or `results`; without it the server p
   again in one object. `kind=auto` and a blank `crs` mean "detect". Files it cannot use answer 400 with the reason.
 - `GET /api/sites/<id>/job`: `state` (`queued`, `running`, `done`, `failed`), `log_tail`, `started`, `finished`,
   `error`, `plan`.
-- `DELETE /api/sites/<id>` (admin header) removes a site; the built-in one cannot be removed.
+- `DELETE /api/sites/<id>` (the owner device, else the `X-Hotspots-Admin` header) removes a site; the built-in one cannot be removed.
 - `GET /api/sites/<id>/qr.svg?origin=` is a QR code of the start page with the site picked
   (`/web/?results=/results/sites/<id>/&site=<id>`, or `/web/?site=ntk`). `origin` must be this server or a LAN
   address. Site management's **Share** shows it with the link (the phone's share sheet on a touch screen).
@@ -294,7 +296,10 @@ overlay the user picks in Layers is remembered instead.
 - Limits: one job at a time (others queue), upload up to 300 MB, job timeout 15 min, at most 20 sites. Accepted
   files: `.tif`, `.tiff`, `.csv`, `.txt`, `.geojson`, `.json`, `.kml`, `.kmz` (also inside a zip; no paths outside
   the zip).
-- Without `HOTSPOTS_ADMIN_TOKEN`, creating and deleting answer 403 (listing still works); a wrong token gets 401.
+- Creating needs no token: at most 10 uploads per hour per client address (the admin token is not limited). Each site is
+  owned by the uploading device; the owner or the admin token deletes it (a wrong token gets 401; without
+  `HOTSPOTS_ADMIN_TOKEN` set on the server, deleting someone else's site answers 403). When the upload limit or the
+  site count is exceeded, the oldest uploaded sites are evicted.
 - Data lives in `--sites DIR` (default: `sites/` next to the `--sessions` folder): per site `input/`, `site.json`,
   the generated `config.yaml`, `job.log` and `results/`. The provided dataset takes about 15 s, a GeoTIFF alone
   a few seconds.
@@ -491,7 +496,7 @@ Cesium ion token restricted to your domain.
 
    | Variable | Required | Without it |
    |---|---|---|
-   | `HOTSPOTS_ADMIN_TOKEN` | yes (generated by deploy.sh) | uploading sites is disabled (403) |
+   | `HOTSPOTS_ADMIN_TOKEN` | yes (generated by deploy.sh) | no admin: deleting or managing other devices' sites is disabled (403); uploads stay open |
    | `HOTSPOTS_LOG_TOKEN` | yes (generated by deploy.sh) | on the public server the admin routes (log upload and listing, session list, live streams, stats) are closed |
    | `GOOGLE_MAPS_API_KEY` | no | no Google 3D tiles: the simulator, tabletop and minimap use ČÚZK / OSM imagery |
    | `CESIUM_ION_TOKEN` | no | no world terrain or OSM buildings; without Google too, no skyline lock |
@@ -527,7 +532,7 @@ Cesium ion token restricted to your domain.
 - WebXR needs Chrome on Android with Google Play Services for AR, and HTTPS.
 - The viewer needs internet (CDN libraries, map tiles). The public site is a single small server.
 - The self-signed certificate must be accepted by hand on every new device.
-- The Level 5 on-site video is linked from `demo/README.md` **[TODO: pending recording]**.
+- The Level 5 on-site video is linked from `demo/README.md` and from the top of the root README: <https://huggingface.co/datasets/basta/hotspots-media/resolve/main/ar-on-site.mp4>.
 
 ## Tests
 

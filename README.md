@@ -14,7 +14,7 @@ HackFJFI 2026, Task 4 ([assignment](assignments/4/ASSIGNMENT.md)). A Python pipe
 
 ## Quickstart
 
-Requires [uv](https://docs.astral.sh/uv/getting-started/installation/) (which will fetch Python 3.12 automatically if needed) and internet access so the web client can load its CDN libraries.
+Requires [uv](https://docs.astral.sh/uv/getting-started/installation/) (which will fetch Python 3.12 automatically if needed) and internet access so the web client can load its CDN libraries. If uv reports that Python downloads are set to manual (distro-packaged uv, e.g. Fedora), run `uv python install 3.12` first, or use `uv venv --python 3.12 --python-downloads automatic`.
 
 ```sh
 cd task4
@@ -163,7 +163,7 @@ All environment variables are optional and can be placed in `task4/.env` (never 
 |---|---|
 | `GOOGLE_MAPS_API_KEY` | Disables Google Photorealistic 3D Tiles and Google skyline matching. The simulator, tabletop, and minimap fall back to ČÚZK orthophotos or flat OSM tiles. A key can also be entered manually under `?dev=1`. |
 | `CESIUM_ION_TOKEN` | Disables Cesium world terrain and OSM buildings. |
-| `HOTSPOTS_ADMIN_TOKEN` | Returns `403` on site creation and deletion endpoints; listing and viewing remain open. |
+| `HOTSPOTS_ADMIN_TOKEN` | Not needed to create sites: anyone may upload (no token, 10 uploads per hour per client address, each site owned by the uploading device). The token lets you delete or manage any site and list all of them; without it, deleting someone else's site answers `403`, with a wrong token `401`. |
 | `HOTSPOTS_LOG_TOKEN` | On public instances (`--public-host`), locks down admin routes (log upload/listing, session list, live streams, stats). Left open on local servers without `--public-host`. |
 | `HOTSPOTS_LIVE` | Defaults to `off` (no telemetry streaming). `optin` streams GPS logs only after the user enables the live link; `auto` streams every AR run. |
 | `HOTSPOTS_UPLOAD_LIMIT_GB` | Defaults to 10 GB. When an upload exceeds the quota, the oldest uploaded sites are pruned first. |
@@ -183,6 +183,8 @@ node --test --test-reporter=tap web/js/test/*.test.mjs # pure JS logic (geo, fus
 docker compose up --build                                                     # http://localhost:8000/web/
 docker compose run --rm hotspots python -m hotspots run --config config.yaml  # recompute results in the container
 ```
+
+The `run` command writes into the throwaway container (`--rm`), so the results are lost when it exits. `docker-compose.yml` mounts only the `/data` volume (uploads, sessions, logs), not `./task4/results`; to keep the output, add `-v ./task4/results:/app/task4/results`.
 
 The [Dockerfile](Dockerfile) (`python:3.12-slim` + `libexpat1`) bundles `task4/` and `assignments/4/Dataset.zip`, serves the committed results over HTTP on port 8000, and persists uploads, sessions, and logs in `/data`. [docker-compose.yml](docker-compose.yml) forwards the environment variables listed above.
 

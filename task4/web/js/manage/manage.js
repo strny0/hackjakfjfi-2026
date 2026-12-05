@@ -712,8 +712,10 @@ async function deleteSite(x) {
 
 async function loadSessionRows() {
   const local = mySessions();
-  try {
-    const r = await fetch('/api/sessions/all', { headers: apiHeaders() });
+  let adminToken = '';
+  try { adminToken = sessionStorage.getItem(ADMIN_TOKEN_KEY) || ''; } catch { /* storage off */ }
+  if (adminToken) try {
+    const r = await fetch('/api/sessions/all', { headers: { ...apiHeaders(), 'X-Hotspots-Admin': adminToken } });
     if (r.ok) { serverLists = true; return { rows: mergeSessionRows(await r.json(), local), scope: 'all' }; }
     if (r.status === 404) serverLists = false;
   } catch { /* offline: below */ }
