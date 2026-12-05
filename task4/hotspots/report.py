@@ -1,0 +1,246 @@
+"""One-page deterministic jury summary written to `<out_dir>/REPORT.md`."""
+from __future__ import annotations
+
+from collections import Counter
+import math
+from pathlib import Path
+
+from shapely.geometry import Point, Polygon
+
+from .config import Config
+from .io import Survey
+
+
+def _fmt_num(v: float) -> str:
+    return f"{v:g}"
+
+
+def _fmt_levels(levels: list[float]) -> str:
+    return ", ".join(_fmt_num(x) for x in levels) + " uSv/h" if levels else "none"
+
+
+def _off_limits_areas(l1: dict, off_limits: float) -> tuple[float, float]:
+    """Return (raw_m2, smoothed_m2) for the configured off-limits level from L1."""
+    for lvl, entry in (l1.get("areas") or {}).items():
+        if math.isclose(float(lvl), float(off_limits), rel_tol=1e-9, abs_tol=1e-12):
+            return float(entry.get("raw", 0.0)), float(entry.get("smoothed", 0.0))
+    return 0.0, 0.0
+
+
+def _hotspot_off_limits_areas(hotspots: list[dict], polys: list[Polygon],
+                              off_limits: float, step_m: float) -> list[tuple[float, bool]]:
+    """Match each hotspot to its already-computed L1 off-limits polygon, if any."""
+    matches: list[int | None] = []
+    for hs in hotspots:
+        if float(hs.get("peak_uSv_h", 0.0)) < off_limits or not polys:
+            matches.append(None)
+            continue
+        pt = Point(float(hs["e"]), float(hs["n"]))
+        idx = next((i for i, p in enumerate(polys) if p.buffer(1e-6).contains(pt)), None)
+        if idx is None:
+            # Peak raw cell may be 1 cell away in the 3x3 neighbourhood of the smoothed peak.
+            dists = [(p.distance(pt), i) for i, p in enumerate(polys)]
+            best_d, best_i = min(dists)
+            if best_d <= max(step_m * 1.5, 1e-6):
+                idx = best_i
+        matches.append(idx)
+    counts = Counter(i for i in matches if i is not None)
+    return [
+        (0.0, False) if idx is None else (float(polys[idx].area), counts[idx] > 1)
+        for idx in matches
+    ]
+
+
+def _fmt_nuclide_verdict(hs: dict, l2: dict) -> str:
+    nuc = str(hs.get("nuclide") or "unknown")
+    net = float(hs.get("net_cps", 0.0))
+    if nuc != "unknown" and nuc in l2:
+        sig = l2[nuc].get("significance")
+        sig_s = f"{float(sig):.1f} sigma" if sig is not None and math.isfinite(float(sig)) else "n/a"
+        return f"{nuc} ({net:.1f} cps, {sig_s})"
+    return f"{nuc} ({net:.1f} cps, n/a)"
+
+
+def _fmt_consistency(hs: dict) -> str:
+    consistent = bool(hs.get("spectrum_consistent", True))
+    ratio = hs.get("h10_per_cps_ratio")
+    sigma = hs.get("h10_per_cps_sigma")
+    has_ratio = ratio is not None and math.isfinite(float(ratio))
+    has_sigma = sigma is not None and math.isfinite(float(sigma))
+    if consistent:
+        return f"consistent ({float(ratio):.2f}x)" if has_ratio else "consistent"
+    if has_ratio and has_sigma:
+        r = float(ratio)
+        r_s = f"{r:.0f}x" if r >= 10.0 else f"{r:.2f}x"
+        return f"ANOMALY ({r_s}, {float(sigma):+.1f} sigma)"
+    if has_ratio:
+        r = float(ratio)
+        r_s = f"{r:.0f}x" if r >= 10.0 else f"{r:.2f}x"
+        return f"ANOMALY ({r_s})"
+    return "ANOMALY"
+
+
+def _fmt_depth(hs: dict) -> str:
+    d = hs.get("depth_m")
+    method = hs.get("depth_method")
+    if d is not None and math.isfinite(float(d)):
+        lo = hs.get("depth_lo_m")
+        hi = hs.get("depth_hi_m")
+        base = f"{float(d):.2f} m"
+        if lo is not None and hi is not None and math.isfinite(float(lo)) and math.isfinite(float(hi)):
+            base += f" [{float(lo):.2f}, {float(hi):.2f}]"
+        if method:
+            base += f" ({method})"
+        return base
+    return str(method) if method else "not_estimated"
+
+
+def _fmt_null_cal(nc: dict | None) -> str:
+    if not nc or int(nc.get("n_trials", 0)) <= 0:
+        return "n/a"
+    nt = int(nc["n_trials"])
+    fp_n = int(nc["fp_count_nominal"])
+    r_n = 100.0 * float(nc["fp_rate_nominal"])
+    fp_c = int(nc["fp_count_calibrated"])
+    r_c = 100.0 * float(nc["fp_rate_calibrated"])
+    return f"{fp_n}/{nt} ({r_n:.1f}%) / {fp_c}/{nt} ({r_c:.1f}%)"
+
+
+def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dict,
+                 hotspots: list[dict], manifest: dict) -> str:
+    """Build deterministic plain-Markdown summary strictly from existing pipeline outputs."""
+    g = survey.grid
+    fname = Path(input_name).name
+    nx, ny = len(g.xs), len(g.ys)
+
+    off_lvl = float(cfg.off_limits_uSv_h)
+    off_raw_m2, off_sm_m2 = _off_limits_areas(l1, off_lvl)
+    max_raw = l1.get("max_raw_uSv_h", float("nan"))
+    max_sm = l1.get("max_smoothed_uSv_h", float("nan"))
+    max_raw_s = f"{float(max_raw):.2f} uSv/h" if math.isfinite(float(max_raw)) else "n/a"
+    max_sm_s = f"{float(max_sm):.2f} uSv/h" if math.isfinite(float(max_sm)) else "n/a"
+
+    lines: list[str] = [
+        f"# Survey summary: {cfg.name}",
+        "",
+        f"**Input:** `{fname}` | **Grid:** {nx} x {ny} cells | "
+        f"**Cell size:** {_fmt_num(g.dx)} x {_fmt_num(g.dy)} m | "
+        f"**Live time:** {_fmt_num(cfg.live_time_s)} s",
+        "",
+        "## Off-limits zone",
+        "",
+        f"- **Off-limits level:** {_fmt_num(off_lvl)} uSv/h",
+        f"- **Total area above off-limits:** {off_raw_m2:.1f} m2 "
+        f"(smoothed check: {off_sm_m2:.1f} m2)",
+        f"- **Peak H*(10):** {max_raw_s} (raw), {max_sm_s} (smoothed)",
+        f"- **Isoline levels reached:** {_fmt_levels(l1.get('reached') or [])} | "
+        f"**Not reached:** {_fmt_levels(l1.get('not_reached') or [])}",
+        "",
+        "## Hotspots",
+        "",
+    ]
+
+    if not hotspots:
+        lines.append(
+            f"No hotspots detected above threshold ({_fmt_num(cfg.hotspot_threshold_uSv_h)} uSv/h)."
+        )
+    else:
+        polys = list(l1.get("off_limits_polys") or [])
+        hs_areas = _hotspot_off_limits_areas(hotspots, polys, off_lvl, max(g.dx, g.dy))
+        lines += [
+            "| ID | Lat, Lon (WGS84) | Peak H*(10) [uSv/h] | Off-limits area [m2] "
+            "| Nuclide (net cps, L2 sig.) | Dose-vs-spectrum | Depth |",
+            "|---|---|---|---|---|---|---|",
+        ]
+        for hs, (area_m2, shared) in zip(hotspots, hs_areas):
+            area_s = f"{area_m2:.1f} (shared)" if shared else f"{area_m2:.1f}"
+            lines.append(
+                f"| {hs['id']} "
+                f"| {float(hs['lat']):.6f}, {float(hs['lon']):.6f} "
+                f"| {float(hs['peak_uSv_h']):.2f} "
+                f"| {area_s} "
+                f"| {_fmt_nuclide_verdict(hs, l2)} "
+                f"| {_fmt_consistency(hs)} "
+                f"| {_fmt_depth(hs)} |"
+            )
+
+    nuclides = list(cfg.nuclides) if cfg.nuclides else list(l2.keys())
+    layers_by_id = {layer["id"]: layer for layer in manifest.get("layers", []) if "id" in layer}
+    has_null_cal = any(
+        isinstance((l2.get(n) or {}).get("null_calibration"), dict)
+        and int((l2[n]["null_calibration"]).get("n_trials", 0)) > 0
+        for n in nuclides
+    )
+
+    lines += ["", "## Nuclides and detection coverage", ""]
+    if has_null_cal:
+        lines += [
+            "| Nuclide | Detected | L2 significance | Threshold | Not proven clean (MDL) "
+            "| Null-cal FP (nom / cal) |",
+            "|---|---|---|---|---|---|",
+        ]
+    else:
+        lines += [
+            "| Nuclide | Detected | L2 significance | Threshold | Not proven clean (MDL) |",
+            "|---|---|---|---|---|",
+        ]
+
+    for name in nuclides:
+        r = l2.get(name) or {}
+        present = bool(r.get("present", False))
+        det_s = "yes (forced)" if (present and r.get("forced")) else ("yes" if present else "no")
+        sig = r.get("significance")
+        sig_s = f"{float(sig):.1f} sigma" if sig is not None and math.isfinite(float(sig)) else "n/a"
+        thr = r.get("threshold", cfg.significance_sigma)
+        thr_s = f"{float(thr):.1f} sigma" if thr is not None and math.isfinite(float(thr)) else "n/a"
+        mdl_layer = layers_by_id.get(f"{name}-mdl")
+        frac = ((mdl_layer or {}).get("legend") or {}).get("undetected_fraction")
+        if frac is not None and math.isfinite(float(frac)):
+            mdl_s = f"{100.0 * float(frac):.1f}%"
+        elif not present:
+            mdl_s = "n/a (absent)"
+        else:
+            mdl_s = "n/a"
+        row = f"| {name} | {det_s} | {sig_s} | {thr_s} | {mdl_s} |"
+        if has_null_cal:
+            row += f" {_fmt_null_cal(r.get('null_calibration'))} |"
+        lines.append(row)
+
+    footnote = (
+        "*Not proven clean (MDL)* is the percentage of surveyed cells where the L3 net count rate "
+        "is below the cell Currie detection limit L_D (k = 1.645, alpha = beta = 0.05)."
+    )
+    if has_null_cal:
+        footnote += (
+            " *Null-cal FP (nom / cal)* is the empirical false-positive rate across local-hot "
+            "null-calibration trials at the nominal vs calibrated threshold."
+        )
+    lines += [
+        "",
+        footnote,
+        "",
+        "## Result files",
+        "",
+        "- [nuclides.md](nuclides.md) / [nuclides.json](nuclides.json) - "
+        "nuclide identification, Currie limits, null calibration, low-energy excess",
+        "- [isolines.md](isolines.md) / [isolines_total.geojson](isolines_total.geojson) - "
+        "total H*(10) isolines and smoothing check",
+        "- [hotspots.geojson](hotspots.geojson) - "
+        "hotspot locations, consistency flags, and burial-depth estimates",
+        "- [rough.png](rough.png) / [summary_spectrum.png](summary_spectrum.png) - "
+        "survey overview and hot-minus-cold spectrum",
+        "- [maps/](maps/) - per-nuclide GeoTIFFs (`*_cps.tif`, `*_err.tif`) and contours",
+        "- [app/](app/) / [manifest.json](manifest.json) - "
+        "AR web-app rasters (including `*-mdl.png`) and manifest",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def write_report(out: Path, input_name: str, cfg: Config, survey: Survey,
+                 l1: dict, l2: dict, hotspots: list[dict], manifest: dict) -> Path:
+    """Write `<out>/REPORT.md` and return its path."""
+    path = Path(out) / "REPORT.md"
+    text = build_report(input_name, cfg, survey, l1, l2, hotspots, manifest)
+    path.write_text(text, encoding="utf-8", newline="\n")
+    return path

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import json
 import logging
 import time
 from pathlib import Path
@@ -14,6 +15,7 @@ from .l0_overview import render_rough
 from .l1_isolines import run_l1
 from .l2_nuclides import run_l2
 from .l3_unmix import append_low_energy_report, map_low_energy_excess, run_l3
+from .report import write_report
 
 log = logging.getLogger(__name__)
 
@@ -42,7 +44,9 @@ def run(cfg: Config) -> Path:
     hotspots = find_hotspots(survey, l3, cfg)
     write_hotspots_geojson(hotspots, out / "hotspots.geojson")
     append_consistency_reports(out, survey, hotspots, cfg)
-    manifest = write_manifest(cfg, survey, l1, l2, l3, hotspots)
+    manifest_path = write_manifest(cfg, survey, l1, l2, l3, hotspots)
+    manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    write_report(out, csv.name, cfg, survey, l1, l2, hotspots, manifest_data)
 
     log.info("verdicts: %s", ", ".join(
         f"{n}={'present' if r['present'] else 'absent'} ({r['significance']:.1f} sigma)"
@@ -55,4 +59,4 @@ def run(cfg: Config) -> Path:
         + ("" if h.get("spectrum_consistent", True) else " [H10/spectrum anomaly]")
         for h in hotspots[:5]) + (f" (+{len(hotspots) - 5} more)" if len(hotspots) > 5 else ""))
     log.info("done in %.1f s -> %s", time.time() - t0, out)
-    return manifest
+    return manifest_path

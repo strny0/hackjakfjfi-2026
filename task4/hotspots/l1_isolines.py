@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 import numpy as np
@@ -112,12 +113,15 @@ def run_l1(survey: Survey, cfg: Config) -> dict:
     max_sm = float(np.nanmax(smooth)) if np.isfinite(smooth).any() else float("nan")
 
     features, rows, reached, not_reached = [], [], [], []
+    off_limits_polys: list[Polygon] = []
     for lvl in cfg.isoline_levels_uSv_h:
         pr = contour_polygons(raw, grid, lvl)
         ps = contour_polygons(smooth, grid, lvl)
         has_r, has_s = not pr.is_empty, not ps.is_empty
         (reached if has_r else not_reached).append(lvl)
         rows.append((lvl, has_r, has_s, pr.area, ps.area))
+        if math.isclose(lvl, cfg.off_limits_uSv_h, rel_tol=1e-9, abs_tol=1e-12):
+            off_limits_polys = list(pr.geoms)
         if has_r:
             features.append(polygon_feature(pr, {"level_uSv_h": lvl, "area_m2": round(pr.area, 2),
                                                   "smoothed": False}))
@@ -136,4 +140,5 @@ def run_l1(survey: Survey, cfg: Config) -> dict:
     (out / "isolines.md").write_text("\n".join(md))
     return {"reached": reached, "not_reached": not_reached,
             "max_raw_uSv_h": max_raw, "max_smoothed_uSv_h": max_sm,
-            "areas": {r[0]: {"raw": r[3], "smoothed": r[4]} for r in rows}}
+            "areas": {r[0]: {"raw": r[3], "smoothed": r[4]} for r in rows},
+            "off_limits_polys": off_limits_polys}

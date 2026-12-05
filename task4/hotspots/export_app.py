@@ -197,6 +197,8 @@ def pack_results(out_dir: str | Path, zip_path: str | Path | None = None) -> Pat
             required.append(str(data["file"]))
     if manifest.get("hotspots"):
         required.append(str(manifest["hotspots"]))
+    if manifest.get("report"):
+        required.append(str(manifest["report"]))
     missing = [rel for rel in required if not (root / rel).is_file()]
     if missing:
         raise FileNotFoundError(f"manifest references missing file(s) in {root}: {', '.join(missing)}")
@@ -270,7 +272,7 @@ def write_manifest(cfg: Config, survey: Survey, l1: dict, l2: dict, l3: dict,
         "grid": {"bounds_3045": [xmin, ymin, xmax, ymax], "center_3045": [cx, cy],
                  "center_wgs84": [clon, clat], "convergence_deg": convergence_deg(cx, cy),
                  "corners_wgs84": corners},
-        "layers": layers, "hotspots": "hotspots.geojson",
+        "layers": layers, "hotspots": "hotspots.geojson", "report": "REPORT.md",
         "off_limits_uSv_h": cfg.off_limits_uSv_h,
         "sites": {sid: site_transform(site, g) for sid, site in (cfg.sites or {"original": {}}).items()},
         "default_site": cfg.default_site, "eye_height_m": cfg.eye_height_m,

@@ -8,7 +8,7 @@ from hotspots import pipeline
 from hotspots.config import Config, load_config
 
 MANDATED = ["rough.png", "isolines_total.geojson", "summary_spectrum.png", "nuclides.md",
-            "hotspots.geojson", "manifest.json", "app/dose.png"]
+            "hotspots.geojson", "manifest.json", "REPORT.md", "app/dose.png"]
 
 
 @pytest.fixture
@@ -38,9 +38,10 @@ def test_run_end_to_end(tmp_path, tiny_zip, monkeypatch):
         assert (res / "maps" / f"{n}_cps.tif").exists()
         assert (res / "maps" / f"{n}_cps.geojson").exists()
     m = json.loads((res / "manifest.json").read_text())
-    for k in ("version", "name", "crs", "grid", "layers", "hotspots", "off_limits_uSv_h",
+    for k in ("version", "name", "crs", "grid", "layers", "hotspots", "report", "off_limits_uSv_h",
               "sites", "default_site", "eye_height_m", "generated"):
         assert k in m
+    assert m["report"] == "REPORT.md"
     for k in ("bounds_3045", "center_3045", "center_wgs84", "convergence_deg", "corners_wgs84"):
         assert k in m["grid"]
     assert len(m["grid"]["corners_wgs84"]) == 4
@@ -146,6 +147,7 @@ def test_flat_survey_no_hotspots(tmp_path, tiny_csv, monkeypatch):
     assert {round(v, 3) for v in grid["values"] if v is not None} == {-1.0}  # 1e-7 Sv/h = 0.1 uSv/h
     for f in MANDATED:
         assert (res / f).exists(), f
+    assert "No hotspots detected" in (res / "REPORT.md").read_text(encoding="utf-8")
 
 
 def test_cell_currie_ld_matches_scalar_currie_limits():
@@ -249,6 +251,7 @@ def test_cli_pack_results_zip(tmp_path, tiny_zip, monkeypatch):
                 if isinstance(layer.get("data"), dict) and layer["data"].get("file"):
                     assert layer["data"]["file"] in names
             assert m["hotspots"] in names
+            assert m["report"] in names
 
     # Missing manifest or missing referenced file raises FileNotFoundError
     empty = tmp_path / "empty"
@@ -259,3 +262,86 @@ def test_cli_pack_results_zip(tmp_path, tiny_zip, monkeypatch):
     (res / "app" / "dose.png").unlink()
     with pytest.raises(FileNotFoundError, match="app/dose.png"):
         pack_results(res, tmp_path / "bad.zip")
+
+
+def test_report_md_contents_and_determinism(tmp_path, tiny_csv, monkeypatch):
+    import re
+    import numpy as np
+    import pandas as pd
+    from hotspots.geo import to_wgs84
+    from hotspots.spectra import fwhm_kev
+
+    _quiet(monkeypatch)
+    df = pd.read_csv(tiny_csv)
+    e_mid = 3.0 * np.arange(1024) + 1.5
+    s_kev = fwhm_kev(661.7, 0.07) / 2.355
+    cs_peak = np.round(25_000 * 3.0 * np.exp(-0.5 * ((e_mid - 661.7) / s_kev) ** 2)
+                       / (s_kev * np.sqrt(2.0 * np.pi))).astype(int)
+    hot_row = (df["X"] == 458128.0 + 6) & (df["Y"] == 5549483.0 + 4)
+    ch_cols = [f"ch_{k}" for k in range(1024)]
+    df.loc[hot_row, ch_cols] = df.loc[hot_row, ch_cols].to_numpy() + cs_peak
+    df.loc[hot_row, "H10"] = 15e-6  # 15 uSv/h -> reaches 10 uSv/h off-limits level
+    df.loc[~hot_row, "H10"] = 1e-7 * (1.0 + 0.02 * np.linspace(-1, 1, int((~hot_row).sum())))
+    cs_csv = tmp_path / "survey_fixture.csv"
+    df.to_csv(cs_csv, index=False)
+    z = tmp_path / "survey_fixture.zip"
+    with zipfile.ZipFile(z, "w") as f:
+        f.write(cs_csv, "survey_fixture.csv")
+
+    r1, r2 = tmp_path / "run1", tmp_path / "run2"
+    base = dict(name="fixture", input=z, base_dir=tmp_path, hotspot_threshold_uSv_h=0.2)
+    pipeline.run(Config(out_dir=r1, **base))
+    pipeline.run(Config(out_dir=r2, **base))
+
+    rep1 = (r1 / "REPORT.md").read_text(encoding="utf-8")
+    rep2 = (r2 / "REPORT.md").read_text(encoding="utf-8")
+
+    # Strict determinism: byte-identical across separate runs, no paths or timestamps
+    assert rep1 == rep2
+    assert str(tmp_path) not in rep1
+    assert not re.search(r"\b20\d{2}-\d{2}-\d{2}\b", rep1)
+
+    # (1) Input line: file name, grid size, cell size
+    assert "`survey_fixture.csv`" in rep1
+    assert "7 x 5 cells" in rep1
+    assert "2 x 2 m" in rep1
+
+    # (2) Hotspot table row: id, 6-dp lat/lon, peak H*(10), off-limits area, nuclide, flag, depth
+    lon, lat = to_wgs84(458128.0 + 6, 5549483.0 + 4)
+    hs_lines = [ln for ln in rep1.splitlines() if ln.startswith("| 1 |")]
+    assert len(hs_lines) == 1
+    row = hs_lines[0]
+    assert f"{lat:.6f}, {lon:.6f}" in row
+    assert "| 15.00 |" in row
+    cols = [c.strip() for c in row.strip("|").split("|")]
+    assert float(cols[3].split()[0]) > 0.0  # off-limits area > 0 m2
+    assert "Cs-137 (" in cols[4] and "cps," in cols[4] and "sigma)" in cols[4]
+    assert ("consistent" in cols[5]) or ("ANOMALY" in cols[5])
+    assert cols[6] != ""
+
+    # (3) Off-limits level and total area
+    assert "**Off-limits level:** 10 uSv/h" in rep1
+    assert "**Total area above off-limits:**" in rep1
+
+    # (4) Nuclide table: detected yes/no + MDL not-proven-clean %
+    m = json.loads((r1 / "manifest.json").read_text(encoding="utf-8"))
+    assert m["report"] == "REPORT.md"
+    cs_mdl = next(layer for layer in m["layers"] if layer["id"] == "Cs-137-mdl")
+    expected_pct = f"{100.0 * cs_mdl['legend']['undetected_fraction']:.1f}%"
+    cs_row = next(ln for ln in rep1.splitlines() if ln.startswith("| Cs-137 |"))
+    assert "| yes |" in cs_row
+    assert f"| {expected_pct} |" in cs_row
+    for absent in ("Co-57", "Co-60", "Ir-192"):
+        ab_row = next(ln for ln in rep1.splitlines() if ln.startswith(f"| {absent} |"))
+        assert "| no |" in ab_row
+        assert "n/a (absent)" in ab_row
+
+    # (5) Null-calibration FP rates when present in nuclides.json
+    nuc_json = json.loads((r1 / "nuclides.json").read_text(encoding="utf-8"))
+    if any((nuc_json.get(n) or {}).get("null_calibration") for n in nuc_json):
+        assert "Null-cal FP" in rep1
+
+    # (6) Links to other result files
+    for link in ("[nuclides.md](nuclides.md)", "[isolines.md](isolines.md)",
+                 "[maps/](maps/)", "[app/](app/)"):
+        assert link in rep1
