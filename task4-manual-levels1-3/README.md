@@ -33,6 +33,9 @@ or `linear` interpolation for the isolines.
 
 ## Deliverables (written to [`../deliverables/`](../deliverables/), the root of the repository)
 
+All deliberables take into account the dataset that was given to this jupyter notebook was
+evaluated in the Letna location. The web app has two default locations from Dejvice.
+
 | File | Level | Content |
 |---|---|---|
 | `rough.png` | L0 | H\*(10) GeoTIFF over Esri aerial imagery, EPSG:3045 axes |
