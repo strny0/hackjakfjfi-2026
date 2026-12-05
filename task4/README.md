@@ -40,7 +40,7 @@ pip install -r requirements.txt
 
 No `pip install -e .` is needed: `python -m hotspots` works from `task4/`.
 
-**One command for the provided data** (reads `../assignments/4/Dataset.zip`, writes `results/`, about 10 seconds):
+**One command for the provided data** (reads `../assignments/4/Dataset.zip`, writes `results/`, under 10 seconds):
 
 ```sh
 python -m hotspots run --config config.yaml
@@ -127,7 +127,7 @@ Everything is written to `out_dir` (`results/` by default). `results/manifest.js
 | `maps/<nuclide>_cps.png` | PNG | | L3: figure of the map |
 | `maps/excess_100_150_kev_cps.tif` | GeoTIFF, float32 | EPSG:3045 | L2 check: cold-subtracted 100–150 keV count-rate excess (scattered photons), see `nuclides.md` |
 | `hotspots.geojson` | GeoJSON points | WGS 84 | detected hotspots: nuclide, peak H\*(10) rate, radius, dose-vs-spectrum consistency flags/ratios, burial-depth estimates |
-| `spectra/hotspot_NN_<nuclide>.n42` | ANSI N42.42-2012 XML | | per hotspot: summed hot-cell spectrum (Foreground) and summed cold-cell spectrum (Background) with live times, opens in InterSpec or other gamma-spectroscopy software |
+| `spectra/hotspot_NN_<nuclide>.n42` | ANSI N42.42-2012 XML | | per hotspot: summed hot-cell spectrum (Foreground) and summed cold-cell spectrum (Background) with live times, for InterSpec or other gamma-spectroscopy software (not yet opened in InterSpec by the team) |
 | `app/*.png`, `app/dose_grid.json` | PNG, JSON | | layers prepared for the viewer (including `<nuclide>-mdl.png` "not proven clean" Currie L_D hatch layers for present nuclides) |
 | `manifest.json` | JSON | EPSG:3045 | grid bounds, layer list, legends, hotspots, relocation sites |
 
