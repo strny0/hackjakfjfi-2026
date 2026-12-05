@@ -211,6 +211,7 @@ button.primary:active { transform: scale(.97); }
 .hud-status { position: absolute; top: calc(var(--st) + 10px); left: 50%; transform: translateX(-50%); max-width: calc(100% - 32px); display: flex; flex-wrap: wrap; gap: .2rem .8rem; justify-content: center; padding: 7px 14px; border-radius: 18px; color: var(--fg2); font-size: 12.5px; }
 .hud-status:empty { display: none; }
 .hud-status .err { color: var(--red); }
+.hud-status .warn { color: var(--yellow); }
 .hud-panel { position: absolute; top: calc(var(--st) + 10px); left: calc(10px + var(--sl)); width: min(300px, calc(100vw - 32px)); max-height: calc(100% - 20px); overflow: auto; border-radius: var(--r-l); padding: 8px 14px 12px; }
 .hud-panel details { margin: .3rem 0 .5rem; }
 .hud-panel summary { cursor: pointer; color: var(--fg2); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; padding: 6px 0; }

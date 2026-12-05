@@ -381,8 +381,8 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
         hud.setStatus({
           gpsAccuracyM: lastFix?.accuracyM,
           tracking,
-          message: [...msgs.map((x) => x.text), stale, aligned].filter(Boolean).join(' · '),
-          error: msgs.some((x) => x.error),
+          notices: msgs,
+          message: [stale, aligned].filter(Boolean).join(' · '),
         });
         statusDirty = false;
       }

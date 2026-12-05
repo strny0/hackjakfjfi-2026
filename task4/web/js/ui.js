@@ -152,14 +152,16 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
     /** Mapped dose (uSv/h) at the user's position or null; drives the click rate (no-op while the sound is off). */
     setDose(uSvH) { if (snd.active) snd.setDose(uSvH); },
     destroy() { snd.stop(); },
-    setStatus({ gpsAccuracyM, tracking, confidence, message, error } = {}) {
+    /** notices: [{text, error}], each its own span (errors red, the rest amber); message/error: one plain line. */
+    setStatus({ gpsAccuracyM, tracking, confidence, message, error, notices = [] } = {}) {
       const bits = [];
       if (gpsAccuracyM != null) bits.push(h('span', {}, gpsAccuracyM > 0 ? `GPS ±${fmtValue(gpsAccuracyM)} m` : 'GPS exact'));
       if (tracking) bits.push(h('span', {}, `Tracking: ${tracking}`));
       if (confidence != null) bits.push(h('span', {}, `Confidence ${Math.round(confidence * 100)}%`));
+      for (const n of notices) bits.push(h('span', { class: n.error ? 'err' : 'warn' }, n.text));
       if (message) bits.push(h('span', { class: error ? 'err' : '' }, message));
       status.replaceChildren(...bits);
-      status.classList.toggle('error', !!error);
+      status.classList.toggle('error', !!error || notices.some((n) => n.error));
     },
     /** list: hotspots with distanceM (nearest first); selected: id or null */
     setHotspots(hotspots, selected = selectedId) {
