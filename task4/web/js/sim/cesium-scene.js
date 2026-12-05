@@ -11,9 +11,9 @@ const C = () => {
   return c;
 };
 
-const CUZK_URL = 'https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO_WM/MapServer/tile/{z}/{y}/{x}';
+export const CUZK_URL = 'https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO_WM/MapServer/tile/{z}/{y}/{x}';
 const CUZK_PROBE = 'https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO_WM/MapServer/tile/18/88675/141262';
-const OSM_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+export const OSM_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
 // One ČÚZK reachability probe per page, shared by the main view and the minimap.
 let cuzkProbe = null;
