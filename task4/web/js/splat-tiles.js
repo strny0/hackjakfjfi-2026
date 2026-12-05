@@ -108,6 +108,50 @@ export function hullOf(sc, padM = 6) {
   return h.map(([e, n]) => { const d = Math.hypot(e - cx, n - cy) || 1, k = (d + padM) / d; return [cx + (e - cx) * k, cy + (n - cy) * k]; });
 }
 
+const ORTHO_TILE = 'https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO_WM/MapServer/tile/{z}/{y}/{x}';
+
+/** ČÚZK orthophoto of a scan's hull (scene ENU metres about sc.origin) as a canvas masked to the hull, for a ground
+ *  plate under the map cut-out. Returns {canvas, rect (Cesium.Rectangle, the canvas' lat/lon extent)} or null
+ *  (outside Czechia, offline, no CORS). Web-Mercator pixels map almost linearly to lat/lon over ~100 m. */
+export async function orthoPlate(Cs, sc, hull, { z = 19, padM = 2, tileUrl = ORTHO_TILE } = {}) {
+  if (!hull?.length || !sc?.origin) return null;
+  const f = Cs.Transforms.eastNorthUpToFixedFrame(Cs.Cartesian3.fromDegrees(sc.origin.lon, sc.origin.lat, 0));
+  const ll = hull.map(([e, n]) => {
+    const c = Cs.Cartographic.fromCartesian(Cs.Matrix4.multiplyByPoint(f, new Cs.Cartesian3(e, n, 0), new Cs.Cartesian3()));
+    return [Cs.Math.toDegrees(c.longitude), Cs.Math.toDegrees(c.latitude)];
+  });
+  const dLat = padM / 111320, dLon = dLat / Math.cos(sc.origin.lat * D2R);
+  const W = Math.min(...ll.map((p) => p[0])) - dLon, E = Math.max(...ll.map((p) => p[0])) + dLon;
+  const S = Math.min(...ll.map((p) => p[1])) - dLat, N = Math.max(...ll.map((p) => p[1])) + dLat;
+  const world = 256 * 2 ** z;
+  const px = (lon) => (lon + 180) / 360 * world;
+  const py = (lat) => (1 - Math.log(Math.tan(Math.PI / 4 + lat * D2R / 2)) / Math.PI) / 2 * world;
+  const x0 = px(W), x1 = px(E), y0 = py(N), y1 = py(S);
+  const w = Math.ceil(x1 - x0), h = Math.ceil(y1 - y0);
+  if (w < 2 || h < 2 || w > 4096 || h > 4096) return null;
+  const canvas = Object.assign(document.createElement('canvas'), { width: w, height: h });
+  const ctx = canvas.getContext('2d');
+  const jobs = [];
+  for (let ty = Math.floor(y0 / 256); ty <= Math.floor(y1 / 256); ty++) {
+    for (let tx = Math.floor(x0 / 256); tx <= Math.floor(x1 / 256); tx++) {
+      jobs.push(new Promise((ok, fail) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => { ctx.drawImage(img, tx * 256 - x0, ty * 256 - y0); ok(); };
+        img.onerror = fail;
+        img.src = tileUrl.replace('{z}', z).replace('{x}', tx).replace('{y}', ty);
+      }));
+    }
+  }
+  try { await Promise.all(jobs); } catch { return null; }
+  ctx.globalCompositeOperation = 'destination-in';   // keep the hull only: outside it the map mesh stays
+  ctx.beginPath();
+  ll.forEach(([lon, lat], i) => ctx[i ? 'lineTo' : 'moveTo'](px(lon) - x0, py(lat) - y0));
+  ctx.closePath();
+  ctx.fill();
+  return { canvas, rect: Cs.Rectangle.fromDegrees(W, S, E, N) };
+}
+
 /** The map's own 3D tilesets (Google photorealistic tiles, OSM buildings): every Cesium3DTileset in the scene
  *  that is not one of `ours`. */
 export function mapTilesets(Cs, viewer, ours = []) {
