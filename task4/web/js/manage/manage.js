@@ -1348,10 +1348,21 @@ function onPlace({ lat, lon }, view = { lat, lon }) {
 }
 
 // legend + layers
+// The legend folds to its title (tap it); on a phone it starts folded so it doesn't cover the map.
+let legendOpen = !globalThis.matchMedia?.('(max-width: 700px)').matches;
 function renderLegend() {
   const ticks = decadeTicks(...domain);
+  legend.classList.toggle('folded', !legendOpen);
+  const head = el('button', { type: 'button', className: 'lg-title', 'aria-expanded': String(legendOpen), title: t('Show or hide the legend') },
+    `${t('Dose rate')} `, el('small', { textContent: 'µSv/h' }), el('span', { className: 'lg-fold', 'aria-hidden': 'true', textContent: '▾' }));
+  head.addEventListener('click', (e) => {
+    e.stopPropagation();
+    legendOpen = !legendOpen;
+    legend.classList.toggle('folded', !legendOpen);
+    head.setAttribute('aria-expanded', String(legendOpen));
+  });
   legend.replaceChildren(
-    el('div', { className: 'lg-title' }, `${t('Dose rate')} `, el('small', { textContent: 'µSv/h' })),
+    head,
     el('div', { className: 'lg-bar', style: `background:${rampCss('to right')}` }),
     el('div', { className: 'lg-ticks' }, ...ticks.map((v, i) => el('span', { style: `left:${(i / (ticks.length - 1)) * 100}%`, textContent: fmtValue(v) }))),
     el('div', { className: 'lg-kinds' }, ...SPOT_KINDS.map((k) => el('span', {}, diamond(k), t(KIND_TEXT[k])))));

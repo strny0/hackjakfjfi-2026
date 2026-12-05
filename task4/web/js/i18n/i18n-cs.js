@@ -525,6 +525,7 @@ export const CS = {
   'Map': 'Mapa',
   'View': 'Zobrazit',
   'Detailed view': 'Podrobné zobrazení',
+  'Show or hide the legend': 'Zobrazit nebo skrýt legendu',
   'Hotspots · Site management': 'Hotspots · Správa lokalit',
   'LIVE': 'ŽIVĚ',
   'Sites & sessions': 'Lokality a relace',
