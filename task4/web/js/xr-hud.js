@@ -7,7 +7,7 @@ import { el, haptic, icon, pressable, createPopover, section, switchRow } from '
 import { fmtDist, fmtValue } from './ui.js';
 import { SIGMA_RING_MAX_M, fmtLen, hotspotName, rampCss } from './overlay-math.js';
 import { SOUND_HINT, SOUND_LABEL, createMapClicks, loadSoundPref, saveSoundPref } from './sonify.js';
-import { digCue, digSigmaEff, offLimitsNote, safetyLines } from './guidance.js';
+import { digCue, digSigmaEff, offLimitsAlarm, offLimitsNote, safetyLines } from './guidance.js';
 
 const LAYER_KEY = 'hotspots.layers.v1';
 export const VIEW_LAYERS = [
@@ -153,6 +153,7 @@ export function createXrHud(app, results, ui, opts) {
   renderSafety(null);
   const syncOffl = () => { const on = offOn && cueKind !== 'controlled'; offl.hidden = !on; app.classList.toggle('off-limits', on); };
 
+  const alarm = offLimitsAlarm();
   const api = {
     prefs,
     /** Remove the popover's document listener (HUD teardown / session end). */
@@ -208,6 +209,7 @@ export function createXrHud(app, results, ui, opts) {
     setOffLimits(on) {
       const was = offOn;
       offOn = !!on;
+      if (alarm(offOn, performance.now())) haptic([200, 100, 200]);
       if (offOn !== was && lastG) api.setGuidance(lastG); // re-gate the cue now: never "Dig here" + "step back"
       syncOffl();
     },

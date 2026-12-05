@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { enuToLl } from '../geo.js';
-import { guidance, nearestFirst, insideOffLimits } from '../guidance.js';
+import { guidance, nearestFirst, insideOffLimits, offLimitsAlarm } from '../guidance.js';
 
 const O = { lat: 50.09659, lon: 14.41527 };
 const at = (e, n) => enuToLl(e, n, O);
@@ -62,4 +62,15 @@ test('hotspotsFromGeojson / featuresToSite relocate with the site mapper', async
   const f = featuresToSite({ features: [{ properties: { level_uSv_h: 10 }, geometry: { type: 'Polygon', coordinates: [[[14, 50], [15, 51]]] } }] }, mapper);
   assert.deepEqual(f[0].geometry.coordinates, [[[16, 51], [17, 52]]]);
   assert.equal(f[0].properties.level_uSv_h, 10);
+});
+
+test('offLimitsAlarm buzzes on entry only, at most once per quiet period', () => {
+  const a = offLimitsAlarm(15000);
+  assert.equal(a(false, 0), false);
+  assert.equal(a(true, 1000), true); // step inside
+  assert.equal(a(true, 2000), false); // still inside
+  assert.equal(a(false, 3000), false); // GPS jitter out...
+  assert.equal(a(true, 4000), false); // ...and back in within 15 s: silent
+  assert.equal(a(false, 20000), false);
+  assert.equal(a(true, 21000), true); // a real re-entry later buzzes again
 });

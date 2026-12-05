@@ -1,7 +1,8 @@
 // HUD shared by simulator and AR: layer toggles, legend, hotspot list, guidance arrow, status, off-limits.
 import { SIGMA_RING_MAX_M, fmtLen, hotspotName } from './overlay-math.js';
 import { SOUND_HINT, SOUND_LABEL, createMapClicks, loadSoundPref, saveSoundPref } from './sonify.js';
-import { digCue, digSigmaEff, offLimitsNote, safetyLines } from './guidance.js';
+import { digCue, digSigmaEff, offLimitsAlarm, offLimitsNote, safetyLines } from './guidance.js';
+import { haptic } from './glass.js';
 
 const h = (tag, attrs = {}, ...kids) => {
   const el = document.createElement(tag);
@@ -146,6 +147,7 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
   list.addEventListener('pointerleave', () => { listBusy = false; });
   list.addEventListener('pointerdown', () => { listBusy = true; });
   globalThis.addEventListener?.('pointerup', (e) => { if (!list.contains?.(e.target)) listBusy = false; });
+  const alarm = offLimitsAlarm();
   const api = {
     el: hud,
     controls,
@@ -217,6 +219,7 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
     setOffLimits(on) {
       const was = offOn;
       offOn = !!on;
+      if (alarm(offOn, performance.now())) haptic([200, 100, 200]);
       if (offOn !== was && lastG) api.setGuidance(lastG); // re-gate the cue now: never "Dig here" + "step back"
       syncOffl();
     },

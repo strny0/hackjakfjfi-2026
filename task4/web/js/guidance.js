@@ -67,6 +67,19 @@ export function insideOffLimits(pose, isolineFeatures, level) {
   return inside;
 }
 
+/** Entry alarm for the off-limits zone: returns (inside, tMs) => true when the phone should buzz.
+ *  Only on an outside -> inside step, and at most once per `quietMs`, so GPS jitter on the
+ *  boundary does not buzz on every fix. */
+export function offLimitsAlarm(quietMs = 15000) {
+  let was = false, last = -Infinity;
+  return (inside, tMs) => {
+    const fire = !!inside && !was && tMs - last >= quietMs;
+    was = !!inside;
+    if (fire) last = tMs;
+    return fire;
+  };
+}
+
 function mapCoords(c, f) {
   return typeof c[0] === 'number' ? f(c) : c.map((x) => mapCoords(x, f));
 }
