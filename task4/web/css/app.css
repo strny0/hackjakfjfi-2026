@@ -207,6 +207,7 @@ button.primary:active { transform: scale(.97); }
 /* ---- HUD of the simulator, camera AR and REALMAP (ui.js) ---- */
 .hud { position: absolute; inset: 0; pointer-events: none; z-index: 10; font-size: 14px; }
 .hud > * { pointer-events: auto; }
+.hud-bottom { display: contents; }
 .hud-status { position: absolute; top: calc(var(--st) + 10px); left: 50%; transform: translateX(-50%); max-width: calc(100% - 32px); display: flex; flex-wrap: wrap; gap: .2rem .8rem; justify-content: center; padding: 7px 14px; border-radius: 18px; color: var(--fg2); font-size: 12.5px; }
 .hud-status:empty { display: none; }
 .hud-status .err { color: var(--red); }
@@ -244,8 +245,11 @@ button.primary:active { transform: scale(.97); }
 .fatal { position: absolute; top: 40%; left: 16px; right: 16px; z-index: 30; background: rgba(60, 16, 18, .9); color: #ffb4ae; border-radius: var(--r-m); padding: 16px; box-shadow: var(--shadow); }
 @media (max-width: 600px) {
   .hud-panel { width: calc(100vw - 20px); max-height: 40%; }
-  .hud-status { top: auto; bottom: 120px; }
-  .minimap { width: 36vw; height: 36vw; bottom: calc(var(--sb) + 110px); }
+  /* Status and guidance stack left of a smaller minimap, so neither covers the other. */
+  .hud-bottom { display: flex; flex-direction: column; align-items: center; gap: 8px; position: absolute; left: calc(10px + var(--sl)); right: calc(28vw + 22px + var(--sr)); bottom: calc(var(--sb) + 24px); pointer-events: none; }
+  .hud-bottom > * { pointer-events: auto; }
+  .hud-bottom > .hud-status, .hud-bottom > .hud-guide { position: static; transform: none; max-width: 100%; }
+  .app:not(.xr) .minimap:not(.expanded) { width: 28vw; height: 28vw; bottom: calc(var(--sb) + 24px); }
 }
 
 /* ---- Camera AR (ar-basic.js) ---- */
@@ -271,8 +275,8 @@ button.primary:active { transform: scale(.97); }
 .touch-hint { position: absolute; left: 0; right: 0; top: -20px; text-align: center; font-size: 11px; color: #fff; text-shadow: 0 1px 3px #000; pointer-events: none; }
 .app.touch .hud-panel { max-height: 45%; }
 @media (max-width: 600px) {
-  .app.touch .hud-guide { bottom: 176px; }
-  .app.touch .hud-status { bottom: 346px; font-size: 11px; }
+  .app.touch .hud-bottom { bottom: 176px; right: calc(10px + var(--sr)); }
+  .app.touch .hud-status { font-size: 11px; }
 }
 
 /* ---- WebXR AR (ar-webxr.js, calib-ui.js, xr-hud.js) ---- */

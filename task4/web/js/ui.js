@@ -81,7 +81,9 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
   };
   const main = layers.filter((l) => l.present !== false);
   const absent = layers.filter((l) => l.present === false);
-  const layersBox = h('details', { class: 'hud-layers', open: true },
+  // Phones: start collapsed so the camera view stays visible (an iPhone always lands in this camera-AR HUD).
+  const narrow = typeof matchMedia === 'function' && matchMedia('(max-width: 600px)').matches;
+  const layersBox = h('details', { class: 'hud-layers', open: !narrow },
     h('summary', {}, 'Layers'),
     main.map((l) => toggle(l, false)),
     toggle({ id: 'hotspots', title: 'Hotspots', kind: 'points' }, false),
@@ -107,9 +109,10 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
   renderLegend();
 
   const panel = h('div', { class: 'hud-panel' }, layersBox, legend,
-    h('details', { class: 'hud-list', open: true }, h('summary', {}, 'Hotspots'), list),
+    h('details', { class: 'hud-list', open: !narrow }, h('summary', {}, 'Hotspots'), list),
     safetyBox, controls);
-  const hud = h('div', { class: 'hud' }, status, panel, guide, offl);
+  // Status above the guidance card in one column on phones (no overlap); display: contents on desktop.
+  const hud = h('div', { class: 'hud' }, h('div', { class: 'hud-bottom' }, status, guide), panel, offl);
   root.append(hud);
 
   let selectedId = null, offOn = false, cueKind = null, safetyKey = '', lastG = null;
