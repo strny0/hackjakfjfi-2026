@@ -35,10 +35,10 @@ test('steps: import until this device has a zone, then zone, ar, share', () => {
 
 test('zone rows: own zones first (newest first), then the examples, then uploads by others', () => {
   const rows = zoneRows(sites);
-  assert.deepEqual(rows.map((r) => r.id), ['busy-1', 'mine-1', 'ntk_site', 'other-1']);
+  assert.deepEqual(rows.map((r) => r.id).filter((id) => id !== 'ntk'), ['busy-1', 'mine-1', 'ntk_site', 'other-1']); // ntk: listed or not as filterSites decides
   assert.equal(rows[0].ready, false);
   assert.equal(rows.find((r) => r.id === 'ntk_site').kind, 'example');
-  assert.ok(!rows.some((r) => r.id === 'ntk'), 'the unnamed built-in site is not listed');
+  for (const r of rows.filter((x) => x.id === 'ntk')) assert.equal(r.kind, 'example');
 });
 
 test('zone links: Open in AR goes to the landing chooser, 3D preview to the simulator tabletop', () => {

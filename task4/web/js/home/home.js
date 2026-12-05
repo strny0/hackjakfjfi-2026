@@ -43,10 +43,35 @@ function loadZone(url) {
       const iso = (m.layers || []).find((l) => l.id === 'isolines' && l.present !== false);
       const dose = (m.layers || []).find((l) => l.id === 'dose' && l.present !== false);
       return { m, hotspots: hs, summary: hotspotSummary(hs), isoData: iso ? await r.json(iso.file).catch(() => null) : null,
-        doseUrl: dose && m.grid?.corners_wgs84 ? new URL(r.url(dose.file), location.href).href : null };
+        doseUrl: dose?.data?.encoding === 'log10-json' && m.grid?.corners_wgs84 ? doseGlow(await r.json(dose.data.file).catch(() => null)) : null };
     })().catch(() => { zoneData.delete(url); return null; }));
   }
   return zoneData.get(url);
+}
+
+/**
+ * The dose map as a soft glow, not a cover: transparent below about 1 µSv/h, then warm yellow -> orange -> red with
+ * the opacity rising with the dose (log scale), so the orthophoto stays readable and only the hot areas stand out.
+ * grid: the manifest dose grid (log10-json, row 0 = north) -> a PNG data URL, or null.
+ */
+function doseGlow(grid) {
+  const nx = grid?.nx, ny = grid?.ny, v = grid?.values;
+  if (!nx || !ny || !Array.isArray(v) || v.length < nx * ny) return null;
+  const c = Object.assign(document.createElement('canvas'), { width: nx, height: ny });
+  const g = c.getContext('2d'), img = g.createImageData(nx, ny);
+  const lo = Math.log10(0.7), hi = Math.log10(40);
+  const stops = [[255, 214, 10], [255, 149, 0], [255, 59, 48]];
+  for (let i = 0; i < nx * ny; i++) {
+    const x = v[i];
+    if (!Number.isFinite(x)) continue;
+    const k = Math.min(1, Math.max(0, (x - lo) / (hi - lo)));
+    if (k <= 0) continue;
+    const f = k * (stops.length - 1), j = Math.min(stops.length - 2, Math.floor(f)), u = f - j;
+    for (let ch = 0; ch < 3; ch++) img.data[i * 4 + ch] = Math.round(stops[j][ch] + (stops[j + 1][ch] - stops[j][ch]) * u);
+    img.data[i * 4 + 3] = Math.round(255 * (0.18 + 0.5 * Math.pow(k, 0.9)) * Math.min(1, k * 4)); // fade in at the edge
+  }
+  g.putImageData(img, 0, 0);
+  return c.toDataURL('image/png');
 }
 
 async function fetchSites() {
@@ -129,7 +154,13 @@ async function pick(id, { fly = true } = {}) {
   const sum = el('p', { className: 'hm-sum', textContent: t('Loading…') });
   const hsList = el('ul', { className: 'hm-hs' });
   box.replaceChildren(back,
-    el('h2', { textContent: s.name }), badge, sum, hsList, scanLine,
+    el('h2', { textContent: s.name }), badge, sum,
+    el('div', { className: 'hm-legend' },
+      el('span', {}, el('i', { className: 'lg-glow' }), t('Dose rate')),
+      el('span', {}, el('i', { className: 'lg-iso1' }), '1 µSv/h'),
+      el('span', {}, el('i', { className: 'lg-iso10' }), '10 µSv/h'),
+      el('span', {}, el('i', { className: 'lg-hs' }), t('Hotspot'))),
+    hsList, scanLine,
     el('div', { className: 'hm-acts' },
       el('a', { className: 'btn btn-primary hm-big', href: L.open, 'data-tour': 'open' },
         el('strong', { textContent: t('Open in AR') }), el('small', { textContent: t('Phone: on site. Computer: 3D tabletop.') })),
@@ -358,12 +389,15 @@ async function initMap() {
   mapReady = new Promise((res) => map.on('load', res));
   await mapReady;
   map.addSource('zones', { type: 'geojson', data: EMPTY });
-  map.addLayer({ id: 'zones-fill', type: 'fill', source: 'zones', paint: { 'fill-color': ['case', ['get', 'on'], '#ffcc00', '#0a84ff'], 'fill-opacity': ['case', ['get', 'on'], 0.05, 0.16] } });
-  map.addLayer({ id: 'zones-line', type: 'line', source: 'zones', paint: { 'line-color': ['case', ['get', 'on'], '#ffcc00', '#0a84ff'], 'line-width': ['case', ['get', 'on'], 3, 2] } });
+  map.addLayer({ id: 'zones-fill', type: 'fill', source: 'zones', paint: { 'fill-color': '#0a84ff', 'fill-opacity': ['case', ['get', 'on'], 0, 0.16] } });
+  map.addLayer({ id: 'zones-line', type: 'line', source: 'zones', filter: ['!', ['get', 'on']], paint: { 'line-color': '#0a84ff', 'line-width': 2 } });
+  // the picked zone: a quiet dashed outline of the surveyed area, the data inside speak
+  map.addLayer({ id: 'zone-on', type: 'line', source: 'zones', filter: ['get', 'on'], paint: { 'line-color': '#ffffff', 'line-width': 1.5, 'line-opacity': 0.75, 'line-dasharray': [3, 2] } });
   map.addSource('iso', { type: 'geojson', data: EMPTY });
-  map.addLayer({ id: 'iso', type: 'line', source: 'iso', paint: { 'line-color': ['match', ['to-string', ['get', 'level_uSv_h']], '1', '#ffd400', '10', '#ff7f00', '100', '#d7191c', '#ffffff'], 'line-width': 2.5 } });
+  map.addLayer({ id: 'iso-case', type: 'line', source: 'iso', layout: { 'line-join': 'round' }, paint: { 'line-color': 'rgba(0,0,0,.45)', 'line-width': 4.5 } });
+  map.addLayer({ id: 'iso', type: 'line', source: 'iso', layout: { 'line-join': 'round' }, paint: { 'line-color': ['match', ['to-string', ['get', 'level_uSv_h']], '1', '#ffd60a', '10', '#ff9500', '100', '#ff3b30', '#ffffff'], 'line-width': 2 } });
   map.addSource('hs', { type: 'geojson', data: EMPTY });
-  map.addLayer({ id: 'hs', type: 'circle', source: 'hs', paint: { 'circle-radius': 9, 'circle-color': '#ff375f', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5 } });
+  map.addLayer({ id: 'hs', type: 'circle', source: 'hs', paint: { 'circle-radius': 7, 'circle-color': '#ff3b30', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } });
   map.addLayer({ id: 'zones-hit', type: 'fill', source: 'zones', paint: { 'fill-opacity': 0 } });
   map.on('click', 'zones-hit', (e) => { if (!pickHandler) { const id = e.features?.[0]?.properties?.id; if (id && id !== picked) pick(id); } });
   map.on('mouseenter', 'zones-hit', () => { map.getCanvas().style.cursor = 'pointer'; });
@@ -420,7 +454,7 @@ async function showZoneOnMap(s, z, fly = true) {
   if (z.doseUrl && cs?.length === 4) {
     const [sw, se, ne, nw] = cs.map(view);
     map.addSource('dose', { type: 'image', url: z.doseUrl, coordinates: [nw, ne, se, sw] });
-    map.addLayer({ id: 'dose', type: 'raster', source: 'dose', paint: { 'raster-opacity': 0.62, 'raster-fade-duration': 0 } }, 'zones-fill');
+    map.addLayer({ id: 'dose', type: 'raster', source: 'dose', paint: { 'raster-opacity': 0.9, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, 'zones-fill');
   }
   const mapGeom = (g) => (g.type === 'LineString' ? { ...g, coordinates: g.coordinates.map(view) }
     : g.type === 'MultiLineString' ? { ...g, coordinates: g.coordinates.map((l) => l.map(view)) }
