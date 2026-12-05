@@ -381,10 +381,28 @@
     "mentor": {
       "center_lat": 50.1028686,
       "center_lon": 14.4027801,
-      "rotation_deg": -155.7
+      "rotation_deg": -155.7,
+      "calibration_points": [
+        {
+          "lat": 50.10289,
+          "lon": 14.40281,
+          "label": "Point 1 (Co-60 #1)"
+        },
+        {
+          "lat": 50.10296759071703,
+          "lon": 14.40305029104932,
+          "label": "Point 2 (Cs-137 #3)"
+        },
+        {
+          "lat": 50.10308281093881,
+          "lon": 14.402756662687136,
+          "label": "Point 3 (Cs-137 #2)"
+        }
+      ],
+      "name": "Mentor site"
     }
   },
   "default_site": "ntk",
   "eye_height_m": 1.6,
-  "generated": "2026-12-05T18:53:29Z"
+  "generated": "2026-12-05T19:03:32Z"
 }

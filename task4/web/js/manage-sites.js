@@ -42,8 +42,9 @@ const when = (t) => (typeof t === 'number' ? t * 1000 : Date.parse(t ?? '') || 0
 
 /**
  * Sites for the sidebar: the built-in NTK site first (from the API's builtin entry, else the local results
- * manifest), then the uploaded ones, newest first. api: GET /api/sites body or null (404 / offline).
- * builtinUrl: the built-in results URL as this page reaches it (resultsUrlFromLocation).
+ * manifest), then the built-in results' named placements (manifest sites with a name: same results shown
+ * elsewhere, placement = their manifest site id), then the uploaded ones, newest first. api: GET /api/sites body
+ * or null (404 / offline). builtinUrl: the built-in results URL as this page reaches it (resultsUrlFromLocation).
  */
 export function shapeSites(api, manifest, builtinUrl = '../results/') {
   const list = Array.isArray(api?.sites) ? api.sites.filter((s) => s && typeof s.id === 'string' && s.id) : [];
@@ -55,19 +56,26 @@ export function shapeSites(api, manifest, builtinUrl = '../results/') {
     center: ms?.center ?? center(b?.center), rotationDeg: ms?.rotationDeg ?? (Number(b?.rotation_deg) || 0),
     created: null, state: 'done', ready: true,
   };
-  const others = list.filter((s) => s !== b).map((s) => {
+  const placed = Object.keys(manifest?.sites || {}).filter((id) => id !== BUILTIN_ID && id !== manifest.default_site
+    && typeof manifest.sites[id]?.name === 'string' && manifestSite(manifest, id)).map((id) => {
+    const ms2 = manifestSite(manifest, id);
+    return { id, name: manifest.sites[id].name, builtin: true, placement: id, resultsUrl: builtinUrl,
+      center: ms2.center, rotationDeg: ms2.rotationDeg, created: null, state: 'done', ready: true };
+  });
+  const others = list.filter((s) => s !== b && !placed.some((p) => p.id === s.id)).map((s) => {
     const state = JOB_STATES.includes(s.state) ? s.state : 'unknown';
     return {
       id: s.id, name: String(s.name || s.id), builtin: false, resultsUrl: s.results_url || `/results/sites/${encodeURIComponent(s.id)}/`,
       center: center(s.center), rotationDeg: Number(s.rotation_deg) || 0, created: s.created ?? null, state, ready: state === 'done',
     };
   }).sort((x, y) => when(y.created) - when(x.created));
-  return [builtin, ...others];
+  return [builtin, ...placed, ...others];
 }
 
-/** Id of the site a session belongs to: an uploaded site whose id is the session's site, else the built-in one. */
+/** Id of the site a session belongs to: an uploaded site or a named placement whose id is the session's site,
+ *  else the built-in one. */
 export function siteOfSession(row, sites) {
-  const s = sites.find((x) => !x.builtin && x.id === row?.site);
+  const s = sites.find((x) => (!x.builtin || x.placement) && x.id === row?.site);
   return s ? s.id : BUILTIN_ID;
 }
 
@@ -76,6 +84,7 @@ export const sessionsOfSite = (rows, sites, siteId) => rows.filter((r) => siteOf
 
 /** Short state text of a site for its card. */
 export function siteStateText(site) {
+  if (site.placement) return 'Built in';
   if (site.builtin) return 'Built in · default';
   return { queued: 'Waiting to process…', running: 'Processing…', done: 'Ready', failed: 'Processing failed' }[site.state] || 'Unknown state';
 }
@@ -166,11 +175,12 @@ export function presetPlacement(id, builtin = null) {
 }
 
 // ---------- overview map ----------
-/** Outline of a site's data area where the site shows it: [[lon, lat] x5] (closed), or null. m: its manifest. */
-export function siteFootprint(m) {
+/** Outline of a site's data area where the site shows it: [[lon, lat] x5] (closed), or null. m: its manifest;
+ *  placement: the manifest site it is shown at (default: the manifest's default site). */
+export function siteFootprint(m, placement = m?.default_site) {
   const cs = m?.grid?.corners_wgs84;
   if (!Array.isArray(cs) || cs.length < 3) return null;
-  const f = makeFrame(m, m.default_site);
+  const f = makeFrame(m, placement);
   const ring = cs.map(([lon, lat]) => { const v = f.toView(lat, lon); return [v.lon, v.lat]; });
   return [...ring, ring[0]];
 }

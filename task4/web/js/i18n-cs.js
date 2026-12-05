@@ -514,6 +514,7 @@ export const CS = {
   'Satellite': 'Satelit',
   'Orthophoto CZ': 'Ortofoto ČR',
   'Built in · default': 'Vestavěná · výchozí',
+  'Built in': 'Vestavěná',
   'Waiting to process…': 'Čeká na zpracování…',
   'Processing…': 'Zpracovává se…',
   'Ready': 'Připraveno',

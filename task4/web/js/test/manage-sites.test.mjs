@@ -53,6 +53,28 @@ test('shapeSites: API sites after the built-in one, newest first, states normali
   assert.equal(s[3].name, 'odd');
 });
 
+test('shapeSites: named placements of the built-in results are built-in sites of their own', () => {
+  const m = { ...manifest, sites: { ...manifest.sites, mentor: { center_lat: 50.1028686, center_lon: 14.4027801, rotation_deg: -155.7, name: 'Mentor site' }, plain: { center_lat: 50.1, center_lon: 14.4 } } };
+  const s = shapeSites({ sites: [{ id: 'abc', state: 'done' }] }, m, '/results/');
+  assert.deepEqual(s.map((x) => x.id), [BUILTIN_ID, 'mentor', 'abc'], 'named placement after NTK, unnamed ones not listed');
+  const p = s[1];
+  assert.equal(p.name, 'Mentor site');
+  assert.equal(p.builtin, true);
+  assert.equal(p.placement, 'mentor');
+  assert.equal(p.resultsUrl, '/results/');
+  assert.deepEqual(p.center, { lat: 50.1028686, lon: 14.4027801 });
+  assert.equal(p.rotationDeg, -155.7);
+  assert.equal(p.ready, true);
+  assert.equal(siteStateText(p), 'Built in');
+  assert.equal(siteOfSession({ site: 'mentor' }, s), 'mentor', 'sessions placed there belong to it');
+  assert.equal(siteOfSession({ site: 'ntk' }, s), BUILTIN_ID);
+  assert.equal(new URL(siteArLink(p), 'https://x/web/').searchParams.get('site'), 'mentor');
+  assert.equal(new URL(siteArLink(p), 'https://x/web/').searchParams.has('results'), false, 'the built-in results');
+  const f0 = siteFootprint(m), f1 = siteFootprint(m, 'mentor');
+  assert.notDeepEqual(f0, f1, 'footprint drawn where the placement puts the data');
+  assert.ok(inRing(50.1028686, 14.4027801, f1));
+});
+
 test('siteOfSession / sessionsOfSite: uploaded id, else the built-in site', () => {
   const sites = shapeSites({ sites: [{ id: 'abc', state: 'done' }] }, manifest);
   const rows = [{ id: '1', site: 'ntk' }, { id: '2', site: 'abc' }, { id: '3', site: 'room' }, { id: '4' }, { id: '5', site: 'gone' }];

@@ -587,6 +587,25 @@ def test_site_qr_opens_the_start_page_on_the_site(admin, monkeypatch):
     assert sites.site_start_url("http://h", "a b") == "http://h/web/?results=%2Fresults%2Fsites%2Fa+b%2F&site=a+b"
 
 
+def test_named_placement_of_the_builtin_results_is_a_builtin_site(env, monkeypatch):
+    import qrcode
+    links = []
+    real = qrcode.make
+    monkeypatch.setattr(qrcode, "make", lambda data, **kw: links.append(data) or real(data, **kw))
+    make, tmp = env
+    (tmp / "results" / "manifest.json").write_text(json.dumps({"default_site": "ntk", "sites": {
+        "ntk": {"center_lat": 50.1, "center_lon": 14.39, "rotation_deg": -90.9},
+        "mentor": {"center_lat": 50.1028686, "center_lon": 14.4027801, "rotation_deg": -155.7, "name": "Mentor site"},
+        "plain": {"center_lat": 50.0, "center_lon": 14.0, "rotation_deg": 0}}}))
+    c = make()
+    assert c.get("/api/sites/mentor/qr.svg?origin=http://192.168.1.5:8000").status_code == 200
+    assert links[-1] == "http://192.168.1.5:8000/web/open.html?site=mentor"
+    assert c.get("/api/sites/mentor/share").json()["start_url"].endswith("/web/?site=mentor")
+    assert c.post("/api/sites/mentor/share/rotate").status_code == 400
+    assert c.get("/api/sites/plain/qr.svg").status_code == 404  # unnamed placements are not sites
+    assert sites.site_start_url("http://h", "mentor", builtin=True) == "http://h/web/?site=mentor"
+
+
 def test_site_json_survives_readers_during_updates(tmp_path):
     """Windows: os.replace fails while another thread has site.json open; a poll must never see 'no such site'."""
     import threading

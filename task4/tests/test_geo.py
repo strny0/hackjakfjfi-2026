@@ -40,6 +40,12 @@ def test_site_calibration_points_passthrough():
     assert "calibration_points" not in geo.site_transform({"lat": 1, "lon": 2}, GRID)
 
 
+def test_site_name_passthrough():
+    assert geo.site_transform({"lat": 1, "lon": 2, "name": " Mentor site "}, GRID)["name"] == "Mentor site"
+    assert "name" not in geo.site_transform({"lat": 1, "lon": 2}, GRID)
+    assert "name" not in geo.site_transform({"lat": 1, "lon": 2, "name": "  "}, GRID)
+
+
 @pytest.mark.parametrize("pts", [
     {"lat": 1, "lon": 2, "label": "x"},
     [{"lat": 91, "lon": 2, "label": "x"}],
