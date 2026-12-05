@@ -29,14 +29,24 @@ Status column: what happened overnight. The morning report has the final state.
 | 19 | minor | physicist | Line intensities are hard-coded; a new config nuclide gets 100% intensity. | Move intensities to config, or error on unknown nuclides. | 0.5 h | queued to agy |
 | 20 | minor | ops | /api/config serves the Maps and ion keys (normal for browser keys). | Confirm the referrer and API restrictions; drop the `?ion=` URL param. | 0.25 h | ask the user (ion "Allowed URLs") |
 
-## Killer questions to rehearse (honest answers as of 2a21a54)
+## Killer questions to rehearse (honest answers, updated at e031dd3)
 1. **"Your top hotspot is 50 µSv/h, but the spectrometer barely sees it."** The dose and spectrum channels disagree by ~2 orders of magnitude at the grid centre. There is a weak Co-60 excess (~15 cps net). We keep it off-limits as the conservative choice and flag it for checking with a handheld dosimeter before digging.
 2. **"Position error at the bucket?"** With GPS+compass only, the replay gives a 4.7 m median (1.7–6.1 m). With orthophoto landmarks the limit becomes landmark-tap accuracy. There is no end-to-end field number yet: do not claim one.
-3. **"How deep do we dig?"** Until the estimator lands: we don't estimate depth, and the pit drawing is a convention. Dig in lifts and re-measure.
+3. **"How deep do we dig?"** The burial-depth estimator reports `not_estimated:extended` for all three hotspots, so we do not give a depth. The pit drawing is a convention. Dig in lifts and re-measure; the "Before digging" panel says the same.
 4. **"A weak Co-57 on the hidden set?"** The 122 keV hump is 4× the detector width and 12 keV low, and the 136 keV line is negative, so it is scatter. Our own co57 variant is detected. The detection floor is not measured.
-5. **"Committed results vs code?"** They were generated before the last L2 commits. The verdicts are identical, and a re-run takes 7 s. They must be regenerated before submission.
+5. **"Committed results vs code?"** `results/` was regenerated at e031dd3 with the current code. A re-run takes about 7 s and produces the same files.
 6. **"Run it on our hidden set from the README."** venv → `pip install -r requirements.txt` → set `input:` (or `--input`) → `python -m hotspots run --config config.yaml`. The viewer reads results/manifest.json, so no rebuild is needed.
-7. **"Phone next to 20 t of steel?"** No disturbance detection yet. After WebXR alignment ARCore keeps the heading (verify in ar-webxr.js before saying so). Landmarks and the manual align drag are the mitigations.
-8. **"Network dies on site?"** The app is not fully offline: the libs come from a CDN and results are not cached. A results zip opens from device storage.
+7. **"Phone next to 20 t of steel?"**
+   - In basic mode (iOS) the app detects compass disturbance: the compass-minus-gyro offset jumps away from its 20 s average. It then holds the last good heading and says "Compass disturbed (steel nearby?)".
+   - The thresholds are untuned, and Android basic mode is not covered yet.
+   - In WebXR, ARCore tracking carries the heading. The compass only enters as a prior: the circular mean of compass − XR yaw over the last 60 samples (~12 s).
+     - Its σ grows with the spread of those samples.
+     - It is dropped when it disagrees with the heading from the GPS walking track by more than 3σ, and when landmarks lock the fit (`calib.js` `compassPrior`, `compassIgnored`).
+     - A steady bias from parked steel that is not checked against GPS can still get through.
+   - Landmarks and the manual align drag remain the fallback.
+8. **"Network dies on site?"**
+   - The app, the maps, the hotspots and three.js are cached after one visit. Tested by stopping the server: AR reloads.
+   - Cesium and the satellite tiles are never cached (`sw.js`), so the desk map needs signal. AR mode does not.
+   - `python -m hotspots pack --zip` builds a bundle that opens from device storage.
 9. **"Why 10 µSv/h, and how long can my operator stay?"** It is a site-plan parameter, not a legal limit. At the mapped maximum 1 mSv takes ~20 h; at 10 µSv/h ~100 h. The real risk is after the cover soil comes off: alarming dosimeters plus a stop rule.
-10. **"False-positive rate per nuclide?"** The threshold is max(5σ, max over 23 control energies, max over 5 null trials). There were zero FPs in 7 variants: that is evidence, not a calibrated rate.
+10. **"False-positive rate per nuclide?"** Null calibration ran 100 trials. False positives at 5σ: 0/100 for Co-60, Cs-137 and Ir-192, 1/100 for Co-57. For a cell where we report nothing, the "not proven clean" layer shows where the Currie L_D is too high to call that nuclide absent.
