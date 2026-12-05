@@ -381,7 +381,7 @@ function addExitButton(app, xrSession) {
 function markNewer() {
   for (const { b, tip } of exitButtons) {
     b.classList.add('has-update');
-    b.setAttribute('aria-label', 'Back to the start page — a new version is available');
+    b.setAttribute('aria-label', 'Back to the start page. A new version is available');
     tip.textContent = 'New version available · tap ⌂ twice to load it';
     tip.hidden = false;
     setTimeout(() => { if (!b.classList.contains('armed')) tip.hidden = true; }, 8000);

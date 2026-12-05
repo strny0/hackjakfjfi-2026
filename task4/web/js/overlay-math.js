@@ -143,9 +143,9 @@ export function pitSpec(props, { scale = 1, markScale = 1 } = {}) {
   };
 }
 
-/** "49.6 µSv/h", "9.50 µSv/h", "120 µSv/h", "—" */
+/** "49.6 µSv/h", "9.50 µSv/h", "120 µSv/h", "-" */
 export function fmtDose(v) {
-  if (!Number.isFinite(v)) return '—';
+  if (!Number.isFinite(v)) return '-';
   const s = v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v >= 1 ? v.toFixed(2) : v.toPrecision(2);
   return `${s} µSv/h`;
 }

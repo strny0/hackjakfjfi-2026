@@ -104,7 +104,7 @@ test('formatters and label sizing', () => {
   assert.equal(fmtDose(123.4), '123 µSv/h');
   assert.equal(fmtDose(9.502), '9.50 µSv/h');
   assert.equal(fmtDose(0.16), '0.16 µSv/h');
-  assert.equal(fmtDose(undefined), '—');
+  assert.equal(fmtDose(undefined), '-');
   assert.equal(fmtLen(0.354), '35 cm');
   assert.equal(fmtLen(4.51), '4.5 m');
   assert.equal(labelHeight(0.1), 0.035);

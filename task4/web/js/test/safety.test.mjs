@@ -133,7 +133,7 @@ test('stay time to the dose budget and its formatting', () => {
   assert.equal(fmtStay(0.5), '30 min');
   assert.equal(fmtStay(0.001), '1 min');
   assert.equal(fmtStay(10000 / 0.1), '4167 d');
-  assert.equal(fmtStay(Infinity), '—');
+  assert.equal(fmtStay(Infinity), '-');
 });
 
 test('safetyLines and offLimitsNote', () => {

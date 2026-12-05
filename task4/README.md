@@ -227,7 +227,7 @@ stable while walking. Force it on any device with `?mode=basic`.
 
 **Indoor demo, no GPS needed (WebXR only):** `https://kam-bagr.jastr.dev/web/?site=room` (or the **Indoor test** card).
 The whole data area is shrunk to 3 m. The app guides two steps: mark a first spot (e.g. a tape mark on the floor), then
-a second spot 2 m away, done. Only the two marks place the data; the minimap shows your GPS position if there is a fix
+a second spot 2 m away, done. Holding the bottom button starts over with both marks. Only the two marks place the data; the minimap shows your GPS position if there is a fix
 and hides otherwise. Camera AR (iPad) cannot run it: it has no position tracking. Desktop test: `?xrsim=1&site=room`. Table-top miniature for a meeting room: `?site=room&roomsize=1&roomab=0.6` (data area 1 m, marks 0.6 m apart).
 Details: `docs/dev-loop.md`.
 

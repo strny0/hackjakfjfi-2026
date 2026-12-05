@@ -21,11 +21,11 @@ export function screenAngle() {
 // Chromium now also has DeviceOrientationEvent.requestPermission (so isIos() is true there too); Brave answers
 // 'denied' because it blocks motion sensors on purpose (anti-fingerprinting).
 function deniedMessage() {
-  if (globalThis.navigator?.brave) return 'Brave blocks motion sensors — open this page in Chrome, or drag in Align to set the heading';
+  if (globalThis.navigator?.brave) return 'Brave blocks motion sensors. Open this page in Chrome, or drag in Align to set the heading';
   if (/iPhone|iPad|Macintosh/.test(globalThis.navigator?.userAgent ?? '') && !/Chrome|CriOS|Android/.test(navigator.userAgent)) {
-    return 'Motion & orientation access denied — allow it in Safari settings and reload';
+    return 'Motion & orientation access denied. Allow it in Safari settings and reload';
   }
-  return 'Motion sensors blocked — allow "Motion sensors" in the site settings (lock icon) and reload';
+  return 'Motion sensors blocked. Allow "Motion sensors" in the site settings (lock icon) and reload';
 }
 
 let permissionPromise = null;
@@ -69,7 +69,7 @@ export function startSensors({ onGps = () => {}, onHeading = () => {}, onOrienta
     const id = navigator.geolocation.watchPosition(
       (p) => onGps({ lat: p.coords.latitude, lon: p.coords.longitude, accuracyM: p.coords.accuracy, t: performance.now(), fixTime: p.timestamp }),
       (e) => {
-        if (e.code === 1) onError('permission-denied', 'Location permission denied — allow location for this site');
+        if (e.code === 1) onError('permission-denied', 'Location permission denied. Allow location for this site');
         else onError('position-unavailable', `GPS: ${e.message || 'position unavailable'}`);
       },
       { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 },
@@ -115,7 +115,7 @@ export function startSensors({ onGps = () => {}, onHeading = () => {}, onOrienta
       if (onRelativeOrientation) listen('deviceorientation', relHandler);
     } else listen('deviceorientation', handler(false)); // iOS (webkitCompassHeading) / Firefox (absolute flag)
     const timer = setTimeout(() => {
-      if (!gotHeading) onError('no-compass', 'No compass on this device — drag in Align to set the heading');
+      if (!gotHeading) onError('no-compass', 'No compass on this device. Drag in Align to set the heading');
     }, NO_COMPASS_AFTER_MS);
     stops.push(() => clearTimeout(timer));
   };
@@ -127,7 +127,7 @@ export function startSensors({ onGps = () => {}, onHeading = () => {}, onOrienta
   }).catch(() => { onError('needs-gesture', 'Tap "Enable compass" to allow motion & orientation'); return false; });
 
   if (ios) enable();
-  else if (typeof DeviceOrientationEvent === 'undefined') onError('no-compass', 'No orientation sensors — drag in Align to set the heading');
+  else if (typeof DeviceOrientationEvent === 'undefined') onError('no-compass', 'No orientation sensors. Drag in Align to set the heading');
   else attach();
 
   const stop = () => { for (const s of stops.splice(0)) s(); };

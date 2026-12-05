@@ -686,11 +686,11 @@ export async function startXrAr(app, results, siteId, opts) {
         mm.onRebuilt = (r) => {
           logMiniDiag(r?.ok ? 'rebuilt' : 'rebuild-failed');
           if (r?.ok) clear('minimap');
-          else if (r?.gaveUp) note('minimap', 'Minimap unavailable (graphics busy) — reopen AR to restore it', false);
+          else if (r?.gaveUp) note('minimap', 'Minimap unavailable (graphics busy). Reopen AR to restore it', false);
         };
         logMiniDiag();
         if (mm.viewer.hsInfo) {
-          mm.viewer.hsInfo.onContextLost = () => { logMiniDiag('context-lost'); note('minimap', 'Minimap lost its graphics context (GPU busy) — restoring…', false); };
+          mm.viewer.hsInfo.onContextLost = () => { logMiniDiag('context-lost'); note('minimap', 'Minimap lost its graphics context (GPU busy), restoring…', false); };
           const prev = mm.viewer.hsInfo.onChange;
           mm.viewer.hsInfo.onChange = (i) => { prev?.(i); logMiniDiag('fallback'); };
         }

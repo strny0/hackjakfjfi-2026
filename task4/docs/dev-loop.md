@@ -50,8 +50,9 @@ shows until both marks are set. WebXR only: camera AR refuses this site.
 1. Put two tape marks on the floor or a table, **A** and then **B** 2 m from A (`?roomab=<m>` for
    another distance). The data area is centred on the midpoint of A-B; grid east points from A to B.
 2. Open `https://kam-bagr.jastr.dev/web/?site=room` (or pick the **Indoor test** card), **Start AR**.
-3. Guided steps: **Step 1 of 2** aim the cross at A, **Mark**; **Step 2 of 2** at B, **Mark**; "Done — the data
-   is placed". Undo / Redo chips redo a mark. The fit locks at 1 m span (outdoor default 5 m) and the data lies
+3. Guided steps: **Step 1 of 2** aim the cross at A, **Mark**; **Step 2 of 2** at B, **Mark**; "Done. The data
+   is placed." Undo / Redo chips redo one mark; holding the bottom button (once a spot is marked) starts over
+   with both. The fit locks at 1 m span (outdoor default 5 m) and the data lies
    on the surface the marks are on.
 
 Desktop: `?xrsim=1&site=room` (the posts are A and B). Logs are labelled `webxr-room-<run>-<device>`.

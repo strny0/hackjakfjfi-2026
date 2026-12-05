@@ -332,7 +332,7 @@ export function createSkyline(o) {
         btns.append(chip('Lock', () => lock('auto'), 'chip-primary'));
       } else if (auto.failed) {
         arc.setAttribute('stroke', '#ff9f0a');
-        title.textContent = 'No clear match — align by dragging';
+        title.textContent = 'No clear match. Align by dragging';
         sub.textContent = auto.failed;
         btns.append(chip('Lock', () => lock('manual'), 'chip-primary'), chip('Retry', startAuto));
       } else {
@@ -353,7 +353,7 @@ export function createSkyline(o) {
   function open() {
     if (model.state.status === 'ready' && staleM(o.getPos()) > STALE_M) {
       if (!model.state.pending) model.recompute(o.getPos());
-      toast('Updating the skyline model for this spot — tap again in a few seconds');
+      toast('Updating the skyline model for this spot. Tap again in a few seconds');
       return;
     }
     if (model.state.status !== 'ready') { toast(statusText()); return; }

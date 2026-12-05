@@ -206,9 +206,9 @@ export function stayTimeH(uSv_h, budgetMSv = DOSE_BUDGET_MSV) {
   return uSv_h > 0 ? (budgetMSv * 1000) / uSv_h : Infinity;
 }
 
-/** "45 min", "20 h", "2.5 h", "42 d", "—" */
+/** "45 min", "20 h", "2.5 h", "42 d", "-" */
 export function fmtStay(h) {
-  if (!Number.isFinite(h)) return '—';
+  if (!Number.isFinite(h)) return '-';
   if (h < 1) return `${Math.max(1, Math.round(h * 60))} min`;
   if (h >= 1000) return `${Math.round(h / 24)} d`;
   return `${Number(h.toPrecision(2))} h`;

@@ -186,9 +186,13 @@ export function createCalibUi(app, opts) {
       if (fabKind === 'next') return doNext();
       startAim();
     },
-    // No hold while aiming (a long press on "Mark here" is a tap) or when it would do nothing (no hotspots).
-    canHold: () => !mode && (fabKind === 'next' || canNext()),
-    onHold: () => { if (fabKind === 'next') startAim(); else doNext(); },
+    // Indoor test (steps): hold = start over, both spots (once one is marked). Otherwise no hold while aiming
+    // (a long press on "Mark here" is a tap) or when it would do nothing (no hotspots).
+    canHold: () => (steps ? markedSteps().length > 0 : !mode && (fabKind === 'next' || canNext())),
+    onHold: () => {
+      if (steps) return restartGuided();
+      if (fabKind === 'next') startAim(); else doNext();
+    },
   });
   function setFab(kind, iconName, text, sub, disabled = false) {
     if (fabKind !== kind) {
@@ -205,13 +209,14 @@ export function createCalibUi(app, opts) {
     setHidden(cancelBtn, mode !== 'aim' || stepNow() >= 0);
     if (mode === 'aim') {
       const ok = !!hit && tracking === 'ok', i = stepNow();
-      if (i >= 0) setFab('capture', 'scope', 'Mark', ok ? `spot ${i + 1} of ${steps.length}` : 'point at the floor', !ok);
+      // Guided: never disabled once a spot is marked (a disabled button gets no hold); a tap without floor does nothing.
+      if (i >= 0) setFab('capture', 'scope', 'Mark', i > 0 ? `${ok ? `spot ${i + 1} of ${steps.length}` : 'point at the floor'} · hold: start over`
+        : ok ? `spot 1 of ${steps.length}` : 'point at the floor', !ok && i === 0);
       else setFab('capture', 'scope', 'Mark here', ok ? 'cross is on the ground' : 'point at the ground', !ok);
     } else if (steps) {
-      // Guided flow done: the button redoes the last mark (or shows the next hotspot, hold = redo).
-      const redo = `redo mark ${steps.length}`;
-      if (canNext()) setFab('next', 'next', 'Next hotspot', `hold · ${redo}`);
-      else setFab('mark', 'scope', `Redo mark ${steps.length}`, 'mark the spot again');
+      // Guided flow done: tap = next hotspot (or redo the last mark), hold = start over with both spots.
+      if (canNext()) setFab('next', 'next', 'Next hotspot', 'hold: start over');
+      else setFab('mark', 'scope', `Redo mark ${steps.length}`, 'hold: start over');
     } else if (calibrated() && canNext()) setFab('next', 'next', 'Next hotspot', 'hold · mark point');
     else setFab('mark', 'scope', 'Mark point', canNext() ? 'hold · next hotspot' : 'align with a known spot');
   }
@@ -254,7 +259,7 @@ export function createCalibUi(app, opts) {
   app.append(ui);
 
   firstRunHint(ui, `${opts.hintKey ?? 'hotspots.hint.v1'}${opts.noMark ? '.sandbox' : ''}`, [
-    ...(opts.noMark ? [] : [['tap', 'Tap — main action'], ['hold', 'Hold — the other action (ring fills)']]),
+    ...(opts.noMark ? [] : [['tap', 'Tap: main action'], ['hold', 'Hold: the other action (ring fills)']]),
     ['pill', 'Status pill: tap for details, hold to recalibrate'],
   ]);
 
@@ -315,11 +320,20 @@ export function createCalibUi(app, opts) {
   }
 
   // --- Guided marking (opts.steps, the indoor test): aim mode stays on until every step is marked ---
+  const markedSteps = () => (steps || []).filter((s) => cal?.landmarks.has(s.id));
   function redoLast() {
-    const last = [...(steps || [])].reverse().find((s) => cal?.landmarks.has(s.id));
+    const last = markedSteps().pop();
     if (!last) return;
     sheet.close();
     opts.onRemoveLandmark(last.id); // -> update() -> syncGuided(): back to that step
+  }
+  function restartGuided() {
+    const marked = markedSteps();
+    if (!marked.length) return;
+    sheet.close();
+    hideBanner('done');
+    for (const s of marked.reverse()) opts.onRemoveLandmark(s.id); // -> syncGuided(): back to step 1
+    toast('Starting over · mark spot 1');
   }
   function syncGuided() {
     if (!steps) return;
@@ -328,7 +342,7 @@ export function createCalibUi(app, opts) {
       if (mode === 'aim') setMode(null);
       if (shownStep !== null && shownStep !== 'done') {
         // The last spot was just marked: done banner (the normal HUD comes back when it closes).
-        showBanner('done', 'Done — the data is placed.',
+        showBanner('done', 'Done. The data is placed. Hold the bottom button to start over.',
           btn(`Redo mark ${steps.length}`, redoLast, 'chip-btn'), btn('OK', () => hideBanner('done'), 'chip-btn chip-primary'));
         haptic([12, 50, 20, 50, 20]);
       }
@@ -351,7 +365,7 @@ export function createCalibUi(app, opts) {
 
   function startMap() {
     const m = opts.getMini(), mini = m?.pickMode ? m : null;
-    if (!mini && !pins.length) { toast('The map is not available — cannot mark points'); cancelMark(); return; }
+    if (!mini && !pins.length) { toast('The map is not available, cannot mark points'); cancelMark(); return; }
     setMode('map');
     const pinBtns = nearestPins(pins, opts.userEn?.() ?? null).map((p) => {
       const b = btn(p.label || String(p.id), () => finish(p.en, p), 'chip-btn calib-pin');
@@ -426,11 +440,11 @@ export function createCalibUi(app, opts) {
       : 'No estimate yet: waiting for compass and GPS'];
     const rows = e ? [
       ['Accuracy', `${fmtAccuracy(e)} (${e.quality})`],
-      ['Source', `${e.source}${e.locked ? ' — locked by landmarks' : ''}`],
+      ['Source', `${e.source}${e.locked ? ', locked by landmarks' : ''}`],
       ['Fit', `GPS pairs ${e.nGps}, landmarks ${e.nLandmarks}, RMS ${fmtM(e.rms)} m`],
       ['Compass', e.compass ? `${e.compass.n} samples, spread ${fmtDeg(e.compass.spreadDeg)}°${e.compassIgnored ? ' (ignored)' : ''}` : 'no data'],
-      ...(e.skyline ? [['Skyline', `locked by skyline ± ${fmtDeg(e.skyline.sigmaDeg)}°${e.skyline.ignored ? ` — ignored, ${fmtDeg(Math.abs(e.skyline.conflictDeg))}° off the fit` : ''}`]] : []),
-      ...(e.monitor?.offsetM != null ? [['GPS vs lock', `${fmtM(e.monitor.offsetM)} m${e.monitor.suspicious ? ' — suspicious, re-mark?' : ''}`]] : []),
+      ...(e.skyline ? [['Skyline', `locked by skyline ± ${fmtDeg(e.skyline.sigmaDeg)}°${e.skyline.ignored ? `, ignored, ${fmtDeg(Math.abs(e.skyline.conflictDeg))}° off the fit` : ''}`]] : []),
+      ...(e.monitor?.offsetM != null ? [['GPS vs lock', `${fmtM(e.monitor.offsetM)} m${e.monitor.suspicious ? ', suspicious, re-mark?' : ''}`]] : []),
     ] : [];
     // Summary and details rebuilt only when their text changed (update() calls this at the estimate rate).
     const sk = JSON.stringify([sum, rows]);
@@ -452,7 +466,7 @@ export function createCalibUi(app, opts) {
         el('span', { className: 'li-main', textContent: `${l.label || id}` }),
         el('small', { className: r != null && r > 0.5 ? 'bad' : '', textContent: r != null ? `off by ${fmtM(r)} m` : '' }),
         rm);
-    }) : [el('li', { className: 'empty', textContent: steps ? 'None yet — follow the steps.' : 'None yet — tap “Mark point”.' })]));
+    }) : [el('li', { className: 'empty', textContent: steps ? 'None yet. Follow the steps.' : 'None yet. Tap “Mark point”.' })]));
   }
 
   refreshFab();
@@ -485,7 +499,7 @@ export function createCalibUi(app, opts) {
     },
     setPins(p) { pins = p; },
     promptRemark(n) {
-      if (steps) { toast('Tracking was reset — mark the spots again'); shownStep = null; syncGuided(); return; }
+      if (steps) { toast('Tracking was reset. Mark the spots again'); shownStep = null; syncGuided(); return; }
       remark = n; if (mode) cancelMark(); else refreshPrompts();
     },
     markMode: () => mode,

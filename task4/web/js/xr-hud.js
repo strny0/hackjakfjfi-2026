@@ -103,7 +103,7 @@ export function createXrHud(app, results, ui, opts) {
   const badge = el('div', { className: 'hs-badge' });
   const card = el('button', { type: 'button', className: 'hs-card glass', hidden: true, 'aria-label': 'Focused hotspot: tap for the list, hold for the next one' },
     arrow, el('div', { className: 'hs-body' }, dist, meta), badge);
-  const offText = el('span', { textContent: `Off-limits (≥ ${m.off_limits_uSv_h ?? '?'} µSv/h, site plan) — step back` });
+  const offText = el('span', { textContent: `Off-limits (≥ ${m.off_limits_uSv_h ?? '?'} µSv/h, site plan). Step back` });
   const offl = el('div', { className: 'offlimits', hidden: true, role: 'alert' }, icon('warn'), offText);
   app.querySelector('.calib-ui')?.append(notice, card, offl);
 
@@ -264,8 +264,8 @@ export function createXrHud(app, results, ui, opts) {
     setOffLimits(on, bufferM = 0) {
       const was = offOn;
       offOn = !!on;
-      const text = on === 'buffer' ? `Within GPS ±${fmtLen(bufferM)} of off-limits — step back`
-        : `Off-limits (≥ ${m.off_limits_uSv_h ?? '?'} µSv/h, site plan) — step back`;
+      const text = on === 'buffer' ? `Within GPS ±${fmtLen(bufferM)} of off-limits. Step back`
+        : `Off-limits (≥ ${m.off_limits_uSv_h ?? '?'} µSv/h, site plan). Step back`;
       if (offText.textContent !== text) offText.textContent = text;
       if (alarm(on, performance.now())) { haptic([200, 100, 200]); voice.say(on === 'buffer' ? 'Near the off-limits zone. Step back.' : 'Off-limits zone. Step back.'); }
       if (offOn !== was && lastG) api.setGuidance(lastG); // re-gate the cue now: never "Dig here" + "step back"

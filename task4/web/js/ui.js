@@ -66,7 +66,7 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
   const gName = h('div', { class: 'guide-name' });
   const gRoute = h('div', { class: 'guide-name', hidden: true });
   const guide = h('div', { class: 'hud-guide', hidden: true }, arrow, h('div', {}, gDist, gName, gRoute));
-  const offInside = `Inside off-limits zone (≥ ${results.manifest.off_limits_uSv_h ?? '?'} µSv/h, site plan) — step back`;
+  const offInside = `Inside off-limits zone (≥ ${results.manifest.off_limits_uSv_h ?? '?'} µSv/h, site plan). Step back`;
   const offText = h('span', {}, offInside);
   const offl = h('div', { class: 'hud-offlimits', hidden: true }, offText);
   const safety = h('div', { class: 'hud-safety-lines' });
@@ -239,7 +239,7 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
       const name = g.target ? hotspotLabel({ ...g.target, distanceM: undefined }) : '';
       const ringM = digSigmaEff(g.sigmaM, g.rmsM); // above SIGMA_RING_MAX_M the ring is hidden: show it here
       const tail = Number.isFinite(ringM) && ringM > SIGMA_RING_MAX_M ? ` · ±${fmtLen(ringM)} (2σ)` : '';
-      const nameText = (cue?.sub ? `${cue.sub} — ${name}` : name) + tail;
+      const nameText = (cue?.sub ? `${cue.sub}: ${name}` : name) + tail;
       if (nameText !== shown.name) gName.textContent = nameText;
       shown = { kind, rot, dist, name: nameText };
     },
@@ -250,7 +250,7 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
     setOffLimits(on, bufferM = 0) {
       const was = offOn;
       offOn = !!on;
-      const text = on === 'buffer' ? `Within GPS ±${fmtLen(bufferM)} of the off-limits zone — step back` : offInside;
+      const text = on === 'buffer' ? `Within GPS ±${fmtLen(bufferM)} of the off-limits zone. Step back` : offInside;
       if (offText.textContent !== text) offText.textContent = text;
       if (alarm(on, performance.now())) { haptic([200, 100, 200]); voice.say(on === 'buffer' ? 'Near the off-limits zone. Step back.' : 'Off-limits zone. Step back.'); }
       if (offOn !== was && lastG) api.setGuidance(lastG); // re-gate the cue now: never "Dig here" + "step back"

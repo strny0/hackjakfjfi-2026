@@ -287,7 +287,7 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
     const p = fusion.pose();
     if (!hs) return;
     const off = fusion.manualOffset();
-    if (p.e == null) { note('align', 'No GPS fix yet — snap applied to the start position', false); }
+    if (p.e == null) { note('align', 'No GPS fix yet, snap applied to the start position', false); }
     const cur = p.e == null ? display : p;
     fusion.setManualOffset({ ...off, de: off.de + (hs.e - cur.e), dn: off.dn + (hs.n - cur.n) });
     if (p.e == null) { display.e = hs.e; display.n = hs.n; }

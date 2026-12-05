@@ -12,13 +12,13 @@ const main = document.getElementById('main');
 const getToken = () => { try { return localStorage.getItem(LS_TOKEN) || ''; } catch { return ''; } };
 const setToken = (t) => { try { t ? localStorage.setItem(LS_TOKEN, t) : localStorage.removeItem(LS_TOKEN); } catch { /* private mode */ } };
 
-const fmtTime = (t) => (t ? new Date(t * 1000).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) : '—');
+const fmtTime = (t) => (t ? new Date(t * 1000).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) : '-');
 function ago(t, now) {
-  if (!t) return '—';
+  if (!t) return '-';
   const s = Math.max(0, now - t);
   return s < 90 ? `${Math.round(s)} s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 129600 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`;
 }
-const shortUid = (u) => (u ? `${String(u).slice(0, 8)}…` : '—');
+const shortUid = (u) => (u ? `${String(u).slice(0, 8)}…` : '-');
 const card = (h, ...kids) => el('section', { className: 'card' }, el('h2', { textContent: h }), ...kids);
 const table = (heads, rows, empty) => el('div', { className: 'tbl-wrap' }, el('table', { className: 'tbl' },
   el('thead', {}, el('tr', {}, ...heads.map(([t, num]) => el('th', { textContent: t, className: num ? 'num' : '' })))),
@@ -58,12 +58,12 @@ function render(d) {
   const types = Object.entries(d.event_types || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(' · ');
 
   const users = table([['User'], ['Name'], ['Last seen'], ['Events', 1], ['Sessions', 1], ['Spots', 1], ['Meas.', 1], ['Pages']],
-    (d.users || []).map((u) => el('tr', {}, el('td', {}, el('code', { textContent: shortUid(u.uid), title: u.uid || '' })), td(u.name || '—'),
+    (d.users || []).map((u) => el('tr', {}, el('td', {}, el('code', { textContent: shortUid(u.uid), title: u.uid || '' })), td(u.name || '-'),
       td(ago(u.last, now)), td(u.events, 'num'), td(u.sessions, 'num'), td(u.spots, 'num'), td(u.measurements, 'num'),
       td(Object.entries(u.pages || {}).map(([p, n]) => `${p} ${n}`).join(', ')))), 'No users yet.');
 
   const sessions = table([['Title'], ['Owner'], ['Site'], ['Hotspots', 1], ['Spots', 1], ['Meas.', 1], ['Devices', 1], ['Updated'], ['Open']],
-    (d.sessions || []).map((s) => el('tr', {}, td(s.title || 'Dig session'), td(s.created_by || shortUid(s.owner)), td(s.site || '—'),
+    (d.sessions || []).map((s) => el('tr', {}, td(s.title || 'Dig session'), td(s.created_by || shortUid(s.owner)), td(s.site || '-'),
       td(s.n_hotspots, 'num'), td(s.n_spots, 'num'), td(s.n_measurements, 'num'), td(s.n_devices, 'num'), td(fmtTime(s.updated)),
       el('td', {}, el('a', { href: `ops.html?session=${encodeURIComponent(s.id)}`, textContent: 'live' }), ' · ',
         el('a', { href: operatorLink(s.id), textContent: 'crew' }), ' · ',
