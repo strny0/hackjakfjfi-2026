@@ -278,3 +278,23 @@ def test_low_energy_excess_map_and_cs137_correlation(tmp_path):
     d_co57 = _run_case("with_co57", with_co57=True)
     assert d_co57["pearson_r"] < 0.70
     assert d_co57["peak_distance_m"] > 8.0
+
+
+def test_cold_median_offset_error_added_to_err_map(tmp_path):
+    """The subtracted cold-area median is a common offset: its variance adds to every cell's
+    smoothed variance (in quadrature on err), not per cell before smoothing."""
+    from hotspots.l3_unmix import _write_maps
+    n = 12
+    grid = Grid(xs=np.arange(n, dtype=float), ys=np.arange(n, dtype=float), dx=1.0, dy=1.0)
+    cfg = Config(name="t", input=tmp_path / "in.csv", out_dir=tmp_path / "out")
+    net = np.zeros((n, n))
+    var = np.full((n, n), 4.0)
+    cold = np.ones((n, n), bool)
+    errs = []
+    for off, sub in ((0.0, "a"), (0.5, "b")):
+        out = tmp_path / sub
+        out.mkdir()
+        _write_maps("Cs-137", net, var, grid, cfg, out, cold, False, off)
+        with rasterio.open(out / "Cs-137_err.tif") as ds:
+            errs.append(ds.read(1))
+    np.testing.assert_allclose(errs[1] ** 2, errs[0] ** 2 + 0.5, rtol=1e-5)

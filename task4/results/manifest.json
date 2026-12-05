@@ -191,21 +191,21 @@
       "unit": "L_D cps",
       "present": true,
       "legend": {
-        "min": 0.6844304291076521,
-        "max": 1.031528314120279,
+        "min": 0.6855180447466235,
+        "max": 1.0321556357211927,
         "scale": "linear",
         "stops": [
           [
-            0.6844304291076521,
+            0.6855180447466235,
             "#b8b8b8"
           ],
           [
-            1.031528314120279,
+            1.0321556357211927,
             "#484848"
           ]
         ],
-        "description": "Hatched grey where net cps < cell Currie L_D (k=1.645, q=6, live time 180 s): no detection does not prove clean; transparent where detected. Local L_D ~ 0.0020-0.0031 µSv/h (approx., unshielded 1 m).",
-        "undetected_fraction": 0.8624
+        "description": "Hatched grey where net cps < cell Currie L_D (k=1.645, q=6, live time 180 s): no detection does not prove clean; transparent where detected. Local L_D ~ 0.0021-0.0031 µSv/h (approx., unshielded 1 m).",
+        "undetected_fraction": 0.8625
       },
       "visible": false
     },
@@ -251,21 +251,21 @@
       "unit": "L_D cps",
       "present": true,
       "legend": {
-        "min": 0.9003260213203506,
-        "max": 1.8486327308483197,
+        "min": 0.9035495503313616,
+        "max": 1.8500401353902893,
         "scale": "linear",
         "stops": [
           [
-            0.9003260213203506,
+            0.9035495503313616,
             "#b8b8b8"
           ],
           [
-            1.8486327308483197,
+            1.8500401353902893,
             "#484848"
           ]
         ],
         "description": "Hatched grey where net cps < cell Currie L_D (k=1.645, q=6, live time 180 s): no detection does not prove clean; transparent where detected. Local L_D ~ 0.0022-0.0044 µSv/h (unshielded 1 m).",
-        "undetected_fraction": 0.2756
+        "undetected_fraction": 0.2758
       },
       "visible": false
     },

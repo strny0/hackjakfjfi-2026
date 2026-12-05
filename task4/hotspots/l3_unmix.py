@@ -24,7 +24,7 @@ line is mapped over the grid:
 3. **Natural contribution.** Natural lines inside the fit region (Bi-214 609
    under Cs-137, K-40 near Co-60 1332, ...) are spatially near-uniform; the
    median net cps over the cold area (H10 <= P`cold_percentile`) is
-   subtracted.
+   subtracted; its error is a correlated offset added to every cell's error.
 4. **Map.** Raw map = clip(net, 0); smoothed map = clip(Gaussian(net), 0).
    Contours at 10/25/50/75 % of the smoothed maximum are drawn only for
    nuclides that Level 2 found present, and only through cells significant
@@ -171,7 +171,11 @@ def run_l3(survey: Survey, cfg: Config, verdicts: dict) -> dict[str, dict]:
             c -= kp * cps[p]
             v += kp**2 * var[p]
         med = float(np.nanmedian(c[cold]))
-        results[t] = _write_maps(t, c - med, v, grid, cfg, out, cold, t in present)
+        # The subtracted median is one offset common to every cell: its error (variance of a
+        # median ~ pi/2 * var / n) is fully correlated, so it is added after smoothing, not per cell.
+        n_cold = int(np.isfinite(v[cold]).sum())
+        off_var = float(np.pi / 2 * np.nanmean(v[cold]) / n_cold) if n_cold else 0.0
+        results[t] = _write_maps(t, c - med, v, grid, cfg, out, cold, t in present, off_var)
         results[t].update({"cold_median_cps": med, "lines_kev": map_lines(t, cfg),
                            "stripped": {p: float(kp) for p, kp in zip(src, k)},
                            "count_quantum": quantum})
@@ -250,13 +254,13 @@ def _contour_fractions(cont: np.ndarray, err: np.ndarray, significant: np.ndarra
 
 
 def _write_maps(name: str, net: np.ndarray, var: np.ndarray, grid, cfg: Config,
-                out: Path, cold: np.ndarray, present: bool) -> dict:
+                out: Path, cold: np.ndarray, present: bool, off_var: float = 0.0) -> dict:
     sigma = cfg.l3_smoothing_sigma_cells
     finite = np.isfinite(net)
     raw = np.where(finite, np.maximum(net, 0.0), np.nan)
     sm_signed = _smooth(net, sigma)
     sm = np.where(np.isfinite(sm_signed), np.maximum(sm_signed, 0.0), np.nan)
-    err = np.sqrt(np.maximum(_smoothed_var(var, sigma), 0.0))
+    err = np.sqrt(np.maximum(_smoothed_var(var, sigma) + off_var, 0.0))
     ok = np.isfinite(sm)
     significant = ok & present & (sm >= cfg.significance_sigma * np.where(ok, err, np.inf))
     cont = np.where(significant, sm, np.where(ok, 0.0, np.nan))
