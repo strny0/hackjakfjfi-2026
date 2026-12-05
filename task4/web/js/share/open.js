@@ -46,7 +46,11 @@ async function detectXr() {
 async function apiSite(id) {
   if (!id) return null;
   const api = await fetch('/api/sites', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  return (Array.isArray(api?.sites) ? api.sites : []).find((s) => s?.id === id && !s.builtin) || null;
+  const listed = (Array.isArray(api?.sites) ? api.sites : []).find((s) => s?.id === id && !s.builtin);
+  if (listed) return listed;
+  // a view-only phone (crew QR code) does not get the site in its list: the public job status has its name
+  const job = await fetch(`/api/sites/${encodeURIComponent(id)}/job`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  return job?.name ? { id, name: job.name, created: job.created } : null;
 }
 
 /** Results, site and preview of the shared link: {results, resultsHref, resolved, siteId, preview}. */
@@ -76,6 +80,7 @@ async function loadShared() {
 
 function showPreview(p) {
   $('open-name').textContent = p.name || t('Shared site');
+  if (p.name) { const u = new URL($('go-ar').href); u.searchParams.set('name', p.name); $('go-ar').href = u.href; }
   $('open-sub').textContent = p.sub || '';
   document.title = `${p.name} · Hotspots AR`;
   const chips = [];

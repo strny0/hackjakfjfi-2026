@@ -49,7 +49,14 @@ export function openSiteWizard(o) {
   // inputs (kept across steps)
   const fileIn = el('input', { type: 'file', multiple: true, accept: '.zip,.tif,.tiff,.csv,.txt,.geojson,.json,.kml,.kmz' });
   const fileList = el('ul', { className: 'wz-files muted small' });
-  fileIn.addEventListener('change', () => { v.files = [...fileIn.files]; render(); });
+  fileIn.addEventListener('change', () => {
+    v.files = [...fileIn.files];
+    if (!name.value.trim() && v.files.length) {   // a default name from the first file (Dataset_ntk.zip -> Dataset ntk)
+      name.value = v.files[0].name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 60);
+      v.name = name.value;
+    }
+    render();
+  });
   const name = el('input', { type: 'text', maxLength: 60, placeholder: t('e.g. Campus north field') });
   const lat = el('input', { type: 'number', step: 'any', placeholder: t('dataset\'s own'), value: v.lat });
   const lon = el('input', { type: 'number', step: 'any', placeholder: t('dataset\'s own'), value: v.lon });
@@ -158,7 +165,7 @@ export function openSiteWizard(o) {
         el('dt', { textContent: t('Placement') }), el('dd', { textContent: `${t('{preset}: {pos} · rotation {deg}°', { preset: PLACEMENT_PRESETS.find((p) => p.id === v.preset)?.name || t('Custom'), pos, deg: Number(v.rotation) || 0 })}${v.landmarks.length && v.lat !== '' ? tn(v.landmarks.length, ' · {n} landmarks', ' · {n} landmarks') : ''}` }),
         el('dt', { textContent: t('Nuclides') }), el('dd', { textContent: v.nuclides.trim() || t('default') })),
       field(t('Admin token'), tok, t('The server\'s HOTSPOTS_ADMIN_TOKEN. Kept in this tab only (sessionStorage).')), errLine(errors, 'token', tok),
-      el('p', { className: 'muted small', textContent: t('A pipeline run takes a few minutes; one site is processed at a time.') }),
+      el('p', { className: 'muted small', textContent: t('A pipeline run usually takes under a minute; one site is processed at a time.') }),
     ];
   }
   function render(errors = {}) {

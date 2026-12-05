@@ -357,7 +357,7 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
   if (calPts.length) { app.querySelector('.hud-bottom')?.prepend(el('div', { className: 'ar-anchor' }, standBtn, aimBtn, skipBtn)); app.append(aimCross); }
   // Skyline heading lock (skyline.js): the line lives in the three-ENU world; a lock corrects the manual yaw.
   let skyline = null;
-  try {
+  if (opts.googleKey || opts.ionToken) try {
     skyline = createSkyline({
       app, scene, kind: 'basic', params, camera, video,
       model: { googleKey: opts.googleKey, ionToken: opts.ionToken, eyeHeightM: eye },

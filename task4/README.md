@@ -326,7 +326,7 @@ the stay time, a stop rule and the position error at the dig spot. Optional aids
 | Map clicks | Geiger-style clicks whose rate follows the **mapped** dose where you stand (from the survey map, not a detector) |
 | Voice guidance | speaks hotspot, distance and direction ("Hotspot 2, caesium 137, 10 metres, slightly right") and the dig / off-limits cues |
 
-**Hand-over to the dig crew:** whoever enters the readings creates a session in `/web/plan.html` and hands it to the
+**Hand-over to the dig crew:** whoever enters the readings creates a session in **Site management** (`/web/manage.html`, select the site, **+ New session**) and hands it to the
 excavator crew as a QR code. The crew's phones mark hotspots done or skipped and log readings, and `/web/ops.html`
 shows the live status. See `docs/handover.md`.
 

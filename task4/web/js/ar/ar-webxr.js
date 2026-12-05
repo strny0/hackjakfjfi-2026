@@ -560,7 +560,7 @@ export async function startXrAr(app, results, siteId, opts) {
   const dimmer = idleDimmer(app);
   // Skyline heading lock (skyline.js): model skyline line, drag / look-around alignment -> cal heading observation.
   let skyline = null;
-  if (!room) {
+  if (!room && (opts.googleKey || opts.ionToken)) {
     try {
       skyline = createSkyline({
         app, scene, kind: provider.kind === 'xrsim' ? 'xrsim' : 'xr', params, camera,

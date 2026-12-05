@@ -327,3 +327,14 @@ def test_a_site_from_before_share_keys_gets_one(c, tiny_csv, tmp_path):
     assert c.post(f"/api/sites/{sid}/join", json={"key": "x"}, headers=H(B)).status_code == 403
     key = c.get(f"/api/sites/{sid}/share", headers=H(A)).json()["key"]
     assert c.post(f"/api/sites/{sid}/join", json={"key": key}, headers=H(B)).status_code == 200
+
+
+def test_view_only_qr_has_no_share_key(c, tiny_csv):
+    """The crew's QR code (?view=1, manage.js share dialog default) must not carry the edit key, even for the owner."""
+    sid = upload(c, tiny_csv.read_bytes(), uid=A)["id"]
+    q = {"origin": "http://192.168.1.5:8000"}
+    owner = c.get(f"/api/sites/{sid}/qr.svg", params=q, headers=H(A)).text
+    crew = c.get(f"/api/sites/{sid}/qr.svg", params={**q, "view": 1}, headers=H(A)).text
+    stranger = c.get(f"/api/sites/{sid}/qr.svg", params=q, headers=H(B)).text
+    assert crew == stranger      # same link as a device without the key
+    assert crew != owner         # the owner's default QR still carries the key

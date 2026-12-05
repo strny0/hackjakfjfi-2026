@@ -28,7 +28,7 @@ export function tourDecision(search, storage = globalThis.localStorage) {
   const p = new URLSearchParams(search || '');
   if (p.get('tour') === '1') return 'start';
   // deep links (a session, the simulator, a desktop XR run) go straight in: no offer over them
-  if (p.has('session') || p.get('tour') === '0' || p.has('mode') || p.has('xrsim')) return 'none';
+  if (p.has('session') || p.get('tour') === '0' || p.has('mode') || p.has('xrsim') || p.get('go') === '1') return 'none';
   try { return storage.getItem(TOUR_KEY) ? 'none' : 'offer'; } catch { return 'none'; }
 }
 export function markTourSeen(storage = globalThis.localStorage) {

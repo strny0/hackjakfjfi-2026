@@ -451,12 +451,18 @@ function shareSite(x) {
   const note = el('p', { className: 'muted small share-note' });
   const acts = qrActions(x.name);
   const id = encodeURIComponent(x.id);
-  let token = 0;
+  let token = 0, editors = false;
+  const audience = x.builtin ? null : el('div', { className: 'seg share-aud', role: 'radiogroup' },
+    ...[[false, t('Crew (view only)')], [true, t('Editors (can edit)')]].map(([v, label]) => {
+      const b = button(label, () => { editors = v; for (const c of audience.children) c.setAttribute('aria-pressed', String(c === b)); refresh(); }, 'btn');
+      b.setAttribute('aria-pressed', String(!v));
+      return b;
+    }));
   const refresh = async () => {
     const my = ++token, o = originIn.value.trim().replace(/\/+$/, '');
     acts.ready(false);
-    let url = chooserUrl(siteShareUrl(x, `${o}${location.pathname}`)), qr = `/api/sites/${id}/qr.svg`;
-    if (!x.builtin) {
+    let url = chooserUrl(siteShareUrl(x, `${o}${location.pathname}`)), qr = `/api/sites/${id}/qr.svg${editors || x.builtin ? '' : '?view=1'}`;
+    if (!x.builtin && editors) {
       try {
         const r = await fetch(`/api/sites/${id}/share?origin=${encodeURIComponent(o)}`, { headers: apiHeaders(), cache: 'no-store' });
         if (r.ok) { const j = await r.json(); url = j.url || url; qr = j.qr || qr; }
@@ -471,7 +477,8 @@ function shareSite(x) {
     const key = /[?&]key=/.test(url);
     note.textContent = x.builtin ? '' : key
       ? t('The link carries the site\'s share key: a device that opens it gets the site in its list and can view and edit it.')
-      : t('This link lets others view the site. Only the device that uploaded it can share it for editing.');
+      : editors ? t('This link lets others view the site. Only the device that uploaded it can share it for editing.')
+        : t('View only: the crew sees the site and the hotspots, but cannot change or delete anything.');
   };
   originIn.addEventListener('change', refresh);
   img.addEventListener('error', () => { img.replaceWith(el('p', { className: 'muted small', textContent: t('No QR code from this server: copy the link instead.') })); }, { once: true });
@@ -479,6 +486,7 @@ function shareSite(x) {
   const box = el('div', { className: 'dlg glass share-site', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('Share {name}', { name: x.name }) },
     el('h2', { textContent: t('Share “{name}”', { name: x.name }) }),
     el('p', { className: 'muted', textContent: t('Scan with another phone, or send the link or the QR image. It opens the site: AR on site, a tabletop view, or site management. No login, no install.') }),
+    audience,
     el('div', { className: 'qr' }, img, link),
     note,
     acts.row,

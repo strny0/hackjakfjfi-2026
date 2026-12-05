@@ -28,6 +28,17 @@ function startToast(text, ms = 4000) {
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
+// ?go=1 (the share page's "Open AR on site"): only this site's Start AR button; everything else one tap away.
+if (params.get('go') === '1') {
+  document.body.classList.add('go');
+  const name = (params.get('name') || '').slice(0, 80);
+  if (name) document.querySelector('.hero h1').textContent = name;
+  const tag = document.querySelector('.hero .tagline');
+  if (tag) tag.textContent = t('Tap Start AR, allow camera, location and motion, then point the phone at the ground.');
+  const all = new URLSearchParams(location.search); all.delete('go'); all.delete('name');
+  const more = Object.assign(document.createElement('a'), { className: 'start-link go-more', href: `./?${all}`, textContent: t('All options ›') });
+  document.querySelector('.cta')?.append(more);
+}
 // Dig session (?session=ID from the planner's QR code, docs/handover.md): its site and hotspot order. The link
 // replaces the three choices with the session's card and Start.
 const sessionId = sessionIdFromSearch(location.search);

@@ -43,9 +43,12 @@ export function joinOutcome(status, body) {
 
 const qs = (q) => { const s = q.toString(); return s ? `./?${s}` : './'; };
 
-/** "Open AR on site": the start page with the link's query, i.e. the link the QR code carried before. */
+/** "Open AR on site": the start page with the link's query plus go=1, which strips the start page down to this
+ *  site's Start AR button (start.js): one more tap, because a WebXR session cannot start without one. */
 export function arHref(search) {
-  return qs(new URLSearchParams(search || ''));
+  const q = new URLSearchParams(search || '');
+  q.set('go', '1');
+  return qs(q);
 }
 
 /** Cancel: the start page with nothing picked or launched. */

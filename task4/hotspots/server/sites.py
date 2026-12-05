@@ -490,7 +490,8 @@ class SiteStore:
                 tail = f.read().decode("utf-8", "replace")
         except OSError:
             pass
-        out = {"state": meta.get("state"), "log_tail": tail, "started": meta.get("started"),
+        out = {"name": meta.get("name"), "created": meta.get("created"),  # the share page's title on a view-only phone
+               "state": meta.get("state"), "log_tail": tail, "started": meta.get("started"),
                "finished": meta.get("finished"), "error": meta.get("error"), "plan": plan_of(meta),
                "evicted": meta.get("evicted") or []}
         if meta.get("state") == "queued":
@@ -826,7 +827,7 @@ def add_site_routes(app: FastAPI, cfg: Config, sites_dir: Path, results_dir: Pat
                 "site": store.summary(sid, meta, uid_of(request)), "evicted": meta.get("evicted") or []}
 
     @app.get("/api/sites/{sid}/qr.svg")
-    def sites_qr(sid: str, request: Request, origin: str | None = None, key: str | None = None):
+    def sites_qr(sid: str, request: Request, origin: str | None = None, key: str | None = None, view: int = 0):
         """QR code of the landing chooser on this site (manage.html's Share): no login, no install. It carries the
         share key for the owner, the admin, or a caller giving the current key (?key=)."""
         builtin = store.is_builtin(sid)
@@ -837,6 +838,8 @@ def add_site_routes(app: FastAPI, cfg: Config, sites_dir: Path, results_dir: Pat
             h = meta.get("share_key_hash")
             if not (key and h and hmac.compare_digest(key_hash(key), h)):
                 key = store.share_key(sid) if store.is_owner(sid, uid_of(request), meta) or is_admin(request) else None
+        if view:
+            key = None  # the crew's QR code: view only, no share key
         import qrcode
         import qrcode.image.svg
         img = qrcode.make(share_reply(request, sid, key, origin)["url"], image_factory=qrcode.image.svg.SvgPathImage,

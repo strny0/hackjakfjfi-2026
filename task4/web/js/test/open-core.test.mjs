@@ -33,11 +33,11 @@ test('manageHref selects the site on the sites page; joinOutcome: edit on 200 ok
   assert.match(joinOutcome(403, null).reason, /not valid any more/);
 });
 
-test('arHref keeps the link query (old QR link); cancel is the bare start page', () => {
-  assert.equal(arHref('?results=%2Fr%2F&site=a&key=k0123456789'), './?results=%2Fr%2F&site=a&key=k0123456789');
-  assert.equal(arHref('?results=%2Fresults%2Fsites%2Fa%2F&site=a'), './?results=%2Fresults%2Fsites%2Fa%2F&site=a');
-  assert.equal(arHref(`?session=${SID}&role=operator`), `./?session=${SID}&role=operator`);
-  assert.equal(arHref(''), './');
+test('arHref keeps the link query and adds go=1 (focused Start AR); cancel is the bare start page', () => {
+  assert.equal(arHref('?results=%2Fr%2F&site=a&key=k0123456789'), './?results=%2Fr%2F&site=a&key=k0123456789&go=1');
+  assert.equal(arHref('?results=%2Fresults%2Fsites%2Fa%2F&site=a'), './?results=%2Fresults%2Fsites%2Fa%2F&site=a&go=1');
+  assert.equal(arHref(`?session=${SID}&role=operator`), `./?session=${SID}&role=operator&go=1`);
+  assert.equal(arHref(''), './?go=1');
   assert.equal(cancelHref(), './');
 });
 

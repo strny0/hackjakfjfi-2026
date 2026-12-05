@@ -626,3 +626,9 @@ input.masked { -webkit-text-security: disc; text-security: disc; }
 .lang-tog button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .lang-tog.lang-fixed { position: fixed; top: calc(10px + var(--st, 0px)); right: calc(12px + var(--sr, 0px)); z-index: 20; padding: 4px; background: var(--glass); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--shadow), inset 0 0 0 1px var(--hair); }
 .lang-tog.lang-fixed button { min-height: 36px; }
+
+/* ?go=1 (share page -> Open AR on site): only the site's Start AR button (start.js) */
+body.go .col-sites, body.go #pick, body.go #col-ar-h, body.go #tour-btn, body.go .tour-offer { display: none !important; }
+body.go .start-cols { grid-template-columns: 1fr; max-width: 520px; margin-inline: auto; }
+body.go #start-btn { min-height: 72px; font-size: 1.2em; }
+body.go .go-more { display: block; margin-top: 14px; text-align: center; }
