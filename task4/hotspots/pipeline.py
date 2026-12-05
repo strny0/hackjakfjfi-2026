@@ -41,6 +41,7 @@ def run(cfg: Config) -> Path:
              l1["reached"], l1["not_reached"], l1["max_raw_uSv_h"])
     log.info("hotspots: %s", "; ".join(
         f"#{h['id']} {h['nuclide']} {h['peak_uSv_h']:.1f} uSv/h r={h['radius_m']:.1f} m"
+        + (f" d={h['depth_m']:.2f} m" if h.get("depth_m") is not None else "")
         for h in hotspots[:5]) + (f" (+{len(hotspots) - 5} more)" if len(hotspots) > 5 else ""))
     log.info("done in %.1f s -> %s", time.time() - t0, out)
     return manifest

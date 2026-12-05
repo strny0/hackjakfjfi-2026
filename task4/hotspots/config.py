@@ -36,6 +36,8 @@ class Config:
     force: dict[str, bool] = field(default_factory=dict)
     hotspot_threshold_uSv_h: float = 1.0
     hotspot_min_separation_m: float = 5.0
+    detector_height_m: float = 1.05  # detector height above ground (fallback if CSV has no Z)
+    soil_density_g_cm3: float = 1.6  # nominal soil bulk density for burial-depth attenuation
     off_limits_uSv_h: float = 10.0
     sites: dict[str, dict] = field(default_factory=dict)
     default_site: str = "original"

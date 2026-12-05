@@ -182,13 +182,30 @@ def compton_edge(e):
     return e * (1 - 1 / (1 + 2 * e / 511.0))
 
 
-def line_response(cal, e0):
-    """Unit-area spectrum for one line: Gaussian photopeak + continuum.
+# Approximate NIST XCOM soil mass attenuation [cm^2/g] and ANS-6.4.3 Berger dose buildup
+SOIL_E_KEV = np.array([50, 60, 80, 100, 150, 200, 300, 400, 500, 600, 800, 1000, 1250, 1500, 2000, 3000], float)
+SOIL_MU_RHO = np.array([0.330, 0.258, 0.200, 0.175, 0.141, 0.126, 0.107, 0.0956,
+                        0.0872, 0.0806, 0.0707, 0.0636, 0.0569, 0.0518, 0.0445, 0.0363], float)
+BERGER_E = np.array([100, 150, 200, 300, 500, 661.7, 1000, 1250, 2000], float)
+BERGER_A = np.array([1.25, 1.50, 1.65, 1.60, 1.38, 1.20, 0.96, 0.85, 0.65], float)
+BERGER_B = np.array([0.02, 0.04, 0.06, 0.07, 0.06, 0.05, 0.03, 0.02, 0.01], float)
 
-    E0 >= 280 keV: measured Cs-137 continuum warped piecewise-linearly so that backscatter,
-    Compton edge and photopeak land at the new line's positions.
-    E0 < 280 keV: flat Compton plateau to the edge (erfc roll-off) + small backscatter bump.
-    """
+
+def soil_mu_m(e_kev, rho=1.6):
+    e = float(np.clip(e_kev, SOIL_E_KEV[0], SOIL_E_KEV[-1]))
+    return float(np.exp(np.interp(np.log(e), np.log(SOIL_E_KEV), np.log(SOIL_MU_RHO)))) * rho * 100.0
+
+
+def soil_buildup(e_kev, tau):
+    e = float(np.clip(e_kev, BERGER_E[0], BERGER_E[-1]))
+    a = float(np.interp(np.log(e), np.log(BERGER_E), BERGER_A))
+    b = float(np.interp(np.log(e), np.log(BERGER_E), BERGER_B))
+    t = np.maximum(tau, 0.0)
+    return 1.0 + a * t * np.exp(b * np.minimum(t, 20.0))
+
+
+def line_response_parts(cal, e0):
+    """Return (pt, peak_unit, cont_unit) for one gamma line."""
     s = fwhm(cal, e0) / 2.355
     peak = gauss(E, 1, e0, s)
     peak /= peak.sum()
@@ -205,7 +222,12 @@ def line_response(cal, e0):
         cont[E < 20] = 0
     cont = np.clip(cont, 0, None)
     cont /= cont.sum()
-    pt = peak_to_total(cal, e0)
+    return peak_to_total(cal, e0), peak, cont
+
+
+def line_response(cal, e0):
+    """Unit-area spectrum for one line: Gaussian photopeak + continuum."""
+    pt, peak, cont = line_response_parts(cal, e0)
     return pt * peak + (1 - pt) * cont
 
 
@@ -229,6 +251,61 @@ def add_source(d, cal, rng, nuc, x0, y0, h0, h10, spec, tif):
     h10 = h10 + 1e-6 * hx * (1 + nz * rng.standard_normal(hx.size))
     gx, gy = np.meshgrid(xs, ys)  # tif rows follow ascending Y in the original (south-up)
     tif = tif + 1e-6 * shape(gx, gy) * (1 + nz * rng.standard_normal(gx.shape))
+    return h10, spec, tif, hx
+
+
+def add_buried_source(d, cal, rng, nuc, x0, y0, h0, depth_m, h10, spec, tif, rho=1.6, h_det=1.05):
+    """Add a buried point source at depth `depth_m` under soil of density `rho` g/cm^3.
+
+    Unscattered photopeak photons attenuate as exp(-mu(E)*d*sec(theta)) / (r^2 + (d+h)^2),
+    while soil-scattered continuum and H*(10) include ANS-6.4.3 dose buildup B(E, tau).
+    Normalized so peak excess H*(10) directly above the source equals `h0` uSv/h.
+    """
+    lines = NUCLIDES[nuc]
+    H = depth_m + h_det
+    xs, ys = np.unique(d["x"]), np.unique(d["y"])
+
+    def eval_fields(xx, yy):
+        r2 = (xx - x0) ** 2 + (yy - y0) ** 2
+        R = np.sqrt(r2 + H * H)
+        sec = R / H
+        geom = (H * H) / (r2 + H * H)
+        # Normalise to h0 at r = 0 using total attenuated+buildup dose across all lines
+        dose0 = sum(yld * h10_per_fluence(e) * float(soil_buildup(e, soil_mu_m(e, rho) * depth_m))
+                    * np.exp(-soil_mu_m(e, rho) * depth_m) for e, yld in lines)
+        scale_fluence = h0 / dose0
+        hx = np.zeros_like(xx, dtype=float)
+        line_prim = []
+        line_scat = []
+        for e, yld in lines:
+            mu = soil_mu_m(e, rho)
+            tau = mu * depth_m * sec
+            B = soil_buildup(e, tau)
+            prim = scale_fluence * yld * np.exp(-tau) * geom
+            hx += prim * B * h10_per_fluence(e)
+            line_prim.append((e, prim))
+            line_scat.append((e, prim * np.maximum(B - 1.0, 0.0)))
+        return hx, line_prim, line_scat
+
+    hx, line_prim, line_scat = eval_fields(d["x"], d["y"])
+    lam = np.zeros((d["x"].size, E.size), dtype=float)
+    for (e, prim), (_, scat) in zip(line_prim, line_scat):
+        pt, pk, ct = line_response_parts(cal, e)
+        eff = cal["K"] * nai_intrinsic_eff(e)
+        # Primary photons produce full-energy peak + detector Compton;
+        # soil-scattered photons arrive with a smooth multi-scatter continuum below E0
+        s_sc = max(fwhm(cal, e), 30.0)
+        soil_ct = 0.5 * erfc((E - 0.85 * e) / (np.sqrt(2) * s_sc)) * np.exp(-E / max(0.5 * e, 120.0))
+        soil_ct[E < 30] = 0
+        soil_ct /= max(soil_ct.sum(), 1e-30)
+        lam += (eff * prim)[:, None] * (pt * pk + (1.0 - pt) * ct)[None, :]
+        lam += (eff * scat)[:, None] * soil_ct[None, :]
+    spec = spec + COUNT_QUANTUM * rng.poisson(np.maximum(lam, 0.0) / COUNT_QUANTUM)
+    nz = cal["h10_rel_noise"]
+    h10 = h10 + 1e-6 * hx * (1 + nz * rng.standard_normal(hx.size))
+    gx, gy = np.meshgrid(xs, ys)
+    hx_g, _, _ = eval_fields(gx, gy)
+    tif = tif + 1e-6 * hx_g * (1 + nz * rng.standard_normal(gx.shape))
     return h10, spec, tif, hx
 
 
@@ -289,6 +366,23 @@ def main():
                          np.zeros(len(d["x"])), "original data, GeoTIFF re-encoded north-up")
     save_variant("north_up", d, d["h10"], d["spec"], d["tif"][::-1], truth, profile=prof)
     print("north_up written")
+
+    # Known-depth buried point-source variants (soil rho = 1.6 g/cm^3, Z = 1.05 m)
+    buried_specs = [
+        ("buried_cs137_20cm", "Cs-137", (px(22, 78)[0] + 0.30, px(22, 78)[1] - 0.20), 15.0, 0.20,
+         "Cs-137 point source buried 20 cm in soil (1.6 g/cm^3)"),
+        ("buried_ir192_15cm", "Ir-192", (px(80, 75)[0] - 0.25, px(80, 75)[1] + 0.35), 10.0, 0.15,
+         "Ir-192 point source buried 15 cm in soil (1.6 g/cm^3)"),
+        ("buried_co60_25cm", "Co-60", (px(82, 20)[0] + 0.20, px(82, 20)[1] + 0.40), 15.0, 0.25,
+         "Co-60 point source buried 25 cm in soil (1.6 g/cm^3)"),
+    ]
+    for name, nuc, (x0, y0), h0, depth_m, note in buried_specs:
+        h10, spec, tif, hx = add_buried_source(d, cal, rng, nuc, x0, y0, h0, depth_m, d["h10"], d["spec"], d["tif"])
+        added = [dict(nuclide=nuc, x=round(x0, 2), y=round(y0, 2), peak_H10_excess_uSv_h=h0,
+                      depth_m=depth_m, soil_density_g_cm3=1.6, origin="added_buried")]
+        truth = truth_record(d, cal, name, "south-up (as original)", added, hx, note)
+        save_variant(name, d, h10, spec, tif, truth)
+        print(f"{name}: max H10 {h10.max()*1e6:.1f} µSv/h, depth={depth_m:.2f} m, added counts max/pt {(spec - d['spec']).sum(1).max()}")
 
 
 if __name__ == "__main__":

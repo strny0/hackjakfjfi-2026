@@ -40,6 +40,7 @@ class Survey:
     h10: np.ndarray      # (ny, nx) Sv/h, NaN where missing
     spectra: np.ndarray  # (ny, nx, 1024) float32 counts
     e_lo: np.ndarray     # (1024,) keV lower channel edges
+    detector_height_m: float | None = None  # median Z above ground, if provided in CSV
 
     @property
     def e_mid(self) -> np.ndarray:
@@ -96,5 +97,11 @@ def load_survey(csv_path: Path) -> Survey:
     spectra = np.full((ny, nx, N_CH), np.nan, dtype=np.float32)
     h10[iy, ix] = df["H10"].to_numpy()
     spectra[iy, ix] = df[ch_cols].to_numpy(dtype=np.float32)
+    det_h: float | None = None
+    if "Z" in df.columns:
+        z_vals = pd.to_numeric(df["Z"], errors="coerce").to_numpy(dtype=float)
+        z_ok = z_vals[np.isfinite(z_vals) & (z_vals > 0)]
+        if z_ok.size:
+            det_h = float(np.median(z_ok))
     return Survey(grid=grid, h10=h10, spectra=spectra,
-                  e_lo=CH_WIDTH_KEV * np.arange(N_CH))
+                  e_lo=CH_WIDTH_KEV * np.arange(N_CH), detector_height_m=det_h)

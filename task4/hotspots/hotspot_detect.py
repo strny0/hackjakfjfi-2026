@@ -10,6 +10,7 @@ import rasterio
 from scipy import ndimage as ndi
 
 from .config import Config
+from .depth import estimate_hotspot_depths
 from .geo import to_wgs84
 from .io import Survey
 from .l1_isolines import smooth_nan
@@ -111,6 +112,8 @@ def find_hotspots(survey: Survey, l3: dict, cfg: Config) -> list[dict]:
         out.append({"id": rank, "e": e, "n": nn, "lon": float(lon), "lat": float(lat),
                     "peak_uSv_h": float(np.nanmax(win)), "peak_smoothed_uSv_h": peak,
                     "nuclide": best, "net_cps": net, "radius_m": radius_m})
+    for hs, est in zip(out, estimate_hotspot_depths(survey, l3, out, cfg)):
+        hs.update(est.as_properties())
     return out
 
 
