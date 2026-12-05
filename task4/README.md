@@ -40,7 +40,11 @@ pip install -r requirements.txt
 
 No `pip install -e .` is needed: `python -m hotspots` works from `task4/`.
 
-**One command for the provided data** (reads `../assignments/4/Dataset.zip`, writes `results/`, under 10 seconds):
+On a minimal Linux image (e.g. Docker `python:3.12-slim`) the `rasterio` wheel also needs the system library
+libexpat: `apt-get install -y libexpat1`. Desktop Linux, macOS and Windows already have it. Checked in a clean
+`python:3.12-slim` container: the run reproduced `results/REPORT.md` byte for byte.
+
+**One command for the provided data** (reads `../assignments/4/Dataset.zip`, writes `results/`, about 7–15 seconds depending on the machine):
 
 ```sh
 python -m hotspots run --config config.yaml
