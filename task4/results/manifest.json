@@ -15,9 +15,9 @@
     ],
     "center_wgs84": [
       14.415266819083167,
-      50.09658827616429
+      50.09658827616428
     ],
-    "convergence_deg": -0.4485710464993168,
+    "convergence_deg": -0.44857104650180446,
     "corners_wgs84": [
       [
         14.414566327461776,
@@ -29,7 +29,7 @@
       ],
       [
         14.415967324051158,
-        50.09704599825919
+        50.0970459982592
       ],
       [
         14.414555258876675,
@@ -191,16 +191,16 @@
       "unit": "L_D cps",
       "present": true,
       "legend": {
-        "min": 0.6855180447466235,
-        "max": 1.0321556357211927,
+        "min": 0.6855180447466233,
+        "max": 1.0321556357211925,
         "scale": "linear",
         "stops": [
           [
-            0.6855180447466235,
+            0.6855180447466233,
             "#b8b8b8"
           ],
           [
-            1.0321556357211927,
+            1.0321556357211925,
             "#484848"
           ]
         ],
@@ -252,7 +252,7 @@
       "present": true,
       "legend": {
         "min": 0.9035495503313616,
-        "max": 1.8500401353902893,
+        "max": 1.8500401353902896,
         "scale": "linear",
         "stops": [
           [
@@ -260,7 +260,7 @@
             "#b8b8b8"
           ],
           [
-            1.8500401353902893,
+            1.8500401353902896,
             "#484848"
           ]
         ],
@@ -309,7 +309,7 @@
   "off_limits_uSv_h": 10.0,
   "sites": {
     "original": {
-      "center_lat": 50.09658827616429,
+      "center_lat": 50.09658827616428,
       "center_lon": 14.415266819083167,
       "rotation_deg": 0
     },
@@ -373,6 +373,62 @@
         }
       ]
     },
+    "ntk_site": {
+      "center_lat": 50.1038874,
+      "center_lon": 14.3889236,
+      "rotation_deg": -90.9,
+      "calibration_points": [
+        {
+          "lat": 50.1038468,
+          "lon": 14.389516,
+          "label": "1 lawn corner (W)",
+          "note": "East (sharp) corner of the rectangular lawn with the wooden structure, west of the forecourt across the path"
+        },
+        {
+          "lat": 50.1037278,
+          "lon": 14.3895038,
+          "label": "2 path cover (W)",
+          "note": "Centre of the round cover in the asphalt path, 13 m south of point 1"
+        },
+        {
+          "lat": 50.1036957,
+          "lon": 14.3900864,
+          "label": "3 forecourt cover",
+          "note": "Centre of the round cover in the forecourt paving south-west of the building, south-east of the café seating"
+        },
+        {
+          "lat": 50.1035892,
+          "lon": 14.3902708,
+          "label": "4 forecourt cover (S)",
+          "note": "Centre of the next round cover in the forecourt paving, 18 m south-east of point 3"
+        },
+        {
+          "lat": 50.103441,
+          "lon": 14.3903726,
+          "label": "5 bench end (S)",
+          "note": "North-west end of the bench by the tree row on the south edge of the forecourt, 18 m south of point 4"
+        },
+        {
+          "lat": 50.1034852,
+          "lon": 14.3908179,
+          "label": "6 cover by zigzag (SE)",
+          "note": "Centre of the round cover at the south-east corner of the forecourt, 4 m south-east of the tip of the yellow zigzag marking"
+        },
+        {
+          "lat": 50.1036574,
+          "lon": 14.3910035,
+          "label": "7 pavement cover (E)",
+          "note": "Centre of the round cover (~0.6 m) on the pavement between the building and the parking lane on the east side"
+        },
+        {
+          "lat": 50.1044734,
+          "lon": 14.3905944,
+          "label": "8 zebra stripe end (N)",
+          "note": "South-east end of the zebra stripe nearest NTK on the pedestrian crossing at the north corner of the building"
+        }
+      ],
+      "name": "NTK site"
+    },
     "fjfi": {
       "center_lat": 50.10287,
       "center_lon": 14.4029233,
@@ -396,9 +452,32 @@
       "center_lat": 50.0837589,
       "center_lon": 14.4228519,
       "rotation_deg": 41
+    },
+    "mentor": {
+      "center_lat": 50.1028686,
+      "center_lon": 14.4027801,
+      "rotation_deg": -155.7,
+      "calibration_points": [
+        {
+          "lat": 50.10289,
+          "lon": 14.40281,
+          "label": "Point 1 (Co-60 #1)"
+        },
+        {
+          "lat": 50.10296759071703,
+          "lon": 14.40305029104932,
+          "label": "Point 2 (Cs-137 #3)"
+        },
+        {
+          "lat": 50.10308281093881,
+          "lon": 14.402756662687136,
+          "label": "Point 3 (Cs-137 #2)"
+        }
+      ],
+      "name": "Mentor site"
     }
   },
   "default_site": "fjfi",
   "eye_height_m": 1.6,
-  "generated": "2026-12-05T18:54:43Z"
+  "generated": "2026-12-05T19:40:31Z"
 }
