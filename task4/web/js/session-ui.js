@@ -6,6 +6,7 @@ import { fmtDist, fmtValue } from './ui.js';
 import { hotspotName } from './overlay-math.js';
 import {
   initState, reduce, progress, orderHotspots, buildStatus, HeartbeatQueue, deviceLabel, loadState, saveState, statusSender, siteToData,
+  KIND_TEXT,
 } from './session.js';
 
 const HEARTBEAT_MS = 5000;
@@ -14,17 +15,19 @@ const STATE_TEXT = { pending: 'Pending', arrived: 'Arrived', digging: 'Digging',
 /**
  * attachSession({session, manifest, siteId, hotspots, addSection(node), chipParent, openSheet(), toast(text),
  *   getPose(), getCalib(), selectTarget(hs), pitRadiusM(hs), search, storage, fetch})
- *   -> {order(list), selected(hs), destroy()}
- * hotspots: the session's hotspots (site frame, with e/n), already in dig order.
+ *   -> {order(list), selected(hs), update(session, hotspots), destroy()}
+ * hotspots: the session's hotspots (site frame, with e/n), already in dig order; custom spots (session.js
+ * spotHotspots) follow the pipeline hotspots.
  */
 export function attachSession(o) {
   const storage = o.storage ?? globalThis.localStorage;
   const sid = o.session.id;
   const device = deviceLabel(o.search ?? '', storage);
   let state = initState(o.session, loadState(storage, sid));
-  const byId = new Map(o.hotspots.map((h) => [String(h.id), h]));
+  let byId = new Map(o.hotspots.map((h) => [String(h.id), h]));
   const queue = new HeartbeatQueue({ send: statusSender(sid, { fetch: o.fetch }), storage, key: `hotspots.sessionQueue.${sid}` });
-  const notes = o.session.notes || {};
+  let notes = o.session.notes || {};
+  const noteOf = (id) => notes[id] || byId.get(id)?.note || '';
 
   // --- chip ---
   const chipTitle = el('span', { className: 'sess-title', textContent: o.session.title || 'Dig session' });
@@ -63,18 +66,20 @@ export function attachSession(o) {
     chipProg.textContent = `${p.done + p.skipped}/${p.total}${state.current ? ` · #${state.current}` : ' · all done'}`;
     bar.firstChild.style.width = `${p.total ? ((p.done + p.skipped) / p.total) * 100 : 0}%`;
     const cur = state.current;
-    curName.textContent = cur ? `Now: #${cur} · ${STATE_TEXT[state.hs[cur]]}` : 'All hotspots done or skipped';
-    curNote.textContent = cur ? notes[cur] || '' : '';
+    const curHs = cur && byId.get(cur);
+    curName.textContent = cur ? `Now: ${curHs?.custom ? curHs.label : `#${cur}`} · ${STATE_TEXT[state.hs[cur]]}` : 'All hotspots done or skipped';
+    curNote.textContent = cur ? noteOf(cur) : '';
     curNote.hidden = !curNote.textContent;
     btnDone.disabled = btnSkip.disabled = !cur;
     btnDig.disabled = !cur || state.hs[cur] === 'digging';
     list.replaceChildren(...state.order.map((id) => {
       const hs = byId.get(id);
-      const li = el('li', { className: id === cur ? 'sel' : '', tabIndex: 0 },
-        el('span', { className: 'hs-num', textContent: id }),
-        el('span', { className: 'li-main' }, hs ? hotspotName(hs, 'Unknown') : 'not in results',
-          el('small', { textContent: hs ? ` · ${fmtValue(hs.peak_uSv_h)} µSv/h` : '' }),
-          notes[id] ? el('small', { className: 'sess-li-note', textContent: notes[id] }) : null),
+      const custom = hs?.custom;
+      const li = el('li', { className: `${id === cur ? 'sel' : ''}${custom ? ' sess-custom' : ''}`, tabIndex: 0 },
+        el('span', { className: custom ? `hs-num sess-kind k-${hs.kind}` : 'hs-num', textContent: custom ? '◆' : id }),
+        el('span', { className: 'li-main' }, hs ? (custom ? hs.label : hotspotName(hs, 'Unknown')) : 'not in results',
+          el('small', { textContent: !hs ? '' : custom ? ` · ${KIND_TEXT[hs.kind] || 'Spot'}${Number.isFinite(hs.peak_uSv_h) ? ` · ${fmtValue(hs.peak_uSv_h)} µSv/h` : ''}` : ` · ${fmtValue(hs.peak_uSv_h)} µSv/h` }),
+          noteOf(id) ? el('small', { className: 'sess-li-note', textContent: noteOf(id) }) : null),
         el('span', { className: `sess-state s-${state.hs[id]}`, textContent: STATE_TEXT[state.hs[id]] }));
       const pick = () => (state.hs[id] === 'done' || state.hs[id] === 'skipped' ? act('reopen', id) : act('select', id));
       li.addEventListener('click', pick);
@@ -97,7 +102,7 @@ export function attachSession(o) {
     state = next;
     saveState(storage, state);
     queue.push({ type, hotspot: id ?? undefined, ...(type === 'reading' ? { uSv_h: extra.uSv_h, note: extra.note } : {}) });
-    if (type === 'done' || type === 'skip') { haptic([10, 50, 10]); o.toast?.(`#${id} ${type === 'done' ? 'done' : 'skipped'}`); }
+    if (type === 'done' || type === 'skip') { haptic([10, 50, 10]); o.toast?.(`${byId.get(id)?.custom ? byId.get(id).label : `#${id}`} ${type === 'done' ? 'done' : 'skipped'}`); }
     if (state.current !== prevCur && type !== 'select' && state.current) {
       const hs = byId.get(state.current);
       if (hs) o.selectTarget(hs);
@@ -153,6 +158,17 @@ export function attachSession(o) {
     },
     /** The user focused a hotspot (HUD list, next hotspot): it becomes the current one. */
     selected(hs) { if (hs) act('select', String(hs.id)); },
+    /** The manager changed the plan (live): new dig list and notes; progress on unchanged hotspots stays. */
+    update(session, hotspots) {
+      byId = new Map(hotspots.map((h) => [String(h.id), h]));
+      notes = session.notes || {};
+      chipTitle.textContent = session.title || 'Dig session';
+      const prevCur = state.current;
+      state = initState(session, state);
+      saveState(storage, state);
+      render();
+      if (state.current && state.current !== prevCur && byId.get(state.current)) o.selectTarget(byId.get(state.current));
+    },
     destroy() { clearInterval(timer); removeEventListener('online', onOnline); beat(); chip.remove(); },
   };
 }

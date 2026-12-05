@@ -2,7 +2,9 @@
 // hotspot guidance, 3D minimap, tabletop orbit view (T).
 import { siteMapper, enuToLl, llToEnu } from './geo.js';
 import { guidance, nearestFirst, insideOffLimits, featuresToSite, hotspotsFromGeojson } from './guidance.js';
-import { createViewer, addDataLayers, groundHeight } from './cesium-scene.js';
+import { createViewer, addDataLayers, addSessionMarks, groundHeight } from './cesium-scene.js';
+import { sessionHotspots } from './session.js';
+import { followSession } from './manager-bar.js';
 import { createMinimap } from './minimap.js';
 import { createHud } from './ui.js';
 import { DRAG_DEG_PER_PX, GPS_SIGMA_M, WALK_KEYS, makeGpsSimulator, stepWalk } from './walker.js';
@@ -13,9 +15,9 @@ const D2R = Math.PI / 180;
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
 
 /** Entry point used by start.js. */
-export async function start({ results, siteId, googleKey = null, root = null, view = null, ionToken = null }) {
+export async function start({ results, siteId, googleKey = null, root = null, view = null, ionToken = null, digSession = null, editKey = null }) {
   if (root) root.hidden = true;
-  return startSimulator(document.body, results, siteId, { googleKey, view, ionToken });
+  return startSimulator(document.body, results, siteId, { googleKey, view, ionToken, digSession, editKey });
 }
 
 function fatal(root, err) {
@@ -25,7 +27,7 @@ function fatal(root, err) {
   root.append(box);
 }
 
-/** startSimulator(root, results, siteId, {googleKey, ionToken, view: 'tabletop'|null}) */
+/** startSimulator(root, results, siteId, {googleKey, ionToken, view: 'tabletop'|null, digSession, editKey}) */
 export async function startSimulator(root, results, siteId, opts = {}) {
   const app = document.createElement('div');
   app.className = 'app sim';
@@ -74,6 +76,14 @@ export async function startSimulator(root, results, siteId, opts = {}) {
 
     layers = await addDataLayers(viewer, results, mapper, { hotspots, lineWidth: 4 });
     errors.push(...layers.errors);
+    // Dig session: the list is the plan (pipeline hotspots in order, then custom pits / sources); its spots and
+    // measurements are drawn as extra marks and follow the manager's live edits.
+    const allHs = hotspots;
+    let marks = null;
+    if (opts.digSession) {
+      hotspots = sessionHotspots(allHs, opts.digSession, mapper);
+      try { marks = await addSessionMarks(viewer, mapper); marks.update(opts.digSession); } catch (e) { errors.push(`session marks: ${e.message}`); }
+    }
     target = hotspots[0] || null;
 
     // Site extent in local ENU (metres about the site centre).
@@ -83,7 +93,7 @@ export async function startSimulator(root, results, siteId, opts = {}) {
 
     // Walker state (site ENU).
     const s = { e: 0, n: minN - 6, headingDeg: 0, pitchDeg: -12, groundM: 0, groundTarget: 0, centerGroundM: 0 };
-    const exclude = () => [...layers.sources.values()].flatMap((ds) => ds.entities.values).concat(person);
+    const exclude = () => [...layers.sources.values(), ...(marks ? [marks.source] : [])].flatMap((ds) => ds.entities.values).concat(person);
 
     const person = viewer.entities.add({
       show: false,
@@ -261,8 +271,21 @@ export async function startSimulator(root, results, siteId, opts = {}) {
 
     if (opts.view === 'tabletop') setTabletop(true);
 
+    if (opts.digSession) {
+      api.session = followSession({
+        session: opts.digSession, editKey: opts.editKey, manifest: m, siteId, getPose: () => pose, parent: app, via: 'sim',
+        onSession: (sess) => {
+          marks?.update(sess);
+          hotspots = sessionHotspots(allHs, sess, mapper);
+          const keep = target && hotspots.find((h) => h.id === target.id);
+          if (keep !== target) { target = keep || hotspots[0] || null; mini?.setTarget(target); }
+          listDirty = true;
+        },
+      });
+    }
+
     // Minimap: a failure must not kill the simulator.
-    createMinimap(miniEl, results, mapper, { googleKey: opts.googleKey, ionToken: opts.ionToken, hotspots })
+    createMinimap(miniEl, results, mapper, { googleKey: opts.googleKey, ionToken: opts.ionToken, hotspots: allHs })
       .then((mm) => {
         mini = mm;
         for (const id of [...m.layers.map((l) => l.id), 'hotspots']) {

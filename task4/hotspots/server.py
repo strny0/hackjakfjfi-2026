@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import Config
+from .analytics import add_analytics_routes
 from .sessions import add_session_routes
 
 TASK_DIR = Path(__file__).resolve().parent.parent
@@ -115,6 +116,11 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
                 request.headers.get("X-Log-Token", "").encode(), token.encode()):
             raise HTTPException(401, "bad or missing X-Log-Token")
 
+    def is_admin(request: Request) -> bool:
+        """The log token edits any session; with no token configured nobody is admin."""
+        token = os.environ.get("HOTSPOTS_LOG_TOKEN")
+        return bool(token) and hmac.compare_digest(request.headers.get("X-Log-Token", "").encode(), token.encode())
+
     @app.post("/api/logs")
     async def api_logs_write(request: Request):
         check_token(request)
@@ -151,7 +157,10 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
         return sorted(items, key=lambda i: i["mtime"], reverse=True)
 
     # Dig sessions (sessions.py): next to the logs unless given.
-    add_session_routes(app, Path(sessions_dir) if sessions_dir else logs_dir.parent / "sessions", check_token)
+    sessions_dir = Path(sessions_dir) if sessions_dir else logs_dir.parent / "sessions"
+    store = add_session_routes(app, sessions_dir, check_token, is_admin)
+    # Anonymous usage events + admin overview (analytics.py), next to sessions/.
+    add_analytics_routes(app, sessions_dir.parent / "analytics", check_token, store)
 
     Path(results_dir).mkdir(parents=True, exist_ok=True)
     app.mount("/results", _NoStoreStatic(directory=str(results_dir)), name="results")

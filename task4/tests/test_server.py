@@ -292,10 +292,10 @@ def test_sessions_reject_bad_bodies(env, tmp_path, monkeypatch):
 def test_sessions_token(env, tmp_path, monkeypatch):
     monkeypatch.setenv("HOTSPOTS_LOG_TOKEN", "s3cret")
     c = sess_client(env, tmp_path)
-    assert c.post("/api/sessions", json=SESSION).status_code == 401
     assert c.get("/api/sessions").status_code == 401
     ok = {"X-Log-Token": "s3cret"}
-    sid = c.post("/api/sessions", json=SESSION, headers=ok).json()["id"]
+    # creating is open (the creator gets an edit key); listing every session still needs the token
+    sid = c.post("/api/sessions", json=SESSION).json()["id"]
     # the capability id alone is enough to read the session and post status
     assert c.get(f"/api/sessions/{sid}").status_code == 200
     assert c.post(f"/api/sessions/{sid}/status", json={"device": "p"}).status_code == 200
@@ -408,3 +408,226 @@ def test_sessions_malformed_status_is_400_not_500(env, tmp_path, monkeypatch):
     bad = c.post(f"/api/sessions/{sid}/status", json={"device": "a", "events": [{"type": ["x"]}, {"type": {}}]})
     assert bad.status_code == 200 and bad.json()["accepted"] == 0
     assert c.post(f"/api/sessions/{sid}/status", content=b"[" * 100000).status_code == 400
+
+
+# --- perspectives: ownership, edits, analytics, admin (sessions.py / analytics.py) ---
+
+UID = "0b6f2f0e-6a8e-4b8e-9d1c-3f2a9c1e7d55"
+SPOT = {"id": "S1AB", "lat": 50.1, "lon": 14.39, "label": "cover", "kind": "source", "uSv_h": 3.5,
+        "radius_m": 1.5, "note": "under the slab", "added_via": "map", "by": "Jana"}
+MEAS = {"id": "M1AB", "lat": 50.1001, "lon": 14.3901, "uSv_h": 0.42, "note": "rim", "added_via": "ar"}
+
+
+def create_owned(c, body=SESSION, uid=UID):
+    r = c.post("/api/sessions", json=body, headers={"X-Hotspots-User": uid})
+    assert r.status_code == 200
+    return r.json()["id"], r.json()["edit_key"]
+
+
+def test_sessions_owner_and_edit_key_never_leak(env, tmp_path, monkeypatch):
+    monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
+    c = sess_client(env, tmp_path)
+    sid, key = create_owned(c)
+    assert re.fullmatch(r"[A-Za-z0-9_-]{32}", key)
+    stored = (tmp_path / "sessions" / f"{sid}.json").read_text()
+    assert key not in stored and '"edit_key_hash"' in stored and UID in stored
+    s = c.get(f"/api/sessions/{sid}").json()
+    assert "edit_key_hash" not in s and "owner" not in s and "edit_key" not in s
+    assert s["spots"] == [] and s["measurements"] == [] and s["plan_rev"] == 1
+    listed = c.get("/api/sessions").json()[0]
+    assert "edit_key_hash" not in listed and listed["owner"] == UID
+    for text in (c.get(f"/api/sessions/{sid}").text, c.get("/api/sessions").text,
+                 c.get("/api/my/sessions", headers={"X-Hotspots-User": UID}).text):
+        assert key not in text and "edit_key_hash" not in text
+
+
+def test_sessions_patch_requires_edit_key(env, tmp_path, monkeypatch):
+    monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
+    c = sess_client(env, tmp_path)
+    sid, key = create_owned(c)
+    assert c.patch(f"/api/sessions/{sid}", json={"title": "x"}).status_code == 403
+    assert c.patch(f"/api/sessions/{sid}", json={"title": "x"}, headers={"X-Edit-Key": key[:-1] + "A"}).status_code == 403
+    assert c.patch(f"/api/sessions/{sid}", json={"title": "x"}, headers={"X-Log-Token": "anything"}).status_code == 403
+    other, _ = create_owned(c)
+    assert c.patch(f"/api/sessions/{other}", json={"title": "x"}, headers={"X-Edit-Key": key}).status_code == 403
+    assert c.delete(f"/api/sessions/{sid}").status_code == 403
+    assert c.patch("/api/sessions/AAAAAAAAAAAAAAAAAAAAAA", json={}, headers={"X-Edit-Key": key}).status_code == 404
+    assert c.get(f"/api/sessions/{sid}").json()["title"] == "Crew A, Monday"
+
+
+def test_sessions_patch_fields_spots_measurements(env, tmp_path, monkeypatch):
+    monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
+    c = sess_client(env, tmp_path)
+    sid, key = create_owned(c)
+    h = {"X-Edit-Key": key}
+    r = c.patch(f"/api/sessions/{sid}", headers=h, json={
+        "title": "Crew B", "description": "bring\nthe bagr", "hotspots": [2, 3],
+        "spots": [SPOT, {**SPOT, "id": "S2CD", "kind": "weird", "evil": 1}], "measurements": [MEAS]})
+    assert r.status_code == 200
+    s = r.json()
+    assert s["title"] == "Crew B" and s["description"] == "bring\nthe bagr" and s["hotspots"] == ["2", "3"]
+    assert s["site"] == "ntk" and s["notes"]["3"]  # absent fields untouched
+    assert [p["id"] for p in s["spots"]] == ["S1AB", "S2CD"] and s["spots"][1]["kind"] == "pit"
+    assert "evil" not in s["spots"][1] and s["spots"][0]["radius_m"] == 1.5 and s["spots"][0]["t"] > 0
+    assert s["measurements"][0]["uSv_h"] == 0.42 and s["measurements"][0]["added_via"] == "ar"
+    assert s["rev"] == 2 and s["plan_rev"] == 2 and "edit_key_hash" not in s
+    t0 = s["spots"][0]["t"]
+    # upsert by id (move + relabel), delete by id; creation time and author stay
+    s = c.patch(f"/api/sessions/{sid}", headers=h, json={
+        "spots": [{**SPOT, "lat": 50.2, "label": "moved", "by": "", "t": 1}], "delete": ["S2CD", "M1AB"]}).json()
+    assert [(p["id"], p["lat"], p["label"]) for p in s["spots"]] == [("S1AB", 50.2, "moved")]
+    assert s["spots"][0]["t"] == t0 and s["spots"][0]["by"] == "Jana" and s["measurements"] == []
+    assert s["rev"] == 3 and c.get(f"/api/sessions/{sid}").json()["spots"][0]["label"] == "moved"
+    # bad bodies are rejected and nothing is stored
+    for bad in ({"spots": [{"id": "x y", "lat": 1, "lon": 2}]}, {"spots": [{"id": "a", "lat": "1", "lon": 2}]},
+                {"measurements": [{"id": "m", "lat": 1, "lon": 2}]}, {"site": "../x"}, {"delete": "S1AB"}, [1]):
+        assert c.patch(f"/api/sessions/{sid}", headers=h, json=bad).status_code == 400
+    assert c.get(f"/api/sessions/{sid}").json()["rev"] == 3
+    # the operator may report on custom pit / source spots
+    hb = {"device": "op", "hotspots": {"S1AB": "done", "S9": "done"}}
+    c.post(f"/api/sessions/{sid}/status", json=hb)
+    assert c.get(f"/api/sessions/{sid}").json()["devices"]["op"]["hotspots"] == {"S1AB": "done"}
+
+
+def test_sessions_spot_limits(env, tmp_path, monkeypatch):
+    monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
+    import hotspots.sessions as hs
+    monkeypatch.setattr(hs, "MAX_SPOTS", 2)
+    monkeypatch.setattr(hs, "MAX_MEASUREMENTS", 1)
+    c = sess_client(env, tmp_path)
+    sid, key = create_owned(c)
+    h = {"X-Edit-Key": key}
+    assert c.patch(f"/api/sessions/{sid}", headers=h, json={"spots": [SPOT, {**SPOT, "id": "S2"}]}).status_code == 200
+    assert c.patch(f"/api/sessions/{sid}", headers=h, json={"spots": [{**SPOT, "id": "S3"}]}).status_code == 400
+    assert c.patch(f"/api/sessions/{sid}", headers=h, json={"spots": [{**SPOT, "id": "S3"}],
+                                                            "delete": ["S2"]}).status_code == 200
+    assert c.patch(f"/api/sessions/{sid}", headers=h, json={"measurements": [MEAS, {**MEAS, "id": "M2"}]}).status_code == 400
+    assert c.post("/api/sessions", json={"spots": [SPOT] * 3}).status_code == 400
+    monkeypatch.setattr(hs, "MAX_PATCH_BYTES", 100)
+    assert c.patch(f"/api/sessions/{sid}", headers=h, json={"title": "x" * 200}).status_code == 413
+
+
+def test_sessions_admin_token_edits_and_delete(env, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOTSPOTS_LOG_TOKEN", "s3cret")
+    c = sess_client(env, tmp_path)
+    sid, key = create_owned(c)
+    admin = {"X-Log-Token": "s3cret"}
+    assert c.patch(f"/api/sessions/{sid}", json={"title": "by admin"}, headers=admin).json()["title"] == "by admin"
+    assert c.delete(f"/api/sessions/{sid}", headers={"X-Edit-Key": "wrong" * 5}).status_code == 403
+    assert c.delete(f"/api/sessions/{sid}", headers={"X-Edit-Key": key}).json() == {"deleted": True}
+    assert c.get(f"/api/sessions/{sid}").status_code == 404
+    assert not (tmp_path / "sessions" / f"{sid}.json").exists()
+    sid2, _ = create_owned(c)
+    assert c.delete(f"/api/sessions/{sid2}", headers=admin).status_code == 200
+
+
+def test_my_sessions_by_uid(env, tmp_path, monkeypatch):
+    monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
+    c = sess_client(env, tmp_path)
+    a, _ = create_owned(c)
+    b, _ = create_owned(c, {**SESSION, "title": "dup", "spots": [SPOT], "measurements": [MEAS]})
+    create_owned(c, uid="ffffffff-0000-0000-0000-000000000000")
+    c.post("/api/sessions", json=SESSION)  # no uid: nobody owns it
+    mine = c.get("/api/my/sessions", headers={"X-Hotspots-User": UID}).json()
+    assert {m["id"] for m in mine} == {a, b}
+    row = next(m for m in mine if m["id"] == b)
+    assert row["n_spots"] == 1 and row["n_measurements"] == 1 and row["title"] == "dup"
+    assert set(row) >= {"id", "title", "site", "updated", "n_hotspots"} and "owner" not in row
+    c.cookies.set("hs_uid", UID)  # the cookie works for plain requests too
+    assert len(c.get("/api/my/sessions").json()) == 2
+    c.cookies.clear()
+    assert c.get("/api/my/sessions").status_code == 400
+    assert c.get("/api/my/sessions", headers={"X-Hotspots-User": "../../etc"}).status_code == 400
+    # a malformed uid is not recorded as owner
+    sid = c.post("/api/sessions", json=SESSION, headers={"X-Hotspots-User": "x" * 200}).json()["id"]
+    assert '"owner":null' in (tmp_path / "sessions" / f"{sid}.json").read_text()
+
+
+def test_sessions_create_rate_limited(env, tmp_path, monkeypatch):
+    monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
+    import hotspots.sessions as hs
+    monkeypatch.setattr(hs, "CREATE_RATE", (2, 3600.0))
+    c = sess_client(env, tmp_path)
+    assert [c.post("/api/sessions", json=SESSION).status_code for _ in range(3)] == [200, 200, 429]
+
+
+def test_sessions_qr_is_operator_link(env, tmp_path, monkeypatch):
+    monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
+    import hotspots.sessions as hs
+    seen = []
+    import qrcode
+    real = qrcode.make
+    monkeypatch.setattr(qrcode, "make", lambda data, **kw: seen.append(data) or real(data, **kw))
+    c = sess_client(env, tmp_path)
+    sid, _ = create_owned(c)
+    assert c.get(f"/api/sessions/{sid}/qr.svg").status_code == 200
+    assert seen == [f"http://testserver/web/?session={sid}&role=operator"] and hs
+
+
+def test_sessions_sse_hides_secrets(env, tmp_path, monkeypatch):
+    monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
+    import hotspots.sessions as hs
+    monkeypatch.setattr(hs, "SSE_POLL_S", 0.01)
+    monkeypatch.setattr(hs, "SSE_MAX_S", 0.1)
+    c = sess_client(env, tmp_path)
+    sid, key = create_owned(c)
+    text = c.get(f"/api/sessions/{sid}/events").text
+    assert "event: session" in text and "edit_key_hash" not in text and UID not in text
+
+
+def ev(**kw):
+    return {"uid": UID, "type": "page_view", "page": "start", **kw}
+
+
+def test_analytics_append_and_validate(env, tmp_path, monkeypatch):
+    monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
+    import json as _json
+    c = sess_client(env, tmp_path)
+    assert c.post("/api/analytics", json=ev(session="AAAAAAAAAAAAAAAAAAAAAA", props={
+        "mode": "sim", "n": 3, "ok": True, "x" * 40: "y" * 200, "o": {"nested": 1}})).status_code == 204
+    assert c.post("/api/analytics", json=ev(session="../bad")).status_code == 204
+    lines = (tmp_path / "analytics" / "events.jsonl").read_text().splitlines()
+    assert len(lines) == 2
+    first, second = _json.loads(lines[0]), _json.loads(lines[1])
+    assert first["t"] > 1.7e9 and first["uid"] == UID and first["session"] == "AAAAAAAAAAAAAAAAAAAAAA"
+    assert first["props"]["mode"] == "sim" and first["props"]["n"] == 3 and first["props"]["x" * 24] == "y" * 80
+    assert isinstance(first["props"]["o"], str) and "session" not in second
+    for bad in (ev(type="hack"), ev(uid="short"), ev(uid="x" * 65), {"type": "page_view"}, [1]):
+        assert c.post("/api/analytics", json=bad).status_code == 400
+    assert c.post("/api/analytics", content=b"{" * 10).status_code == 400
+    assert c.post("/api/analytics", json=ev(page="p" * 5000)).status_code == 413
+
+
+def test_analytics_rate_limit_and_rollover(env, tmp_path, monkeypatch):
+    monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
+    import hotspots.analytics as ha
+    monkeypatch.setattr(ha, "UID_RATE", (3, 60.0))
+    monkeypatch.setattr(ha, "MAX_FILE_BYTES", 400)
+    c = sess_client(env, tmp_path)
+    codes = [c.post("/api/analytics", json=ev()).status_code for _ in range(4)]
+    assert codes == [204, 204, 204, 429]
+    other = ev(uid="ffffffff-0000-0000-0000-000000000000")
+    assert c.post("/api/analytics", json=other).status_code == 204  # per uid
+    d = tmp_path / "analytics"
+    assert (d / "events.1.jsonl").is_file() and (d / "events.jsonl").stat().st_size <= 400
+
+
+def test_admin_stats(env, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOTSPOTS_LOG_TOKEN", "s3cret")
+    c = sess_client(env, tmp_path)
+    sid, key = create_owned(c, {**SESSION, "created_by": "Jana", "spots": [SPOT], "measurements": [MEAS]})
+    create_owned(c, uid="ffffffff-0000-0000-0000-000000000000")
+    c.post("/api/analytics", json=ev())
+    c.post("/api/analytics", json=ev(type="share_open", session=sid, uid="eeeeeeee-0000-0000-0000-000000000000"))
+    assert c.get("/api/admin/stats").status_code == 401
+    r = c.get("/api/admin/stats", headers={"X-Log-Token": "s3cret"})
+    assert r.status_code == 200 and key not in r.text and "edit_key_hash" not in r.text
+    st = r.json()
+    assert st["totals"] == {"users": 3, "users_24h": 3, "sessions": 2, "spots": 1, "measurements": 1, "events": 2}
+    jana = next(u for u in st["users"] if u["uid"] == UID)
+    assert jana["name"] == "Jana" and jana["sessions"] == 1 and jana["spots"] == 1 and jana["events"] == 1
+    row = next(s for s in st["sessions"] if s["id"] == sid)
+    assert row["owner"] == UID and row["n_spots"] == 1 and row["title"] == "Crew A, Monday"
+    assert st["events"][0]["type"] == "share_open" and st["event_types"] == {"page_view": 1, "share_open": 1}
+    assert st["spots"][0]["session"] == sid and st["spots"][0]["kind"] == "source"
+    assert st["measurements"][0]["uSv_h"] == 0.42

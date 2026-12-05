@@ -260,3 +260,65 @@ export async function addDataLayers(viewer, results, mapper, { hotspots = [], li
     setVisible(id, on) { const ds = sources.get(id); if (ds) ds.show = !!on; },
   };
 }
+
+const SPOT_CSS = { source: '#ff375f', pit: '#bf5af2', note: '#e5e5ea' }; // = desk-map.js SPOT_COLORS
+const MEAS_CSS = '#5ac8fa';
+const KIND_CAP = { source: 'Suspected source', pit: 'Pit', note: 'Note' };
+const diamondCache = new Map();
+function diamondImage(color) {
+  if (!diamondCache.has(color)) {
+    const cv = document.createElement('canvas');
+    cv.width = 40; cv.height = 56;
+    const g = cv.getContext('2d');
+    g.beginPath(); g.moveTo(20, 2); g.lineTo(38, 28); g.lineTo(20, 54); g.lineTo(2, 28); g.closePath();
+    g.fillStyle = color; g.fill();
+    g.lineWidth = 3; g.strokeStyle = 'rgba(255,255,255,0.9)'; g.stroke();
+    diamondCache.set(color, cv);
+  }
+  return diamondCache.get(color);
+}
+
+/**
+ * Dig-session items in the simulator: custom spots as coloured diamonds (kind colour, dashed ground ring at
+ * radius_m, label) and measurements as small teal dots with their value. Spots are survey-data lat/lon, drawn
+ * on the site via mapper.toSite. -> {update(session), source}
+ */
+export async function addSessionMarks(viewer, mapper) {
+  const Cs = C();
+  const ds = new Cs.CustomDataSource('session-marks');
+  await viewer.dataSources.add(ds);
+  const label = (text, color, size = 14) => ({
+    text, font: `600 ${size}px system-ui, sans-serif`, fillColor: Cs.Color.fromCssColorString(color), outlineColor: Cs.Color.BLACK, outlineWidth: 3,
+    style: Cs.LabelStyle.FILL_AND_OUTLINE, showBackground: true, backgroundColor: Cs.Color.BLACK.withAlpha(0.6),
+    heightReference: Cs.HeightReference.RELATIVE_TO_GROUND, verticalOrigin: Cs.VerticalOrigin.BOTTOM,
+    pixelOffset: new Cs.Cartesian2(0, -30), disableDepthTestDistance: Number.POSITIVE_INFINITY, scaleByDistance: new Cs.NearFarScalar(20, 1.0, 400, 0.6),
+  });
+  function update(session) {
+    ds.entities.removeAll();
+    for (const p of session?.spots || []) {
+      const s = mapper.toSite(p.lat, p.lon), color = SPOT_CSS[p.kind] || SPOT_CSS.pit;
+      const r = Number(p.radius_m) > 0 ? Number(p.radius_m) * (mapper.scale || 1) : 1, k = 111320 * Math.cos(s.lat * Math.PI / 180);
+      const ring = [];
+      for (let i = 0; i <= 48; i++) { const a = (i / 48) * 2 * Math.PI; ring.push(s.lon + (r * Math.sin(a)) / k, s.lat + (r * Math.cos(a)) / 110574); }
+      ds.entities.add({ polyline: { positions: Cs.Cartesian3.fromDegreesArray(ring), width: 3, clampToGround: true, classificationType: Cs.ClassificationType.BOTH,
+        material: new Cs.PolylineDashMaterialProperty({ color: Cs.Color.fromCssColorString(color), dashLength: 12 }) } });
+      const value = Number.isFinite(p.uSv_h) ? ` · ${fmtDose(p.uSv_h)} µSv/h` : '';
+      ds.entities.add({
+        id: `spot-${p.id}`,
+        position: Cs.Cartesian3.fromDegrees(s.lon, s.lat, 1.2),
+        billboard: { image: diamondImage(color), width: 20, height: 28, heightReference: Cs.HeightReference.RELATIVE_TO_GROUND, verticalOrigin: Cs.VerticalOrigin.BOTTOM, disableDepthTestDistance: Number.POSITIVE_INFINITY },
+        label: label(`${p.label || KIND_CAP[p.kind] || 'Spot'}${value}`, color),
+      });
+    }
+    for (const m of session?.measurements || []) {
+      const s = mapper.toSite(m.lat, m.lon);
+      ds.entities.add({
+        id: `meas-${m.id}`,
+        position: Cs.Cartesian3.fromDegrees(s.lon, s.lat, 0.3),
+        point: { pixelSize: 9, color: Cs.Color.fromCssColorString(MEAS_CSS), outlineColor: Cs.Color.WHITE, outlineWidth: 1.5, heightReference: Cs.HeightReference.RELATIVE_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY },
+        label: { ...label(`${fmtDose(m.uSv_h)} µSv/h`, MEAS_CSS, 12), pixelOffset: new Cs.Cartesian2(0, -8) },
+      });
+    }
+  }
+  return { update, source: ds };
+}

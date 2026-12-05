@@ -39,7 +39,7 @@ fi
 $UV --version"
 
 echo "== ship $(git rev-parse --short "$REF") into app.new"
-rssh "rm -rf $R/app.new && mkdir -p $R/app.new $R/logs $R/sessions"
+rssh "rm -rf $R/app.new && mkdir -p $R/app.new $R/logs $R/sessions $R/analytics"
 # realmap data (CC BY-NC) is gitignored; the realmap tooling dir is excluded too. No .env is tracked.
 git archive "$REF" assignments/4 task4 -- ':!task4/realmap' ':!task4/docs/img' \
   | rssh "tar -x -C $R/app.new"
@@ -49,7 +49,7 @@ COMMIT=$(git rev-parse --short "$REF"); BUILT=$(git log -1 --format=%cI "$REF")
 rssh "sed -i 's/<meta name=\"hotspots-build\" content=\"dev\"><meta name=\"hotspots-build-date\" content=\"\">/<meta name=\"hotspots-build\" content=\"$COMMIT\"><meta name=\"hotspots-build-date\" content=\"$BUILT\">/' $R/app.new/task4/web/index.html
 grep -q 'content=\"$COMMIT\"' $R/app.new/task4/web/index.html"
 printf '{"commit": "%s", "date": "%s"}\n' "$COMMIT" "$BUILT" | rssh "cat > $R/app.new/task4/web/version.json"
-rssh "chown -R hotspots:hotspots $R/app.new $R/logs $R/sessions"
+rssh "chown -R hotspots:hotspots $R/app.new $R/logs $R/sessions $R/analytics"
 
 echo "== dependencies (fresh venv in app.new)"
 # pyproject has no dependency list; requirements.txt is the source of truth. Relocatable, because

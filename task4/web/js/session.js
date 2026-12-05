@@ -25,9 +25,49 @@ export function orderHotspots(hotspots, ids) {
   return out.length ? out : hotspots; // wrong site: show everything rather than nothing
 }
 
+/** Custom spot kinds the operator digs (a "note" spot is shown, not dug). */
+export const DIG_KINDS = new Set(['pit', 'source']);
+export const KIND_TEXT = { source: 'Suspected source', pit: 'Pit', note: 'Note' };
+
+/** Ids the crew works through: the planned pipeline hotspots, then custom pit / source spots. */
+export function digIds(session) {
+  const ids = (session?.hotspots || []).map(String);
+  for (const p of session?.spots || []) if (DIG_KINDS.has(p.kind) && !ids.includes(String(p.id))) ids.push(String(p.id));
+  return ids;
+}
+
+/**
+ * The session's custom spots as hotspot-like objects on the site: {id, lat, lon, e, n, label, kind, custom: true,
+ * peak_uSv_h, radius_m, note}. Spots are stored in the survey-data frame; mapper: geo.js siteMapper (toSite,
+ * origin), or null to keep data-frame coordinates (desk map). digOnly: only pit / source spots.
+ */
+export function spotHotspots(session, mapper = null, { digOnly = false } = {}) {
+  return (session?.spots || []).filter((p) => !digOnly || DIG_KINDS.has(p.kind)).map((p) => {
+    const ll = mapper ? mapper.toSite(p.lat, p.lon) : { lat: p.lat, lon: p.lon };
+    const hs = {
+      id: String(p.id), ...ll, label: p.label || KIND_TEXT[p.kind] || 'Spot', kind: p.kind, custom: true,
+      peak_uSv_h: Number.isFinite(p.uSv_h) ? p.uSv_h : undefined, radius_m: Number.isFinite(p.radius_m) ? p.radius_m : 1, note: p.note || '',
+    };
+    if (mapper?.origin) Object.assign(hs, llToEnu(hs.lat, hs.lon, mapper.origin));
+    return hs;
+  });
+}
+
+/**
+ * The crew's dig list: the session's pipeline hotspots in dig order, then its custom pit / source spots.
+ * all: pipeline hotspots (site frame, with e/n). No session: all; a session with neither hotspots nor spots: all
+ * (an empty plan shows everything, as before).
+ */
+export function sessionHotspots(all, session, mapper = null) {
+  if (!session) return all;
+  const custom = spotHotspots(session, mapper, { digOnly: true });
+  const planned = session.hotspots?.length ? orderHotspots(all, session.hotspots) : custom.length ? [] : all;
+  return [...planned, ...custom];
+}
+
 /** Fresh state for a session; `saved` (an earlier state of the same session) keeps progress over a reload. */
 export function initState(session, saved = null) {
-  const order = (session.hotspots || []).map(String);
+  const order = digIds(session);
   const hs = Object.fromEntries(order.map((id) => [id, STATES.includes(saved?.hs?.[id]) ? saved.hs[id] : 'pending']));
   const st = { sid: session.id, order, hs, current: null, readings: Array.isArray(saved?.readings) ? saved.readings.slice(-MAX_READINGS) : [] };
   st.current = order.includes(saved?.current) && OPEN.has(hs[saved.current]) ? saved.current : nextOpen(st, null);
@@ -203,4 +243,31 @@ export function statusSender(id, { fetch: f = globalThis.fetch, base = '/', time
       return r.ok;
     } catch { return false; } finally { clearTimeout(timer); }
   };
+}
+
+/**
+ * Live session updates: EventSource on /api/sessions/{id}/events, polling GET every pollMs when SSE is
+ * unavailable or keeps failing. onSession(session) gets every new revision; with planOnly only plan edits
+ * (plan_rev) are reported, not heartbeats. since: the rev (plan_rev with planOnly) the caller already has.
+ * Returns stop().
+ */
+export function watchSession(id, onSession, { planOnly = false, since = null, pollMs = 10000, fetch: f = globalThis.fetch, base = '/', EventSource: ES = globalThis.EventSource } = {}) {
+  let last = since, es = null, timer = null, stopped = false, errors = 0;
+  const seen = (s) => {
+    const k = planOnly ? s.plan_rev ?? 1 : s.rev;
+    if (k === last || stopped) return;
+    last = k;
+    onSession(s);
+  };
+  const poll = async () => {
+    if (stopped) return;
+    try { seen(await fetchSession(id, { fetch: f, base })); } catch { /* offline: try again */ }
+    timer = setTimeout(poll, pollMs);
+  };
+  if (typeof ES === 'function') {
+    es = new ES(`${base}api/sessions/${encodeURIComponent(id)}/events`);
+    es.addEventListener('session', (e) => { errors = 0; try { seen(JSON.parse(e.data)); } catch { /* bad frame */ } });
+    es.onerror = () => { if (++errors >= 5 && !timer) { es.close(); es = null; poll(); } };
+  } else poll();
+  return () => { stopped = true; es?.close(); clearTimeout(timer); };
 }

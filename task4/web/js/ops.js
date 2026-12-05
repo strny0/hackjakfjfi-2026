@@ -64,7 +64,7 @@ function render() {
     e.type === 'reading' ? ` ${fmtValue(e.uSv_h)} µSv/h` : e.hotspot ? ` ${hsName(e.hotspot)}` : '',
     ` · ${new Date(e.t * 1000).toLocaleTimeString()}`)));
   map.set({
-    order: session.hotspots, states,
+    order: session.hotspots, states, spots: session.spots || [], measurements: session.measurements || [],
     devices: devs.filter((d) => d.data_pos).map((d) => ({ name: d.name || d.device, ...d.data_pos, heading: d.data_heading, acc_m: d.calib?.acc_m, stale: age(d.seen) > STALE_S })),
     readings: devs.flatMap((d) => (d.readings || []).filter((r) => r.dlat != null).map((r) => ({ lat: r.dlat, lon: r.dlon, uSv_h: fmtValue(r.uSv_h) }))),
   });
@@ -121,7 +121,7 @@ async function listSessions() {
     li.addEventListener('click', () => { watch(s.id); for (const x of ul.children) x.classList.toggle('sel', x === li); });
     return li;
   }));
-  listCard.replaceChildren(el('h2', { textContent: 'Sessions' }), items.length ? ul : el('div', { className: 'muted', textContent: 'No sessions yet: create one in plan.html.' }));
+  listCard.replaceChildren(el('h2', { textContent: 'Sessions' }), items.length ? ul : el('div', { className: 'muted', textContent: 'No sessions yet: create one in manage.html.' }));
   if (!sid && items[0]) { watch(items[0].id); ul.firstChild?.classList.add('sel'); }
 }
 

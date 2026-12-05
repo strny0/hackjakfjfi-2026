@@ -233,3 +233,5 @@ examples/prototype/out/
 task4/logs/
 # Dig sessions (task4/hotspots/sessions.py)
 task4/sessions/
+# Anonymous usage events (task4/hotspots/analytics.py)
+task4/analytics/

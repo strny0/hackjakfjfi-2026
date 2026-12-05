@@ -806,3 +806,76 @@ export function setSigmaRing(root, target, radiusM, ok) {
   if (cv.width === w && cv.height === h) mat.map.needsUpdate = true;
   else { mat.map.dispose(); mat.map = canvasTexture(cv); mat.needsUpdate = true; }
 }
+
+const SPOT_HEX = { source: '#ff375f', pit: '#bf5af2', note: '#e5e5ea' }; // = desk-map.js SPOT_COLORS
+const MEAS_HEX = '#5ac8fa';
+const SPOT_KIND_TEXT = { source: 'SUSPECTED SOURCE', pit: 'PIT', note: 'NOTE' };
+const fmtDose = (v) => (v >= 10 ? `${Math.round(v)}` : v >= 1 ? v.toFixed(1) : v.toPrecision(2));
+
+/**
+ * Manager-added dig-session items (session.spots / session.measurements, survey-data lat/lon): a floating
+ * diamond on a stem with a label per spot (coloured by kind, dashed ring at radius_m) and a small dot with its
+ * value per measurement. Rebuilt on every call (a few hundred items at most); null / empty session clears.
+ */
+export function setSessionMarks(root, session) {
+  const mapper = root?.userData?.mapper;
+  if (!mapper) return null;
+  let g = root.getObjectByName('session-marks');
+  if (g) {
+    g.traverse((o) => { o.geometry?.dispose(); if (o.material) { o.material.map?.dispose(); o.material.dispose(); } });
+    g.clear();
+  } else {
+    g = new THREE.Group();
+    g.name = 'session-marks';
+    root.add(g);
+  }
+  const k = mapper.markScale || 1;
+  const spots = session?.spots || [], meas = session?.measurements || [];
+  const dia = new THREE.OctahedronGeometry(0.22 * k, 0);
+  for (const p of spots) {
+    const enu = mapper.toEnu(p.lat, p.lon);
+    if (!Number.isFinite(enu.e) || !Number.isFinite(enu.n)) continue;
+    const color = SPOT_HEX[p.kind] || SPOT_HEX.pit, h = 1.0 * k;
+    const s = new THREE.Group();
+    s.name = `spot-${p.id}`;
+    s.userData = { id: p.id, kind: p.kind, custom: true };
+    s.position.set(enu.e, 0, -enu.n);
+    const d = new THREE.Mesh(dia, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, depthTest: false, depthWrite: false }));
+    d.scale.set(1, 1.5, 1);
+    d.position.y = h;
+    d.renderOrder = 27;
+    const stem = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0.02, 0), new THREE.Vector3(0, h, 0)]),
+      new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false }));
+    stem.renderOrder = 26;
+    const r = Number(p.radius_m) > 0 ? Number(p.radius_m) : 1;
+    const ring = new THREE.Mesh(dashedRingGeometry(r * k, Math.min(0.1, 0.04 * r * k)), new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.85, depthTest: false, depthWrite: false }));
+    ring.position.y = 0.03;
+    ring.renderOrder = 26;
+    const lines = [{ text: SPOT_KIND_TEXT[p.kind] || 'SPOT', size: 22, weight: 700, color, track: 2.5 },
+      { text: p.label || `Spot ${p.id}`, size: 40, weight: 600, color: '#ffffff' }];
+    if (Number.isFinite(p.uSv_h)) lines.push({ text: `${fmtDose(p.uSv_h)} µSv/h`, size: 28, weight: 500, color: 'rgba(235,235,245,0.62)' });
+    const label = labelSprite(lines, {}, { k: 0.05, min: 0.04, max: 1.2 });
+    label.position.y = h + 0.3 * k;
+    label.renderOrder = 33;
+    s.add(stem, ring, d, label);
+    for (const o of [d, stem, ring]) o.frustumCulled = false;
+    g.add(s);
+  }
+  const ball = new THREE.SphereGeometry(0.07 * k, 12, 8);
+  for (const m of meas) {
+    const enu = mapper.toEnu(m.lat, m.lon);
+    if (!Number.isFinite(enu.e) || !Number.isFinite(enu.n)) continue;
+    const o = new THREE.Group();
+    o.name = `meas-${m.id}`;
+    o.userData = { id: m.id, uSv_h: m.uSv_h };
+    o.position.set(enu.e, 0.08 * k, -enu.n);
+    const b = new THREE.Mesh(ball, new THREE.MeshBasicMaterial({ color: MEAS_HEX, depthTest: false, depthWrite: false, transparent: true }));
+    b.renderOrder = 27;
+    const label = labelSprite([{ text: `${fmtDose(m.uSv_h)} µSv/h`, size: 30, weight: 600, color: MEAS_HEX }], { padX: 18, padY: 10 }, { k: 0.032, min: 0.025, max: 0.6 });
+    label.position.y = 0.1 * k;
+    label.renderOrder = 33;
+    o.add(b, label);
+    g.add(o);
+  }
+  return g;
+}

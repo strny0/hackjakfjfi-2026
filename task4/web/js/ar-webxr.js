@@ -27,8 +27,10 @@ import {
   GroundEstimator, cameraHeadingFromOrientation, floorHit, gauss, isFloorHit, makeAr1, simXrPose, userPoseFromT,
 } from './xr-math.js';
 import { buildPins, createCalibUi, loadSaved, logLabel, nextRunName, persistSaved } from './calib-ui.js';
-import { orderHotspots } from './session.js';
+import { sessionHotspots } from './session.js';
+import { followSession } from './manager-bar.js';
 import { attachSession } from './session-ui.js';
+import { createSkyline } from './skyline.js';
 
 const ESTIMATE_MS = 500;          // calibrator.estimate() at 2 Hz
 const POSE_MS = 50;               // addPose at ~20 Hz
@@ -46,6 +48,7 @@ const quat = (q) => [q.x, q.y, q.z, q.w];
 /** WebXR immersive-ar. The session must already be granted (requested inside the Start click). */
 export function createWebXrProvider(session) {
   let cb = null, renderer = null, hitSrc = null, ended = false, pendingReset = false;
+  let afterRender = null; // skyline.js: camera image readback (valid only inside the XR frame)
   return {
     kind: 'webxr',
     async start({ renderer: r, scene, camera, onEnd }) {
@@ -74,6 +77,7 @@ export function createWebXrProvider(session) {
         pendingReset = false;
         cb?.({ t: time, pose, hit, reset });
         renderer.render(scene, camera);
+        afterRender?.(frame, refSpace, renderer, session);
       });
       return {
         hitTest: !!hitSrc,
@@ -82,6 +86,7 @@ export function createWebXrProvider(session) {
       };
     },
     onFrame(f) { cb = f; },
+    onAfterRender(f) { afterRender = f; },
     startSensors({ onGps, onCameraHeading, onError, permission }) {
       return startSensors({
         onGps, onError, permission,
@@ -206,7 +211,7 @@ export function createSimProvider({ startEn, params, pins = [], declinationDeg =
  * overlayRoot: the element passed as domOverlay.root; becomes the app container (HUD + minimap + calib UI).
  */
 export async function start({ results, siteId, googleKey = null, root = null, ionToken = null, orientationPermission = null,
-  xrSession = null, overlayRoot = null, sim = false, search = location.search, digSession = null }) {
+  xrSession = null, overlayRoot = null, sim = false, search = location.search, digSession = null, editKey = null }) {
   const app = overlayRoot ?? el('div');
   app.classList.add('app', 'ar', 'xr');
   if (!app.isConnected) document.body.append(app);
@@ -216,7 +221,7 @@ export async function start({ results, siteId, googleKey = null, root = null, io
   }
   if (root) root.hidden = true;
   try {
-    return await startXrAr(app, results, siteId, { googleKey, ionToken, orientationPermission, session, sim, search, digSession });
+    return await startXrAr(app, results, siteId, { googleKey, ionToken, orientationPermission, session, sim, search, digSession, editKey });
   } catch (e) {
     session?.end().catch(() => {});
     app.remove(); // back to the start screen (start.js offers camera AR)
@@ -328,7 +333,8 @@ export async function startXrAr(app, results, siteId, opts) {
     try { hotspots = hotspotsFromGeojson(await results.json(m.hotspots), mapper); } catch (e) { note('hotspots', `hotspots: ${e.message}`); }
   }
   for (const hs of hotspots) Object.assign(hs, llToEnu(hs.lat, hs.lon, mapper.origin));
-  if (opts.digSession?.hotspots?.length) hotspots = orderHotspots(hotspots, opts.digSession.hotspots); // only the session's, in dig order
+  const allHs = hotspots;
+  if (opts.digSession) hotspots = sessionHotspots(allHs, opts.digSession, mapper); // the session's, in dig order, then its pits / sources
   target = hotspots[0] || null;
   const offLevel = Number(m.off_limits_uSv_h);
   const isoLayer = m.layers.find((l) => l.id === 'isolines') || m.layers.find((l) => l.kind === 'lines' && l.property === 'level_uSv_h');
@@ -450,6 +456,28 @@ export async function startXrAr(app, results, siteId, opts) {
   applyOpacity(hud.prefs.opacity);
   focusTarget();
   const dimmer = idleDimmer(app);
+  // Skyline heading lock (skyline.js): model skyline line, drag / look-around alignment -> cal heading observation.
+  let skyline = null;
+  if (!room) {
+    try {
+      skyline = createSkyline({
+        app, scene, kind: provider.kind === 'xrsim' ? 'xrsim' : 'xr', params, camera,
+        model: { googleKey: opts.googleKey, ionToken: opts.ionToken, eyeHeightM: Number(m.eye_height_m) || 1.6 },
+        getPos: () => pose, getEye: () => lastPose?.p ?? null,
+        baseThetaDeg: () => (cal.shown ? cal.shown.theta * R2D : null),
+        simThetaDeg: () => (provider.truthT?.theta ?? 0) * R2D,
+        apply(deg, sigmaDeg, how) {
+          cal.addHeadingObservation({ deg, sigmaDeg, source: 'skyline', t: performance.now() });
+          rec.push({ k: 'event', name: 'skyline', deg, sigmaDeg, how });
+          snapNext = true;
+          const est = estimateNow(performance.now());
+          return est?.skyline?.ignored ? `Skyline lock ignored: ${Math.round(Math.abs(est.skyline.conflictDeg))}° off the walk / landmark fit` : null;
+        },
+        addSection: (node) => ui.addSection(node), topRight: ui.topRight, toast: ui.toast, onAlign: () => ui.sheet.close(),
+      });
+      provider.onAfterRender?.((...a) => skyline.onXrFrame(...a));
+    } catch (e) { console.error(e); note('skyline', `skyline: ${e.message || e}`, false); }
+  }
   if (opts.digSession) {
     sess = attachSession({
       session: opts.digSession, manifest: m, siteId, hotspots, search: opts.search,
@@ -458,6 +486,20 @@ export async function startXrAr(app, results, siteId, opts) {
       getPose: () => pose,
       getCalib: () => (cal.last ? { acc_m: cal.last.sigmaPosM, acc_deg: cal.last.sigmaThetaDeg, source: cal.last.source, quality: cal.last.quality } : null),
       selectTarget, pitRadiusM: (hs) => pitRadius(hs, mapper),
+    });
+    if (overlay) ov.setSessionMarks(overlay, opts.digSession);
+    sess.follow = followSession({
+      session: opts.digSession, editKey: opts.editKey, manifest: m, siteId, getPose: () => pose, parent: app, via: 'ar', toast: ui.toast,
+      onSession: (s) => {
+        if (overlay) ov.setSessionMarks(overlay, s);
+        hotspots = sessionHotspots(allHs, s, mapper);
+        for (const hs of hotspots) hs.controlled ??= digSpotControlled(hs, offLoaded ? offFeatures : null, offLevel);
+        target = hotspots.find((h) => h.id === target?.id) || hotspots[0] || null;
+        mini?.setTarget(target);
+        focusTarget();
+        sess.update(s, hotspots);
+        listDirty = true;
+      },
     });
   }
 
@@ -586,6 +628,7 @@ export async function startXrAr(app, results, siteId, opts) {
       listDirty = false;
       if (statusDirty || t - (lastFix?.t ?? t) > 5000) updateStatus(t);
     }
+    skyline?.onFrame(t);
   }
   provider.onFrame(onFrame);
 
@@ -620,6 +663,7 @@ export async function startXrAr(app, results, siteId, opts) {
         stopAutosave();
         hud?.destroy();
         sess?.destroy();
+        skyline?.dispose();
         rec.push({ k: 'event', name: 'final', T: cal.shown });
         // Upload; when that fails keep it as a pending log (no file download after the session).
         rec.save({ label: label(), download: () => {} })
@@ -650,7 +694,7 @@ export async function startXrAr(app, results, siteId, opts) {
     session: () => sess,
     getPose: () => pose,
     setTarget: selectTarget,
-    stop() { provider.stop(); stopSensors?.(); stopAutosave(); dimmer.dispose(); hud?.destroy(); sess?.destroy(); removeEventListener('resize', resize); },
+    stop() { provider.stop(); stopSensors?.(); stopAutosave(); dimmer.dispose(); skyline?.dispose(); hud?.destroy(); sess?.follow?.stop(); sess?.destroy(); removeEventListener('resize', resize); },
   };
   globalThis.hsAr = api; // automation / debugging
   return api;

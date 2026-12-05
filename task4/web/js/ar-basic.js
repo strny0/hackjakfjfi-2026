@@ -9,8 +9,11 @@ import { pitRadius } from './overlay-math.js';
 import { siteMapper, llToEnu, enuToLl } from './geo.js';
 import { basicSigmaAt, digSigmaEff, digSpotControlled, guidance, nearestFirst, insideOffLimits, featuresToSite, hotspotsFromGeojson } from './guidance.js';
 import { createHud, fmtDist } from './ui.js';
-import { orderHotspots } from './session.js';
+import { sessionHotspots } from './session.js';
+import { setSessionMarks } from './overlay.js';
+import { followSession } from './manager-bar.js';
 import { attachSession } from './session-ui.js';
+import { createSkyline } from './skyline.js';
 import { createMinimap } from './minimap.js';
 import {
   GpsCompassFusion, orientationQuaternion, poseQuaternion, quatMul, yawQuaternion, quatHeadingDeg, wrap360,
@@ -30,9 +33,9 @@ const store = { get(k) { try { return localStorage.getItem(k); } catch { return 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 
 /** Entry point used by start.js. */
-export async function start({ results, siteId, googleKey = null, root = null, ionToken = null, orientationPermission = null, digSession = null }) {
+export async function start({ results, siteId, googleKey = null, root = null, ionToken = null, orientationPermission = null, digSession = null, editKey = null }) {
   if (root) root.hidden = true;
-  return startBasicAr(document.body, results, siteId, { googleKey, ionToken, orientationPermission, digSession });
+  return startBasicAr(document.body, results, siteId, { googleKey, ionToken, orientationPermission, digSession, editKey });
 }
 
 /** Parses ?fakegps=lat,lon&fakeheading=deg[&fakenoise=m&fakepitch=deg&fakeeye=m] (desktop testing). */
@@ -181,7 +184,8 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
     try { hotspots = hotspotsFromGeojson(await results.json(m.hotspots), mapper); } catch (e) { note('hotspots', `hotspots: ${e.message}`); }
   }
   for (const hs of hotspots) Object.assign(hs, llToEnu(hs.lat, hs.lon, mapper.origin));
-  if (opts.digSession?.hotspots?.length) hotspots = orderHotspots(hotspots, opts.digSession.hotspots); // only the session's, in dig order
+  const allHs = hotspots;
+  if (opts.digSession) hotspots = sessionHotspots(allHs, opts.digSession, mapper); // the session's, in dig order, then its pits / sources
   target = hotspots[0] || null;
   const isoLayer = m.layers.find((l) => l.id === 'isolines') || m.layers.find((l) => l.kind === 'lines' && l.property === 'level_uSv_h');
   if (isoLayer) {
@@ -284,6 +288,22 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
   }
   syncAlign();
   hud.controls.append(compassBtn, alignBtn, panel);
+  // Skyline heading lock (skyline.js): the line lives in the three-ENU world; a lock corrects the manual yaw.
+  let skyline = null;
+  try {
+    skyline = createSkyline({
+      app, scene, kind: 'basic', params: new URLSearchParams(opts.search ?? location.search), camera, video,
+      model: { googleKey: opts.googleKey, ionToken: opts.ionToken, eyeHeightM: eye },
+      getPos: () => pose, getEye: () => camera.position.toArray(), baseThetaDeg: () => 0,
+      apply(deg) {
+        const o = fusion.manualOffset();
+        fusion.setManualOffset({ ...o, dyawDeg: wrap360(o.dyawDeg - deg + 180) - 180 });
+        statusDirty = true;
+        return null;
+      },
+      addSection: (node) => hud.controls.append(node),
+    });
+  } catch (e) { console.error(e); note('skyline', `skyline: ${e.message || e}`, false); }
 
   // Drag on the canvas: rotate / shift in Align mode; look around when there is no orientation sensor.
   const ray = new THREE.Raycaster();
@@ -415,6 +435,7 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
         statusDirty = false;
       }
     }
+    skyline?.onFrame(now);
     renderer.render(scene, camera);
   }
   renderer.setAnimationLoop(frame);
@@ -429,6 +450,19 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
       selectTarget: (hs) => { target = hs; mini?.setTarget(hs); listDirty = true; },
       pitRadiusM: null,
     });
+    if (overlay) setSessionMarks(overlay, opts.digSession);
+    sess.follow = followSession({
+      session: opts.digSession, editKey: opts.editKey, manifest: m, siteId, getPose: () => pose, parent: app, via: 'ar',
+      onSession: (s) => {
+        if (overlay) setSessionMarks(overlay, s);
+        hotspots = sessionHotspots(allHs, s, mapper);
+        for (const hs of hotspots) hs.controlled ??= digSpotControlled(hs, offLoaded ? offFeatures : null, offLevel);
+        target = hotspots.find((h) => h.id === target?.id) || hotspots[0] || null;
+        mini?.setTarget(target);
+        sess.update(s, hotspots);
+        listDirty = true;
+      },
+    });
   }
 
   const api = {
@@ -437,7 +471,7 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
     setTarget(hs) { target = hs; mini?.setTarget(hs); listDirty = true; },
     hotspots,
     session: () => sess,
-    stop() { sess?.destroy(); hud.destroy(); renderer.setAnimationLoop(null); sensors?.(); video.srcObject?.getTracks?.().forEach((t) => t.stop()); },
+    stop() { skyline?.dispose(); sess?.follow?.stop(); sess?.destroy(); hud.destroy(); renderer.setAnimationLoop(null); sensors?.(); video.srcObject?.getTracks?.().forEach((t) => t.stop()); },
   };
   globalThis.hsAr = api; // automation / debugging
   return api;

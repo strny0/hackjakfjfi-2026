@@ -32,3 +32,39 @@
 .sess-state.s-skipped { opacity: .6; text-decoration: line-through; }
 .sess-sync { font-size: 12px; margin-top: 8px; }
 .hud-controls .sheet-sec { margin-top: 8px; }
+
+/* Start page: two perspectives (js/start.js showChooser) */
+.start.choose > .cta, .start.choose > #opts { display: none; }
+.persp { width: min(100%, 420px); margin: 0 auto 16px; display: flex; flex-direction: column; gap: 12px; animation: rise .6s var(--spring) .05s both; }
+.persp-card { display: flex; align-items: center; gap: 14px; width: 100%; padding: 16px; border: 0; border-radius: var(--r-l); color: var(--fg); font: inherit; text-align: left; text-decoration: none; cursor: pointer; transition: transform .2s var(--ease); }
+.persp-card:active { transform: scale(.98); }
+.persp-ic { display: grid; place-items: center; flex: none; width: 46px; height: 46px; border-radius: 14px; font-size: 22px; background: rgba(191, 90, 242, .22); color: #d9a6ff; }
+.persp-card + .persp-card .persp-ic { background: rgba(48, 209, 88, .2); color: var(--green); }
+.persp-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.persp-txt strong { font-size: 17px; }
+.persp-txt span { font-size: 13px; color: var(--fg2); line-height: 1.35; }
+.persp-go { font-size: 26px; color: var(--fg3); flex: none; }
+.sess-card.mgr .sess-card-cap { color: #d9a6ff; }
+.sess-card a { color: var(--cyan); }
+
+/* custom dig spots in the session list (session-ui.js) */
+.sess-kind { font-size: 14px; }
+.sess-kind.k-source { color: #ff375f; }
+.sess-kind.k-pit { color: #bf5af2; }
+.sess-kind.k-note { color: #e5e5ea; }
+
+/* Manager toolbar in the views (js/manager-bar.js) */
+.mgr-wrap { position: absolute; z-index: 15; right: calc(var(--sr) + 10px); bottom: calc(var(--sb) + 220px); width: min(calc(100vw - 20px), 400px); display: flex; flex-direction: column-reverse; align-items: flex-end; gap: 8px; pointer-events: none; }
+.mgr-wrap > * { pointer-events: auto; }
+.mgr-bar { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 6px; border-radius: 20px; }
+.mgr-bar .chip-btn { min-height: 36px; padding: 0 12px; font-size: 13px; white-space: nowrap; color: var(--fg); text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+.chip-btn.on { background: var(--accent); color: #fff; }
+.mgr-cap { text-align: center; padding: 2px 6px 0; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #d9a6ff; }
+.mgr-form { width: 100%; padding: 12px; border-radius: var(--r-m); display: flex; flex-direction: column; gap: 10px; }
+.mgr-form .row { display: flex; gap: 8px; }
+.mgr-form input[type=text], .mgr-form input[type=number] { flex: 1; min-width: 0; font: 16px var(--font); color: var(--fg); background: var(--fill); border: 1px solid var(--hair); border-radius: 10px; padding: 8px 10px; }
+.mgr-form input[type=number] { flex: 0 0 96px; }
+.mgr-form .btn-row { margin-top: 0; justify-content: flex-end; }
+.mgr-h { font-weight: 600; font-size: 14px; }
+.mgr-toast { padding: 8px 14px; border-radius: 16px; font-size: 13px; }
+.mgr-toast.err { color: var(--red); }

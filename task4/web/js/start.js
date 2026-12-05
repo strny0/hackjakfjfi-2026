@@ -8,6 +8,8 @@ import { fetchSession, sessionIdFromSearch } from './session.js';
 import { fmtBuild, loadedBuild, watchBuild } from './app-version.js';
 import { el, haptic, icon } from './glass.js';
 import { allSettled, permissionStates, showPermissionGuide } from './permissions.js';
+import { roleFromSearch } from './identity.js';
+import { track } from './analytics.js';
 
 /** Ask for location now (from a tap), so the permission prompt cannot appear inside the AR session. */
 function primeLocation() {
@@ -24,6 +26,14 @@ const $ = (id) => document.getElementById(id);
 // Dig session (?session=ID from the planner's QR code, docs/handover.md): its site and hotspot order.
 const sessionId = sessionIdFromSearch(location.search);
 let digSession = null;
+// Role (identity.js): ?session=ID[&role=operator] is the crew (read-only plan); ?session=ID&edit=KEY is the
+// manager (toolbar in the views). The key is remembered in this browser and replaced by edit=1 in the URL.
+const role = roleFromSearch(location.search);
+if (role.role === 'manager' && new URLSearchParams(location.search).get('edit') !== '1') {
+  const u = new URL(location.href); u.searchParams.set('edit', '1'); history.replaceState(null, '', u);
+}
+track('page_view', { session: sessionId, props: { role: role.role || 'none' } });
+if (sessionId && role.role === 'operator') track('share_open', { session: sessionId });
 const say = (el, text, err) => { el.textContent = text; el.classList.toggle('err', !!err); };
 let results = null;
 
@@ -197,7 +207,7 @@ async function startApp() {
   const opts = {
     results, siteId: $('site').value, googleKey: $('gkey').value.trim() || null, root: $('start'),
     view: params.get('view'), ionToken: params.get('ion') || fetchStored('ionToken') || null, orientationPermission,
-    digSession,
+    digSession, editKey: digSession ? role.editKey : null,
   };
   // WebXR: the session request needs the click's user activation, so it happens here, before any await.
   // Its DOM-overlay root becomes the AR app container (HUD, minimap, calibration UI).
@@ -227,6 +237,7 @@ async function startApp() {
   say($('start-msg'), 'Starting…');
   try {
     await mod.start(opts);
+    track('mode_start', { session: digSession?.id, props: { mode, ar, site: opts.siteId, role: role.role || 'none' } });
     say($('start-msg'), '');
     addExitButton(overlayRoot || document.querySelector('.app'), opts.xrSession);
   } catch (e) {
@@ -313,11 +324,18 @@ async function loadSession() {
   try {
     digSession = await fetchSession(sessionId);
     const n = digSession.hotspots?.length;
+    const pits = (digSession.spots || []).filter((p) => p.kind === 'pit' || p.kind === 'source').length;
+    const manager = role.role === 'manager';
+    card.classList.toggle('mgr', manager);
     card.replaceChildren(
-      Object.assign(document.createElement('div'), { className: 'sess-card-cap', textContent: 'Dig session' }),
-      Object.assign(document.createElement('strong'), { textContent: digSession.title || 'Dig session' }),
-      Object.assign(document.createElement('div'), { className: 'sess-card-sub',
-        textContent: `${n ? `${n} hotspot${n > 1 ? 's' : ''}: #${digSession.hotspots.join(', #')}` : 'all hotspots'}${digSession.site ? ` · site ${digSession.site}` : ''}` }));
+      el('div', { className: 'sess-card-cap', textContent: manager ? 'Dig session · manager' : 'Dig session · crew' }),
+      el('strong', { textContent: digSession.title || 'Dig session' }),
+      el('div', { className: 'sess-card-sub',
+        textContent: `${n ? `${n} hotspot${n > 1 ? 's' : ''}: #${digSession.hotspots.join(', #')}` : 'all hotspots'}${pits ? ` + ${pits} marked spot${pits > 1 ? 's' : ''}` : ''}${digSession.site ? ` · site ${digSession.site}` : ''}` }),
+      manager
+        ? el('div', { className: 'sess-card-sub' }, el('span', { textContent: 'You can mark spots and log measurements in the views. ' }),
+          el('a', { href: `manage.html?session=${encodeURIComponent(digSession.id)}`, textContent: 'Back to editor' }))
+        : el('div', { className: 'sess-card-sub', textContent: 'Follow the dig list; the plan updates live.' }));
     const site = digSession.site;
     if (site && !params.get('site') && [...$('site').options].some((o) => o.value === site)) { $('site').value = site; showHere(); }
   } catch (e) {
@@ -325,6 +343,23 @@ async function loadSession() {
     card.textContent = `Dig session not loaded: ${e.message || e}`;
   }
 }
+
+// Two perspectives (no ?session / ?mode / ?back): plan dig sessions (manage.html) or go to the site (the start
+// controls below). A session link opens the crew card directly.
+function showChooser() {
+  const start = $('start');
+  start.classList.add('choose');
+  const card = (tag, props, ic, title, text) => el(tag, { className: 'persp-card glass', ...props },
+    el('span', { className: 'persp-ic', 'aria-hidden': 'true', textContent: ic }),
+    el('span', { className: 'persp-txt' }, el('strong', { textContent: title }), el('span', { textContent: text })),
+    el('span', { className: 'persp-go', 'aria-hidden': 'true', textContent: '›' }));
+  const box = el('nav', { className: 'persp', 'aria-label': 'Choose what to do' },
+    card('a', { href: 'manage.html' }, '◆', 'Manage dig sessions', 'Plan where to dig, mark spots and measurements, share the plan with the crew.'),
+    card('button', { type: 'button', onclick: () => { haptic(8); start.classList.remove('choose'); box.remove(); } }, '◎', 'Go to site',
+      'Walk the site in AR or the simulator and see where to dig.'));
+  document.querySelector('#start .hero')?.after(box);
+}
+if (!sessionId && !params.has('mode') && !params.has('back') && !params.has('xrsim')) showChooser();
 
 async function init() {
   const detected = detectAr();

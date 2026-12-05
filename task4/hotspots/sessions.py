@@ -2,12 +2,16 @@
 (QR code) and a supervisor watches live status (heartbeats, Server-Sent Events).
 
 Storage: one JSON file per session in sessions_dir (gitignored). The session id is a random capability:
-anyone holding it may read the session and post status; creating and listing needs X-Log-Token when
-HOTSPOTS_LOG_TOKEN is set (same as /api/logs).
+anyone holding it may read the session and post status (the operator view). Anyone may create a session;
+the creator gets a secret edit_key (only its sha256 is stored) that PATCH / DELETE need, and the session
+records owner = the creator's anonymous uid (X-Hotspots-User header or hs_uid cookie). Listing all
+sessions needs X-Log-Token when HOTSPOTS_LOG_TOKEN is set (same as /api/logs); the token also edits any.
 """
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 import ipaddress
 import json
 import math
@@ -22,7 +26,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-MAX_CREATE_BYTES = 64 * 1024
+MAX_CREATE_BYTES = 512 * 1024  # a duplicate carries its spots and measurements
 MAX_STATUS_BYTES = 128 * 1024
 MAX_HOTSPOTS = 200
 MAX_LANDMARKS = 50
@@ -33,6 +37,12 @@ MAX_STREAMS = 20        # open SSE streams per session
 MAX_READINGS = 300      # per device
 MAX_EVENTS = 500        # per session (oldest dropped)
 MAX_EVENTS_PER_POST = 100
+MAX_SPOTS = 300
+MAX_MEASUREMENTS = 2000
+MAX_PATCH_BYTES = 256 * 1024
+CREATE_RATE = (30, 3600.0)  # sessions per client address per window (creation is open now)
+SPOT_KINDS = ("source", "pit", "note")
+ADDED_VIA = ("map", "sim", "ar")
 HS_STATES = ("pending", "arrived", "digging", "done", "skipped")
 EVENT_TYPES = {"select", "arrive", "dig", "done", "skip", "reopen", "reading", "join"}
 SSE_POLL_S = 0.5        # store revision check interval
@@ -42,6 +52,7 @@ SSE_MAX_S = 300.0       # the stream ends after this; EventSource reconnects on 
 ID_RE = re.compile(r"[A-Za-z0-9_-]{16,64}")
 HS_ID_RE = re.compile(r"[A-Za-z0-9_.-]{1,32}")
 SITE_RE = re.compile(r"[A-Za-z0-9_-]{1,40}")
+UID_RE = re.compile(r"[A-Za-z0-9-]{8,64}")
 ORIGIN_RE = re.compile(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?|https?://\[[0-9A-Fa-f:]+\](:\d{1,5})?")
 _CTRL = re.compile(r"[\x00-\x1f\x7f]")
 
@@ -117,9 +128,131 @@ def clean_create(raw) -> dict:
         if ll is None:
             raise HTTPException(400, "each landmark needs numeric lat and lon")
         landmarks.append({**ll, "label": _text(lm.get("label"), 80), "note": _text(lm.get("note"), 200)})
+    now = time.time()
+    spots = _clean_items(raw.get("spots"), clean_spot, MAX_SPOTS, "spots", now)
+    measurements = _clean_items(raw.get("measurements"), clean_measurement, MAX_MEASUREMENTS, "measurements", now)
     return {"site": site, "title": _text(raw.get("title"), 120) or "Dig session",
-            "created_by": _text(raw.get("created_by"), 60), "hotspots": hotspots,
-            "notes": notes, "landmarks": landmarks}
+            "created_by": _text(raw.get("created_by"), 60), "description": _text(raw.get("description"), 2000, True),
+            "hotspots": hotspots, "notes": notes, "landmarks": landmarks,
+            "spots": spots, "measurements": measurements}
+
+
+def _item_base(d, what: str, now: float) -> dict:
+    if not isinstance(d, dict):
+        raise HTTPException(400, f"each {what} must be an object")
+    iid = _hs_id(d.get("id")) if d.get("id") is not None else None
+    if iid is None:
+        raise HTTPException(400, f"{what} id must match [A-Za-z0-9_.-]{{1,32}}")
+    ll = _latlon(d)
+    if ll is None:
+        raise HTTPException(400, f"{what} {iid} needs numeric lat and lon")
+    via = d.get("added_via")
+    return {"id": iid, **ll, "note": _text(d.get("note"), 500, multiline=True),
+            "added_via": via if via in ADDED_VIA else "map", "by": _text(d.get("by"), 60),
+            "t": _num(d.get("t"), 0, 1e14) or now}
+
+
+def clean_spot(d, now: float) -> dict:
+    """A manager's custom spot: a suspected source, a pit to dig, or a note."""
+    out = _item_base(d, "spot", now)
+    kind = d.get("kind")
+    out["kind"] = kind if kind in SPOT_KINDS else "pit"
+    out["label"] = _text(d.get("label"), 80)
+    v, r = _num(d.get("uSv_h"), 0, 1e7), _num(d.get("radius_m"), 0.1, 50)
+    if v is not None:
+        out["uSv_h"] = v
+    if r is not None:
+        out["radius_m"] = r
+    return out
+
+
+def clean_measurement(d, now: float) -> dict:
+    out = _item_base(d, "measurement", now)
+    v = _num(d.get("uSv_h"), 0, 1e7)
+    if v is None:
+        raise HTTPException(400, f"measurement {out['id']} needs uSv_h between 0 and 1e7")
+    out["uSv_h"] = v
+    return out
+
+
+def _clean_items(raw, fn, cap: int, what: str, now: float) -> list[dict]:
+    raw = raw or []
+    if not isinstance(raw, list) or len(raw) > cap:
+        raise HTTPException(400, f"{what} must be a list of at most {cap}")
+    out: dict[str, dict] = {}
+    for d in raw:
+        it = fn(d, now)
+        out[it["id"]] = it  # a repeated id: the last one wins
+    return list(out.values())
+
+
+PATCH_FIELDS = ("site", "title", "created_by", "description", "hotspots", "notes", "landmarks")
+
+
+def apply_patch(s: dict, raw) -> None:
+    """Apply a PATCH body to session s in place. Scalar fields and hotspots/notes/landmarks replace;
+    `spots` / `measurements` are upserts by id; `delete` lists spot / measurement ids to drop."""
+    if not isinstance(raw, dict):
+        raise HTTPException(400, "body must be a JSON object")
+    c = clean_create(raw)
+    for k in PATCH_FIELDS:
+        if k in raw:
+            s[k] = c[k]
+    dels = raw.get("delete") or []
+    if not isinstance(dels, list) or len(dels) > MAX_SPOTS + MAX_MEASUREMENTS:
+        raise HTTPException(400, "delete must be a list of ids")
+    drop = {h for h in (_hs_id(v) for v in dels) if h is not None}
+    for key, cap in (("spots", MAX_SPOTS), ("measurements", MAX_MEASUREMENTS)):
+        items = {it["id"]: it for it in s.get(key) or [] if it["id"] not in drop}
+        for it in c[key]:
+            old = items.get(it["id"])
+            if old:
+                it["t"] = old.get("t", it["t"])  # creation time and author stay with the item
+                it["by"] = old.get("by") or it["by"]
+            items[it["id"]] = it
+        if len(items) > cap:
+            raise HTTPException(400, f"at most {cap} {key} per session")
+        s[key] = list(items.values())
+
+
+def key_hash(key: str) -> str:
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
+def public(s: dict) -> dict:
+    """What anyone holding the session id may see: no edit key hash, no owner uid."""
+    return {k: v for k, v in s.items() if k not in ("edit_key_hash", "owner")}
+
+
+def uid_of(request: Request) -> str | None:
+    """The caller's anonymous id: X-Hotspots-User header, else the hs_uid cookie; None when absent or malformed."""
+    v = request.headers.get("X-Hotspots-User") or request.cookies.get("hs_uid") or ""
+    return v if UID_RE.fullmatch(v) else None
+
+
+def client_addr(request: Request) -> str:
+    return request.client.host if request.client else "?"
+
+
+class RateLimiter:
+    """At most n hits per key in a sliding window of w seconds (in memory, per process)."""
+
+    def __init__(self, n: int, w: float, max_keys: int = 10000):
+        self.n, self.w, self.max_keys = n, w, max_keys
+        self._hits: dict[str, list[float]] = {}
+        self._lock = threading.Lock()
+
+    def allow(self, key: str) -> bool:
+        now = time.monotonic()
+        with self._lock:
+            if len(self._hits) > self.max_keys:  # drop idle keys
+                self._hits = {k: v for k, v in self._hits.items() if v and now - v[-1] < self.w}
+            hits = [t for t in self._hits.get(key, []) if now - t < self.w]
+            ok = len(hits) < self.n
+            if ok:
+                hits.append(now)
+            self._hits[key] = hits
+            return ok
 
 
 def clean_status(raw, allowed_hotspots: list[str]) -> tuple[dict, list[dict]]:
@@ -219,16 +352,53 @@ class SessionStore:
             self._cache[sid] = s
         return s
 
-    def create(self, fields: dict) -> dict:
+    def create(self, fields: dict, owner: str | None = None, edit_key_hash: str | None = None) -> dict:
         with self._lock:
             if sum(1 for _ in self.dir.glob("*.json")) >= MAX_SESSIONS:
                 raise HTTPException(507, "session store full")
             sid = secrets.token_urlsafe(16)  # 22 chars, 128 bits
             now = time.time()
-            s = {"id": sid, "rev": 1, "created": now, "updated": now, **fields, "devices": {}, "events": []}
+            s = {"id": sid, "rev": 1, "plan_rev": 1, "created": now, "updated": now, **fields,
+                 "owner": owner, "edit_key_hash": edit_key_hash, "devices": {}, "events": []}
             self._cache[sid] = s
             self._write(s)
             return json.loads(json.dumps(s))
+
+    def can_edit(self, sid: str, key: str | None) -> bool:
+        with self._lock:
+            s = self._load(sid)
+            h = s.get("edit_key_hash") if s else None
+        return bool(h and key) and hmac.compare_digest(key_hash(key), h)
+
+    def patch(self, sid: str, raw) -> dict | None:
+        with self._lock:
+            s = self._load(sid)
+            if s is None:
+                return None
+            draft = json.loads(json.dumps(s))
+            apply_patch(draft, raw)  # raises before anything is stored
+            draft["rev"] += 1
+            draft["plan_rev"] = draft.get("plan_rev", 1) + 1
+            draft["updated"] = time.time()
+            self._cache[sid] = draft
+            self._write(draft)
+            return json.loads(json.dumps(draft))
+
+    def delete(self, sid: str) -> bool:
+        with self._lock:
+            if self._load(sid) is None:
+                return False
+            self._cache.pop(sid, None)
+            self._path(sid).unlink(missing_ok=True)
+            return True
+
+    def all(self) -> list[dict]:
+        """Every session (deep copies), newest first; callers strip secrets."""
+        with self._lock:
+            for p in self.dir.glob("*.json"):
+                self._load(p.stem)
+            items = json.loads(json.dumps(list(self._cache.values())))
+        return sorted(items, key=lambda s: s.get("updated", 0), reverse=True)
 
     def get(self, sid: str) -> dict | None:
         with self._lock:
@@ -273,11 +443,22 @@ class SessionStore:
             return {"rev": s["rev"], "accepted": n_new}
 
     def list(self) -> list[dict]:
-        with self._lock:
-            for p in self.dir.glob("*.json"):
-                self._load(p.stem)
-            items = [{k: v for k, v in s.items() if k != "events"} for s in self._cache.values()]
-        return sorted(json.loads(json.dumps(items)), key=lambda s: s.get("updated", 0), reverse=True)
+        return [{k: v for k, v in s.items() if k not in ("events", "edit_key_hash")} for s in self.all()]
+
+    def mine(self, uid: str) -> list[dict]:
+        return [summary(s) for s in self.all() if uid and s.get("owner") == uid]
+
+
+def summary(s: dict) -> dict:
+    return {"id": s["id"], "title": s.get("title"), "site": s.get("site"), "created": s.get("created"),
+            "updated": s.get("updated"), "created_by": s.get("created_by"), "plan_rev": s.get("plan_rev", 1),
+            "n_hotspots": len(s.get("hotspots") or []), "n_spots": len(s.get("spots") or []),
+            "n_measurements": len(s.get("measurements") or []), "n_devices": len(s.get("devices") or {})}
+
+
+def dig_ids(s: dict) -> list[str]:
+    """Ids the operator may report on: the planned pipeline hotspots, then custom pit / source spots."""
+    return list(s.get("hotspots") or []) + [p["id"] for p in s.get("spots") or [] if p.get("kind") in ("pit", "source")]
 
 
 async def _read_json(request: Request, limit: int):
@@ -324,9 +505,11 @@ def session_url(origin: str, sid: str) -> str:
     return f"{origin}/web/?session={sid}"
 
 
-def add_session_routes(app: FastAPI, sessions_dir: Path, check_token: Callable[[Request], None]) -> SessionStore:
+def add_session_routes(app: FastAPI, sessions_dir: Path, check_token: Callable[[Request], None],
+                       is_admin: Callable[[Request], bool] = lambda r: False) -> SessionStore:
     store = SessionStore(sessions_dir)
     streams: dict[str, int] = {}
+    create_limit = RateLimiter(*CREATE_RATE)
 
     def get_or_404(sid: str) -> dict:
         s = store.get(sid)
@@ -334,26 +517,56 @@ def add_session_routes(app: FastAPI, sessions_dir: Path, check_token: Callable[[
             raise HTTPException(404, "no such session")
         return s
 
+    def require_edit(sid: str, request: Request) -> None:
+        get_or_404(sid)
+        if is_admin(request):
+            return
+        if not store.can_edit(sid, request.headers.get("X-Edit-Key")):
+            raise HTTPException(403, "bad or missing X-Edit-Key")
+
     @app.post("/api/sessions")
     async def sessions_create(request: Request):
-        check_token(request)
+        if not is_admin(request) and not create_limit.allow(client_addr(request)):
+            raise HTTPException(429, "too many new sessions, try again later")
         fields = clean_create(await _read_json(request, MAX_CREATE_BYTES))
-        s = await run_in_threadpool(store.create, fields)
-        return {"id": s["id"], "url": session_url(_origin(request, None), s["id"])}
+        key = secrets.token_urlsafe(24)
+        s = await run_in_threadpool(store.create, fields, uid_of(request), key_hash(key))
+        return {"id": s["id"], "url": session_url(_origin(request, None), s["id"]), "edit_key": key}
 
     @app.get("/api/sessions")
     def sessions_list(request: Request):
         check_token(request)
         return store.list()
 
+    @app.get("/api/my/sessions")
+    def sessions_mine(request: Request):
+        uid = uid_of(request)
+        if uid is None:
+            raise HTTPException(400, "X-Hotspots-User header required")
+        return store.mine(uid)
+
     @app.get("/api/sessions/{sid}")
     def sessions_get(sid: str):
-        return get_or_404(sid)
+        return public(get_or_404(sid))
+
+    @app.patch("/api/sessions/{sid}")
+    async def sessions_patch(sid: str, request: Request):
+        await run_in_threadpool(require_edit, sid, request)
+        raw = await _read_json(request, MAX_PATCH_BYTES)
+        s = await run_in_threadpool(store.patch, sid, raw)
+        if s is None:
+            raise HTTPException(404, "no such session")
+        return public(s)
+
+    @app.delete("/api/sessions/{sid}")
+    def sessions_delete(sid: str, request: Request):
+        require_edit(sid, request)
+        return {"deleted": store.delete(sid)}
 
     @app.post("/api/sessions/{sid}/status")
     async def sessions_status(sid: str, request: Request):
         s = await run_in_threadpool(get_or_404, sid)
-        status, events = clean_status(await _read_json(request, MAX_STATUS_BYTES), s["hotspots"])
+        status, events = clean_status(await _read_json(request, MAX_STATUS_BYTES), dig_ids(s))
         return await run_in_threadpool(store.post_status, sid, status, events)
 
     @app.get("/api/sessions/{sid}/qr.svg")
@@ -361,7 +574,7 @@ def add_session_routes(app: FastAPI, sessions_dir: Path, check_token: Callable[[
         get_or_404(sid)
         import qrcode
         import qrcode.image.svg
-        img = qrcode.make(session_url(_origin(request, origin), sid),
+        img = qrcode.make(session_url(_origin(request, origin), sid) + "&role=operator",
                           image_factory=qrcode.image.svg.SvgPathImage, border=2)
         return Response(img.to_string(encoding="unicode"), media_type="image/svg+xml",
                         headers={"Cache-Control": "no-store"})
@@ -390,7 +603,7 @@ def add_session_routes(app: FastAPI, sessions_dir: Path, check_token: Callable[[
                             break
                         last_rev = s["rev"]
                         last_out = now
-                        yield f"id: {last_rev}\nevent: session\ndata: {json.dumps(s, separators=(',', ':'))}\n\n"
+                        yield f"id: {last_rev}\nevent: session\ndata: {json.dumps(public(s), separators=(',', ':'))}\n\n"
                     elif now - last_out > SSE_PING_S:
                         last_out = now
                         yield ": ping\n\n"

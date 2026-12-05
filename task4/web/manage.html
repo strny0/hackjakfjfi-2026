@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hotspots · Dig sessions</title>
+<meta name="color-scheme" content="dark">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/desk.css">
+<link rel="stylesheet" href="css/manage.css">
+</head>
+<body class="desk manage">
+<header class="desk-head">
+  <h1 id="title">Dig sessions</h1><span id="sub" class="sub"></span><span class="spacer"></span>
+  <span id="live" class="live" hidden>LIVE</span>
+  <nav class="desk-nav"><a href="manage.html">Sessions</a><a href="ops.html">Live ops</a><a href="./">Start</a><a href="admin.html">Admin</a></nav>
+</header>
+<aside id="side" class="desk-side"></aside>
+<main class="desk-map"><canvas id="map" aria-label="Survey map"></canvas>
+  <div id="tools" class="map-tools glass" hidden></div>
+  <div class="desk-legend"><span><i class="dia" style="background:#ff375f"></i>source</span><span><i class="dia" style="background:#bf5af2"></i>pit</span><span><i class="dia" style="background:#e5e5ea"></i>note</span><span><i style="background:#5ac8fa"></i>measurement</span><span><i style="background:#ff453a"></i>hotspot</span></div>
+</main>
+<div id="dialog" class="dlg-back" hidden></div>
+<script type="module" src="js/manage.js"></script>
+</body>
+</html>

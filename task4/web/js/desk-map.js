@@ -1,16 +1,19 @@
-// 2D north-up map of the survey area for the desk pages (plan.html, ops.html): the dose PNG on the grid,
+// 2D north-up map of the survey area for the desk pages (manage.html, ops.html, admin.html): the dose PNG on the grid,
 // isolines (red at or above off-limits), hotspots coloured by dig state, phones with heading wedges and
 // accuracy circles, field readings. Everything is drawn in the survey-data frame (metres east/north of the
 // grid centre), so phones on relocated sites appear where they are in the data (they report data_pos).
-import { llToEnu } from './geo.js';
+import { llToEnu, enuToLl } from './geo.js';
 
 export const STATE_COLORS = { pending: '#8e8e93', arrived: '#64d2ff', digging: '#ff9f0a', done: '#30d158', skipped: '#48484a' };
 const MARGIN_PX = 48; // keeps edge markers clear of the legend and the scale bar
+/** Custom spot colours (diamonds) by kind; measurements are small teal dots. */
+export const SPOT_COLORS = { source: '#ff375f', pit: '#bf5af2', note: '#e5e5ea' };
+export const MEAS_COLOR = '#5ac8fa';
 const RANK = { done: 4, digging: 3, arrived: 2, skipped: 1, pending: 0 };
 
 /** One state per hotspot over all devices of a session (done > digging > arrived > skipped > pending). */
 export function aggregateStates(session) {
-  const out = Object.fromEntries((session.hotspots || []).map((id) => [id, 'pending']));
+  const out = Object.fromEntries([...(session.hotspots || []), ...(session.spots || []).filter((p) => p.kind !== 'note').map((p) => p.id)].map((id) => [id, 'pending']));
   for (const d of Object.values(session.devices || {})) {
     for (const [id, st] of Object.entries(d.hotspots || {})) if ((RANK[st] ?? -1) > (RANK[out[id]] ?? -1)) out[id] = st;
   }
@@ -39,18 +42,19 @@ export async function createDeskMap(canvas, results, features) {
     }
   } catch { iso = []; }
 
-  const st = { states: {}, order: [], devices: [], readings: [], selected: null };
-  let view = null, pick = () => {};
+  const st = { states: {}, order: [], devices: [], readings: [], selected: null, spots: [], measurements: [], selectedItem: null, focus: false };
+  let view = null, pick = () => {}, click = null, move = null;
 
   function fit(w, h) {
     const es = corners.map((c) => c.e), ns = corners.map((c) => c.n);
     // Phones and readings near the grid stay in view; far-off ones (wrong site, no fix) do not shrink the map.
     const near = Math.max(...es.map(Math.abs), ...ns.map(Math.abs)) * 2;
-    for (const p of [...st.devices, ...st.readings]) if (Math.abs(p.e) < near && Math.abs(p.n) < near) { es.push(p.e); ns.push(p.n); }
+    for (const p of [...st.devices, ...st.readings, ...(st.focus || drag?.moved ? [] : [...st.spots, ...st.measurements])]) if (Math.abs(p.e) < near && Math.abs(p.n) < near) { es.push(p.e); ns.push(p.n); }
     const pad = 8;
     const e0 = Math.min(...es) - pad, e1 = Math.max(...es) + pad, n0 = Math.min(...ns) - pad, n1 = Math.max(...ns) + pad;
     const s = Math.min((w - 2 * MARGIN_PX) / (e1 - e0), (h - 2 * MARGIN_PX) / (n1 - n0));
-    view = { s, x: (e) => w / 2 + (e - (e0 + e1) / 2) * s, y: (n) => h / 2 - (n - (n0 + n1) / 2) * s };
+    const ce = (e0 + e1) / 2, cn = (n0 + n1) / 2;
+    view = { s, x: (e) => w / 2 + (e - ce) * s, y: (n) => h / 2 - (n - cn) * s, e: (px) => ce + (px - w / 2) / s, n: (py) => cn - (py - h / 2) / s };
   }
 
   function draw() {
@@ -116,6 +120,30 @@ export async function createDeskMap(canvas, results, features) {
       }
       g.textAlign = 'start'; g.globalAlpha = 1;
     }
+    // session measurements (small dots) and custom spots (diamonds, by kind)
+    g.textAlign = 'start';
+    for (const mm of st.measurements) {
+      const px = x(mm.e), py = y(mm.n), sel = st.selectedItem === mm.id;
+      g.beginPath(); g.arc(px, py, sel ? 6 : 4.5, 0, Math.PI * 2);
+      g.fillStyle = MEAS_COLOR; g.fill();
+      g.lineWidth = sel ? 2.5 : 1.2; g.strokeStyle = sel ? '#fff' : 'rgba(0,0,0,0.6)'; g.stroke();
+      g.font = '600 11px system-ui, sans-serif'; g.fillStyle = '#fff';
+      g.fillText(`${mm.uSv_h}`, px + 7, py + 4);
+    }
+    for (const sp of st.spots) {
+      const px = x(sp.e), py = y(sp.n), col = SPOT_COLORS[sp.kind] || SPOT_COLORS.pit, sel = st.selectedItem === sp.id;
+      const rr = Number(sp.radius_m) * s;
+      if (rr > 10 && sp.kind !== 'note') { g.beginPath(); g.arc(px, py, rr, 0, Math.PI * 2); g.setLineDash([5, 4]); g.lineWidth = 1.5; g.strokeStyle = col; g.stroke(); g.setLineDash([]); }
+      const d = sel ? 11 : 9;
+      g.beginPath(); g.moveTo(px, py - d); g.lineTo(px + d, py); g.lineTo(px, py + d); g.lineTo(px - d, py); g.closePath();
+      g.fillStyle = col; g.fill(); g.lineWidth = sel ? 3 : 1.5; g.strokeStyle = sel ? '#fff' : 'rgba(0,0,0,0.55)'; g.stroke();
+      const state = st.states[sp.id];
+      if (STATE_COLORS[state] && state !== 'pending') { g.beginPath(); g.arc(px, py, 3.5, 0, Math.PI * 2); g.fillStyle = STATE_COLORS[state]; g.fill(); }
+      const text = sp.label || sp.id;
+      g.font = '700 12px system-ui, sans-serif';
+      g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,0.6)'; g.strokeText(text, px + d + 4, py + 4);
+      g.fillStyle = '#fff'; g.fillText(text, px + d + 4, py + 4);
+    }
     // phones
     for (const d of st.devices) {
       const px = x(d.e), py = y(d.n);
@@ -134,28 +162,70 @@ export async function createDeskMap(canvas, results, features) {
     }
   }
 
-  canvas.addEventListener('click', (ev) => {
-    if (!view) return;
-    const r = canvas.getBoundingClientRect(), cx = ev.clientX - r.left, cy = ev.clientY - r.top;
-    let best = null, bd = 22;
-    for (const hs of hotspots) {
-      const d = Math.hypot(view.x(hs.e) - cx, view.y(hs.n) - cy);
-      if (d < Math.max(bd, (Number(hs.p.radius_m) || 1) * view.s)) { bd = d; best = hs; }
+  // Hit test at canvas pixel (cx, cy): the nearest spot / measurement within reach, else a hotspot.
+  function hitAt(cx, cy) {
+    let item = null, bd = 16;
+    for (const it of [...st.measurements, ...st.spots]) {
+      const d = Math.hypot(view.x(it.e) - cx, view.y(it.n) - cy);
+      if (d <= bd) { bd = d; item = it; }
     }
-    if (best) pick(best.id);
+    let best = null; bd = 22;
+    if (!item) {
+      for (const hs of hotspots) {
+        const d = Math.hypot(view.x(hs.e) - cx, view.y(hs.n) - cy);
+        if (d < Math.max(bd, (Number(hs.p.radius_m) || 1) * view.s)) { bd = d; best = hs; }
+      }
+    }
+    return { item, hotspot: best };
+  }
+  const toLl = (cx, cy) => enuToLl(view.e(cx), view.n(cy), origin);
+  let drag = null;
+  const local = (ev) => { const r = canvas.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; };
+  canvas.addEventListener('pointerdown', (ev) => {
+    if (!view) return;
+    const [cx, cy] = local(ev);
+    const { item } = hitAt(cx, cy);
+    drag = { x: cx, y: cy, item: move ? item : null, moved: false };
+    if (drag.item) canvas.setPointerCapture?.(ev.pointerId);
   });
+  canvas.addEventListener('pointermove', (ev) => {
+    if (!drag?.item) return;
+    const [cx, cy] = local(ev);
+    if (!drag.moved && Math.hypot(cx - drag.x, cy - drag.y) < 6) return;
+    drag.moved = true;
+    Object.assign(drag.item, { e: view.e(cx), n: view.n(cy) });
+    draw();
+  });
+  canvas.addEventListener('pointerup', (ev) => {
+    if (!view || !drag) return;
+    const [cx, cy] = local(ev);
+    const d = drag;
+    drag = null;
+    if (d.item && d.moved) { move?.(d.item, toLl(cx, cy)); return; }
+    const { item, hotspot } = hitAt(cx, cy);
+    const ll = toLl(cx, cy);
+    if (click) click({ ...ll, item: item ? item.src : null, hotspot: hotspot?.id ?? null });
+    else if (hotspot) pick(hotspot.id);
+  });
+  canvas.addEventListener('pointercancel', () => { drag = null; });
   new ResizeObserver(() => draw()).observe(canvas);
 
   return {
     hotspots,
-    /** partial: {states, order, selected, devices: [{name, lat, lon, heading, acc_m, stale}], readings: [{lat, lon, uSv_h}]} */
+    /** partial: {states, order, selected, spots, measurements, selectedItem, focus (fit the grid only), devices: [{name, lat, lon, heading, acc_m, stale}], readings: [{lat, lon, uSv_h}]} */
     set(partial) {
       Object.assign(st, partial);
       if (partial.devices) st.devices = partial.devices.map((d) => ({ ...d, ...en(d.lat, d.lon) }));
       if (partial.readings) st.readings = partial.readings.map((r) => ({ ...r, ...en(r.lat, r.lon) }));
+      if (partial.spots) st.spots = partial.spots.map((p) => ({ ...p, src: p, ...en(p.lat, p.lon) }));
+      if (partial.measurements) st.measurements = partial.measurements.map((p) => ({ ...p, src: p, ...en(p.lat, p.lon) }));
       draw();
     },
     onPick(fn) { pick = fn; },
+    /** fn({lat, lon, item, hotspot}) on a tap: data-frame lat/lon, the spot / measurement or hotspot id under it. */
+    onClick(fn) { click = fn; },
+    /** fn(item, {lat, lon}) after a spot or measurement was dragged; enables dragging. */
+    onMove(fn) { move = fn; },
     draw,
   };
 }
