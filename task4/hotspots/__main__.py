@@ -34,7 +34,8 @@ def build_parser() -> argparse.ArgumentParser:
             sp.add_argument("--public-host", action="append", default=[],
                             help="extra host/IP clients use (e.g. the Windows LAN IP when "
                                  "serving from WSL behind a port relay); goes in the cert "
-                                 "and the printed URL. Repeatable.")
+                                 "and the printed URL. Repeatable. Also turns public mode on: no /docs, "
+                                 "log-token routes closed while HOTSPOTS_LOG_TOKEN is unset.")
     sp_pack = sub.add_parser("pack", help="zip a results directory for the viewer's Open zip")
     sp_pack.add_argument("--out", required=True,
                          help="results directory containing manifest.json")
@@ -126,7 +127,8 @@ def _serve(args) -> None:
     app = create_app(cfg, results, TASK_DIR / "web", allow_run=not args.no_run,
                      logs_dir=Path(args.logs) if args.logs else None,
                      sessions_dir=Path(args.sessions) if args.sessions else None,
-                     sites_dir=Path(args.sites) if args.sites else None)
+                     sites_dir=Path(args.sites) if args.sites else None,
+                     public=bool(args.public_host))
     # LAN addresses and the QR code only make sense when listening on all interfaces.
     lan = args.host == "0.0.0.0"
     if lan:

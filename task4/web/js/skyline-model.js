@@ -2,7 +2,8 @@
 // the estimated eye position renders 8 headings x 45° with a key-colour background; per column the topmost
 // geometry pixel gives (azimuth, elevation) -> skyline-core profile. The viewer is never rendered per frame; it is
 // kept for 3 minutes after a run (a recompute after walking reuses its loaded tiles), then destroyed. After 4 of 8
-// headings the partial profile is published (onPartial). Full profiles are cached in localStorage (3 m, 24 h).
+// headings the partial profile is published (onPartial). Full profiles are cached in localStorage (3 m, 24 h),
+// except when they come from Google's Map Tiles (a Google key is set): their terms do not allow storing derived data.
 // Recomputed after moving > 3 m. A renderer can be injected (tests, ?skylinefake=1).
 // Design: docs/plans/2026-12-05-skyline-calibration.md.
 import { createViewer } from './cesium-scene.js';
@@ -241,8 +242,11 @@ export async function cesiumSkyline({ lat, lon }, { googleKey = null, ionToken =
  * the position moved > 3 m (at most every 15 s, never while frozen). state: {status: 'idle'|'loading'|'ready'|
  * 'failed', progress, text, profile, at, error}. onChange(state) on every change.
  * render(pos, {onProgress, isCancelled}) -> Promise<profile> replaces the Cesium renderer (tests, fakes).
+ * cache: the localStorage profile cache; off by default with a Google key (Map Tiles terms: no stored copies).
  */
-export function createSkylineModel({ googleKey = null, ionToken = null, eyeHeightM = 1.6, render = null, cache = !render, onChange = () => {} } = {}) {
+export function createSkylineModel({ googleKey = null, ionToken = null, eyeHeightM = 1.6, render = null, cache = !render && !googleKey, onChange = () => {} } = {}) {
+  // Profiles cached by an older build may come from Google tiles: drop them.
+  if (googleKey && !cache) { try { globalThis.localStorage?.removeItem(CACHE_KEY); } catch { /* storage off */ } }
   const state = { status: 'idle', progress: 0, text: '', profile: null, at: null, error: null, coverageDeg: 0, partial: false, cached: false };
   let runId = 0, lastStart = -Infinity, frozen = false, disposed = false, lastFailedAt = null;
   const set = (patch) => { Object.assign(state, patch); onChange(state); };

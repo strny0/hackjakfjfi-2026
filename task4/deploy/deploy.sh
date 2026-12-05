@@ -6,9 +6,12 @@
 # Idempotent: re-running ships the new HEAD and only reruns the pipeline if its inputs changed.
 set -euo pipefail
 
-HOST=178.104.90.63
-DOMAIN=kam-bagr.jastr.dev
-KEY=~/.ssh/hotspots_hetzner
+# Target server, public domain and SSH key: DEPLOY_HOST, DEPLOY_DOMAIN, DEPLOY_KEY (env), else the team's VM.
+# The domain is written into the Caddyfile and the unit's --public-host (both say kam-bagr.jastr.dev in git).
+HOST=${DEPLOY_HOST:-178.104.90.63}
+DOMAIN=${DEPLOY_DOMAIN:-kam-bagr.jastr.dev}
+KEY=${DEPLOY_KEY:-~/.ssh/hotspots_hetzner}
+KEY=${KEY/#\~/$HOME}
 SSH_OPTS=(-i "$KEY" -o StrictHostKeyChecking=accept-new)
 R=/srv/hotspots
 UV=/usr/local/bin/uv   # the hotspots user cannot run root's ~/.local/bin/uv; see "== uv"
@@ -103,12 +106,12 @@ if ! grep -q '^HOTSPOTS_ADMIN_TOKEN=' .env 2>/dev/null; then
 fi
 
 echo "== caddy config"
-scp "${SSH_OPTS[@]}" -q task4/deploy/Caddyfile "root@$HOST:/etc/caddy/Caddyfile.new"
+sed "s/kam-bagr\.jastr\.dev/$DOMAIN/g" task4/deploy/Caddyfile | rssh "cat > /etc/caddy/Caddyfile.new"
 rssh "caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile.new \
       && mv /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile"
 
 echo "== swap (app -> app.old, app.new -> app) and restart"
-scp "${SSH_OPTS[@]}" -q task4/deploy/hotspots.service "root@$HOST:/etc/systemd/system/hotspots.service"
+sed "s/kam-bagr\.jastr\.dev/$DOMAIN/g" task4/deploy/hotspots.service | rssh "cat > /etc/systemd/system/hotspots.service"
 rssh "set -e
 cd $R
 rm -rf app.old

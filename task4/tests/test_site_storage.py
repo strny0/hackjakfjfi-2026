@@ -207,6 +207,19 @@ def test_session_files_count(tmp_path, monkeypatch):
     assert st.used_bytes() > before + 5000
 
 
+def test_sessions_do_not_evict_sites(tmp_path, monkeypatch):
+    """Anyone may create a session: session files must not push uploaded sites out (they have their own caps)."""
+    from hotspots.sessions import SessionStore
+    st = store_with(tmp_path, {"a-x": {"created": "2020-01-01T00:00:00Z", "state": "done"}})
+    st.sessions = SessionStore(tmp_path / "sessions")
+    st.sessions.create({"title": "t", "measurements": [{"lat": 50, "lon": 14}] * 500}, owner=A)
+    monkeypatch.setenv("HOTSPOTS_UPLOAD_LIMIT_GB", str((st.site_bytes("a-x") + 10) / GB))
+    assert st.used_bytes() > st.site_bytes("a-x") + 10   # over the limit only with the session counted
+    with st.lock:
+        assert st.make_room(0) == ([], True)
+    assert st.ids() == ["a-x"]
+
+
 @pytest.mark.parametrize("v, want", [("", 10 * GB), ("0.5", GB // 2), ("abc", 10 * GB), ("-1", 10 * GB),
                                      ("nan", 10 * GB), ("25", 25 * GB)])
 def test_limit_env(monkeypatch, v, want):

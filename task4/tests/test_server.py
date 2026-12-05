@@ -200,6 +200,40 @@ def test_logs_token(env, tmp_path, monkeypatch):
     ok = {"X-Log-Token": "s3cret"}
     assert c.post("/api/logs", json={}, headers=ok).status_code == 200
     assert len(c.get("/api/logs", headers=ok).json()) == 1
+    url = c.get("/api/logs", headers=ok).json()[0]["name"]
+    assert c.get(f"/logs/{url}").status_code == 401  # uploaded logs (positions) are token only
+    assert c.get(f"/logs/{url}", headers=ok).status_code == 200
+    assert c.get("/logs/..%2Fsecret.json", headers=ok).status_code == 404
+
+
+def test_public_mode_hides_docs_and_closes_token_routes(env, tmp_path, monkeypatch):
+    monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
+    c = logs_client(env, tmp_path)
+    assert c.get("/docs").status_code == 200 and c.get("/openapi.json").status_code == 200
+    c = logs_client(env, tmp_path, public=True)
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        assert c.get(path).status_code == 404
+    # no token configured on a public server: closed, not open
+    assert c.post("/api/logs", json={}).status_code == 401
+    assert c.get("/api/logs").status_code == 401
+    assert c.get("/api/live").status_code == 401
+    monkeypatch.setenv("HOTSPOTS_LOG_TOKEN", "s3cret")
+    assert c.post("/api/logs", json={}, headers={"X-Log-Token": "s3cret"}).status_code == 200
+
+
+def test_live_streams_pruned_after_retention(env, tmp_path, monkeypatch):
+    import os
+    import time
+    monkeypatch.setenv("HOTSPOTS_LOG_TOKEN", "s3cret")
+    c = logs_client(env, tmp_path)
+    ok = {"X-Log-Token": "s3cret"}
+    assert c.post("/api/live/old-run", json={"events": [{"k": "gps", "t": 1}]}).status_code == 200
+    assert c.post("/api/live/new-run", json={"events": [{"k": "gps", "t": 1}]}).status_code == 200
+    old = tmp_path / "live" / "old-run.jsonl"
+    week = 7 * 24 * 3600
+    os.utime(old, (time.time() - week - 60, time.time() - week - 60))
+    assert {i["name"] for i in c.get("/api/live", headers=ok).json()} == {"new-run"}
+    assert not old.exists()
 
 
 def test_no_run_disables_api_run(env, tmp_path, monkeypatch):
@@ -298,10 +332,13 @@ def test_sessions_token(env, tmp_path, monkeypatch):
     assert c.get("/api/sessions").status_code == 401
     ok = {"X-Log-Token": "s3cret"}
     # creating is open (the creator gets an edit key); listing every session still needs the token
-    sid = c.post("/api/sessions", json=SESSION).json()["id"]
-    # the capability id alone is enough to read the session and post status
+    r = c.post("/api/sessions", json=SESSION).json()
+    sid = r["id"]
+    # the capability id alone is enough to read the session; posting status needs the operator key
     assert c.get(f"/api/sessions/{sid}").status_code == 200
-    assert c.post(f"/api/sessions/{sid}/status", json={"device": "p"}).status_code == 200
+    assert c.post(f"/api/sessions/{sid}/status", json={"device": "p"}).status_code == 403
+    assert c.post(f"/api/sessions/{sid}/status", json={"device": "p"},
+                  headers={"X-Operator-Key": r["operator_key"]}).status_code == 200
     assert c.get(f"/api/sessions/{sid}/qr.svg").status_code == 200
     assert [s["id"] for s in c.get("/api/sessions", headers=ok).json()] == [sid]
 
@@ -309,7 +346,8 @@ def test_sessions_token(env, tmp_path, monkeypatch):
 def test_sessions_status_heartbeat_and_events(env, tmp_path, monkeypatch):
     monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
     c = sess_client(env, tmp_path)
-    sid = c.post("/api/sessions", json=SESSION).json()["id"]
+    created = c.post("/api/sessions", json=SESSION).json()
+    sid, op = created["id"], {"X-Operator-Key": created["operator_key"]}
     hb = {"device": "Pixel 8 / Crew A", "calib": {"acc_m": 0.4, "acc_deg": 1.2, "source": "landmarks"},
           "pos": {"lat": 50.1, "lon": 14.39, "e": 1.5, "n": -2}, "data_pos": {"lat": 50.0966, "lon": 14.4153},
           "heading": 92.5, "current": 3, "hotspots": {"3": "digging", "1": "done", "7": "done", "2": "bogus"},
@@ -317,10 +355,10 @@ def test_sessions_status_heartbeat_and_events(env, tmp_path, monkeypatch):
                        {"uSv_h": "nan"}, {"uSv_h": -5}],
           "events": [{"type": "done", "hotspot": 1, "eid": "e1", "t": 1}, {"type": "hack", "eid": "e2"}],
           "evil": "x" * 10}
-    r = c.post(f"/api/sessions/{sid}/status", json=hb)
+    r = c.post(f"/api/sessions/{sid}/status", json=hb, headers=op)
     assert r.status_code == 200 and r.json()["accepted"] == 1
-    c.post(f"/api/sessions/{sid}/status", json=hb)  # re-sent after a lost response: event deduplicated
-    s = c.get(f"/api/sessions/{sid}").json()
+    c.post(f"/api/sessions/{sid}/status", json=hb, headers=op)  # re-sent after a lost response: event deduplicated
+    s = c.get(f"/api/sessions/{sid}", headers={"X-Edit-Key": created["edit_key"]}).json()
     d = s["devices"]["pixel-8-crew-a"]
     assert d["calib"]["acc_m"] == 0.4 and d["pos"]["e"] == 1.5 and d["current"] == "3"
     assert d["hotspots"] == {"3": "digging", "1": "done"}  # unknown hotspot and state dropped
@@ -329,8 +367,8 @@ def test_sessions_status_heartbeat_and_events(env, tmp_path, monkeypatch):
     assert s["events"][1]["device"] == "pixel-8-crew-a" and s["rev"] == 3
     items = c.get("/api/sessions").json()
     assert items[0]["devices"]["pixel-8-crew-a"]["current"] == "3" and "events" not in items[0]
-    assert c.post(f"/api/sessions/{sid}/status", json={"device": "  !! "}).status_code == 400
-    assert c.post("/api/sessions/AAAAAAAAAAAAAAAAAAAAAA/status", json={"device": "p"}).status_code == 404
+    assert c.post(f"/api/sessions/{sid}/status", json={"device": "  !! "}, headers=op).status_code == 400
+    assert c.post("/api/sessions/AAAAAAAAAAAAAAAAAAAAAA/status", json={"device": "p"}, headers=op).status_code == 404
 
 
 def test_sessions_caps(env, tmp_path, monkeypatch):
@@ -339,7 +377,9 @@ def test_sessions_caps(env, tmp_path, monkeypatch):
     monkeypatch.setattr(hs, "MAX_EVENTS", 5)
     monkeypatch.setattr(hs, "MAX_DEVICES", 2)
     c = sess_client(env, tmp_path)
-    sid = c.post("/api/sessions", json=SESSION).json()["id"]
+    created = c.post("/api/sessions", json=SESSION).json()
+    sid = created["id"]
+    c.headers["X-Operator-Key"] = created["operator_key"]
     evs = [{"type": "select", "hotspot": 3, "eid": f"e{i}"} for i in range(8)]
     c.post(f"/api/sessions/{sid}/status", json={"device": "a", "events": evs})
     assert len(c.get(f"/api/sessions/{sid}").json()["events"]) == 5
@@ -385,8 +425,10 @@ def test_sessions_sse_stream(env, tmp_path, monkeypatch):
     monkeypatch.setattr(hs, "SSE_POLL_S", 0.01)
     monkeypatch.setattr(hs, "SSE_MAX_S", 0.2)
     c = sess_client(env, tmp_path)
-    sid = c.post("/api/sessions", json=SESSION).json()["id"]
-    c.post(f"/api/sessions/{sid}/status", json={"device": "a", "current": 3})
+    created = c.post("/api/sessions", json=SESSION).json()
+    sid = created["id"]
+    c.post(f"/api/sessions/{sid}/status", json={"device": "a", "current": 3},
+           headers={"X-Operator-Key": created["operator_key"]})
     r = c.get(f"/api/sessions/{sid}/events")
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
     assert r.text.startswith("retry: 3000")
@@ -407,10 +449,12 @@ def test_serve_sessions_flag():
 def test_sessions_malformed_status_is_400_not_500(env, tmp_path, monkeypatch):
     monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
     c = sess_client(env, tmp_path)
-    sid = c.post("/api/sessions", json=SESSION).json()["id"]
-    bad = c.post(f"/api/sessions/{sid}/status", json={"device": "a", "events": [{"type": ["x"]}, {"type": {}}]})
+    created = c.post("/api/sessions", json=SESSION).json()
+    sid, op = created["id"], {"X-Operator-Key": created["operator_key"]}
+    bad = c.post(f"/api/sessions/{sid}/status", json={"device": "a", "events": [{"type": ["x"]}, {"type": {}}]},
+                 headers=op)
     assert bad.status_code == 200 and bad.json()["accepted"] == 0
-    assert c.post(f"/api/sessions/{sid}/status", content=b"[" * 100000).status_code == 400
+    assert c.post(f"/api/sessions/{sid}/status", content=b"[" * 100000, headers=op).status_code == 400
 
 
 # --- perspectives: ownership, edits, analytics, admin (sessions.py / analytics.py) ---
@@ -488,7 +532,7 @@ def test_sessions_patch_fields_spots_measurements(env, tmp_path, monkeypatch):
     assert c.get(f"/api/sessions/{sid}").json()["rev"] == 3
     # the operator may report on custom pit / source spots
     hb = {"device": "op", "hotspots": {"S1AB": "done", "S9": "done"}}
-    c.post(f"/api/sessions/{sid}/status", json=hb)
+    c.post(f"/api/sessions/{sid}/status", json=hb, headers=h)  # a manager's phone may report too
     assert c.get(f"/api/sessions/{sid}").json()["devices"]["op"]["hotspots"] == {"S1AB": "done"}
 
 
@@ -672,6 +716,7 @@ def test_live_link_server_setting(env, tmp_path, monkeypatch):
 
 def test_live_link_drops_oldest_streams_when_full(env, tmp_path, monkeypatch):
     import os
+    import time
     import hotspots.server as srv
     monkeypatch.delenv("HOTSPOTS_LIVE", raising=False)
     monkeypatch.setattr(srv, "MAX_LIVE_STREAMS", 2)
@@ -679,8 +724,67 @@ def test_live_link_drops_oldest_streams_when_full(env, tmp_path, monkeypatch):
     c = TestClient(create_app(cfg, res, web, logs_dir=tmp_path / "logs", dotenv_path=res.parent / "none.env"))
     for i, name in enumerate(["a", "b"]):
         assert c.post(f"/api/live/{name}", json={"events": [{"k": "gps", "t": 1}]}).status_code == 200
-        os.utime(tmp_path / "live" / f"{name}.jsonl", (1000 + i, 1000 + i))
+        t = time.time() - 100 + i   # recent: older than LIVE_RETENTION_S would be pruned anyway
+        os.utime(tmp_path / "live" / f"{name}.jsonl", (t, t))
     assert c.post("/api/live/b", json={"events": [{"k": "gps", "t": 2}]}).status_code == 200  # existing: no drop
     assert sorted(f.stem for f in (tmp_path / "live").glob("*.jsonl")) == ["a", "b"]
     assert c.post("/api/live/c", json={"events": [{"k": "gps", "t": 1}]}).status_code == 200
     assert sorted(f.stem for f in (tmp_path / "live").glob("*.jsonl")) == ["b", "c"]  # the oldest made room
+
+
+def test_sessions_operator_key_and_private_positions(env, tmp_path, monkeypatch):
+    """Status needs the operator key (or a manager); device positions only reach managers; the QR carries the
+    operator key only when a manager asks for it; /api/sessions/all is admin-only."""
+    monkeypatch.setenv("HOTSPOTS_LOG_TOKEN", "s3cret")
+    import json as _json
+
+    import hotspots.sessions as hs
+    monkeypatch.setattr(hs, "SSE_POLL_S", 0.01)
+    monkeypatch.setattr(hs, "SSE_MAX_S", 0.1)
+    seen = []
+    import qrcode
+    real = qrcode.make
+    monkeypatch.setattr(qrcode, "make", lambda data, **kw: seen.append(data) or real(data, **kw))
+    c = sess_client(env, tmp_path)
+    created = c.post("/api/sessions", json=SESSION, headers={"X-Hotspots-User": UID}).json()
+    sid, key, op = created["id"], created["edit_key"], created["operator_key"]
+    other = c.post("/api/sessions", json=SESSION).json()
+    assert re.fullmatch(r"[A-Za-z0-9_-]{32}", op) and op != other["operator_key"]
+    assert op not in (tmp_path / "sessions" / f"{sid}.json").read_text()
+    hb = {"device": "crew", "pos": {"lat": 50.123456, "lon": 14.39}, "data_pos": {"lat": 50.0987, "lon": 14.41},
+          "heading": 90, "current": 3, "readings": [{"uSv_h": 1.0, "lat": 50.123456, "lon": 14.39}]}
+    for bad in ({}, {"X-Operator-Key": other["operator_key"]}, {"X-Operator-Key": op[:-1] + "x"},
+                {"X-Edit-Key": other["edit_key"]}, {"X-Log-Token": "wrong"}):
+        assert c.post(f"/api/sessions/{sid}/status", json=hb, headers=bad).status_code == 403
+    for good in ({"X-Operator-Key": op}, {"X-Edit-Key": key}, {"X-Hotspots-User": UID}, {"X-Log-Token": "s3cret"}):
+        assert c.post(f"/api/sessions/{sid}/status", json=hb, headers=good).status_code == 200
+    # positions: hidden from the capability id alone (and from operators), shown to managers
+    for text in (c.get(f"/api/sessions/{sid}").text, c.get(f"/api/sessions/{sid}", headers={"X-Operator-Key": op}).text,
+                 c.get(f"/api/sessions/{sid}/export").text, c.get(f"/api/sessions/{sid}/events").text,
+                 c.get(f"/api/sessions/{sid}/events?split=1&since=1").text):
+        assert '"crew"' in text and "50.123456" not in text and "50.0987" not in text
+        assert "heading" not in text and "readings" not in text
+    assert c.get(f"/api/sessions/{sid}").json()["devices"]["crew"]["current"] == "3"  # progress stays public
+    for h, q in (({"X-Edit-Key": key}, ""), ({"X-Hotspots-User": UID}, ""), ({"X-Log-Token": "s3cret"}, ""),
+                 ({}, f"?key={key}")):
+        d = c.get(f"/api/sessions/{sid}{q}", headers=h).json()["devices"]["crew"]
+        assert d["pos"]["lat"] == 50.123456 and d["heading"] == 90 and d["readings"][0]["lat"] == 50.123456
+    assert "50.123456" in c.get(f"/api/sessions/{sid}/events?key={key}").text
+    assert "50.123456" in c.get(f"/api/sessions/{sid}/export", headers={"X-Edit-Key": key}).text
+    # the operator link: managers only
+    assert c.get(f"/api/sessions/{sid}/operator").status_code == 403
+    assert c.get(f"/api/sessions/{sid}/operator", headers={"X-Operator-Key": op}).status_code == 403
+    r = c.get(f"/api/sessions/{sid}/operator", headers={"X-Edit-Key": key}).json()
+    assert r == {"operator_key": op, "url": f"http://testserver/web/open.html?session={sid}&role=operator&op={op}"}
+    c.get(f"/api/sessions/{sid}/qr.svg")
+    c.get(f"/api/sessions/{sid}/qr.svg", params={"key": key})
+    c.get(f"/api/sessions/{sid}/qr.svg", headers={"X-Hotspots-User": UID})
+    assert seen == [f"http://testserver/web/open.html?session={sid}&role=operator"] + [r["url"]] * 2
+    # the operator key survives a restart (the secret is on disk)
+    assert sess_client(env, tmp_path).post(f"/api/sessions/{sid}/status", json=hb,
+                                           headers={"X-Operator-Key": op}).status_code == 200
+    # every session id is a capability: the list is for the admin only
+    assert c.get("/api/sessions/all").status_code == 403
+    assert c.get("/api/sessions/all", headers={"X-Hotspots-User": UID}).status_code == 403
+    rows = c.get("/api/sessions/all", headers={"X-Log-Token": "s3cret"}).json()
+    assert {x["id"] for x in rows} == {sid, other["id"]} and _json.dumps(rows).count(key) == 0

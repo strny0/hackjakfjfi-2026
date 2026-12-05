@@ -144,3 +144,27 @@ test('profile cache: hit within 3 m with the same eye height, miss further away,
     globalThis.localStorage = prev;
   }
 });
+
+test('profile cache: off with a Google key (Map Tiles terms), stale entries dropped; on for other sources', async () => {
+  const store = new Map();
+  const prev = globalThis.localStorage;
+  globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
+  try {
+    const here = { lat: 50.1, lon: 14.39 };
+    cachePut(here, 1.6, fakeProfile(5));
+    // the injected renderer stands in for Cesium; cache left to its default
+    const g = createSkylineModel({ googleKey: 'k', render: async () => fakeProfile(1), cache: undefined, eyeHeightM: 1.6 });
+    assert.equal(cacheGet(here, 1.6), null);   // an older build's (possibly Google) profiles are gone
+    g.update({ ...here, e: 0, n: 0 });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(g.state.status, 'ready');
+    assert.equal(g.state.cached, false);
+    assert.equal(cacheGet(here, 1.6), null);   // and the new one is not stored
+    const ion = createSkylineModel({ ionToken: 't', render: async () => fakeProfile(1), cache: true, eyeHeightM: 1.6 });
+    ion.update({ ...here, e: 0, n: 0 });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.ok(cacheGet(here, 1.6));            // other sources keep the cache
+  } finally {
+    globalThis.localStorage = prev;
+  }
+});

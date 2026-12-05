@@ -6,11 +6,12 @@ import json
 import os
 import re
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import Config
@@ -27,6 +28,7 @@ MAX_LIVE_CHUNK = 512 * 1024        # one live-link POST
 MAX_LIVE_FILE = 64 * 1024 * 1024   # one live stream file
 MAX_LIVE_TOTAL = 512 * 1024 * 1024  # all live streams (appends are open: this bounds the disk they can use)
 MAX_LIVE_STREAMS = 300
+LIVE_RETENTION_S = 7 * 24 * 3600    # live streams (phone positions) older than this are deleted
 
 
 class _NoStoreStatic(StaticFiles):
@@ -81,7 +83,8 @@ LIVE_MODES = ("auto", "optin", "off")
 
 def live_mode(dotenv_path: Path | None = None) -> str:
     """Server setting HOTSPOTS_LIVE (env or .env): auto (default) = every AR run streams its log to /api/live,
-    optin = only after the phone's "Start live link" button / ?live=1, off = no live link (appends refused)."""
+    optin = only after the phone's "Start live link" button / ?live=1, off = no live link (appends refused).
+    The public deployment sets optin (deploy/hotspots.service)."""
     v = (client_key("HOTSPOTS_LIVE", dotenv_path) or "auto").strip().lower()
     return v if v in LIVE_MODES else "auto"
 
@@ -89,9 +92,13 @@ def live_mode(dotenv_path: Path | None = None) -> str:
 def create_app(cfg: Config, results_dir: Path, web_dir: Path,
                dotenv_path: Path | None = None, realmap_dir: Path | None = None,
                logs_dir: Path | None = None, allow_run: bool = True,
-               sessions_dir: Path | None = None, sites_dir: Path | None = None) -> FastAPI:
+               sessions_dir: Path | None = None, sites_dir: Path | None = None,
+               public: bool = False) -> FastAPI:
+    """public (serve --public-host): no /docs, /redoc, /openapi.json, and the log-token routes are closed
+    while HOTSPOTS_LOG_TOKEN is unset (instead of open, as on a developer's machine)."""
     # Native OpenTelemetry is unused here and breaks with some opentelemetry-api versions.
-    app = FastAPI(title="hotspots",
+    off = {"docs_url": None, "redoc_url": None, "openapi_url": None} if public else {}
+    app = FastAPI(title="hotspots", **off,
                   telemetry={"tracing": False, "metrics": False, "logs": False})
 
     @app.get("/", include_in_schema=False)
@@ -130,6 +137,8 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
 
     def check_token(request: Request) -> None:
         token = os.environ.get("HOTSPOTS_LOG_TOKEN")
+        if not token and public:
+            raise HTTPException(401, "HOTSPOTS_LOG_TOKEN is not set on this server")
         if token and not hmac.compare_digest(
                 request.headers.get("X-Log-Token", "").encode(), token.encode()):
             raise HTTPException(401, "bad or missing X-Log-Token")
@@ -174,13 +183,35 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
                  for f in logs_dir.glob("*.json")]
         return sorted(items, key=lambda i: i["mtime"], reverse=True)
 
+    @app.get("/logs/{name}")
+    def logs_file(name: str, request: Request):
+        """An uploaded log (the url POST /api/logs returns): field traces with positions, so token only."""
+        check_token(request)
+        path = logs_dir / name
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.json", name) or not path.is_file():
+            raise HTTPException(404, "no such log")
+        return FileResponse(path, media_type="application/json", headers={"Cache-Control": "no-store"})
+
     # Live link (recorder.js startLiveLink): the phone appends its recorder events every few seconds so a
     # developer can follow a field test as it happens. HOTSPOTS_LIVE (live_mode) turns it on for every run (auto,
     # default), behind the phone's button (optin) or off. Appending needs no token (MAX_LIVE_* cap the disk it
     # can use; the oldest streams make room); listing and reading need the log token. <logs>/../live/<name>.jsonl,
-    # one event a line: beside the logs, not under them, so the public /logs mount does not serve it.
+    # one event a line, beside the logs. Streams untouched for LIVE_RETENTION_S (7 days) are deleted.
     live_dir = logs_dir.parent / "live"
     live_lock = threading.Lock()
+
+    def prune_live() -> None:
+        """Delete streams older than LIVE_RETENTION_S (call under live_lock)."""
+        cutoff = time.time() - LIVE_RETENTION_S
+        for f in live_dir.glob("*.jsonl") if live_dir.exists() else ():
+            try:
+                if f.stat().st_mtime < cutoff:
+                    f.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    with live_lock:
+        prune_live()
 
     def live_path(name: str) -> Path:
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", name):
@@ -206,6 +237,7 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
         lines = "".join(json.dumps(e, separators=(",", ":")) + "\n" for e in events)
         with live_lock:
             live_dir.mkdir(parents=True, exist_ok=True)
+            prune_live()
             if path.exists() and path.stat().st_size + len(lines) > MAX_LIVE_FILE:
                 raise HTTPException(413, "stream full")
             # Every AR run streams by default (HOTSPOTS_LIVE=auto): make room by dropping the oldest other streams.
@@ -224,6 +256,8 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
     @app.get("/api/live")
     def api_live_list(request: Request):
         check_token(request)
+        with live_lock:
+            prune_live()
         items = [{"name": f.stem, "size": f.stat().st_size, "mtime": f.stat().st_mtime}
                  for f in live_dir.glob("*.jsonl")] if live_dir.exists() else []
         return sorted(items, key=lambda i: i["mtime"], reverse=True)
@@ -262,7 +296,6 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
     # REALMAP splat scene (scene.json + .spz/.ply), gitignored; see docs/REALMAP.md.
     realmap_dir = Path(realmap_dir) if realmap_dir else TASK_DIR / "data" / "realmap"
     realmap_dir.mkdir(parents=True, exist_ok=True)
-    app.mount("/logs", _NoStoreStatic(directory=str(logs_dir)), name="logs")
     app.mount("/realmap", _RevalidateStatic(directory=str(realmap_dir)), name="realmap")
     app.mount("/web", _RevalidateStatic(directory=str(web_dir), html=True), name="web")
     return app

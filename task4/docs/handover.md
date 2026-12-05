@@ -75,12 +75,15 @@ Without `?session=` the AR app behaves exactly as before.
 
 | Method and path | What it does |
 |---|---|
-| `POST /api/sessions` | Creates a session from `{site, title, created_by, hotspots: [ids], notes: {id: text}, landmarks: [{lat, lon, label}]}` and returns `{id, url}`. Needs the token. |
-| `GET /api/sessions` | Lists all sessions with the latest status of each device. Needs the token. |
-| `GET /api/sessions/{id}` | Returns the session, its devices and the last 500 events. |
-| `POST /api/sessions/{id}/status` | The phone heartbeat. Body: `{device, site, calib, position, data_pos, heading, data_heading, current, hotspots: {id: state}, readings, events}`. Returns `{rev, accepted}`. |
-| `GET /api/sessions/{id}/events` | SSE: a `session` event carrying the full JSON on every change, plus a ping every 15 s. The stream closes after 5 min and EventSource reconnects. |
-| `GET /api/sessions/{id}/qr.svg` | Returns the QR code for `<origin>/web/?session=<id>&role=operator` (plus `&results=/results/sites/<site>/` when the session is on an uploaded site). Override the address with `?origin=https://host:port`: this server's own host or a private/LAN IP only. |
+| `POST /api/sessions` | Creates a session from `{site, title, created_by, hotspots: [ids], notes: {id: text}, landmarks: [{lat, lon, label}]}` and returns `{id, url, edit_key, operator_key}`. Open to anyone, rate-limited per address; the creating device (its `hs_uid`) becomes the owner. |
+| `GET /api/sessions` | Lists all sessions with the latest status of each device. Needs the log token. |
+| `GET /api/sessions/all` | Summaries of every session (no keys, owners or contents). Admin only (log token). |
+| `GET /api/my/sessions` | Summaries of the sessions this device created (`X-Hotspots-User`). |
+| `GET /api/sessions/{id}` | Returns the session, its devices and the last 500 events. Device positions and headings only for a manager (`X-Edit-Key`, the owner or the admin). |
+| `GET /api/sessions/{id}/operator` | Managers only: `{operator_key, url}`, the crew's link that may report progress. |
+| `POST /api/sessions/{id}/status` | The phone heartbeat. Body: `{device, site, calib, position, data_pos, heading, data_heading, current, hotspots: {id: state}, readings, events}`. Returns `{rev, accepted}`. Needs `X-Operator-Key` (the `op` of the crew's QR), the edit key, the owner or the admin; 403 otherwise. |
+| `GET /api/sessions/{id}/events` | SSE: a `session` event carrying the full JSON on every change (positions only with `?key=<edit key>`, the owner or the admin), plus a ping every 15 s. The stream closes after 5 min and EventSource reconnects. |
+| `GET /api/sessions/{id}/qr.svg` | Returns the QR code for `<origin>/web/?session=<id>&role=operator` (plus `&op=<operator key>` when a manager asks, and `&results=/results/sites/<site>/` when the session is on an uploaded site). Override the address with `?origin=https://host:port`: this server's own host or a private/LAN IP only. |
 
 Hotspot states are `pending`, `arrived`, `digging`, `done` and `skipped`.
 

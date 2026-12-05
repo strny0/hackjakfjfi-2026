@@ -2,7 +2,18 @@
 
 The REALMAP walkthrough (`web/realmap.html`) uses imagery from the **Mosaic Prague REALMAP** dataset.
 Only code is committed. Raw images, masks, SfM models and the trained splat (`task4/data/realmap/`,
-`task4/realmap/work/`) are gitignored.
+`task4/realmap/work/`) are gitignored. Screenshots of the walkthrough are not committed either.
+
+## Tracked files derived from REALMAP (exceptions)
+
+These two small files are in git and are derived from the REALMAP data. Like the data they are
+CC BY-NC 4.0, © Mosaic (Prague REALMAP). Neither the repository's code licence nor the CC BY-SA 4.0
+of `/LICENSE-docs-results.md` covers them:
+
+| File | What it is |
+|---|---|
+| `task4/realmap/segment.json` | The street segment used: reel, frame range, cameras, local origin |
+| `task4/realmap/sfm_report.json` | Structure-from-motion statistics for those frames and the alignment to GPS |
 
 ## Licence as verified (2026-12-04)
 

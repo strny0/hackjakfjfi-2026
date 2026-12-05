@@ -4,6 +4,7 @@
 // Hotspot states: pending -> arrived (inside the pit radius) -> digging -> done; skipped from any open state;
 // reopen puts done/skipped back to pending. done and skip move `current` to the next open hotspot.
 import { llToEnu, enuToLl } from './geo.js';
+import { apiHeaders, editKeyFor, roleFromSearch } from './identity.js';
 
 export const STATES = ['pending', 'arrived', 'digging', 'done', 'skipped'];
 const OPEN = new Set(['pending', 'arrived', 'digging']);
@@ -224,21 +225,40 @@ export function loadState(storage, sid) { try { return JSON.parse(storage?.getIt
 export function saveState(storage, state) { try { storage?.setItem(stateKey(state.sid), JSON.stringify(state)); } catch { /* full */ } }
 
 /** GET /api/sessions/{id}; throws with a readable message. */
-export async function fetchSession(id, { fetch: f = globalThis.fetch, base = '/' } = {}) {
-  const r = await f(`${base}api/sessions/${encodeURIComponent(id)}`, { cache: 'no-store' });
+// key: the session's edit key (this browser's by default); with it the server includes the devices' positions.
+export async function fetchSession(id, { fetch: f = globalThis.fetch, base = '/', key = editKeyFor(id) } = {}) {
+  const r = await f(`${base}api/sessions/${encodeURIComponent(id)}`, { cache: 'no-store', ...(key ? { headers: { 'X-Edit-Key': key } } : {}) });
   if (r.status === 404) throw new Error('session not found (expired or mistyped link)');
   if (!r.ok) throw new Error(`session: HTTP ${r.status}`);
   return r.json();
 }
 
-/** A send() for HeartbeatQueue: POST /api/sessions/{id}/status, false on any failure (offline, 5xx). */
-export function statusSender(id, { fetch: f = globalThis.fetch, base = '/', timeoutMs = 8000 } = {}) {
+const OP_KEY_RE = /^[A-Za-z0-9_-]{20,64}$/;
+const opKeyKey = (sid) => `hotspots.opKey.${sid}`;
+
+/**
+ * Headers that let this phone post status for session sid: the operator key from the QR link (?op=, remembered
+ * per session so a reload without it still reports), the edit key when this browser manages the session, and
+ * the anonymous uid (the owner device).
+ */
+export function statusHeaders(sid, search, storage = globalThis.localStorage) {
+  let op = new URLSearchParams(search || '').get('op');
+  if (op && OP_KEY_RE.test(op)) { try { storage?.setItem(opKeyKey(sid), op); } catch { /* storage off */ } }
+  else { try { op = storage?.getItem(opKeyKey(sid)) || null; } catch { op = null; } }
+  const h = apiHeaders(editKeyFor(sid, storage) || roleFromSearch(search || '', storage).editKey || null, { storage });
+  if (op && OP_KEY_RE.test(op)) h['X-Operator-Key'] = op;
+  return h;
+}
+
+/** A send() for HeartbeatQueue: POST /api/sessions/{id}/status, false on any failure (offline, 5xx, 403).
+ *  headers: statusHeaders() (the operator key). */
+export function statusSender(id, { fetch: f = globalThis.fetch, base = '/', timeoutMs = 8000, headers = {} } = {}) {
   return async (body) => {
     const ctl = typeof AbortController === 'function' ? new AbortController() : null;
     const timer = ctl && setTimeout(() => ctl.abort(), timeoutMs);
     try {
       const r = await f(`${base}api/sessions/${encodeURIComponent(id)}/status`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctl?.signal,
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body), signal: ctl?.signal,
       });
       return r.ok;
     } catch { return false; } finally { clearTimeout(timer); }
@@ -252,7 +272,7 @@ export function statusSender(id, { fetch: f = globalThis.fetch, base = '/', time
  * frames instead of the full session. since: the rev (plan_rev with planOnly) the caller already has.
  * Returns stop().
  */
-export function watchSession(id, onSession, { planOnly = false, since = null, pollMs = 10000, fetch: f = globalThis.fetch, base = '/', EventSource: ES = globalThis.EventSource } = {}) {
+export function watchSession(id, onSession, { planOnly = false, since = null, pollMs = 10000, fetch: f = globalThis.fetch, base = '/', EventSource: ES = globalThis.EventSource, key = editKeyFor(id) } = {}) {
   let last = since, es = null, timer = null, stopped = false, errors = 0;
   const seen = (s) => {
     const k = planOnly ? s.plan_rev ?? 1 : s.rev;
@@ -262,11 +282,14 @@ export function watchSession(id, onSession, { planOnly = false, since = null, po
   };
   const poll = async () => {
     if (stopped) return;
-    try { seen(await fetchSession(id, { fetch: f, base })); } catch { /* offline: try again */ }
+    try { seen(await fetchSession(id, { fetch: f, base, key })); } catch { /* offline: try again */ }
     timer = setTimeout(poll, pollMs);
   };
   if (typeof ES === 'function') {
-    es = new ES(`${base}api/sessions/${encodeURIComponent(id)}/events${planOnly ? '?split=1' : ''}`);
+    const q = new URLSearchParams();   // EventSource sends no headers: the edit key goes in the query
+    if (planOnly) q.set('split', '1');
+    if (key) q.set('key', key);
+    es = new ES(`${base}api/sessions/${encodeURIComponent(id)}/events${q.toString() ? `?${q}` : ''}`);
     es.addEventListener('session', (e) => { errors = 0; try { seen(JSON.parse(e.data)); } catch { /* bad frame */ } });
     es.onerror = () => { if (++errors >= 5 && !timer) { es.close(); es = null; poll(); } };
   } else poll();

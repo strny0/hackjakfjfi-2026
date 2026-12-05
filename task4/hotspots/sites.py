@@ -33,8 +33,10 @@ Listing: GET /api/sites shows a device the built-in site, its own sites and the 
 sees all. An unlisted site stays readable by URL (/results/sites/<id>/, its job, QR, deliverables), so a new id
 ends in 48 random bits (<name slug>-<12 hex>) to keep that URL from being guessed.
 
-Disk limit: uploaded sites (every file in <id>/, results included) plus the session files count against
-HOTSPOTS_UPLOAD_LIMIT_GB (default 10). An upload that would go over it, or over MAX_SITES, first deletes the oldest
+Disk limit: uploaded sites (every file in <id>/, results included) count against HOTSPOTS_UPLOAD_LIMIT_GB
+(default 10). Session files do not (anyone may create a session, so they must not push sites out); sessions.py
+caps them on its own (MAX_SESSIONS, the per-request size limits). used_bytes still reports both. An upload that
+would go over it, or over MAX_SITES, first deletes the oldest
 uploaded sites (by upload time; never the built-in one or a running one), and again after its run when its results
 grew past it. The evicted ids are logged and listed in the upload reply and in the site's job (`evicted`).
 """
@@ -460,7 +462,7 @@ class SiteStore:
         return self.sessions.sizes() if self.sessions is not None else {}
 
     def used_bytes(self) -> int:
-        """What counts against the upload limit: every uploaded site plus the session files."""
+        """Disk used by every uploaded site plus the session files (only the sites count against the limit)."""
         return sum(self.site_bytes(sid) for sid in self.ids()) + sum(self.session_bytes().values())
 
     def summary(self, sid: str, meta: dict, uid: str | None = None) -> dict:
@@ -574,7 +576,7 @@ class SiteStore:
         limit = upload_limit_bytes()
         metas = {sid: self.meta(sid) or {} for sid in self.ids()}
         sizes = {sid: self.site_bytes(sid, m) for sid, m in metas.items()}
-        used = sum(sizes.values()) + sum(self.session_bytes().values())
+        used = sum(sizes.values())  # sites only: open session creation must not evict uploads
         count = len(metas)
         evicted = []
         for sid in sorted(metas, key=lambda k: (str(metas[k].get("created") or ""), k)):
