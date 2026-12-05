@@ -252,9 +252,14 @@ levels are reached, **100 µSv/h is not reached** (maximum 49.6 µSv/h). See `re
    (the straight side-band continuum fails under Compton edges), a centroid check, a peak-width test and a second-line check.
 4. The threshold is the larger of 5 σ and the largest value of the same statistic at about 23 control energies without
    lines, which accounts for the look-elsewhere effect. Every count in this dataset is a multiple of 6, so all
-   variances are 6 N, not N.
+   variances are 6 N, not N. The spatial scan is calibrated on 100 null-injected trials per candidate; the empirical
+   false-positive rate at 5 σ is 0/100 for Co-60, Cs-137 and Ir-192 and 1/100 for Co-57 (table in `results/nuclides.md`).
 5. Verdict on the provided data: **Cs-137 and Co-60 present, Co-57 and Ir-192 absent**
    (Compton continuum of Cs-137 only mimics them). The verdicts and the evidence are in `results/nuclides.md`.
+6. Every hotspot is checked for dose-vs-spectrum consistency (H\*(10) per total count rate against the site median).
+   **Hotspot #1 (49.6 µSv/h) fails it:** the spectrometer sees only ~712 cps there, 116× the site's dose-per-count
+   ratio, and only a weak Co-60 excess (~15 cps net). It is reported as "H\*(10) anomaly, not confirmed by spectrum",
+   kept off-limits as the conservative choice, and should be checked with a handheld dosimeter before digging.
 
 ![Summary spectrum](results/summary_spectrum.png)
 
