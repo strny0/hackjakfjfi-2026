@@ -198,11 +198,18 @@ export function bounceHeight(t, { base = 2.5, amp = 1.0, period = 1.2 } = {}) {
 }
 
 /** 3D hotspot arrow (metres): a cylinder shaft over a cone whose tip points down at the peak. */
-export const ARROW = { shaftLength: 5.0, shaftRadius: 0.7, coneLength: 3.0, coneRadius: 1.6 };
+export const ARROW = { shaftLength: 2.2, shaftRadius: 0.3, coneLength: 1.4, coneRadius: 0.7 };
 
 /** Centre heights of the cone and shaft (and the top) for a tip at tipHeight m above ground. */
 export function arrowParts(tipHeight) {
   const coneCenter = tipHeight + ARROW.coneLength / 2;
   const shaftCenter = tipHeight + ARROW.coneLength + ARROW.shaftLength / 2;
   return { coneCenter, shaftCenter, top: tipHeight + ARROW.coneLength + ARROW.shaftLength };
+}
+
+/** Ground cross over a hotspot centre: [N-S segment, E-W segment] as [[lon, lat], [lon, lat]], arms halfLen m. */
+export function crossSegments(lat, lon, halfLen = 1.25) {
+  const dLat = halfLen / 111132.92;                                     // m per degree of latitude (WGS 84, ~50° N)
+  const dLon = halfLen / (111412.84 * Math.cos((lat * Math.PI) / 180)); // m per degree of longitude
+  return [[[lon, lat - dLat], [lon, lat + dLat]], [[lon - dLon, lat], [lon + dLon, lat]]];
 }

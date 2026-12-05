@@ -20,5 +20,22 @@ test('arrowParts stacks cone (tip at tipHeight) under the shaft', () => {
   assert.ok(Math.abs(p.coneCenter - (1.0 + ARROW.coneLength / 2)) < 1e-9);
   assert.ok(Math.abs(p.shaftCenter - (1.0 + ARROW.coneLength + ARROW.shaftLength / 2)) < 1e-9);
   assert.ok(Math.abs(p.top - (1.0 + ARROW.coneLength + ARROW.shaftLength)) < 1e-9);
-  assert.ok(ARROW.coneRadius > ARROW.shaftRadius && ARROW.coneLength + ARROW.shaftLength >= 4);
+  assert.ok(ARROW.coneRadius > ARROW.shaftRadius);
+});
+
+import { crossSegments } from '../overlay-math.js';
+import { distanceM } from '../geo.js';
+
+test('crossSegments: two ground segments through the centre, each arm halfLen metres, N-S and E-W', () => {
+  const c = { lat: 50.1038882, lon: 14.3889575 };
+  const [ns, ew] = crossSegments(c.lat, c.lon, 1.25);
+  for (const seg of [ns, ew]) {
+    for (const [lon, lat] of seg) assert.ok(Math.abs(distanceM(c, { lat, lon }) - 1.25) < 0.01);
+  }
+  assert.ok(Math.abs(ns[0][0] - c.lon) < 1e-12 && Math.abs(ew[0][1] - c.lat) < 1e-12);
+});
+
+test('ARROW is a compact marker (3-4.5 m tall)', () => {
+  const h = ARROW.coneLength + ARROW.shaftLength;
+  assert.ok(h >= 3 && h <= 4.5, String(h));
 });

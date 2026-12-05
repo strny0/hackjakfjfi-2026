@@ -2,7 +2,7 @@
 // Cesium 1.123 is a classic script (global `Cesium`). No ion assets unless an ion token is given.
 
 import { rasterPlacement } from './geo.js';
-import { ARROW, arrowParts, bounceHeight, hotspotName } from './overlay-math.js';
+import { ARROW, arrowParts, bounceHeight, crossSegments, hotspotName } from './overlay-math.js';
 
 const C = () => {
   const c = globalThis.Cesium;
@@ -207,7 +207,7 @@ async function placeArrows(viewer, arrows) {
 }
 
 /** addDataLayers(viewer, results, mapper, {hotspots, lineWidth, labels, rasterAlpha, bounce}) -> {setVisible(id, bool), sources}.
- *  Hotspots are marked by a 3D down-pointing arrow over the peak; bounce: animate it (needs continuous rendering).
+ *  Hotspots are marked by a red 3D down-pointing arrow over the peak and a red ground cross at the centre; bounce: animate it (needs continuous rendering).
  *  rasterAlpha: opacity of raster layers (the dose colour map), so the ground shows through.
  *  hotspots: already mapped list [{id, lat, lon, nuclide, peak_uSv_h, radius_m}] (site coords). */
 export async function addDataLayers(viewer, results, mapper, { hotspots = [], lineWidth = 3, labels = true, rasterAlpha = 1, bounce = true } = {}) {
@@ -259,7 +259,7 @@ export async function addDataLayers(viewer, results, mapper, { hotspots = [], li
   await viewer.dataSources.add(hs);
   const t0 = performance.now();
   const tipAt = () => (bounce ? bounceHeight((performance.now() - t0) / 1000, { base: 0.6 }) : 0.6);
-  const neon = Cs.Color.fromCssColorString('#00e5ff');
+  const red = Cs.Color.fromCssColorString('#ff1a1a');
   const arrows = [];
   for (const h of hotspots) {
     // 3D arrow: cone (tip down at the peak) under a cylinder shaft. Cylinders cannot clamp to 3D tiles,
@@ -267,13 +267,18 @@ export async function addDataLayers(viewer, results, mapper, { hotspots = [], li
     const a = { ground: null, entities: [] };
     const at = (key) => Cs.Cartesian3.fromDegrees(h.lon, h.lat, (a.ground ?? 0) + arrowParts(tipAt())[key]);
     const part = (key) => (bounce ? new Cs.CallbackProperty(() => at(key), false) : at(key));
-    const solid = { material: neon.withAlpha(0.95), slices: 32 };
+    const solid = { material: red, slices: 32 };
     a.entities.push(hs.entities.add({ show: false, position: part('coneCenter'),
       cylinder: { ...solid, length: ARROW.coneLength, topRadius: ARROW.coneRadius, bottomRadius: 0 } }));
     a.entities.push(hs.entities.add({ show: false, position: part('shaftCenter'),
       cylinder: { ...solid, length: ARROW.shaftLength, topRadius: ARROW.shaftRadius, bottomRadius: ARROW.shaftRadius } }));
     a.place = () => { if (!bounce) { a.entities[0].position = at('coneCenter'); a.entities[1].position = at('shaftCenter'); } };
     arrows.push({ h, a });
+    // Red cross on the ground over the centre (clamped polylines drape on terrain and 3D tiles).
+    for (const seg of crossSegments(h.lat, h.lon, 1.25)) {
+      hs.entities.add({ polyline: { positions: Cs.Cartesian3.fromDegreesArray(seg.flat()), width: lineWidth + 2,
+        material: red, clampToGround: true, classificationType: Cs.ClassificationType.BOTH, zIndex: z + 1 } });
+    }
     if (labels) {
       hs.entities.add({
         position: Cs.Cartesian3.fromDegrees(h.lon, h.lat, arrowParts(0.6 + 1.0).top + 0.5),
