@@ -159,6 +159,32 @@
       "visible": false
     },
     {
+      "id": "Co-60-mdl",
+      "title": "Co-60 not proven clean",
+      "kind": "raster",
+      "file": "app/Co-60-mdl.png",
+      "unit": "L_D cps",
+      "present": true,
+      "legend": {
+        "min": 0.6844304291076521,
+        "max": 1.031528314120279,
+        "scale": "linear",
+        "stops": [
+          [
+            0.6844304291076521,
+            "#b8b8b8"
+          ],
+          [
+            1.031528314120279,
+            "#484848"
+          ]
+        ],
+        "description": "Hatched grey where net cps < cell Currie L_D (k=1.645, q=6, live time 180 s): no detection does not prove clean; transparent where detected. Local L_D ~ 0.0020-0.0031 µSv/h (approx., unshielded 1 m).",
+        "undetected_fraction": 0.8624
+      },
+      "visible": false
+    },
+    {
       "id": "Cs-137",
       "title": "Cs-137 net count rate",
       "kind": "raster",
@@ -190,6 +216,32 @@
       "property": "level_cps",
       "color": "#4daf4a",
       "present": true,
+      "visible": false
+    },
+    {
+      "id": "Cs-137-mdl",
+      "title": "Cs-137 not proven clean",
+      "kind": "raster",
+      "file": "app/Cs-137-mdl.png",
+      "unit": "L_D cps",
+      "present": true,
+      "legend": {
+        "min": 0.9003260213203506,
+        "max": 1.8486327308483197,
+        "scale": "linear",
+        "stops": [
+          [
+            0.9003260213203506,
+            "#b8b8b8"
+          ],
+          [
+            1.8486327308483197,
+            "#484848"
+          ]
+        ],
+        "description": "Hatched grey where net cps < cell Currie L_D (k=1.645, q=6, live time 180 s): no detection does not prove clean; transparent where detected. Local L_D ~ 0.0022-0.0044 µSv/h (unshielded 1 m).",
+        "undetected_fraction": 0.2756
+      },
       "visible": false
     },
     {
@@ -298,5 +350,5 @@
   },
   "default_site": "original",
   "eye_height_m": 1.6,
-  "generated": "2026-12-05T03:55:27Z"
+  "generated": "2026-12-05T04:11:38Z"
 }
