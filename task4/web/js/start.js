@@ -9,7 +9,7 @@ import { fmtBuild, loadedBuild, watchBuild } from './app-version.js';
 import { el, haptic, icon } from './glass.js';
 import { allSettled, permissionStates, showPermissionGuide } from './ar/permissions.js';
 import { roleFromSearch } from './share/identity.js';
-import { arModeText, noDataResults, presetSite, presetTitle, searchWithoutSession, sessionSite, siteMeta, siteName, siteTitle, uploadedSiteId } from './site-picker.js';
+import { arModeText, isDesktop, noDataResults, presetSite, presetTitle, searchWithoutSession, sessionSite, siteMeta, siteName, siteTitle, uploadedSiteId } from './site-picker.js';
 import { track } from './manage/analytics.js';
 import { site3dHref } from './sim/site3d-core.js';
 import { appClipHref, clipPageUrl, isAppleMobile } from './ar/ios-xr.js';
@@ -70,6 +70,10 @@ $('dev').hidden = !devOn;
   if (r) r.checked = true;
 }
 const modeNow = () => document.querySelector('input[name=mode]:checked')?.value ?? 'ar';
+// A PC: the AR picks and Start AR are shown off under "Open on a mobile phone" (they stay visible, so the AR modes
+// can be seen on a PC too); a PC is for Site management. The simulator (?mode=sim), ?xrsim=1 and ?dev=1 keep them.
+const pcOnly = isDesktop({ ua: navigator.userAgent, touch: navigator.maxTouchPoints, coarse: !!globalThis.matchMedia?.('(pointer: coarse)').matches })
+  && !devOn && !params.has('xrsim') && params.get('mode') !== 'sim';
 const START_TEXT = { ar: 'Start AR', sim: 'Start simulator' };
 const TITLES = { none: 'Freeroam AR', room: params.has('table') ? 'Tabletop' : 'Indoor test' }; // ?table=: the AR tabletop (ar/room.js tableSite)
 
@@ -97,12 +101,12 @@ function syncSummary() {
   }
   const title = pick.kind === 'session' ? digSession?.title || t('Session')
     : pick.kind === 'preset' ? pickedName() : pick.kind ? t(TITLES[pick.kind]) : t('Pick a site or an AR mode above');
-  $('start-sub').textContent = [title, where].filter(Boolean).join(' · ');
-  $('ar-mode').hidden = m !== 'ar';
+  $('start-sub').textContent = pcOnly ? t('Open this page on a mobile phone') : [title, where].filter(Boolean).join(' · ');
+  $('ar-mode').hidden = m !== 'ar' || pcOnly;
   syncClip();
   gpsRetry.hidden = !(siteId === HERE && !gpsFix && !gpsFixing); // ?site=my-location: Start waits for a fix
   if (siteId === HERE && gpsFix) { $('here-line').textContent = hereYaml(hereSite(gpsFix.lat, gpsFix.lon)); $('here-copy').hidden = false; }
-  $('start-btn').disabled = !results || !pick.kind || (pick.kind === 'session' && !digSession)
+  $('start-btn').disabled = pcOnly || !results || !pick.kind || (pick.kind === 'session' && !digSession)
     || ((pick.kind === 'none' || siteId === HERE) && !!gpsFixing) || (siteId === HERE && !gpsFix);
   // 3D site (map that turns into the photo scan, dose painted on): the loaded results and the picked site.
   const link3d = $('site3d-link');
@@ -148,7 +152,8 @@ let noneExtra = null; // the sandbox card's GPS line (drawNone)
 let pickMsg = ''; // a ?session= link that did not load
 
 function pickCard({ ic, cls, title, meta, badge = null, on, onPick }) {
-  return el('button', { type: 'button', className: `pick-card ${cls}${on ? ' on' : ''}`, role: 'radio', 'aria-checked': String(on),
+  on &&= !pcOnly;
+  return el('button', { type: 'button', className: `pick-card ${cls}${on ? ' on' : ''}`, role: 'radio', 'aria-checked': String(on), disabled: pcOnly,
     onclick: () => { haptic(8); onPick(); } },
   el('span', { className: 'pick-ic', 'aria-hidden': 'true', textContent: ic }),
   el('span', { className: 'pick-txt' },
@@ -181,11 +186,14 @@ function drawPick() {
   $('pick-note').textContent = pickMsg;
   drawNone();
 }
+if (pcOnly) $('pick-list').before(el('p', { className: 'pick-phone' },
+  el('strong', { textContent: t('Open on a mobile phone') }),
+  el('span', { textContent: t('Freeroam AR and the indoor test need a phone\'s camera, GPS and motion sensors. On a PC, use Site management.') })));
 
 /** The current pick on the drawn cards, in place (a redraw would drop keyboard focus). */
 function markPick() {
   for (const c of $('pick-list').children) {
-    const on = c.classList.contains(`k-${pick.kind}`);
+    const on = !pcOnly && c.classList.contains(`k-${pick.kind}`);
     c.classList.toggle('on', on);
     c.setAttribute('aria-checked', String(on));
   }

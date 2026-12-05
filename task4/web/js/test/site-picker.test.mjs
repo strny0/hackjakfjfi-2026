@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { arModeText, noDataResults, presetSite, presetTitle, searchWithoutSession, sessionSite, siteMeta, siteName, siteTitle, uploadedSiteId } from '../site-picker.js';
+import { arModeText, isDesktop, noDataResults, presetSite, presetTitle, searchWithoutSession, sessionSite, siteMeta, siteName, siteTitle, uploadedSiteId } from '../site-picker.js';
 
 const manifest = { sites: { original: {}, field: {}, ntk: {}, street: {} }, default_site: 'ntk', layers: [{ id: 'dose' }], hotspots: 'hotspots.geojson', grid: { center_wgs84: [14, 50] } };
 
@@ -82,4 +82,15 @@ test('arModeText: plain words, the technical reason only with dev', () => {
   assert.equal(arModeText(basic), 'Uses the camera view on this device');
   assert.equal(arModeText({ mode: 'webxr', reason: 'WebXR AR (ARCore tracking)' }), 'Uses full AR tracking (WebXR)');
   assert.equal(arModeText(basic, true), 'Uses the camera view on this device (camera AR: this browser has no WebXR)');
+});
+
+test('isDesktop: a PC by user agent and pointer; phones, tablets and iPadOS are not', () => {
+  const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
+  assert.equal(isDesktop({ ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0 Safari/537.36' }), true);
+  assert.equal(isDesktop({ ua: mac }), true);
+  assert.equal(isDesktop({ ua: mac, touch: 5 }), false, 'iPadOS asks for the desktop site');
+  assert.equal(isDesktop({ ua: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) Chrome/140.0 Mobile Safari/537.36' }), false);
+  assert.equal(isDesktop({ ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' }), false);
+  assert.equal(isDesktop({ ua: 'Mozilla/5.0 (X11; Linux x86_64)', coarse: true }), false, 'a finger as the primary pointer');
+  assert.equal(isDesktop(), true);
 });

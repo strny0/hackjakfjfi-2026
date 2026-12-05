@@ -11,6 +11,14 @@ const SITE_META = {
   fjfi: "Dataset hotspots around the statue near FJFI, the organizer's demo site.",
   ntk: 'Dataset hotspots on the forecourt of the National Technical Library, Dejvice.',
 };
+/** A PC, not a phone or tablet: the AR modes need a phone's camera, GPS and motion sensors, so on a PC the start
+ *  page shows them off (a PC is for site management). ua: navigator.userAgent, touch: navigator.maxTouchPoints,
+ *  coarse: the primary pointer is a finger (matchMedia('(pointer: coarse)')). */
+export function isDesktop({ ua = '', touch = 0, coarse = false } = {}) {
+  if (/Android|iPhone|iPad|iPod|Mobi/i.test(ua)) return false;
+  if (/Macintosh/.test(ua) && touch > 1) return false; // iPadOS asks for the desktop site
+  return !coarse;
+}
 /** English title of a site id, or null for sites without one (callers show the id). */
 export const siteTitle = (id) => SITE_TITLES[id] || null;
 /** English title of the preset (the manifest's default site), else 'Survey site'. */
