@@ -21,6 +21,8 @@ def build_parser() -> argparse.ArgumentParser:
                             help="results directory (default: config out_dir)")
             sp.add_argument("--http", action="store_true",
                             help="plain HTTP instead of self-signed HTTPS")
+            sp.add_argument("--no-run", action="store_true",
+                            help="disable POST /api/run (public deployment)")
             sp.add_argument("--public-host", action="append", default=[],
                             help="extra host/IP clients use (e.g. the Windows LAN IP when "
                                  "serving from WSL behind a port relay); goes in the cert "
@@ -95,7 +97,7 @@ def _serve(args) -> None:
 
     cfg = load_config(args.config)
     results = Path(args.results) if args.results else cfg.out_dir
-    app = create_app(cfg, results, TASK_DIR / "web")
+    app = create_app(cfg, results, TASK_DIR / "web", allow_run=not args.no_run)
     ips = list(dict.fromkeys([*args.public_host, *lan_ips()]))
     if not ips:
         print("WARNING: no LAN address found - tablet can't connect; check Wi-Fi")

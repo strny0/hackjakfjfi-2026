@@ -1,3 +1,4 @@
+import re
 import sys
 import types
 
@@ -140,3 +141,69 @@ def test_realmap_served(env, tmp_path):
     assert r.json() == {"splat": "street.spz"} and r.headers["cache-control"] == "no-cache"
     r = c.get("/realmap/street.spz", headers={"Range": "bytes=10-19"})
     assert r.status_code == 206 and len(r.content) == 10
+
+
+def logs_client(env, tmp_path, **kw):
+    cfg, res, web = env
+    return TestClient(create_app(cfg, res, web, logs_dir=tmp_path / "logs",
+                                 dotenv_path=res.parent / "nonexistent.env", **kw))
+
+
+def test_logs_write_list_and_serve(env, tmp_path, monkeypatch):
+    monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
+    c = logs_client(env, tmp_path)
+    r = c.post("/api/logs", json={"label": "Pixel 8 / Run #1!", "x": 1})
+    assert r.status_code == 200
+    name = r.json()["name"]
+    assert name.endswith("-pixel-8-run-1.json")
+    assert re.fullmatch(r"\d{8}T\d{6}Z-pixel-8-run-1\.json", name)
+    assert r.json()["url"] == f"/logs/{name}"
+    got = c.get(r.json()["url"])
+    assert got.json()["x"] == 1 and got.headers["cache-control"] == "no-store"
+    c.post("/api/logs", json={})
+    items = c.get("/api/logs").json()
+    assert len(items) == 2 and {"name", "size", "mtime"} <= set(items[0])
+    assert items[0]["mtime"] >= items[1]["mtime"]
+
+
+def test_logs_slug_sanitized_and_capped(env, tmp_path, monkeypatch):
+    monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
+    c = logs_client(env, tmp_path)
+    name = c.post("/api/logs", json={"label": "../../Evil Name" + "a" * 100}).json()["name"]
+    assert "/" not in name and ".." not in name
+    slug = name.split("Z-", 1)[1][:-len(".json")]
+    assert re.fullmatch(r"[a-z0-9-]{1,40}", slug)
+
+
+def test_logs_rejects_non_json_and_oversize(env, tmp_path, monkeypatch):
+    monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
+    import hotspots.server as s
+    monkeypatch.setattr(s, "MAX_LOG_BYTES", 100)
+    c = logs_client(env, tmp_path)
+    assert c.post("/api/logs", content=b"not json").status_code == 400
+    assert c.post("/api/logs", json={"pad": "x" * 200}).status_code == 413
+    assert c.get("/api/logs").json() == []
+
+
+def test_logs_token(env, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOTSPOTS_LOG_TOKEN", "s3cret")
+    c = logs_client(env, tmp_path)
+    assert c.post("/api/logs", json={}).status_code == 401
+    assert c.get("/api/logs").status_code == 401
+    assert c.get("/api/logs", headers={"X-Log-Token": "wrong"}).status_code == 401
+    ok = {"X-Log-Token": "s3cret"}
+    assert c.post("/api/logs", json={}, headers=ok).status_code == 200
+    assert len(c.get("/api/logs", headers=ok).json()) == 1
+
+
+def test_no_run_disables_api_run(env, tmp_path, monkeypatch):
+    monkeypatch.setitem(sys.modules, "hotspots.pipeline",
+                        types.SimpleNamespace(run=lambda cfg: None))
+    assert logs_client(env, tmp_path, allow_run=False).post("/api/run").status_code == 403
+    assert logs_client(env, tmp_path).post("/api/run").status_code == 200
+
+
+def test_serve_no_run_flag():
+    from hotspots.__main__ import build_parser
+    assert build_parser().parse_args(["serve", "--no-run"]).no_run is True
+    assert build_parser().parse_args(["serve"]).no_run is False

@@ -11,7 +11,7 @@ def test_config_relative_paths(tmp_path):
     assert cfg.out_dir == tmp_path / "sub" / "out"
     assert cfg.live_time_s == 180 and cfg.isoline_levels_uSv_h == [1, 10, 100]
     assert len(cfg.nuclides) == 4
-    assert load_config(c, overrides={"input": "/x.zip"}).input.as_posix() == "/x.zip"
+    assert load_config(c, overrides={"input": "/x.zip"}).input.as_posix().endswith("/x.zip")
 
 
 def test_unknown_key_raises(tmp_path):

@@ -228,3 +228,6 @@ docs/research/**/papers/*.pdf
 examples/prototype/data/
 examples/prototype/out/
 .superpowers/
+
+# Session logs uploaded from devices
+task4/logs/

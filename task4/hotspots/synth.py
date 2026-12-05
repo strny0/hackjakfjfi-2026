@@ -118,7 +118,8 @@ def _calibrate_k(src: Survey, nets: dict, valid: np.ndarray, measured: dict,
         for n, c in zip(names, coef):
             k[n] = float(c) if c > 0 else np.nan
     ok = [v for v in k.values() if np.isfinite(v)]
-    fill = float(np.min(ok))  # absent nuclides: the gentlest measured dose per cps if ok else DEFAULT_K_SV_H_PER_CPS
+    # absent nuclides: the gentlest measured dose per cps if ok else DEFAULT_K_SV_H_PER_CPS
+    fill = float(np.min(ok)) if ok else DEFAULT_K_SV_H_PER_CPS
     return {n: (v if np.isfinite(v) else fill) for n, v in k.items()}
 
 

@@ -38,4 +38,23 @@ def site_transform(site: dict, grid: Grid) -> dict:
     else:
         e, n = grid.center
         lon, lat = to_wgs84(e + site.get("shift_e", 0), n + site.get("shift_n", 0))
-    return {"center_lat": lat, "center_lon": lon, "rotation_deg": rot}
+    out = {"center_lat": lat, "center_lon": lon, "rotation_deg": rot}
+    if "calibration_points" in site:
+        out["calibration_points"] = _calibration_points(site["calibration_points"])
+    return out
+
+
+def _calibration_points(points) -> list[dict]:
+    """Validate landmark points {lat, lon, label[, note]}; passed through unchanged."""
+    if not isinstance(points, list):
+        raise ValueError("calibration_points must be a list")
+    for p in points:
+        if not isinstance(p, dict):
+            raise ValueError(f"calibration point must be a mapping: {p!r}")
+        for key, lim in (("lat", 90), ("lon", 180)):
+            v = p.get(key)
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or abs(v) > lim:
+                raise ValueError(f"calibration point {key} must be a number in [-{lim}, {lim}]: {p!r}")
+        if not isinstance(p.get("label"), str):
+            raise ValueError(f"calibration point needs a string label: {p!r}")
+    return points

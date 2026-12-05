@@ -31,3 +31,21 @@ def test_site_original_and_shift():
 def test_site_latlon():
     s = geo.site_transform({"lat": 50.1, "lon": 14.39, "rotation_deg": 5}, GRID)
     assert (s["center_lat"], s["center_lon"], s["rotation_deg"]) == (50.1, 14.39, 5)
+
+
+def test_site_calibration_points_passthrough():
+    pts = [{"lat": 50.1, "lon": 14.4, "label": "A", "note": "corner"}, {"lat": 50, "lon": 14, "label": "B"}]
+    site = {"lat": 50.1, "lon": 14.4, "calibration_points": pts}
+    assert geo.site_transform(site, GRID)["calibration_points"] == pts
+    assert "calibration_points" not in geo.site_transform({"lat": 1, "lon": 2}, GRID)
+
+
+@pytest.mark.parametrize("pts", [
+    {"lat": 1, "lon": 2, "label": "x"},
+    [{"lat": 91, "lon": 2, "label": "x"}],
+    [{"lat": 1, "lon": "2", "label": "x"}],
+    [{"lat": 1, "lon": 2}],
+])
+def test_site_calibration_points_invalid(pts):
+    with pytest.raises(ValueError):
+        geo.site_transform({"lat": 1, "lon": 2, "calibration_points": pts}, GRID)

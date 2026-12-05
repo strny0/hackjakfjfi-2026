@@ -1,11 +1,15 @@
 """FastAPI app serving the AR web app, pipeline results and a re-run endpoint."""
 from __future__ import annotations
 
+import hmac
+import json
 import os
+import re
 import threading
+from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -13,6 +17,7 @@ from .config import Config
 
 TASK_DIR = Path(__file__).resolve().parent.parent
 _RUN_LOCK = threading.Lock()  # pyproj transformers are shared: one run at a time
+MAX_LOG_BYTES = 25 * 1024 * 1024
 
 
 class _NoStoreStatic(StaticFiles):
@@ -57,7 +62,8 @@ def maps_api_key(dotenv_path: Path | None = None) -> str | None:
 
 
 def create_app(cfg: Config, results_dir: Path, web_dir: Path,
-               dotenv_path: Path | None = None, realmap_dir: Path | None = None) -> FastAPI:
+               dotenv_path: Path | None = None, realmap_dir: Path | None = None,
+               logs_dir: Path | None = None, allow_run: bool = True) -> FastAPI:
     # Native OpenTelemetry is unused here and breaks with some opentelemetry-api versions.
     app = FastAPI(title="hotspots",
                   telemetry={"tracing": False, "metrics": False, "logs": False})
@@ -72,6 +78,8 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
 
     @app.post("/api/run")
     def api_run():  # sync handler -> runs in FastAPI's threadpool
+        if not allow_run:
+            raise HTTPException(403, "pipeline runs are disabled on this server")
         if not _RUN_LOCK.acquire(blocking=False):
             raise HTTPException(409, "a pipeline run is already in progress")
         try:
@@ -88,11 +96,53 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
             _RUN_LOCK.release()
         return {"ok": True, "manifest": "../results/manifest.json"}
 
+    logs_dir = Path(logs_dir) if logs_dir else TASK_DIR / "logs"
+    logs_dir.mkdir(parents=True, exist_ok=True)
+
+    def check_token(request: Request) -> None:
+        token = os.environ.get("HOTSPOTS_LOG_TOKEN")
+        if token and not hmac.compare_digest(
+                request.headers.get("X-Log-Token", "").encode(), token.encode()):
+            raise HTTPException(401, "bad or missing X-Log-Token")
+
+    @app.post("/api/logs")
+    async def api_logs_write(request: Request):
+        check_token(request)
+        if int(request.headers.get("content-length") or 0) > MAX_LOG_BYTES:
+            raise HTTPException(413, "log too large")
+        body = b""
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > MAX_LOG_BYTES:
+                raise HTTPException(413, "log too large")
+        try:
+            data = json.loads(body)
+        except ValueError:
+            raise HTTPException(400, "body must be JSON")
+        label = data.get("label") if isinstance(data, dict) else None
+        slug = re.sub(r"[^a-z0-9-]+", "-", str(label or "").lower()).strip("-")[:40].strip("-")
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        name = f"{stamp}-{slug}.json" if slug else f"{stamp}.json"
+        n = 1
+        while (logs_dir / name).exists():  # same-second uploads
+            n += 1
+            name = f"{stamp}-{slug}-{n}.json" if slug else f"{stamp}-{n}.json"
+        (logs_dir / name).write_bytes(body)
+        return {"name": name, "url": f"/logs/{name}"}
+
+    @app.get("/api/logs")
+    def api_logs_list(request: Request):
+        check_token(request)
+        items = [{"name": f.name, "size": f.stat().st_size, "mtime": f.stat().st_mtime}
+                 for f in logs_dir.glob("*.json")]
+        return sorted(items, key=lambda i: i["mtime"], reverse=True)
+
     Path(results_dir).mkdir(parents=True, exist_ok=True)
     app.mount("/results", _NoStoreStatic(directory=str(results_dir)), name="results")
     # REALMAP splat scene (scene.json + .spz/.ply), gitignored; see docs/REALMAP.md.
     realmap_dir = Path(realmap_dir) if realmap_dir else TASK_DIR / "data" / "realmap"
     realmap_dir.mkdir(parents=True, exist_ok=True)
+    app.mount("/logs", _NoStoreStatic(directory=str(logs_dir)), name="logs")
     app.mount("/realmap", _RevalidateStatic(directory=str(realmap_dir)), name="realmap")
     app.mount("/web", StaticFiles(directory=str(web_dir), html=True), name="web")
     return app
