@@ -15,6 +15,7 @@ from .l0_overview import render_rough
 from .l1_isolines import run_l1
 from .l2_nuclides import run_l2
 from .l3_unmix import append_low_energy_report, map_low_energy_excess, run_l3
+from .n42_export import export_n42_spectra
 from .report import write_report
 
 log = logging.getLogger(__name__)
@@ -44,6 +45,7 @@ def run(cfg: Config) -> Path:
     hotspots = find_hotspots(survey, l3, cfg)
     write_hotspots_geojson(hotspots, out / "hotspots.geojson")
     append_consistency_reports(out, survey, hotspots, cfg)
+    export_n42_spectra(out / "spectra", survey, hotspots, cfg)
     manifest_path = write_manifest(cfg, survey, l1, l2, l3, hotspots)
     manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
     write_report(out, csv.name, cfg, survey, l1, l2, hotspots, manifest_data)

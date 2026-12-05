@@ -230,6 +230,8 @@ def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dic
         "- [rough.png](rough.png) / [summary_spectrum.png](summary_spectrum.png) - "
         "survey overview and hot-minus-cold spectrum",
         "- [maps/](maps/) - per-nuclide GeoTIFFs (`*_cps.tif`, `*_err.tif`) and contours",
+        "- [spectra/](spectra/) - ANSI N42.42-2012 XML spectra per hotspot "
+        "(foreground + background, InterSpec-ready)",
         "- [app/](app/) / [manifest.json](manifest.json) - "
         "AR web-app rasters (including `*-mdl.png`) and manifest",
         "",
