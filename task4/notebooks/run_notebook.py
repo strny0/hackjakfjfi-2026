@@ -1,6 +1,6 @@
 """Run a notebook (default manual_levels1-3.ipynb) headless with *this* Python as the kernel, saving outputs in place.
 
-Usage (from task4/): .venv/Scripts/python notebooks/run_notebook.py [notebook.ipynb]  (.venv/bin/ on Linux / macOS)
+Usage (from task4/): .venv/Scripts/python run_notebook.py [notebook.ipynb]  (.venv/bin/ on Linux / macOS)
 
 `jupyter execute` would pick the kernel named "python3" from whatever Jupyter install comes
 first (a system JupyterLab, for example), which may lack the packages of this venv.

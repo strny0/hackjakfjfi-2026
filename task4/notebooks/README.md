@@ -26,9 +26,9 @@ From `task4/` (Python 3.12 or newer):
 
 ```sh
 python -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt -r notebooks/requirements.txt   # Windows: .venv/Scripts/python
-.venv/bin/python notebooks/run_notebook.py notebooks/manual_levels1-3.ipynb         # headless, outputs saved in the notebook
-.venv/bin/python notebooks/run_notebook.py notebooks/pipeline.ipynb
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python run_notebook.py manual_levels1-3.ipynb         # headless, outputs saved in the notebook
+.venv/bin/python run_notebook.py pipeline.ipynb
 ```
 
 Or open a notebook in VS Code / Jupyter, select `.venv` as the kernel and Run All. If VS Code keeps running an
