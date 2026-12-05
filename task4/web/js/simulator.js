@@ -115,7 +115,9 @@ export async function startSimulator(root, results, siteId, opts = {}) {
       const p = llToEnu(at.lat, at.lon, mapper.origin);
       if (Math.hypot(p.e, p.n) < AT_MAX_M) Object.assign(s, { e: p.e, n: p.n, headingDeg: at.headingDeg });
     }
-    const exclude = () => [...(marks ? marks.source.entities.values : []), person, ...layers.exclude];
+    // Never stand on our own marks / layers or on the 3D photo scan (sim-splat.js): its floaters would lift the walker.
+    const splatTilesets = () => { const sc = globalThis.simSplat?.state?.scan; return sc ? [sc.ts, sc.haze].filter(Boolean) : []; };
+    const exclude = () => [...(marks ? marks.source.entities.values : []), person, ...layers.exclude, ...splatTilesets()];
 
     const person = viewer.entities.add({
       show: false,
@@ -132,6 +134,32 @@ export async function startSimulator(root, results, siteId, opts = {}) {
       return ok.length ? Math.min(...ok) : null; // min: ignore poles / tree crowns / car roofs next to the user
     }
 
+    /** A start {e, n, headingDeg} on open ground 14 or 22 m from hotspot h, facing it, or null. Open: the 3D scene
+     *  (Google tiles, or ion terrain plus OSM buildings) is within 1 m of the cleaned ground lattice at the spot and on
+     *  the way to the hotspot, so no wall, tree crown or roof is over or in front of the walker. South first. */
+    async function openStart(h) {
+      if (!scene.sampleHeightSupported) return null;
+      const c = llToEnu(h.lat, h.lon, mapper.origin), cands = [];
+      for (const r of [14, 22]) {
+        for (const a of [180, 150, 210, 120, 240, 90, 270, 60, 300, 30, 330, 0]) {
+          const e = c.e + r * Math.sin(a * D2R), n = c.n + r * Math.cos(a * D2R);
+          const pts = [0, 0.2, 0.4, 0.6, 0.8].map((f) => ({ e: e + f * (c.e - e), n: n + f * (c.n - n) }));
+          if (pts.every((p) => layers.groundAt(p.e, p.n) != null)) cands.push({ e, n, a, pts });
+        }
+      }
+      const cartos = cands.flatMap((k) => k.pts.map((p) => { const ll = enuToLl(p.e, p.n, mapper.origin); return Cs.Cartographic.fromDegrees(ll.lon, ll.lat); }));
+      if (!cartos.length) return null;
+      const hit = await scene.sampleHeightMostDetailed(cartos, exclude(), 0.2);
+      let i0 = 0;
+      for (const k of cands) {
+        const base = i0;
+        i0 += k.pts.length;
+        const clear = k.pts.every((p, j) => { const z = hit[base + j]?.height; return !Number.isFinite(z) || z < layers.groundAt(p.e, p.n) + 1; });
+        if (clear) return { e: k.e, n: k.n, headingDeg: (k.a + 180) % 360 };
+      }
+      return null;
+    }
+
     // Google -> open-data fallback can fire at any time (also during the initial sampling below):
     // the globe is then flat at 0 m, so drop any tile heights. The frame loop picks up s.modeChanged.
     const flatGround = () => {
@@ -140,11 +168,17 @@ export async function startSimulator(root, results, siteId, opts = {}) {
       if (globalThis.hotspotsSim) globalThis.hotspotsSim.tiles = null;
     };
     info.onChange = flatGround;
-    const startLl = enuToLl(s.e, s.n, mapper.origin);
+    let startLl = enuToLl(s.e, s.n, mapper.origin);
     if (info.mode !== 'open') {
       status({ message: 'Sampling ground height…' });
       // The layers' ground lattice covers the grid and its surroundings; a point off it is picked on its own.
       await withTimeout(layers.ready, 20000).catch(() => null);
+      // No ?at=: the fixed start south of the grid can be inside a building (ion OSM) or under a tree (Google).
+      // Start instead on open ground a few metres from the first hotspot, facing it.
+      if (!at && target && info.mode !== 'open') {
+        const open = await withTimeout(openStart(target), 10000).catch(() => null);
+        if (open) { Object.assign(s, open); startLl = enuToLl(s.e, s.n, mapper.origin); }
+      }
       const lat0 = (e, n, ll) => layers.groundAt(e, n) ?? withTimeout(sampleGround(ll.lat, ll.lon), 15000).catch(() => null);
       const [g0, gc] = await Promise.all([lat0(s.e, s.n, startLl), lat0(0, 0, mapper.origin)]);
       if (info.mode === 'open') flatGround(); // fell back while sampling: tile heights are stale
@@ -346,8 +380,11 @@ export async function startSimulator(root, results, siteId, opts = {}) {
       } else {
         layers.labels.setFrom(null);
         layers.setLift(0.1);
+        // Never below the rendered terrain (ion): the eye inside the hill turns the lower half of the view black.
+        const tH = info.mode === 'ion' ? scene.globe.getHeight(Cs.Cartographic.fromDegrees(ll.lon, ll.lat)) : undefined;
+        const eyeH = Math.max(s.groundM, Number.isFinite(tH) ? tH : -Infinity) + eye;
         viewer.camera.setView({
-          destination: Cs.Cartesian3.fromDegrees(ll.lon, ll.lat, s.groundM + eye),
+          destination: Cs.Cartesian3.fromDegrees(ll.lon, ll.lat, eyeH),
           orientation: { heading: s.headingDeg * D2R, pitch: s.pitchDeg * D2R, roll: 0 },
         });
       }
@@ -421,7 +458,7 @@ export async function startSimulator(root, results, siteId, opts = {}) {
     let resultsBase = null;
     try { resultsBase = new URL('./', results.base).href; } catch { /* zip: */ }
     globalThis.hotspotsSim = {
-      Cs, viewer, tiles: info.tileset || null, siteId, manifest: m, resultsBase,
+      Cs, viewer, tiles: info.tileset || null, siteId, manifest: m, resultsBase, results, layers, mapper,
       layersEl: app.querySelector('.hud-layers'), requestRender: () => viewer.scene.requestRender(),
     };
     initSimSplat(globalThis.hotspotsSim).catch((e) => console.warn('3D photo scan', e));

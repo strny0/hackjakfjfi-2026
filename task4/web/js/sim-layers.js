@@ -9,9 +9,12 @@ import { enuToLl, llToEnu } from './geo.js';
 import { DOSE_RAMP, decodeDoseGrid, doseT, fmtDose, hotspotName, pitRadius, rampColor } from './overlay-math.js';
 import { cleanHeights, doseRgba, gridPoint, gridUv, heightAt, rampStops } from './sim-core.js';
 
-const GROUND_N = 25;      // ground lattice (per side) over the grid plus MARGIN
+const GROUND_N = 25;      // first ground lattice (per side) over the grid plus MARGIN: quick, so the walker can start
+const FINE_CELL_M = 2.5;  // then a finer lattice (this cell size, GROUND_N..FINE_N_MAX per side) so the layers hug the
+const FINE_N_MAX = 61;    // ground next to the walker
 const MARGIN = 0.25;      // lattice margin, fraction of the grid size, so the walker's start (south of the grid) is on it
-const MESH_N = 33;        // raster mesh vertices per side
+const MESH_CELL_M = 1;    // raster mesh cell (m), MESH_N_MIN..MESH_N_MAX vertices per side
+const MESH_N_MIN = 33, MESH_N_MAX = 129;
 const LIFT_M = 0.12;      // rasters above the ground
 const LINE_LIFT_M = 0.22; // lines and rings above the ground
 const BEAM_M = 2.6;       // hotspot beam height (the label sits on top)
@@ -36,11 +39,15 @@ function lineParts(geometry) {
   }
 }
 
-/** Raw ground heights (ellipsoid m) on the lattice, or null where unknown. Google: picks against the tiles; ion:
+/** Grid side (m): the larger of its two edges. */
+const gridSize = (c) => Math.max(Math.hypot(c[1].e - c[0].e, c[1].n - c[0].n), Math.hypot(c[3].e - c[0].e, c[3].n - c[0].n));
+const clampN = (x, lo, hi) => Math.max(lo, Math.min(hi, Math.round(x)));
+
+/** Raw ground heights (ellipsoid m) on an n x n lattice, or null where unknown. Google: picks against the tiles; ion:
  *  terrain; open data: 0. `exclude`: objects to ignore when picking. */
-async function sampleLattice(viewer, mapper, cornersEnu, exclude) {
+async function sampleLattice(viewer, mapper, cornersEnu, exclude, n) {
   const Cs = globalThis.Cesium, info = viewer.hsInfo || { mode: 'open' };
-  const n = GROUND_N, cartos = [];
+  const cartos = [];
   for (let j = 0; j < n; j++) {
     for (let i = 0; i < n; i++) {
       const p = gridPoint(cornersEnu, -MARGIN + (1 + 2 * MARGIN) * i / (n - 1), -MARGIN + (1 + 2 * MARGIN) * j / (n - 1));
@@ -59,13 +66,17 @@ async function sampleLattice(viewer, mapper, cornersEnu, exclude) {
   return cartos.map(() => 0);
 }
 
-/** Ground over the site: {at(e, n) -> m or null off the lattice, uv(u, v) -> m, flat}. */
-function makeGround(heights, cornersEnu) {
-  const n = GROUND_N, span = 1 + 2 * MARGIN;
-  const g = cleanHeights(heights, n);
+/** Ground over the site from n x n raw heights: {at(e, n) -> m or null off the lattice, uv(u, v) -> m}. The clean-up
+ *  works in metres whatever n is: an opening about 12 m wide, and steps capped at a 30 degree slope (no walls). */
+function makeGround(heights, cornersEnu, n = GROUND_N, bare = false) {
+  const span = 1 + 2 * MARGIN, cell = (span * gridSize(cornersEnu)) / (n - 1);
+  // Ion terrain is bare earth already: the clean-up (for the Google mesh's trees, cars and roofs) would flatten a
+  // slope and put the walker inside the hill. Only holes are filled there.
+  const g = bare ? cleanHeights(heights, n, { above: Infinity, r: 0 })
+    : cleanHeights(heights, n, { r: Math.max(1, Math.round(6 / cell)), maxRise: 0.58 * cell });
   const lat = (u) => (u + MARGIN) / span;
   return {
-    heights: g,
+    heights: g, n,
     uv: (u, v) => heightAt(g, n, lat(u), lat(v)),
     at(e, nn) {
       const { u, v } = gridUv(cornersEnu, e, nn);
@@ -77,7 +88,8 @@ function makeGround(heights, cornersEnu) {
 
 /** Textured mesh over the survey grid following the ground. image: canvas or image, row 0 = north, grid-aligned. */
 function rasterMesh(Cs, image, cornersEnu, mapper, ground, alpha) {
-  const n = MESH_N, pos = new Float64Array(n * n * 3), nrm = new Float32Array(n * n * 3), st = new Float32Array(n * n * 2);
+  const n = clampN(gridSize(cornersEnu) / MESH_CELL_M + 1, MESH_N_MIN, MESH_N_MAX);
+  const pos = new Float64Array(n * n * 3), nrm = new Float32Array(n * n * 3), st = new Float32Array(n * n * 2);
   const tmp = new Cs.Cartesian3();
   for (let j = 0; j < n; j++) {
     for (let i = 0; i < n; i++) {
@@ -235,16 +247,26 @@ export async function addSimLayers(viewer, results, mapper, { hotspots = [], lin
   const labels = makeLabels(viewer, labelsEl, hotspots, hot);
   build();
 
-  // Sample the real ground, then rebuild on it. Our own primitives are excluded by their pick id.
-  async function resample() {
-    try {
-      const raw = await sampleLattice(viewer, mapper, cornersEnu, [SIM_PICK_ID]);
-      ground = makeGround(raw, cornersEnu);
-      sampled = true;
-    } catch (e) {
-      errors.push(`ground: ${e.message || e}`);
-    }
+  // Sample the real ground, then rebuild on it: a quick coarse lattice first (`ready`: the walker can start), then a
+  // fine one in the background so the layers hug the ground next to the walker. Our own primitives are excluded by
+  // their pick id, the 3D photo scan (sim-splat.js) by its tilesets.
+  const fineN = clampN((1 + 2 * MARGIN) * gridSize(cornersEnu) / FINE_CELL_M + 1, GROUND_N, FINE_N_MAX);
+  const splatSets = () => { const sc = globalThis.simSplat?.state?.scan; return sc ? [sc.ts, sc.haze].filter(Boolean) : []; };
+  let gen = 0;
+  async function samplePass(n, g) {
+    const raw = await sampleLattice(viewer, mapper, cornersEnu, [SIM_PICK_ID, ...splatSets()], n);
+    if (g !== gen) return false; // a rebuild() started over
+    ground = makeGround(raw, cornersEnu, n, viewer.hsInfo?.mode === 'ion');
+    sampled = true;
     build();
+    return true;
+  }
+  function resample() {
+    const g = ++gen;
+    const coarse = samplePass(GROUND_N, g).catch((e) => { errors.push(`ground: ${e.message || e}`); build(); return false; });
+    const fine = () => fineN > GROUND_N && (viewer.hsInfo?.mode || 'open') !== 'open';
+    coarse.then((ok) => (ok && fine() ? samplePass(fineN, g) : null)).catch((e) => console.warn('fine ground', e));
+    return coarse;
   }
   const ready = resample();
 
@@ -255,6 +277,8 @@ export async function addSimLayers(viewer, results, mapper, { hotspots = [], lin
     exclude: [SIM_PICK_ID],
     /** Ground height (ellipsoid m) at site ENU (e, n) from the sampled lattice, null off it or before it is in. */
     groundAt: (e, n) => (sampled ? ground.at(e, n) : null),
+    /** Ground lattice size per side (25 first, then the fine one). */
+    get groundN() { return ground.n; },
     rebuild: () => { sampled = false; ground = makeGround(new Array(GROUND_N * GROUND_N).fill(0), cornersEnu); build(); return resample(); },
     /** Lift all layers by m metres (0: on the sampled ground). Cheap: no rebuild. */
     setLift(m) {
