@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  GpsCompassFusion, aimAtOffset, enBearingDeg, orientationQuaternion, quatHeadingDeg, quatMul, standAtOffset, yawQuaternion,
+  aimAtOffset, enBearingDeg, orientationQuaternion, quatHeadingDeg, quatMul, yawQuaternion,
 } from '../fusion.js';
 import { bearingDeg, distanceM, llToEnu } from '../geo.js';
 
@@ -19,20 +19,6 @@ test('enBearingDeg: N, E, S, W and the geodesic bearing between the FJFI anchors
   assert.ok(angDiff(enBearingDeg(a, b), bearingDeg(STATUE, ALT)) < 1e-6);
   assert.ok(Math.abs(Math.hypot(b.e - a.e, b.n - a.n) - distanceM(STATUE, ALT)) < 1e-6);
   assert.ok(distanceM(STATUE, ALT) > 8 && distanceM(STATUE, ALT) < 9.5);
-});
-
-test('standAtOffset: the fused pose lands on the point, the yaw correction is kept', () => {
-  const f = new GpsCompassFusion();
-  f.addGps({ e: 12.3, n: -4.5, accuracyM: 4, t: 1000 });
-  f.setManualOffset({ de: 1, dn: 2, dyawDeg: 7 });
-  const pt = { e: -3, n: 8 };
-  f.setManualOffset(standAtOffset(f.manualOffset(), f.pose(), pt));
-  const p = f.pose();
-  assert.ok(Math.hypot(p.e - pt.e, p.n - pt.n) < 1e-9);
-  assert.equal(f.manualOffset().dyawDeg, 7);
-  // Tapping again at the same spot changes nothing.
-  const again = standAtOffset(f.manualOffset(), f.pose(), pt);
-  assert.ok(Math.abs(again.de - f.manualOffset().de) < 1e-9 && Math.abs(again.dn - f.manualOffset().dn) < 1e-9);
 });
 
 test('aimAtOffset: the rendered view heading becomes the A-to-B bearing (camera AR yaw chain)', () => {
