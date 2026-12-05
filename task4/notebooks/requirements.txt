@@ -1,5 +1,5 @@
 # manual_levels1-3.ipynb (tested with Python 3.12; needs Python >= 3.11, numpy 2.5 / pandas 3.1 have no 3.10 wheels)
-# from task4/notebooks/: python -m venv .venv && .venv/Scripts/python -m pip install -r requirements.txt (.venv/bin/ on Linux / macOS)
+# from task4/: python -m venv .venv && .venv/bin/python -m pip install -r requirements.txt -r notebooks/requirements.txt (.venv/Scripts/ on Windows)
 numpy==2.5.5
 pandas==3.1.2
 scipy==1.18.1

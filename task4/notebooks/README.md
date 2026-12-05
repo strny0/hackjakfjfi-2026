@@ -22,14 +22,17 @@ the notebook's, not identical. The last cell prints the notebook's numbers next 
 
 ## Install and run
 
-From `task4/` (Python 3.12 or newer):
+From the repository root (Python 3.12 or newer; the same steps as in the root README):
 
 ```sh
+cd task4
 python -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python run_notebook.py manual_levels1-3.ipynb         # headless, outputs saved in the notebook
-.venv/bin/python run_notebook.py pipeline.ipynb
+.venv/bin/python -m pip install -r requirements.txt -r notebooks/requirements.txt
+.venv/bin/python notebooks/run_notebook.py notebooks/pipeline.ipynb            # public API walkthrough
+.venv/bin/python notebooks/run_notebook.py notebooks/manual_levels1-3.ipynb    # headless, outputs saved in the notebook
 ```
+
+On Windows, use `.venv\Scripts\python` instead of `.venv/bin/python`.
 
 Or open a notebook in VS Code / Jupyter, select `.venv` as the kernel and Run All. If VS Code keeps running an
 old kernel after the venv was rebuilt, use **Restart Kernel**. The Level 0 basemap needs internet; without it the
