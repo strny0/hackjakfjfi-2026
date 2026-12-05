@@ -1,0 +1,46 @@
+"""End-to-end run: L0 overview, L1 isolines, L2 nuclides, L3 maps, hotspots, app export."""
+from __future__ import annotations
+
+import logging
+import time
+from pathlib import Path
+
+from .config import Config
+from .export_app import write_manifest
+from .hotspot_detect import find_hotspots, write_hotspots_geojson
+from .io import load_survey, resolve_input
+from .l0_overview import render_rough
+from .l1_isolines import run_l1
+from .l2_nuclides import run_l2
+from .l3_unmix import run_l3
+
+log = logging.getLogger(__name__)
+
+
+def run(cfg: Config) -> Path:
+    """Run every level and return the path of manifest.json."""
+    t0 = time.time()
+    out = Path(cfg.out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    csv, _ = resolve_input(cfg)
+    survey = load_survey(csv)
+    log.info("loaded %s: grid %d x %d, spacing %g m", csv.name,
+             len(survey.grid.xs), len(survey.grid.ys), survey.grid.dx)
+    render_rough(survey, out / "rough.png")
+    l1 = run_l1(survey, cfg)
+    l2 = run_l2(survey, cfg)
+    l3 = run_l3(survey, cfg, l2)
+    hotspots = find_hotspots(survey, l3, cfg)
+    write_hotspots_geojson(hotspots, out / "hotspots.geojson")
+    manifest = write_manifest(cfg, survey, l1, l2, l3, hotspots)
+
+    log.info("verdicts: %s", ", ".join(
+        f"{n}={'present' if r['present'] else 'absent'} ({r['significance']:.1f} sigma)"
+        for n, r in l2.items()))
+    log.info("isoline levels reached: %s; not reached: %s (max %.2f uSv/h)",
+             l1["reached"], l1["not_reached"], l1["max_raw_uSv_h"])
+    log.info("hotspots: %s", "; ".join(
+        f"#{h['id']} {h['nuclide']} {h['peak_uSv_h']:.1f} uSv/h r={h['radius_m']:.1f} m"
+        for h in hotspots[:5]) + (f" (+{len(hotspots) - 5} more)" if len(hotspots) > 5 else ""))
+    log.info("done in %.1f s -> %s", time.time() - t0, out)
+    return manifest

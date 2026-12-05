@@ -1,0 +1,248 @@
+{
+  "version": 1,
+  "name": "hackathon",
+  "crs": "EPSG:3045",
+  "grid": {
+    "bounds_3045": [
+      458127.528,
+      5549483.132,
+      458228.528,
+      5549584.132
+    ],
+    "center_3045": [
+      458178.028,
+      5549533.632
+    ],
+    "center_wgs84": [
+      14.415266819083167,
+      50.09658827616428
+    ],
+    "convergence_deg": -0.44857104650180446,
+    "corners_wgs84": [
+      [
+        14.414566327461776,
+        50.09613054985399
+      ],
+      [
+        14.415978365943056,
+        50.09613766129257
+      ],
+      [
+        14.415967324051158,
+        50.0970459982592
+      ],
+      [
+        14.414555258876675,
+        50.097038886593
+      ]
+    ]
+  },
+  "layers": [
+    {
+      "id": "dose",
+      "title": "H*(10) rate",
+      "kind": "raster",
+      "file": "app/dose.png",
+      "unit": "µSv/h",
+      "legend": {
+        "min": 0.1603740297,
+        "max": 49.59291998,
+        "scale": "log",
+        "stops": [
+          [
+            0.1603740297,
+            "#440154"
+          ],
+          [
+            0.6725203825144656,
+            "#3b528b"
+          ],
+          [
+            2.8201802108699097,
+            "#21918c"
+          ],
+          [
+            11.826283081630129,
+            "#5ec962"
+          ],
+          [
+            49.592919980000026,
+            "#fde725"
+          ]
+        ]
+      },
+      "visible": true
+    },
+    {
+      "id": "isolines",
+      "title": "Isolines",
+      "kind": "lines",
+      "file": "isolines_total.geojson",
+      "property": "level_uSv_h",
+      "colors": {
+        "1": "#ffd400",
+        "10": "#ff7f00",
+        "100": "#d7191c"
+      },
+      "visible": true
+    },
+    {
+      "id": "Co-57",
+      "title": "Co-57 net count rate",
+      "kind": "raster",
+      "file": "app/Co-57.png",
+      "unit": "cps",
+      "present": false,
+      "legend": {
+        "min": 0.0,
+        "max": 18.43741226196289,
+        "scale": "linear",
+        "stops": [
+          [
+            0.0,
+            "#000000"
+          ],
+          [
+            18.43741226196289,
+            "#e41a1c"
+          ]
+        ]
+      },
+      "visible": false
+    },
+    {
+      "id": "Co-57-lines",
+      "title": "Co-57 contours",
+      "kind": "lines",
+      "file": "maps/Co-57_cps.geojson",
+      "property": "level_cps",
+      "color": "#e41a1c",
+      "present": false,
+      "visible": false
+    },
+    {
+      "id": "Co-60",
+      "title": "Co-60 net count rate",
+      "kind": "raster",
+      "file": "app/Co-60.png",
+      "unit": "cps",
+      "present": true,
+      "legend": {
+        "min": 0.0,
+        "max": 14.853549003601074,
+        "scale": "linear",
+        "stops": [
+          [
+            0.0,
+            "#000000"
+          ],
+          [
+            14.853549003601074,
+            "#377eb8"
+          ]
+        ]
+      },
+      "visible": false
+    },
+    {
+      "id": "Co-60-lines",
+      "title": "Co-60 contours",
+      "kind": "lines",
+      "file": "maps/Co-60_cps.geojson",
+      "property": "level_cps",
+      "color": "#377eb8",
+      "present": true,
+      "visible": false
+    },
+    {
+      "id": "Cs-137",
+      "title": "Cs-137 net count rate",
+      "kind": "raster",
+      "file": "app/Cs-137.png",
+      "unit": "cps",
+      "present": true,
+      "legend": {
+        "min": 0.0,
+        "max": 4118.06396484375,
+        "scale": "linear",
+        "stops": [
+          [
+            0.0,
+            "#000000"
+          ],
+          [
+            4118.06396484375,
+            "#4daf4a"
+          ]
+        ]
+      },
+      "visible": false
+    },
+    {
+      "id": "Cs-137-lines",
+      "title": "Cs-137 contours",
+      "kind": "lines",
+      "file": "maps/Cs-137_cps.geojson",
+      "property": "level_cps",
+      "color": "#4daf4a",
+      "present": true,
+      "visible": false
+    },
+    {
+      "id": "Ir-192",
+      "title": "Ir-192 net count rate",
+      "kind": "raster",
+      "file": "app/Ir-192.png",
+      "unit": "cps",
+      "present": false,
+      "legend": {
+        "min": 0.0,
+        "max": 12.424388885498047,
+        "scale": "linear",
+        "stops": [
+          [
+            0.0,
+            "#000000"
+          ],
+          [
+            12.424388885498047,
+            "#ff00ff"
+          ]
+        ]
+      },
+      "visible": false
+    },
+    {
+      "id": "Ir-192-lines",
+      "title": "Ir-192 contours",
+      "kind": "lines",
+      "file": "maps/Ir-192_cps.geojson",
+      "property": "level_cps",
+      "color": "#ff00ff",
+      "present": false,
+      "visible": false
+    }
+  ],
+  "hotspots": "hotspots.geojson",
+  "off_limits_uSv_h": 10.0,
+  "sites": {
+    "original": {
+      "center_lat": 50.09658827616428,
+      "center_lon": 14.415266819083167,
+      "rotation_deg": 0
+    },
+    "ntk": {
+      "center_lat": 50.10395,
+      "center_lon": 14.3903,
+      "rotation_deg": 0
+    },
+    "realmap": {
+      "center_lat": 50.0837589,
+      "center_lon": 14.4228519,
+      "rotation_deg": 41
+    }
+  },
+  "default_site": "original",
+  "eye_height_m": 1.6,
+  "generated": "2026-12-04T19:26:33Z"
+}

@@ -1,0 +1,9 @@
+name: hackathon
+input: ../assignments/4/Dataset.zip
+out_dir: results
+sites:
+  original: {}
+  ntk: {lat: 50.10395, lon: 14.39030, rotation_deg: 0}
+  # REALMAP splat street (28. října): segment centre, grid axes along the street (bearing ~41°)
+  realmap: {lat: 50.0837589, lon: 14.4228519, rotation_deg: 41}
+default_site: original

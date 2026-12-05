@@ -227,3 +227,4 @@ docs/research/**/papers/*.pdf
 # Prototype scratch data and outputs
 examples/prototype/data/
 examples/prototype/out/
+.superpowers/

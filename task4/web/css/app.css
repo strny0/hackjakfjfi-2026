@@ -1,0 +1,96 @@
+:root { --bg:#10151c; --panel:#1a222d; --fg:#e8edf2; --muted:#8fa0b3; --accent:#ffb000; --err:#ff6b6b; }
+* { box-sizing: border-box; }
+html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:16px/1.4 system-ui,sans-serif; }
+#start { max-width:30rem; margin:0 auto; padding:1.25rem 16px 3rem; }
+h1 { font-size:1.4rem; margin:.5rem 0 1rem; }
+fieldset { border:1px solid #2c3948; border-radius:8px; background:var(--panel); margin:0 0 1rem; padding:.75rem 1rem; }
+legend { color:var(--muted); font-size:.85rem; padding:0 .4rem; }
+label { display:block; margin:.35rem 0; }
+input[type=text], input[type=password], select { width:100%; padding:.55rem; font:inherit; color:var(--fg); background:#0d1218; border:1px solid #2c3948; border-radius:6px; }
+.row { display:flex; gap:.5rem; align-items:center; }
+.row > input { flex:1; }
+button { font:inherit; padding:.6rem 1rem; border-radius:6px; border:1px solid #3b4b5e; background:#243142; color:var(--fg); cursor:pointer; }
+button.primary { background:var(--accent); color:#111; border-color:var(--accent); font-weight:600; width:100%; margin-top:.5rem; }
+button:disabled { opacity:.5; cursor:default; }
+.msg { min-height:1.4em; color:var(--muted); font-size:.9rem; }
+.msg.err { color:var(--err); }
+small { color:var(--muted); }
+
+/* ---- App view (simulator / AR) ---- */
+[hidden] { display:none !important; }
+.app { position:fixed; inset:0; overflow:hidden; background:#000; }
+.app .view { position:absolute; inset:0; }
+.minimap { position:absolute; right:12px; bottom:28px; width:min(32vw, 260px); height:min(32vw, 260px); border-radius:12px; overflow:hidden; border:2px solid rgba(255,255,255,.7); box-shadow:0 4px 18px rgba(0,0,0,.5); cursor:zoom-in; z-index:5; transition:all .2s; }
+.minimap.expanded { inset:12px; width:auto; height:auto; cursor:zoom-out; z-index:20; }
+/* Attribution stays visible in the minimap (Google/ČÚZK/OSM licences), just compact. */
+.minimap .cesium-viewer-bottom { left:2px; bottom:1px; padding:0; transform:scale(.62); transform-origin:left bottom; max-width:160%; line-height:1.1; }
+.minimap.expanded .cesium-viewer-bottom { transform:none; max-width:none; }
+.hud { position:absolute; inset:0; pointer-events:none; z-index:10; font-size:14px; }
+.hud > * { pointer-events:auto; }
+.hud-status { position:absolute; top:8px; left:50%; transform:translateX(-50%); max-width:calc(100% - 32px); display:flex; flex-wrap:wrap; gap:.3rem .8rem; justify-content:center; background:rgba(16,21,28,.78); padding:.35rem .8rem; border-radius:8px; color:var(--muted); font-size:12.5px; }
+.hud-status:empty { display:none; }
+.hud-status .err { color:var(--err); }
+.hud-panel { position:absolute; top:8px; left:8px; width:min(290px, calc(100vw - 32px)); max-height:calc(100% - 16px); overflow:auto; background:rgba(16,21,28,.82); border-radius:10px; padding:.5rem .7rem; }
+.hud-panel details { margin:.2rem 0 .5rem; }
+.hud-panel summary { cursor:pointer; color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.05em; }
+.hud-panel label { margin:.2rem 0; cursor:pointer; }
+.hud-panel label.absent { color:#6c7a8a; }
+.absent-head { color:#6c7a8a; font-size:12px; margin-top:.4rem; border-top:1px solid #2c3948; padding-top:.3rem; }
+.hud-legend { margin:.3rem 0 .6rem; }
+.legend-title { font-size:12px; color:var(--muted); margin-bottom:.2rem; }
+.legend-bar { height:10px; border-radius:3px; }
+.legend-ticks { position:relative; height:1.2em; font-size:11px; }
+.legend-ticks span { position:absolute; transform:translateX(-50%); white-space:nowrap; }
+.legend-ticks span:first-child { transform:none; }
+.legend-ticks span:last-child { transform:translateX(-100%); }
+.hud-hotspots { list-style:none; margin:.3rem 0 0; padding:0; }
+.hud-hotspots li { padding:.3rem .45rem; border-radius:6px; cursor:pointer; }
+.hud-hotspots li:hover { background:#243142; }
+.hud-hotspots li.sel { background:var(--accent); color:#111; font-weight:600; }
+.hud-hotspots li.empty { cursor:default; color:var(--muted); }
+.hud-controls { display:flex; flex-direction:column; gap:.4rem; border-top:1px solid #2c3948; padding-top:.5rem; }
+.hud-controls button { padding:.4rem .7rem; font-size:13px; }
+.hud-controls .help { font-size:11.5px; }
+.hud-guide { position:absolute; left:50%; bottom:24px; transform:translateX(-50%); display:flex; align-items:center; gap:.8rem; background:rgba(16,21,28,.82); border-radius:14px; padding:.5rem 1rem .5rem .6rem; }
+.guide-arrow { width:64px; height:64px; transition:transform .08s linear; }
+.guide-arrow svg { width:100%; height:100%; fill:var(--accent); stroke:#111; stroke-width:3; }
+.guide-dist { font-size:28px; font-weight:700; line-height:1.1; }
+.guide-name { font-size:12.5px; color:var(--muted); }
+.hud-guide.arrived .guide-arrow svg { fill:#3ddc84; }
+.hud-guide.arrived .guide-dist { color:#3ddc84; }
+.hud.off-limits { box-shadow:inset 0 0 0 6px rgba(255,40,40,.9), inset 0 0 60px 20px rgba(255,0,0,.45); }
+.hud-offlimits { position:absolute; top:48px; left:50%; transform:translateX(-50%); background:#d7191c; color:#fff; font-weight:700; padding:.4rem .9rem; border-radius:8px; }
+.fatal { position:absolute; top:40%; left:16px; right:16px; z-index:30; background:#2a1215; color:var(--err); border:1px solid var(--err); border-radius:8px; padding:1rem; }
+@media (max-width: 600px) {
+  .hud-panel { width:calc(100vw - 16px); max-height:40%; }
+  .hud-status { top:auto; bottom:110px; }
+  .minimap { width:38vw; height:38vw; bottom:110px; }
+}
+
+/* ---- Camera AR (ar-basic.js) ---- */
+.app.ar { background:#1b232c; }
+.ar-video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+.app.ar .view canvas { display:block; width:100%; height:100%; }
+.app.ar.aligning .view canvas { cursor:grab; }
+.ar-align { display:flex; flex-direction:column; gap:.4rem; }
+.ar-align .row { flex-wrap:wrap; }
+.ar-align select { width:auto; flex:1; padding:.3rem; }
+.ar-align input[type=range] { width:100%; }
+.hud-controls button.on { background:var(--accent); color:#111; border-color:var(--accent); }
+
+/* ---- REALMAP splat viewer (realmap.js) ---- */
+.app.realmap .view canvas { display:block; width:100%; height:100%; }
+.realmap-attribution { position:fixed; right:8px; bottom:6px; z-index:40; background:rgba(16,21,28,.78); color:var(--fg); font-size:12px; padding:.2rem .55rem; border-radius:6px; pointer-events:none; }
+
+/* ---- Touch controls (touchpad.js) ---- */
+.touch-stick { position:fixed; left:max(16px, env(safe-area-inset-left)); bottom:max(20px, env(safe-area-inset-bottom)); z-index:20; width:132px; height:132px; border-radius:50%; background:rgba(16,21,28,.45); border:2px solid rgba(255,255,255,.35); touch-action:none; user-select:none; -webkit-user-select:none; }
+.touch-knob { position:absolute; left:50%; top:50%; width:56px; height:56px; margin:-28px 0 0 -28px; border-radius:50%; background:rgba(255,255,255,.75); box-shadow:0 2px 8px rgba(0,0,0,.4); pointer-events:none; }
+.touch-stick.active { background:rgba(16,21,28,.6); }
+.touch-stick.run { border-color:var(--accent); }
+.touch-stick.run .touch-knob { background:var(--accent); }
+.touch-hint { position:absolute; left:0; right:0; top:-20px; text-align:center; font-size:11px; color:#fff; text-shadow:0 1px 3px #000; pointer-events:none; }
+.app.touch .hud-panel { max-height:45%; }
+@media (max-width: 600px) {
+  .app.touch .hud-guide { bottom:176px; }
+  .app.touch .hud-status { bottom:346px; font-size:11px; }
+}
