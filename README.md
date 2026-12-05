@@ -10,11 +10,11 @@ HackFJFI 2026, Task 4 ([assignment](assignments/4/ASSIGNMENT.md)). A Python pipe
 >
 > The hosted instance will remain online during evaluation. For local deployment, see [Installation and usage](#installation-and-usage).
 
-[![App walkthrough (20 s preview, click for the full 1:53 video): upload a survey, zones on the map, zoom into the 3D scan, walk it, share a session with the crew](media/videos/app-demo-preview.webp)](media/videos/app-demo.mp4)
+[![App walkthrough (20 s preview, click for the full 1:53 video): upload a survey, zones on the map, zoom into the 3D scan, walk it, share a session with the crew](media/videos/app-demo-preview.webp)](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/app-demo.mp4)
 
 *20 s inline preview; click to watch the full 1:53 walkthrough.*
 
-**Videos:** [Level 5 AR on-site](media/videos/ar-on-site.mp4) (0:40, 9.1 MB) | [App walkthrough](media/videos/app-demo.mp4) (1:53, 6.5 MB) | [Level 4 tabletop](task4/results/tabletop.mp4) (1:10, 7.9 MB). Full-resolution exports and raw phone recordings are available at <https://cloud.jastr.dev/s/hackjakfjfi-upload>.
+**Videos:** [Level 5 AR on-site](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/ar-on-site.mp4) (0:40, 9.1 MB) | [App walkthrough](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/app-demo.mp4) (1:53, 6.5 MB) | [Level 4 tabletop](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/tabletop.mp4) (1:10, 7.9 MB). The links play in the browser (hosted on Hugging Face; copies are in the repo under `media/videos/` and `task4/results/`). Full-resolution exports and raw phone recordings are available at <https://cloud.jastr.dev/s/hackjakfjfi-upload>.
 
 ## Quickstart
 
@@ -42,8 +42,8 @@ All files in `task4/results/` are generated in one pass by `python -m hotspots r
 | L1 Contour lines | [`isolines_total.geojson`](task4/results/isolines_total.geojson), [`isolines.md`](task4/results/isolines.md) | 1 µSv/h: 1311 m², 10 µSv/h: 23.2 m², 100 µSv/h not reached (max 49.6 µSv/h) |
 | L2 Nuclides | [`summary_spectrum.png`](task4/results/summary_spectrum.png), [`nuclides.md`](task4/results/nuclides.md) | Cs-137 and Co-60 present; Co-57 and Ir-192 absent |
 | L3 Un-mixing | [`maps/<nuclide>_cps.tif` and `.geojson`](task4/results/maps/) | One Co-60 hotspot, two Cs-137 hotspots |
-| L4 Tabletop 3D | [`tabletop.mp4`](task4/results/tabletop.mp4) | Survey layers rendered over Google Photorealistic 3D Tiles at the original site |
-| L5 AR on-site | Web app, [on-site video](media/videos/ar-on-site.mp4), [task4/demo/](task4/demo/README.md) | <https://kam-bagr.jastr.dev/web/>, field-tested with survey data relocated to a test site |
+| L4 Tabletop 3D | [`tabletop.mp4`](task4/results/tabletop.mp4) ([watch](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/tabletop.mp4)) | Survey layers rendered over Google Photorealistic 3D Tiles at the original site |
+| L5 AR on-site | Web app, [on-site video](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/ar-on-site.mp4), [task4/demo/](task4/demo/README.md) | <https://kam-bagr.jastr.dev/web/>, field-tested with survey data relocated to a test site |
 
 ### Level 0: rough overview
 
@@ -84,7 +84,7 @@ Detected hotspots are Co-60 at 49.6 µSv/h and two Cs-137 peaks at 9.9 and 9.5 �
 
 ### Level 4: tabletop 3D
 
-[![Tabletop (15 s preview, click for the full 1:10 video): the survey in 3D at the original site, layers per nuclide, our own 3D scan](media/videos/tabletop-preview.webp)](task4/results/tabletop.mp4)
+[![Tabletop (15 s preview, click for the full 1:10 video): the survey in 3D at the original site, layers per nuclide, our own 3D scan](media/videos/tabletop-preview.webp)](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/tabletop.mp4)
 
 *15 s inline preview; click to watch the full 1:10 video.*
 
@@ -96,7 +96,7 @@ Live views: <https://kam-bagr.jastr.dev/web/?mode=sim&site=original&view=tableto
 
 ### Level 5: AR on-site
 
-[![AR on site (20 s preview, click for the full 0:40 video): phone screen next to a second camera; anchor to the site, walk to the nearest hotspot, dose rate on the ground, layers, red means off limits](media/videos/ar-on-site-preview.webp)](media/videos/ar-on-site.mp4)
+[![AR on site (20 s preview, click for the full 0:40 video): phone screen next to a second camera; anchor to the site, walk to the nearest hotspot, dose rate on the ground, layers, red means off limits](media/videos/ar-on-site-preview.webp)](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/ar-on-site.mp4)
 
 *20 s inline preview; click to watch the full 0:40 split-screen recording showing the phone display alongside a third-person camera on the test site.*
 

@@ -2,7 +2,7 @@
 
 ## On-site video
 
-**[../../media/videos/ar-on-site.mp4](../../media/videos/ar-on-site.mp4)** (40 s, 1280x720, 9.1 MB). Full quality
+**[Watch the on-site video](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/ar-on-site.mp4)**, file in the repo: [`media/videos/ar-on-site.mp4`](../../media/videos/ar-on-site.mp4) (40 s, 1280x720, 9.1 MB). Full quality
 (1080p) and the two raw phone screen recordings: <https://cloud.jastr.dev/s/hackjakfjfi-upload>.
 
 What the video shows: the phone screen next to a second camera that shows where the user stands, with the hackathon
@@ -14,7 +14,7 @@ Procedure and the anchoring-error measurement: [../docs/field-test.md](../docs/f
 
 ## Tabletop (Level 4)
 
-The recording is [`../results/tabletop.mp4`](../results/tabletop.mp4) (70 s, 1280x720, 7.9 MB): the survey in 3D on Google Photorealistic 3D Tiles at the original site, the layers per nuclide, then our Gaussian-splat scan of the NTK forecourt with the dose on the ground. An app walkthrough is in [`../../media/videos/app-demo.mp4`](../../media/videos/app-demo.mp4).
+The recording is [`../results/tabletop.mp4`](../results/tabletop.mp4) ([watch](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/tabletop.mp4)) (70 s, 1280x720, 7.9 MB): the survey in 3D on Google Photorealistic 3D Tiles at the original site, the layers per nuclide, then our Gaussian-splat scan of the NTK forecourt with the dose on the ground. An app walkthrough is in [`../../media/videos/app-demo.mp4`](../../media/videos/app-demo.mp4) ([watch](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/app-demo.mp4)).
 
 ## Live app
 
