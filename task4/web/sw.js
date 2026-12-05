@@ -43,6 +43,7 @@ function cacheFirst(cacheName, req) {
 }
 
 self.addEventListener('fetch', (e) => {
+  if (e.request.url.endsWith('/version.json')) return; // "is a newer build deployed?" must ask the network
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);

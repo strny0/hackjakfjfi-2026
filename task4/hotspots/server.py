@@ -29,7 +29,7 @@ class _NoStoreStatic(StaticFiles):
 
 
 class _RevalidateStatic(StaticFiles):
-    """Large files that get swapped in place (REALMAP splat): cache, but revalidate (ETag -> 304)."""
+    """Files swapped in place (REALMAP splat, the web app on redeploy): cache, but revalidate (ETag -> 304)."""
     async def get_response(self, path, scope):
         resp = await super().get_response(path, scope)
         resp.headers["Cache-Control"] = "no-cache"
@@ -160,5 +160,5 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
     realmap_dir.mkdir(parents=True, exist_ok=True)
     app.mount("/logs", _NoStoreStatic(directory=str(logs_dir)), name="logs")
     app.mount("/realmap", _RevalidateStatic(directory=str(realmap_dir)), name="realmap")
-    app.mount("/web", StaticFiles(directory=str(web_dir), html=True), name="web")
+    app.mount("/web", _RevalidateStatic(directory=str(web_dir), html=True), name="web")
     return app

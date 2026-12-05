@@ -153,6 +153,15 @@ button.primary {
 button.primary:active { transform: scale(.97); }
 .cta .msg { text-align: center; }
 .ar-mode { margin: 0; text-align: center; color: var(--fg3); font-size: 13px; }
+.app-version:empty { display: none; }
+.app-version.has-update { color: var(--fg); display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.exit-box { display: flex; align-items: center; gap: 8px; }
+.exit-float { position: absolute; top: calc(var(--st, 0px) + 12px); right: calc(12px + var(--sr, 0px)); z-index: 30; }
+.exit-btn .ico { width: 22px; height: 22px; }
+.exit-btn.armed { background: var(--red); color: #fff; }
+.exit-btn.has-update::after { content: ''; position: absolute; top: 3px; right: 3px; width: 10px; height: 10px; border-radius: 50%; background: var(--yellow); box-shadow: 0 0 0 2px rgba(0, 0, 0, .5); }
+.exit-tip { padding: 8px 12px; border-radius: 14px; font-size: 13px; max-width: 220px; }
+.exit-tip[hidden] { display: none; }
 .disclosure { border-radius: var(--r-m); background: rgba(255, 255, 255, .05); box-shadow: inset 0 0 0 .5px var(--hair); animation: rise .6s .14s var(--spring) both; }
 .disclosure > summary {
   display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 0 16px; list-style: none; cursor: pointer;

@@ -5,6 +5,8 @@ import { hereSite, hereYaml, bestFix } from './here.js';
 import { roomSite } from './room.js';
 import { storageKey } from './calib-ui.js';
 import { fetchSession, sessionIdFromSearch } from './session.js';
+import { fmtBuild, loadedBuild, watchBuild } from './app-version.js';
+import { el, haptic, icon } from './glass.js';
 
 /** Ask for location now (from a tap), so the permission prompt cannot appear inside the AR session. */
 function primeLocation() {
@@ -211,6 +213,7 @@ async function startApp() {
   try {
     await mod.start(opts);
     say($('start-msg'), '');
+    addExitButton(overlayRoot || document.querySelector('.app'), opts.xrSession);
   } catch (e) {
     // If the app view is already up, its HUD shows the error; otherwise go back to the start screen.
     if (overlayRoot && !overlayRoot.childElementCount) overlayRoot.remove();
@@ -225,6 +228,59 @@ async function startApp() {
   }
 }
 $('start-btn').onclick = startApp;
+
+// --- Back to the start page + "new version deployed" --------------------------------------------------
+// Leaving reloads the page: the start screen comes back with the same ?site= and the newest build.
+let newerBuild = null;
+const exitButtons = new Set();
+function leaveToStart(xrSession) {
+  const go = () => { const u = new URL(location.href); u.searchParams.set('back', '1'); location.replace(u); };
+  // Ending the session saves the run (recorder autosave covers a cut-off upload); give the upload a moment.
+  if (xrSession) xrSession.then((s) => s.end()).catch(() => {}).finally(() => setTimeout(go, 800));
+  else go();
+}
+function addExitButton(app, xrSession) {
+  if (!app) return;
+  const b = el('button', { type: 'button', className: 'round-btn glass exit-btn', 'aria-label': 'Back to the start page' }, icon('home'));
+  const tip = el('div', { className: 'exit-tip glass', hidden: true });
+  let armed = 0;
+  b.addEventListener('click', () => {
+    if (Date.now() - armed < 3000) { haptic(15); tip.textContent = 'Leaving…'; leaveToStart(xrSession); return; }
+    armed = Date.now();
+    haptic(8);
+    b.classList.add('armed');
+    tip.textContent = newerBuild ? 'Tap again: leave and load the new version' : 'Tap again to leave AR';
+    tip.hidden = false;
+    setTimeout(() => { if (Date.now() - armed >= 2900) { b.classList.remove('armed'); tip.hidden = true; } }, 3000);
+  });
+  const slot = app.querySelector('.xr-top-right');
+  const box = el('div', { className: slot ? 'exit-box' : 'exit-box exit-float' }, tip, b);
+  (slot || app).append(box);
+  exitButtons.add({ b, tip });
+  if (newerBuild) markNewer();
+}
+function markNewer() {
+  for (const { b, tip } of exitButtons) {
+    b.classList.add('has-update');
+    b.setAttribute('aria-label', 'Back to the start page — a new version is available');
+    tip.textContent = 'New version available · tap ⌂ twice to load it';
+    tip.hidden = false;
+    setTimeout(() => { if (!b.classList.contains('armed')) tip.hidden = true; }, 8000);
+  }
+}
+{
+  const line = $('app-version');
+  const b = loadedBuild();
+  line.textContent = b ? `Version ${fmtBuild(b)}` : '';
+  watchBuild((d) => {
+    newerBuild = d;
+    line.replaceChildren(
+      el('span', { textContent: `New version ${fmtBuild(d)} is available ` }),
+      el('button', { type: 'button', className: 'chip-btn chip-primary', textContent: 'Reload', onclick: () => location.reload() }));
+    line.classList.add('has-update');
+    markNewer();
+  });
+}
 
 // Choosing AR mode asks for location early (WebXR: before the immersive session hides browser prompts).
 for (const r of document.querySelectorAll('input[name=mode]')) {
@@ -283,6 +339,7 @@ async function init() {
     else if (site) { say($('start-msg'), `unknown site "${site}"`, true); return; }
     // A WebXR session needs a tap: no auto-start.
     if (mode === 'ar' && arChoice.mode === 'webxr') { say($('start-msg'), 'Press Start to enter WebXR AR.'); return; }
+    if (params.has('back')) return; // came back via the home button: stay on the start page
     startApp();
   }
 }

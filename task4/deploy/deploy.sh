@@ -43,6 +43,12 @@ rssh "rm -rf $R/app.new && mkdir -p $R/app.new $R/logs $R/sessions"
 # realmap data (CC BY-NC) is gitignored; the realmap tooling dir is excluded too. No .env is tracked.
 git archive "$REF" assignments/4 task4 -- ':!task4/realmap' ':!task4/docs/img' \
   | rssh "tar -x -C $R/app.new"
+# Build stamp: the page knows which commit it is (meta tag), version.json says what is deployed now;
+# the app compares the two and offers a reload (web/js/app-version.js).
+COMMIT=$(git rev-parse --short "$REF"); BUILT=$(git log -1 --format=%cI "$REF")
+rssh "sed -i 's/<meta name=\"hotspots-build\" content=\"dev\"><meta name=\"hotspots-build-date\" content=\"\">/<meta name=\"hotspots-build\" content=\"$COMMIT\"><meta name=\"hotspots-build-date\" content=\"$BUILT\">/' $R/app.new/task4/web/index.html
+grep -q 'content=\"$COMMIT\"' $R/app.new/task4/web/index.html"
+printf '{"commit": "%s", "date": "%s"}\n' "$COMMIT" "$BUILT" | rssh "cat > $R/app.new/task4/web/version.json"
 rssh "chown -R hotspots:hotspots $R/app.new $R/logs $R/sessions"
 
 echo "== dependencies (fresh venv in app.new)"
