@@ -195,7 +195,7 @@ task4/
     config.py, geo.py, pipeline.py   config, coordinates, the step order
   web/                        index.html (start, AR, simulator), open.html (QR share chooser), manage.html (site
                               management), plan.html / ops.html (dig sessions), admin.html, site3d.html, splat.html,
-                              realmap.html, sw.js, css/
+                              sw.js, css/
     js/core/                  pure maths: geo, fusion, calibration, skyline matching, ALARA, device tier
     js/ar/, js/sim/           AR modes (WebXR, camera AR, overlay, guidance, skyline) and the simulator and 3D views
     js/manage/, js/share/     site management and dig-session admin; sessions, QR sharing, open.html
@@ -209,7 +209,7 @@ task4/
   docs/                       dev loop, field test, hand-over, depth estimation, design specs and plans
   deploy/                     deploy.sh, systemd unit, Caddyfile
   tools/                      tabletop recorder, AR log replay
-  realmap/                    optional splat pipeline scripts (no data)
+  splats/                     splat scene scripts: export, 3D Tiles, publish (no data)
   CREDITS.md                  third-party notices
 deliverables/                 the analysis notebook's output: rough.png, isolines, nuclide verdicts and maps
 ```

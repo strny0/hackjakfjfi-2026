@@ -58,8 +58,8 @@ let gpsFix = null, gpsFixing = null, gpsMsg = '';
 // Coming back from AR (home button): the last sandbox / room pick again.
 if (!sessionId && params.has('back') && ['none', 'room'].includes(fetchStored('sitePick'))) pick = { kind: fetchStored('sitePick') };
 
-// Mode: AR (WebXR when supported, else camera AR: chooseArMode below). The simulator (?mode=sim) and REALMAP
-// (?mode=realmap) are URL-only; ?dev=1 shows the developer options (mode, results source, a Google key).
+// Mode: AR (WebXR when supported, else camera AR: chooseArMode below). The simulator (?mode=sim) is URL-only;
+// ?dev=1 shows the developer options (mode, results source, a Google key).
 const devOn = params.get('dev') === '1';
 $('dev').hidden = !devOn;
 {
@@ -68,7 +68,7 @@ $('dev').hidden = !devOn;
   if (r) r.checked = true;
 }
 const modeNow = () => document.querySelector('input[name=mode]:checked')?.value ?? 'ar';
-const START_TEXT = { ar: 'Start AR', sim: 'Start simulator', realmap: 'Open REALMAP' };
+const START_TEXT = { ar: 'Start AR', sim: 'Start simulator' };
 const TITLES = { none: 'Freeroam AR', room: 'Indoor test' };
 
 /** What Start loads for the current pick: {siteId, res (results), session}. */
@@ -85,7 +85,7 @@ function syncSummary() {
   const m = modeNow();
   $('start-label').textContent = t(START_TEXT[m] ?? 'Start');
   let where = '', siteId = null;
-  if (results && m !== 'realmap') {
+  if (results) {
     siteId = launchPlan().siteId;
     const waiting = gpsFixing ? t('waiting for GPS…') : null;
     if (siteId === HERE) where = gpsFix ? t('at your GPS position') : waiting || t('no GPS fix');
@@ -96,7 +96,7 @@ function syncSummary() {
   }
   const title = pick.kind === 'session' ? digSession?.title || t('Session')
     : pick.kind === 'preset' ? t(siteTitle(siteId) || presetTitle(results?.manifest)) : t(TITLES[pick.kind]);
-  $('start-sub').textContent = m === 'realmap' ? '' : [title, where].filter(Boolean).join(' · ');
+  $('start-sub').textContent = [title, where].filter(Boolean).join(' · ');
   $('ar-mode').hidden = m !== 'ar';
   syncClip();
   gpsRetry.hidden = !(siteId === HERE && !gpsFix && !gpsFixing); // ?site=my-location: Start waits for a fix
@@ -241,16 +241,6 @@ $('zip-file').onchange = async (e) => {
   try { populate(await loadResultsZip(f)); } catch (err) { loadFailed(err); }
 };
 
-// REALMAP needs a splat scene (docs/REALMAP.md): offered only if the scene.json realmap.js loads is there.
-const realmapOk = fetch(new URL('../realmap/scene.json', location.href), { method: 'HEAD' }).then((r) => r.ok, () => false);
-realmapOk.then((ok) => {
-  $('realmap-opt').hidden = !ok;
-  if (!ok && document.querySelector('input[name=mode][value=realmap]').checked) {
-    document.querySelector('input[name=mode][value=ar]').checked = true;
-  }
-  syncSummary();
-});
-
 // Google key: the server's (/api/config, init, in memory only) unless one was typed in the ?dev=1 options (stored).
 $('gkey').value = fetchStored('googleKey') || '';
 $('gkey').onchange = () => store('googleKey', $('gkey').value.trim() || null);
@@ -319,15 +309,6 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) refr
 
 async function startApp() {
   const mode = modeNow();
-  if (mode === 'realmap') {
-    // Separate page (own three.js version for Spark); needs results the page can fetch, not a local zip.
-    if (results.base.protocol === 'zip:') {
-      say($('start-msg'), t('REALMAP mode loads results from a URL (Load), not from a zip.'), true);
-      return;
-    }
-    location.href = `realmap.html?${new URLSearchParams({ results: results.base.href, site: 'realmap' })}`;
-    return;
-  }
   // iOS Safari: full AR (WebXR) runs in Needle's App Clip, so Start asks to open it first; Safari keeps camera AR.
   if (mode === 'ar' && clipEligible && !clipDeclined) { showClipPrompt(); return; }
   // The indoor test's two marks need WebXR position tracking and hit tests; camera AR has neither.
@@ -538,8 +519,7 @@ async function init() {
   // Automation: ?mode=sim&site=<id>&view=tabletop auto-starts; ?xrsim=1 / ?mode=basic imply AR mode.
   let mode = params.get('mode');
   if (mode === 'basic' || (arChoice.mode === 'xrsim' && !mode)) mode = 'ar';
-  if (mode === 'realmap' && !(await realmapOk)) { say($('start-msg'), t('No REALMAP scene on this server.'), true); mode = null; }
-  if (results && (mode === 'sim' || mode === 'ar' || mode === 'realmap')) {
+  if (results && (mode === 'sim' || mode === 'ar')) {
     document.querySelector(`input[name=mode][value=${mode}]`).checked = true;
     syncSummary();
     if (!siteOk) { say($('start-msg'), t('unknown site "{site}"', { site: params.get('site') }), true); return; }

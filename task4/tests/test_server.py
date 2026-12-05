@@ -134,17 +134,17 @@ def test_ensure_cert_idempotent(tmp_path):
     assert (cert2, key2) == (cert, key) and cert2.stat().st_mtime_ns == m
 
 
-def test_realmap_served(env, tmp_path):
+def test_splats_served(env, tmp_path):
     cfg, res, web = env
-    rm = tmp_path / "realmap"
-    c = TestClient(create_app(cfg, res, web, dotenv_path=tmp_path / "none.env", realmap_dir=rm))
+    rm = tmp_path / "splats"
+    c = TestClient(create_app(cfg, res, web, dotenv_path=tmp_path / "none.env", splats_dir=rm))
     assert rm.is_dir()  # created when missing
-    assert c.get("/realmap/scene.json").status_code == 404
+    assert c.get("/splats/scene.json").status_code == 404
     (rm / "scene.json").write_text('{"splat": "street.spz"}')
     (rm / "street.spz").write_bytes(bytes(100))
-    r = c.get("/realmap/scene.json")
+    r = c.get("/splats/scene.json")
     assert r.json() == {"splat": "street.spz"} and r.headers["cache-control"] == "no-cache"
-    r = c.get("/realmap/street.spz", headers={"Range": "bytes=10-19"})
+    r = c.get("/splats/street.spz", headers={"Range": "bytes=10-19"})
     assert r.status_code == 206 and len(r.content) == 10
 
 

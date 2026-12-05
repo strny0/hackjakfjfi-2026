@@ -1,5 +1,5 @@
-"""(Vendored from splat-lab/export_scene.py.) Export a georeferenced Splat Lab job as a task4 'scene' package (format read by web/js/realmap.js and
-web/js/splat-view.js): scene.json + scene.splat with the splat baked into local ENU metres
+"""(Vendored from splat-lab/export_scene.py.) Export a georeferenced Splat Lab job as a task4 'scene' package (format read by
+web/js/sim/splat-view.js and site3d.js): scene.json + scene.splat with the splat baked into local ENU metres
 (x = east, y = north, z = up about scene.json origin; ground ~ z = 0).
 Usage: export_scene.py <job_dir> <out_dir> [name] [max_splats]"""
 import json, math, sys

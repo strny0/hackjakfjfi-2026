@@ -39,7 +39,7 @@ class _NoStoreStatic(StaticFiles):
 
 
 class _RevalidateStatic(StaticFiles):
-    """Files swapped in place (REALMAP splat, the web app on redeploy): cache, but revalidate (ETag -> 304)."""
+    """Files swapped in place (splat scenes, the web app on redeploy): cache, but revalidate (ETag -> 304)."""
     async def get_response(self, path, scope):
         resp = await super().get_response(path, scope)
         resp.headers["Cache-Control"] = "no-cache"
@@ -90,7 +90,7 @@ def live_mode(dotenv_path: Path | None = None) -> str:
 
 
 def create_app(cfg: Config, results_dir: Path, web_dir: Path,
-               dotenv_path: Path | None = None, realmap_dir: Path | None = None,
+               dotenv_path: Path | None = None, splats_dir: Path | None = None,
                logs_dir: Path | None = None, allow_run: bool = True,
                sessions_dir: Path | None = None, sites_dir: Path | None = None,
                public: bool = False) -> FastAPI:
@@ -289,9 +289,9 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
     add_analytics_routes(app, sessions_dir.parent / "analytics", check_token, store)
 
     app.mount("/results", _NoStoreStatic(directory=str(results_dir)), name="results")
-    # REALMAP splat scene (scene.json + .spz/.ply), gitignored; see docs/REALMAP.md.
-    realmap_dir = Path(realmap_dir) if realmap_dir else TASK_DIR / "data" / "realmap"
-    realmap_dir.mkdir(parents=True, exist_ok=True)
-    app.mount("/realmap", _RevalidateStatic(directory=str(realmap_dir)), name="realmap")
+    # Local copies of the splat scenes (web/js/sim/splat-source.js: scene.json, .splat, tiles/), gitignored.
+    splats_dir = Path(splats_dir) if splats_dir else TASK_DIR / "data" / "splats"
+    splats_dir.mkdir(parents=True, exist_ok=True)
+    app.mount("/splats", _RevalidateStatic(directory=str(splats_dir)), name="splats")
     app.mount("/web", _RevalidateStatic(directory=str(web_dir), html=True), name="web")
     return app

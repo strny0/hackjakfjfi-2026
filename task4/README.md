@@ -35,10 +35,10 @@ Other directories:
 - `tests/`: the pytest suite.
 - `tools/`: node scripts that replay a session log and record the tabletop video.
 - `deploy/`: files for the public server.
-- `docs/`: dev loop, field test, REALMAP, design spec and the figures of this README.
+- `docs/`: dev loop, field test, hand-over, depth estimation, splat view and the figures of this README.
 - `data/`: not in git; a run extracts the dataset zip here, and `python -m hotspots synth` writes synthetic surveys here.
 - `results/`: the pipeline's output for the provided dataset (see [Outputs](#outputs)).
-- `realmap/`: the optional splat pipeline for the photo-realistic walkthrough (not needed to run).
+- `splats/`: scripts that export, tile and publish the splat scenes of the 3D view (no data, not needed to run).
 - `demo/`: the link to the Level 5 video.
 
 Run a notebook headless in a clean clone, from `task4/` (on Windows use `.venv\Scripts\python`):
@@ -212,7 +212,7 @@ python -m hotspots pack --out results_hidden --zip results_hidden.zip
 
 Then open the start screen with `?dev=1`, under **Developer options** press **Open zip…** and choose the `.zip` file (manual zipping of
 the folder or its contents also works as long as `manifest.json`, `app/` and `maps/` are included). The zip is
-read in the browser, nothing is uploaded. REALMAP mode cannot use a zip.
+read in the browser, nothing is uploaded.
 
 ### 3. `?results=` URL parameter
 
@@ -478,7 +478,7 @@ Cesium ion token restricted to your domain.
    `DEPLOY_HOST` (IP or name for SSH), `DEPLOY_DOMAIN` (the public name; written into the Caddyfile and the
    service's `--public-host`) and `DEPLOY_KEY` (SSH private key path).
 3. Commit, then run `bash task4/deploy/deploy.sh` from the repo root (Git Bash or Linux). It uploads a `git archive` of
-   HEAD (without `realmap/` and `docs/img/`), builds `task4/.venv` with Python 3.12, runs the pipeline, installs the
+   HEAD (without `docs/img/`), builds `task4/.venv` with Python 3.12, runs the pipeline, installs the
    systemd unit and the Caddyfile (Caddy gets the HTTPS certificate), creates `/etc/hotspots.env` with fresh tokens
    and smoke-tests the site. The previous build stays in `/srv/hotspots/app.old` for rollback.
 4. Settings live in `/etc/hotspots.env` (root only). Add the optional ones by hand, then `systemctl restart hotspots`:
@@ -521,7 +521,6 @@ Cesium ion token restricted to your domain.
 - WebXR needs Chrome on Android with Google Play Services for AR, and HTTPS.
 - The viewer needs internet (CDN libraries, map tiles). The public site is a single small server.
 - The self-signed certificate must be accepted by hand on every new device.
-- The REALMAP walkthrough (`web/realmap.html`) needs a trained splat that is **not** in this repository (see `docs/REALMAP.md`); the option is hidden without it.
 - The Level 5 on-site video is linked from `demo/README.md` **[TODO: pending recording]**.
 
 ## Tests
@@ -562,9 +561,9 @@ task4/
   tests/                         pytest suite
   tools/                         log replay, tabletop recording (node)
   demo/                          link to the L5 video
-  docs/                          dev-loop, field-test, REALMAP, design spec, img/ (figures for this README)
+  docs/                          dev-loop, field-test, hand-over, depth estimation, splat view, img/ (figures)
   deploy/                        public-server deployment files
-  realmap/                       optional splat pipeline (not needed to run)
+  splats/                        splat scene scripts (not needed to run)
   data/                          extracted and synthetic datasets (not in git)
 ```
 

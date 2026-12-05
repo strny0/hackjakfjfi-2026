@@ -1,6 +1,6 @@
 // 3D site view: map -> splat. From far away a Cesium map (OSM / ČÚZK orthophoto or Google 3D tiles) with the
 // survey layers and a pin per captured scene; as the camera comes close to a scene its Gaussian splat
-// (3D Tiles + KHR_gaussian_splatting, made by realmap/scripts/splat_to_3dtiles.py) fades in and the dose is
+// (3D Tiles + KHR_gaussian_splatting, made by splats/scripts/splat_to_3dtiles.py) fades in and the dose is
 // painted onto it by a Cesium custom shader. Needs CesiumJS >= 1.148 (custom shaders on splat tilesets).
 //
 // Frames: the survey grid (ENU about manifest.grid.center_wgs84) is placed at `placement` {lat, lon, rot}:
@@ -10,7 +10,7 @@
 // Any site: ?results=<results URL>&site=<id> (default: the manifest's default site). Scans come from ?scenes=
 // or, without it, from the splat index (splat-source.js listScenes: ?splats= or the public Hugging Face
 // dataset): those within ~1 km of the site, one per place. Each scan loads from splat-source.js sceneBase
-// (?splats=, a local ../realmap/<id>/, else Hugging Face). With no scan the page is the map plus the survey
+// (?splats=, a local ../splats/<id>/, else Hugging Face). With no scan the page is the map plus the survey
 // layers, and "Walk on site" walks the map.
 
 import { createViewer, addDataLayers, groundHeight } from './cesium-scene.js';

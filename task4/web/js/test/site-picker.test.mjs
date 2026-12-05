@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { arModeText, noDataResults, presetMeta, presetSite, presetTitle, searchWithoutSession, sessionSite, siteTitle, uploadedSiteId } from '../site-picker.js';
 
-const manifest = { sites: { original: {}, field: {}, ntk: {}, realmap: {} }, default_site: 'ntk', layers: [{ id: 'dose' }], hotspots: 'hotspots.geojson', grid: { center_wgs84: [14, 50] } };
+const manifest = { sites: { original: {}, field: {}, ntk: {}, street: {} }, default_site: 'ntk', layers: [{ id: 'dose' }], hotspots: 'hotspots.geojson', grid: { center_wgs84: [14, 50] } };
 
 test('presetSite: the default site, else ntk, else the first site', () => {
   assert.equal(presetSite(manifest), 'ntk');

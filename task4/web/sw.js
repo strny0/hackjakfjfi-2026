@@ -2,12 +2,12 @@
 // - app shell (under this scope): network-first, cached copy if the network fails or stalls
 // - /results/ (maps, hotspots, manifest): same, in a separate cache
 // - pinned CDN libraries (three.js, JSZip): cache-first, the URLs are versioned and immutable
-// Never cached: /api, /logs, /realmap, Cesium (the desk map needs online tiles anyway), other origins.
+// Never cached: /api, /logs, /splats, Cesium (the desk map needs online tiles anyway), other origins.
 const SHELL = 'hotspots-shell-v3';
 const DATA = 'hotspots-data-v1';
 const LIBS = 'hotspots-libs-v1';
 const KEEP = [SHELL, DATA, LIBS];
-const NEVER = ['/api/', '/logs/', '/realmap/'];
+const NEVER = ['/api/', '/logs/', '/splats/'];
 const CDN = 'https://cdn.jsdelivr.net';
 const CDN_LIBS = ['/npm/three@', '/npm/jszip@'];
 const STALL_MS = 4000; // weak signal: serve the cached copy instead of waiting for a stalled request

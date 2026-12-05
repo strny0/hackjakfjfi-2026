@@ -25,7 +25,6 @@ The app is at `/web/`.
   the indoor test and zipped results). In the simulator, zooming in past the closest tabletop range (two more wheel notches
   or a further pinch) stands you there in first person, zooming out goes back; `?at=lat,lon,heading` starts the simulator or the 3D
   walk at a point, and both pages pass it along when switching to the other.
-- The REALMAP mode is listed only if `HEAD /realmap/scene.json` succeeds (no splat on the public server).
 
 ## Phone over USB (fastest loop)
 
@@ -113,7 +112,7 @@ with its own `.venv`, reruns the pipeline there (`DEPLOY_RERUN=0` copies the run
 when the dataset, config, pipeline code and requirements are unchanged; when they changed, finished uploaded
 sites are queued to be rebuilt), validates and installs the Caddyfile and unit, then
 swaps `app` -> `app.old`, `app.new` -> `app`, restarts and smoke-tests the URLs. `app.old` is the
-rollback (the script prints the command on failure). Realmap data, `.env` and logs are never uploaded.
+rollback (the script prints the command on failure). Splat scenes, `.env` and logs are never uploaded.
 
 - The server runs `serve --http --no-run --host 127.0.0.1 --port 8000`; Caddy proxies it.
   `/` redirects to `/web/`.

@@ -43,8 +43,8 @@ $UV --version"
 
 echo "== ship $(git rev-parse --short "$REF") into app.new"
 rssh "rm -rf $R/app.new && mkdir -p $R/app.new $R/logs $R/sessions $R/analytics $R/sites"
-# realmap data (CC BY-NC) is gitignored; the realmap tooling dir is excluded too. No .env is tracked.
-git archive "$REF" assignments/4 task4 -- ':!task4/realmap' ':!task4/docs/img' \
+# Splat scenes (data/splats) are gitignored. No .env is tracked.
+git archive "$REF" assignments/4 task4 -- ':!task4/docs/img' \
   | rssh "tar -x -C $R/app.new"
 # Build stamp: the page knows which commit it is (meta tag), version.json says what is deployed now;
 # the app compares the two and offers a reload (web/js/app-version.js).

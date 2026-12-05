@@ -119,7 +119,7 @@ test('setGuidance: one prioritised dig cue (controlled > unknown zone > uncertai
   hud.setGuidance({ ...g, distanceM: 30, arrived: false, sigmaM: 0.4, controlled: false });
   assert.equal(offl.hidden, false, 'banner back when the cue is not "controlled"');
   hud.setOffLimits(false);
-  // legacy callers (simulator / realmap: no pitRadiusM) keep "Arrived" ...
+  // legacy callers (simulator: no pitRadiusM) keep "Arrived" ...
   hud.setGuidance({ distanceM: 1, relativeDeg: 0, arrived: true, target: { id: 2, nuclide: 'Cs-137' } });
   assert.equal(dist.textContent, 'Arrived');
   assert.equal(name.textContent, '#2 · Cs-137');

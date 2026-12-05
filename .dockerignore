@@ -14,8 +14,6 @@ task4/sites
 task4/live
 task4/results_*
 task4/.variant-runs
-task4/realmap/work
-task4/realmap/raw
 **/*.spz
 **/*.ply
 **/*.splat

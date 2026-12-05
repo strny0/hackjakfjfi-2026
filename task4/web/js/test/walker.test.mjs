@@ -1,10 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { stepWalk, routeProject, clampToCorridor, makeGpsSimulator, WALK_MPS } from '../ar/walker.js';
+import { stepWalk, makeGpsSimulator, WALK_MPS } from '../ar/walker.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg ?? ''} ${a} vs ${b} (tol ${tol})`);
-// L-shaped route: 10 m north (ground 0 -> 1 m), then 10 m east (ground 1 -> 1 m).
-const route = [[0, 0, 0], [0, 10, 1], [10, 10, 1]];
 
 test('stepWalk: W walks along the heading, D strafes right', () => {
   const s = { e: 0, n: 0, headingDeg: 90, pitchDeg: 0 };
@@ -34,21 +32,7 @@ test('stepWalk: arrows turn and pitch within limits', () => {
   assert.equal(s.pitchDeg, 60);
 });
 
-test('routeProject interpolates the ground along the polyline', () => {
-  const p = routeProject(route, 2, 5);
-  near(p.x, 0, 1e-9); near(p.y, 5, 1e-9); near(p.z, 0.5, 1e-9); near(p.dist, 2, 1e-9);
-  const q = routeProject(route, 5, 13);
-  near(q.x, 5, 1e-9); near(q.y, 10, 1e-9); near(q.z, 1, 1e-9); near(q.dist, 3, 1e-9);
-});
 
-test('clampToCorridor keeps points inside and pulls outside points back', () => {
-  assert.deepEqual(clampToCorridor(route, 2, 5, 3), { x: 2, y: 5, z: 0.5 });
-  const c = clampToCorridor(route, -8, 5, 3);
-  near(c.x, -3, 1e-9); near(c.y, 5, 1e-9);
-  const end = clampToCorridor(route, 0, -10, 3); // beyond the start: round cap
-  near(end.x, 0, 1e-9); near(end.y, -3, 1e-9); near(end.z, 0, 1e-9);
-  assert.deepEqual(clampToCorridor(route, -30, 5, Infinity), { x: -30, y: 5, z: 0.5 }); // free walk
-});
 
 test('makeGpsSimulator: noise off returns the exact pose', () => {
   const p = makeGpsSimulator().fusePose({ lat: 50, lon: 14, headingDeg: 10 }, 0, false);

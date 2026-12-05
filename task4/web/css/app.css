@@ -247,7 +247,7 @@ button.primary:active { transform: scale(.97); }
 .pick-hint.show { animation: flash 1.6s var(--ease); }
 @keyframes flash { 10%, 75% { opacity: 1; } }
 
-/* ---- HUD of the simulator, camera AR and REALMAP (ui.js) ---- */
+/* ---- HUD of the simulator and camera AR (ui.js) ---- */
 .hud { position: absolute; inset: 0; pointer-events: none; z-index: 10; font-size: 14px; }
 .hud > * { pointer-events: auto; }
 .hud-bottom { display: contents; }
@@ -307,10 +307,6 @@ button.primary:active { transform: scale(.97); }
 .ar-align input[type=range] { width: 100%; }
 /* Known-point snap outside the Align panel (ar-basic.js): "I'm standing at A", then aim the centre cross at B. */
 .ar-anchor { position: absolute; left: 50%; bottom: calc(var(--sb) + 92px); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 24px); display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
-
-/* ---- REALMAP splat viewer (realmap.js) ---- */
-.app.realmap .view canvas { display: block; width: 100%; height: 100%; }
-.realmap-attribution { position: fixed; right: 8px; bottom: 6px; z-index: 40; background: rgba(0, 0, 0, .55); color: var(--fg); font-size: 12px; padding: .2rem .55rem; border-radius: 8px; pointer-events: none; }
 
 /* ---- Touch controls (touchpad.js) ---- */
 .touch-stick { position: fixed; left: calc(16px + var(--sl)); bottom: calc(20px + var(--sb)); z-index: 20; width: 132px; height: 132px; border-radius: 50%; background: rgba(30, 30, 34, .4); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .25); touch-action: none; user-select: none; -webkit-user-select: none; }

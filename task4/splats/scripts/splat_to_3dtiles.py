@@ -1,8 +1,8 @@
-"""Convert a scene package (data/realmap/<id>/scene.json + scene.splat, ENU metres) into a single-tile
+"""Convert a scene package (data/splats/<id>/scene.json + scene.splat, ENU metres) into a single-tile
 3D Tiles 1.1 tileset whose content is a glTF with KHR_gaussian_splatting (CesiumJS >= 1.135).
 
-  python realmap/scripts/splat_to_3dtiles.py data/realmap/<id> [max_splats]
-  -> data/realmap/<id>/tiles/tileset.json + splats.glb
+  python splats/scripts/splat_to_3dtiles.py data/splats/<id> [max_splats]
+  -> data/splats/<id>/tiles/tileset.json + splats.glb
 
 Frames: the splat is ENU (x east, y north, z up) about scene.json origin (lat, lon) with the ground near
 z = ground_z. glTF is y-up, so positions are written as (E, U - ground_z, -N); 3D Tiles' default

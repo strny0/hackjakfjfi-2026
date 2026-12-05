@@ -596,10 +596,8 @@ function pegsLayer(gj, level, mapper, g) {
 }
 
 /** Returns Promise<THREE.Group>. visible: Set of layer ids (default: manifest `visible` flags; "hotspots" = pits).
- *  hd: false skips the HD dose shader (PNG dose + line contours instead), e.g. for realmap.js, whose corridor
- *  mask only covers textured meshes and line materials.
- *  lazy (default = hd): hidden rasters / lines layers are loaded on their first setLayerVisible(on) - off for realmap,
- *  which clips the geometry once after the build. */
+ *  hd: false skips the HD dose shader (PNG dose + line contours instead).
+ *  lazy (default = hd): hidden rasters / lines layers are loaded on their first setLayerVisible(on). */
 export async function buildOverlay(results, siteId, { visible, hd: useHd = true, lazy = useHd } = {}) {
   const m = results.manifest;
   const mapper = siteMapper(m, siteId);

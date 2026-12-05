@@ -1,5 +1,5 @@
-// First-person walker shared by the Cesium simulator and the REALMAP splat viewer (Node-importable):
-// WASD/arrow stepping, simulated GPS noise through the AR fusion path, and route corridor helpers.
+// First-person walker of the Cesium simulator (Node-importable): WASD/arrow stepping and simulated GPS noise
+// through the AR fusion path.
 import { enuToLl, llToEnu } from '../core/geo.js';
 import { GpsCompassFusion } from '../core/fusion.js';
 
@@ -60,27 +60,4 @@ export function makeGpsSimulator() {
       return { ...truth, lat: ll.lat, lon: ll.lon, headingDeg: f.headingDeg, accuracyM: GPS_SIGMA_M, fusedAccuracyM: f.accuracyM, truth: { lat: truth.lat, lon: truth.lon } };
     },
   };
-}
-
-// Route corridor (REALMAP)
-/** Nearest point on the route polyline [[x, y, z], ...] to (x, y): {x, y, z (interpolated), dist, i, t}. */
-export function routeProject(route, x, y) {
-  let best = { x: route[0][0], y: route[0][1], z: route[0][2], dist: Infinity, i: 0, t: 0 };
-  for (let i = 0; i + 1 < route.length; i++) {
-    const [ax, ay, az] = route[i], [bx, by, bz] = route[i + 1];
-    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
-    const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0;
-    const px = ax + t * dx, py = ay + t * dy, d = Math.hypot(x - px, y - py);
-    if (d < best.dist) best = { x: px, y: py, z: az + t * (bz - az), dist: d, i, t };
-  }
-  if (route.length === 1) best.dist = Math.hypot(x - best.x, y - best.y);
-  return best;
-}
-
-/** (x, y) pulled back to within maxDist of the route; returns {x, y, z (route ground at the projection)}. */
-export function clampToCorridor(route, x, y, maxDist) {
-  const p = routeProject(route, x, y);
-  if (p.dist <= maxDist) return { x, y, z: p.z };
-  const k = maxDist / p.dist;
-  return { x: p.x + (x - p.x) * k, y: p.y + (y - p.y) * k, z: p.z };
 }

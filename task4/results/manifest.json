@@ -448,11 +448,6 @@
         }
       ]
     },
-    "realmap": {
-      "center_lat": 50.0837589,
-      "center_lon": 14.4228519,
-      "rotation_deg": 41
-    },
     "mentor": {
       "center_lat": 50.1028686,
       "center_lon": 14.4027801,

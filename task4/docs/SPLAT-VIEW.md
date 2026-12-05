@@ -33,15 +33,15 @@ ready to paste. URL overrides: `?de=&dn=` (metres) and `?rot=` (degrees), applie
 
 ## Scenes
 
-A scene is `data/realmap/<id>/scene.json` plus `scene.splat`, served at `/realmap/` (gitignored, too big
-for git). It uses the same `scene.json` schema as `realmap.js`: ENU frame and origin lat/lon, plus
+A scene is `data/splats/<id>/scene.json` plus `scene.splat`, served at `/splats/` (gitignored, too big
+for git). It holds the ENU frame and origin lat/lon, plus
 `ground_z`, `bounds_enu`, a `georef` quality block, and `route` (the camera path).
 
 To make one from a georeferenced splat-lab job (phone video plus GPS/compass log, COLMAP, then Brush,
 optionally Difix3D+):
 
 ```sh
-python realmap/scripts/export_splatlab.py <splat-lab job dir> data/realmap/<id> "<name>" [max_splats]
+python splats/scripts/export_splatlab.py <splat-lab job dir> data/splats/<id> "<name>" [max_splats]
 ```
 
 The script:
@@ -59,8 +59,7 @@ Open it with `web/splat.html?scene=<id>`.
   built yet.
 - **Coverage:** the current `ntk-walk*` captures cover the NTK forecourt. With the real `ntk` placement, the
   hotspots sit at the hazy edge of the capture. Use *Centre on scene* to experiment, or film the west side.
-- **Licence:** our own captures, so CC BY-SA like the other results. Never commit the REALMAP splat
-  (CC BY-NC).
+- **Licence:** our own captures, so CC BY-SA like the other results.
 
 ## 3D site (map → splat): `web/site3d.html`
 
@@ -74,8 +73,8 @@ Start page → mode **3D site**, or `site3d.html?results=…&scenes=ntk-walk-dif
 - Data placement is read from the splat editor (`splat.html`, same localStorage key) or the `ntk` site.
 - Needs CesiumJS **1.148.1** (custom shaders on splat tilesets); the page loads it itself, the rest of the app
   stays on 1.123. Reuses `cesium-scene.js` (`createViewer`, `addDataLayers`, `groundHeight`), `geo.js`, `guidance.js`.
-- Scene data: `data/realmap/<id>/tiles/{tileset.json,splats.glb}` from
-  `python realmap/scripts/splat_to_3dtiles.py data/realmap/<id> [max_splats]` (after `export_splatlab.py`).
+- Scene data: `data/splats/<id>/tiles/{tileset.json,splats.glb}` from
+  `python splats/scripts/splat_to_3dtiles.py data/splats/<id> [max_splats]` (after `export_splatlab.py`).
   Cesium only renders splats as `KHR_gaussian_splatting` + `KHR_gaussian_splatting_compression_spz_2` and
   only when `tileset.json` declares them under `3DTILES_content_gltf`; COLOR_0 must be a normalized
   UNSIGNED_BYTE accessor (float makes the texture worker crash with "unreachable").
@@ -87,10 +86,10 @@ Start page → mode **3D site**, or `site3d.html?results=…&scenes=ntk-walk-dif
 Scene folders are too big for git, so they are published to a public Hugging Face dataset:
 `https://huggingface.co/datasets/basta/hotspots-splats` (CORS `*`, `index.json` lists the scenes).
 
-    uv run --with huggingface_hub python realmap/scripts/publish_splats.py basta/hotspots-splats <scene> [...]
+    uv run --with huggingface_hub python splats/scripts/publish_splats.py basta/hotspots-splats <scene> [...]
 
-`web/js/sim/splat-source.js` resolves a scene: `?splats=<base>` → local `../realmap/<id>/` (if the server has
-it) → the public dataset. So a deployed app with no `data/realmap` loads the scenes from Hugging Face.
+`web/js/sim/splat-source.js` resolves a scene: `?splats=<base>` → local `../splats/<id>/` (if the server has
+it) → the public dataset. So a deployed app with no `data/splats` loads the scenes from Hugging Face.
 
 ## AR table
 

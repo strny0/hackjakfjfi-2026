@@ -436,8 +436,7 @@ def _build_uncertainty_budget(cfg: Config, survey: Survey, l1: dict, l2: dict,
         "| B | <= 0.3% rel. (negligible) "
         "| Negligible in Decay projection table; dominated by calibration error and unmodelled "
         "weathering/migration |",
-        "| AR display position | Phone compass heading + GNSS (+ optional landmarks; "
-        "task4/docs calibration SOTA/plan & REALMAP.md) "
+        "| AR display position | Phone compass heading + GNSS (+ optional landmarks) "
         "| B | heading >= 8 deg (10-30 deg near steel), GPS ~3 m (AR(1), tau = 20 s); "
         "landmarks 0.3-0.4 m (assumed, not field-measured) "
         "| Shifts/rotates AR ground overlay (lever arm d * sigma_theta); dominates dig placement "

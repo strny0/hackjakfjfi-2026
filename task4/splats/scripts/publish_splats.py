@@ -1,8 +1,8 @@
-"""Publish data/realmap/<scene>/ folders (scene.json, scene.splat, tiles/) to a public Hugging Face dataset so a
+"""Publish data/splats/<scene>/ folders (scene.json, scene.splat, tiles/) to a public Hugging Face dataset so a
 deployed app can load them without this repo carrying ~40 MB per scene. HF `resolve/main/` URLs send
 `Access-Control-Allow-Origin: *`, so the browser can fetch them from any origin.
 
-  python realmap/scripts/publish_splats.py <hf-user>/<dataset> scene1 [scene2 ...]
+  python splats/scripts/publish_splats.py <hf-user>/<dataset> scene1 [scene2 ...]
 
 Writes/updates index.json at the dataset root: [{id, name, origin, georef}], the list the viewers offer.
 Needs `huggingface_hub` and a write token (HF_TOKEN or ~/.cache/huggingface/token)."""
@@ -11,7 +11,7 @@ from pathlib import Path
 
 from huggingface_hub import HfApi, hf_hub_download
 
-ROOT = Path(__file__).resolve().parents[2] / "data" / "realmap"
+ROOT = Path(__file__).resolve().parents[2] / "data" / "splats"
 
 
 def main(repo: str, scenes: list[str]):
