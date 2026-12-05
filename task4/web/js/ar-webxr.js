@@ -625,7 +625,13 @@ export async function startXrAr(app, results, siteId, opts) {
         rec.save({ label: label(), download: () => {} })
           .then((r) => { if (r.via !== 'server') rec.autosave(); })
           .catch(() => rec.autosave());
-        note('ended', 'AR session ended — reload the page to start again');
+        // A new XR session needs a fresh page (the scene, sensors and HUD are torn down): offer one tap to
+        // reload. The URL keeps site/session, so the start screen comes back with the same choices.
+        const restart = el('button', { type: 'button', className: 'btn btn-primary', textContent: 'Restart AR' });
+        restart.addEventListener('click', () => location.reload());
+        document.body.append(el('div', { className: 'ar-ended glass', role: 'alertdialog' },
+          el('div', { className: 'ar-ended-text', textContent: 'AR session ended' }), restart));
+        restart.focus();
         updateStatus(performance.now());
       },
     });

@@ -492,3 +492,10 @@ button.primary:active { transform: scale(.97); }
 @media (prefers-reduced-transparency: reduce) {
   .glass, .pill, .round-btn, .notice, .popover, .sheet, .calib-banner, .calib-toast, .hs-card, .hint { background: #1c1c1e; -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
+
+/* WebXR session ended (ar-webxr.js): one tap reloads into the start screen */
+.ar-ended {
+  position: fixed; left: 50%; bottom: max(24px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+  z-index: 1000; display: flex; align-items: center; gap: 14px; padding: 12px 14px 12px 18px;
+  border-radius: var(--r-s); font-size: 15px; font-weight: 600; white-space: nowrap;
+}

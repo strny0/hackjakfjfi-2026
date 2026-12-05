@@ -18,6 +18,16 @@ export function screenAngle() {
   return ((Number(a) || 0) % 360 + 360) % 360;
 }
 
+// Chromium now also has DeviceOrientationEvent.requestPermission (so isIos() is true there too); Brave answers
+// 'denied' because it blocks motion sensors on purpose (anti-fingerprinting).
+function deniedMessage() {
+  if (globalThis.navigator?.brave) return 'Brave blocks motion sensors — open this page in Chrome, or drag in Align to set the heading';
+  if (/iPhone|iPad|Macintosh/.test(globalThis.navigator?.userAgent ?? '') && !/Chrome|CriOS|Android/.test(navigator.userAgent)) {
+    return 'Motion & orientation access denied — allow it in Safari settings and reload';
+  }
+  return 'Motion sensors blocked — allow "Motion sensors" in the site settings (lock icon) and reload';
+}
+
 let permissionPromise = null;
 /** iOS 13+: must be called synchronously inside a user-gesture handler (click/touchend).
  *  Returns Promise<'granted'|'denied'|'not-required'>; repeated calls reuse a granted result. */
@@ -112,7 +122,7 @@ export function startSensors({ onGps = () => {}, onHeading = () => {}, onOrienta
 
   const enable = () => requestOrientationPermission().then((r) => {
     if (r !== 'denied') { attach(); return true; }
-    onError('orientation-permission', 'Motion & orientation access denied — allow it in Safari settings and reload');
+    onError('orientation-permission', deniedMessage());
     return false;
   }).catch(() => { onError('needs-gesture', 'Tap "Enable compass" to allow motion & orientation'); return false; });
 
