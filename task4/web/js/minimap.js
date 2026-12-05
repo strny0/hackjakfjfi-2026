@@ -1,5 +1,7 @@
-// Small 3D minimap (second Cesium viewer): oblique, heading-up, 120 m above the user; tap to enlarge.
+// Small 3D minimap (second Cesium viewer): oblique, heading-up, 120 m above the user; tap to enlarge,
+// in pick mode hold to drop the point.
 import { createViewer, addDataLayers } from './cesium-scene.js';
+import { HOLD_MS, haptic } from './glass.js';
 
 const ALT_M = 120;          // camera height above the user
 const PITCH_DEG = -65;      // oblique top-down
@@ -19,7 +21,7 @@ function arrowCanvas(color = '#2b8cff') {
 /** createMinimap(container, results, mapper, {googleKey, ionToken, hotspots}) ->
  *  Promise<{update(pose), setTarget(hotspot|null), expand(bool), setVisible(id, on), viewer,
  *           pickMode(cb|null, {altM}), zoomPick(factor), setPins([{lat, lon, label, kind}])}>
- *  pickMode: expanded top-down view frozen around the user; a tap calls cb({lat, lon}) instead of toggling. */
+ *  pickMode: expanded top-down view frozen around the user; a long press calls cb({lat, lon}) instead of toggling. */
 export async function createMinimap(container, results, mapper, opts = {}) {
   const Cs = globalThis.Cesium;
   const viewer = await createViewer(container, { googleKey: opts.googleKey, ionToken: opts.ionToken, minimal: true });
@@ -127,16 +129,44 @@ export async function createMinimap(container, results, mapper, opts = {}) {
     },
   };
 
-  // Tap (no drag) toggles full-screen; in pick mode it reports the tapped ground point.
-  let down = null;
-  container.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; });
+  // Tap (no drag) toggles full-screen. In pick mode a long press (HOLD_MS, ring under the finger) reports the
+  // ground point, so a stray tap while handling the phone cannot set a landmark; a short tap shows a hint.
+  const ring = Object.assign(document.createElement('div'), { className: 'pick-ring', hidden: true });
+  const hint = Object.assign(document.createElement('div'), { className: 'pick-hint', textContent: 'Hold to drop the point' });
+  container.append(ring, hint);
+  let down = null, holdTimer = 0;
+  const endHold = () => { clearTimeout(holdTimer); ring.hidden = true; ring.classList.remove('run'); };
+  container.addEventListener('pointerdown', (e) => {
+    if (!e.isPrimary) return;
+    endHold();
+    down = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    if (!pick) return;
+    const r = container.getBoundingClientRect();
+    ring.style.left = `${e.clientX - r.left}px`;
+    ring.style.top = `${e.clientY - r.top}px`;
+    ring.hidden = false;
+    void ring.offsetWidth;
+    ring.classList.add('run');
+    holdTimer = setTimeout(() => {
+      endHold();
+      const d = down;
+      down = null;
+      if (!pick || !d) return;
+      const cr = viewer.canvas.getBoundingClientRect();
+      const ll = pickAt(d.x - cr.left, d.y - cr.top);
+      if (ll) { haptic(20); pick.cb(ll); }
+    }, HOLD_MS);
+  });
+  container.addEventListener('pointermove', (e) => {
+    if (down && e.pointerId === down.id && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 10) { endHold(); down = null; }
+  });
+  container.addEventListener('pointercancel', () => { endHold(); down = null; });
+  container.addEventListener('contextmenu', (e) => e.preventDefault());
   container.addEventListener('pointerup', (e) => {
+    endHold();
     if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) {
-      if (pick) {
-        const r = viewer.canvas.getBoundingClientRect();
-        const ll = pickAt(e.clientX - r.left, e.clientY - r.top);
-        if (ll) pick.cb(ll);
-      } else api.expand(!expanded);
+      if (pick) { hint.classList.remove('show'); void hint.offsetWidth; hint.classList.add('show'); }
+      else api.expand(!expanded);
     }
     down = null;
   });

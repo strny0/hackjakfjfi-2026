@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Hotspots AR</title>
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#10151c">
+<meta name="theme-color" content="#0b0d10">
+<meta name="color-scheme" content="dark">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <script>if ('serviceWorker' in navigator && !location.search.includes('nosw')) navigator.serviceWorker.register('sw.js');</script>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.123.0/Build/Cesium/Widgets/widgets.css">
@@ -21,51 +22,70 @@
 <script src="https://cdn.jsdelivr.net/npm/cesium@1.123.0/Build/Cesium/Cesium.js"></script>
 </head>
 <body>
-<main id="start">
-  <h1>Hotspots AR</h1>
-  <fieldset>
-    <legend>Mode</legend>
-    <label><input type="radio" name="mode" value="sim" checked> Simulator (desktop)</label>
-    <label><input type="radio" name="mode" value="ar"> AR (phone)</label>
-    <small id="ar-mode" class="ar-mode">Checking AR support…</small>
-    <label id="realmap-opt" hidden><input type="radio" name="mode" value="realmap"> Simulator — Prague splat (REALMAP)</label>
-  </fieldset>
-  <fieldset>
-    <legend>Results</legend>
-    <div class="row">
-      <input type="text" id="results-url" aria-label="Results URL" autocomplete="off">
-      <button id="load-url" type="button">Load</button>
-    </div>
-    <div class="row" style="margin-top:.5rem">
-      <button id="open-zip" type="button">Open zip…</button>
-      <small id="zip-name"></small>
-      <input type="file" id="zip-file" accept=".zip,application/zip" hidden>
-    </div>
-    <div id="results-msg" class="msg"></div>
-  </fieldset>
-  <fieldset>
-    <legend>Site</legend>
-    <select id="site" aria-label="Site" disabled></select>
-    <div id="here" hidden>
-      <div class="row" style="margin-top:.5rem">
-        <small>Rotation °</small>
-        <input type="number" id="here-rot" aria-label="Rotation, degrees clockwise" step="1" value="0" style="flex:0 0 5rem">
-        <button id="here-fix" type="button">New GPS fix</button>
-      </div>
-      <div id="here-msg" class="msg"></div>
-      <div class="row">
-        <input type="text" id="here-yaml" aria-label="config.yaml site line" readonly>
-        <button id="here-copy" type="button">Copy</button>
+<main id="start" class="start">
+  <div class="hero">
+    <svg class="app-mark" viewBox="0 0 64 64" aria-hidden="true">
+      <circle cx="32" cy="32" r="29" class="m-ring3"/><circle cx="32" cy="32" r="19.5" class="m-ring2"/>
+      <circle cx="32" cy="32" r="10" class="m-ring1"/><circle cx="32" cy="32" r="3.6" class="m-core"/>
+    </svg>
+    <h1>Hotspots AR</h1>
+    <p class="tagline">Walk the site and see where to dig, drawn on the ground.</p>
+  </div>
+
+  <div class="cta">
+    <button id="start-btn" class="primary" type="button" disabled>Start AR</button>
+    <div id="start-msg" class="msg" role="status"></div>
+    <p id="ar-mode" class="ar-mode">Checking AR support…</p>
+  </div>
+
+  <details id="opts" class="disclosure">
+    <summary><span>Site &amp; mode</span><span id="opts-sum" class="sum-val"></span></summary>
+    <div class="group">
+      <label class="field"><span>Site</span>
+        <select id="site" aria-label="Site" disabled></select>
+      </label>
+      <div id="here" class="here" hidden>
+        <div class="row">
+          <label class="field inline"><span>Rotation °</span>
+            <input type="number" id="here-rot" aria-label="Rotation, degrees clockwise" step="1" value="0" inputmode="numeric"></label>
+          <button id="here-fix" class="btn" type="button">New GPS fix</button>
+        </div>
+        <div id="here-msg" class="msg"></div>
+        <div class="row">
+          <input type="text" id="here-yaml" aria-label="config.yaml site line" readonly>
+          <button id="here-copy" class="btn" type="button">Copy</button>
+        </div>
       </div>
     </div>
-  </fieldset>
-  <fieldset>
-    <legend>Google Maps key (optional)</legend>
-    <input type="password" id="gkey" aria-label="Google Maps API key" autocomplete="off">
-    <small>Stored in this browser only. Without a key, open data is used.</small>
-  </fieldset>
-  <button id="start-btn" class="primary" type="button" disabled>Start</button>
-  <div id="start-msg" class="msg"></div>
+    <div class="group">
+      <div class="seg" role="radiogroup" aria-label="Mode">
+        <label><input type="radio" name="mode" value="ar"><span>AR (phone)</span></label>
+        <label><input type="radio" name="mode" value="sim" checked><span>Simulator</span></label>
+        <label id="realmap-opt" hidden><input type="radio" name="mode" value="realmap"><span>REALMAP</span></label>
+      </div>
+    </div>
+    <details id="adv" class="disclosure inner">
+      <summary><span>Advanced</span></summary>
+      <div class="group">
+        <label class="field"><span>Results</span></label>
+        <div class="row">
+          <input type="text" id="results-url" aria-label="Results URL" autocomplete="off" spellcheck="false">
+          <button id="load-url" class="btn" type="button">Load</button>
+        </div>
+        <div class="row">
+          <button id="open-zip" class="btn" type="button">Open zip…</button>
+          <small id="zip-name"></small>
+          <input type="file" id="zip-file" accept=".zip,application/zip" hidden>
+        </div>
+        <div id="results-msg" class="msg"></div>
+      </div>
+      <div class="group">
+        <label class="field"><span>Google Maps key</span>
+          <input type="password" id="gkey" aria-label="Google Maps API key" autocomplete="off"></label>
+        <small>Optional, stored in this browser only. Without a key, open data is used.</small>
+      </div>
+    </details>
+  </details>
 </main>
 <script type="module" src="js/start.js"></script>
 </body>

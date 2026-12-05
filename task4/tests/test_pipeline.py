@@ -139,5 +139,10 @@ def test_flat_survey_no_hotspots(tmp_path, tiny_csv, monkeypatch):
         lg = layer.get("legend")
         if lg:
             assert lg["max"] > lg["min"]
+    dose = next(layer for layer in m["layers"] if layer["id"] == "dose")
+    grid = json.loads((res / dose["data"]["file"]).read_text())
+    assert dose["data"]["encoding"] == "log10-json" and grid["row0"] == "north"
+    assert len(grid["values"]) == grid["nx"] * grid["ny"]
+    assert {round(v, 3) for v in grid["values"] if v is not None} == {-1.0}  # 1e-7 Sv/h = 0.1 uSv/h
     for f in MANDATED:
         assert (res / f).exists(), f

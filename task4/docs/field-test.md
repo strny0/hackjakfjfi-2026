@@ -44,9 +44,10 @@ Rehearse the WebXR start and landmark marking indoors the evening before: `?site
 - [ ] Stand on the open forecourt in front of NTK with a clear sky (GPS), at least 15 m from the
       facade if possible. Keep away from parked cars and metal railings for the compass.
 - [ ] Mobile data on, Wi-Fi off (the DNS fallback, see section 7). Location on, battery saver off.
-- [ ] Open the app. Start screen: results loaded, **Site = `ntk`**, mode = **AR (phone)**,
-      `AR mode:` line reads WebXR. Press **Start**, allow camera and location.
-- [ ] If the chip asks for a compass check: wave the phone in a figure 8 for ~10 s, away from metal.
+- [ ] Open the app. Start screen: results loaded; open **Site & mode** (its summary line shows the
+      current choice): **Site = `ntk`**, mode = **AR (phone)**, the `AR mode:` line reads WebXR.
+      Press **Start AR**, allow camera and location.
+- [ ] If a notice under the pill asks for a compass check: wave the phone in a figure 8 for ~10 s, away from metal.
 - [ ] Hold the phone at chest height, point at the ground a few metres ahead, move slowly until the
       overlay appears.
 - [ ] Fix the **start point S** with chalk or tape. All runs start and end here.
@@ -66,22 +67,32 @@ Points 2 and 7 are faint in the photo, so prefer the others. Any other spot can 
 
 ## 3. Calibration protocol
 
-The accuracy chip (top of screen) shows `± m · ± deg` and the source: `compass`, `walk`, `landmarks`.
-A lock icon means the transform is held by tracking only.
+The accuracy pill (top left) shows `± m` and the source: `compass`, `walk`, `landmarks`; the dot is
+red / yellow / green for rough / good / precise. A lock icon means the transform is held by tracking
+only. **Tap** the pill for the calibration sheet (`± deg`, landmarks, run name, Save log, hotspots);
+**hold** it to recalibrate. The layers button (top right) toggles dose, contours, dig pits, labels
+and opacity.
 
-1. **Instant start.** After Start the overlay appears from compass + GPS. Chip source `compass`,
-   quality rough. Note chip value and time.
+The big button at the bottom does two things: **tap** = the label, **hold** = the small line under it.
+Until calibrated: tap **Mark point**, hold = next hotspot. Once locked or precise it swaps: tap
+**Next hotspot**, hold = mark point. The hotspot card above it shows distance and direction and turns
+green with **Dig here** inside the pit; tap it for the hotspot list, hold it for the next hotspot.
+
+1. **Instant start.** After Start the overlay appears from compass + GPS. Pill source `compass`,
+   red dot (rough). Note the pill value and time.
 2. **Walk to refine.** Walk about 60 m at normal pace, covering a path that is not a straight line
-   toward one point (a long L or loop). Do nothing in the app. Chip source moves to `walk`
+   toward one point (a long L or loop). Do nothing in the app. Pill source moves to `walk`
    and the value tightens. Note the value at the end.
-3. **Mark landmarks.** Tap **Mark landmark**:
-   1. Aim the cross at a spot on the ground you can also find on the map. Tap **Mark**.
-   2. Tap the same spot on the minimap, or pick a listed point.
+3. **Mark landmarks.** Tap **Mark point** (or hold **Next hotspot** once calibrated):
+   1. Aim the cross at a spot on the ground you can also find on the map. Tap **Mark here**
+      (the X next to it cancels).
+   2. The map opens: **hold** the same spot on the map, or tap a listed known point. `+` / `−` zoom,
+      **Cancel** leaves.
    3. Repeat for at least **2 landmarks at least 5 m apart**; 3 or 4 is better (residuals appear in
-      the chip sheet, tap the chip).
-4. **Check residuals.** Open the chip sheet: each landmark residual should be under 0.5 m. If one is
-   far larger, **Remove** it and mark again.
-5. After 2+ landmarks the chip source reads `landmarks` and the lock icon appears.
+      the calibration sheet, tap the pill).
+4. **Check residuals.** Open the sheet: each landmark residual should be under 0.5 m. If one is
+   far larger, remove it (trash icon) and mark again.
+5. After 2+ landmarks the pill source reads `landmarks` and the lock icon appears.
 
 ### Picking good landmarks
 
@@ -108,7 +119,7 @@ point really is, measured with a tape on the ground.
    slabs of known size). Mark each point with chalk.
 2. **Reference marks in the overlay.** In the app, the overlay contains grid and isoline geometry. For
    each of A, B, C, note the nearest overlay feature the app draws at that point (grid cell corner,
-   isoline crossing, pin). If none is close, use **Mark landmark** on A, B, C **without** counting them
+   isoline crossing, pin). If none is close, use **Mark point** on A, B, C **without** counting them
    for calibration in the walk-only runs (see below); the readout is then the offset between the
    cross in the camera and the physical chalk mark.
 3. **Walk.** From S walk A, then B, then C at normal pace, ~50 m. Return to A, then B, then C.
@@ -117,13 +128,13 @@ point really is, measured with a tape on the ground.
    direction (left/right/forward/back). The recorder takes the photo with the tape in frame.
 5. **Heading offset.** At the far point, sight along the line from A to C: angle between the overlay
    line A-C and the physical line = `atan(lateral offset / distance)`. Record in degrees.
-6. **Save the log** (chip, then **Save log**) after every run. Expect `Saved on the server (<name>)`.
+6. **Save the log** (tap the pill, then **Save log**) after every run. Expect `Saved on the server (<name>)`.
    On `Downloaded (...)` keep the file (phone Downloads) and note its name.
 
 ### Runs
 
-Repeat the whole procedure for each condition. Restart the app (or tap **Recalibrate**, tap twice to
-confirm) between runs so each run is independent.
+Repeat the whole procedure for each condition. Restart the app (or hold the pill; or **Recalibrate** in the
+sheet, tap twice to confirm) between runs so each run is independent.
 
 | Run | Calibration | What |
 |---|---|---|
@@ -137,7 +148,7 @@ If time runs short, R1 and R2 on the S24 are the minimum.
 
 ### Results table (copy per run, fill in on site)
 
-| Time | Device | Mode | Calibration source | Chip value | Point | Measured offset (m) | Heading offset (deg) | Log file | Notes |
+| Time | Device | Mode | Calibration source | Pill value | Point | Measured offset (m) | Heading offset (deg) | Log file | Notes |
 |---|---|---|---|---|---|---|---|---|---|
 | __:__ | S24 | webxr | walk | ± _ m · ± _° | A | | | | |
 | __:__ | S24 | webxr | walk | | B | | | | |
@@ -156,7 +167,7 @@ Landmark table:
 Logs are stored as `<UTC yyyymmddTHHMMSSZ>.json` on the server (`task4/logs/` or `/srv/hotspots/logs`).
 Inside each file, `meta.label` is `<mode>-<site>-<run>-<device>`, e.g. `webxr-ntk-R3-android`. The run
 name defaults to `R1`, `R2`, … (one more for each AR start on that phone). To set your own, tap the
-accuracy chip and edit **Run name** before **Save log**. Still **write the clock time of each Save log
+accuracy pill and edit **Run name** before **Save log**. Still **write the clock time of each Save log
 tap** in the table: it tells two saves of the same run apart.
 
 Targets from the plan: overlay error at the landmarks after walking 50 m below 0.5 m (landmarks);
@@ -198,12 +209,12 @@ Do not explain the interface further.
 
 Film in landscape, steady, in daylight. Log the file names.
 
-- [ ] **S2 Start screen:** screen recording or filmed phone: site `ntk`, mode AR, `AR mode: WebXR`, Start.
-- [ ] **S3 First overlay:** instant start, chip `compass`, overlay appears on the ground. Film the
+- [ ] **S2 Start screen:** screen recording or filmed phone: site `ntk`, mode AR, `AR mode: WebXR`, Start AR.
+- [ ] **S3 First overlay:** instant start, pill `compass`, overlay appears on the ground. Film the
       screen and a wide shot of the operator.
 - [ ] **S4 Walk:** operator walks ~10 s around the red area; the red patch stays fixed on the same
       paving slabs (the core claim). Film over the shoulder so screen and ground are both visible.
-- [ ] **S5 Landmark marking:** Mark landmark, aim the cross, tap the map. Chip changes to `landmarks`.
+- [ ] **S5 Landmark marking:** Mark point, aim the cross, Mark here, hold the spot on the map. Pill changes to `landmarks`.
 - [ ] **S6 Anchoring proof:** operator stands over a chalk mark; close-up of the tape from overlay
       point to chalk mark with the number readable.
 - [ ] **S7 Before/after:** same spot, walk-only vs landmarks, side by side (cut in editing).
@@ -220,11 +231,11 @@ Film in landscape, steady, in daylight. Log the file names.
 | `AR mode:` says no WebXR / no ARCore | Update "Google Play Services for AR" and Chrome, restart Chrome. If still not: continue with `?mode=basic` (camera AR) and record that the S24 or Nothing fell back. Compare with the iPad. |
 | `camera AR: not https` | You are on a LAN or http URL. Use https://kam-bagr.jastr.dev/ instead. |
 | Start fails with a WebXR error | The app falls back to camera AR automatically; reload and retry once, else `?mode=basic`. |
-| Banner "Tracking lost, move slowly, point at the ground" | Point at textured ground (paving, not a blank wall or sky), move slowly, wait. The overlay freezes and resumes. After 8 s the XR frame is not trusted: tap **Recalibrate** and re-mark landmarks. |
-| Overlay drifts or sits in the wrong place | Tap **Recalibrate** (tap twice to confirm), walk a few steps, mark 2+ landmarks 5 m or more apart. Chip reading "GPS disagrees": recalibrate. |
+| Banner "Tracking lost, move slowly, point at the ground" | Point at textured ground (paving, not a blank wall or sky), move slowly, wait. The overlay freezes and resumes. After 8 s the XR frame is not trusted: hold the pill (recalibrate) and re-mark landmarks. |
+| Overlay drifts or sits in the wrong place | Hold the pill (or **Recalibrate** in the sheet, tap twice), walk a few steps, mark 2+ landmarks 5 m or more apart. Notice "GPS disagrees": recalibrate. |
 | Compass banner, figure-8 | Wave the phone in a figure 8 away from cars and metal; or skip the compass and rely on landmarks. |
 | `ntk` placement unusable (data far off or over the building) | Site = `Here (my location)` at the spot that should be the data centre (section 2). Copy the `here:` line and note it on the results sheet. |
-| GPS poor near buildings (large chip value, chip jumping) | Move to the open forecourt, away from the facade; wait ~30 s for a fix. Landmarks matter more than GPS. Note the GPS accuracy. |
+| GPS poor near buildings (large pill value, value jumping) | Move to the open forecourt, away from the facade; wait ~30 s for a fix. Landmarks matter more than GPS. Note the GPS accuracy. |
 | Site does not load, DNS error | Switch Wi-Fi off, use mobile data. Last resort: the laptop serves locally, `adb reverse tcp:8443 tcp:8443`, open `https://localhost:8443` (see `docs/dev-loop.md`). |
 | Save log says `Downloaded (...)` | No network or wrong token: the file is in the phone Downloads; a copy also stays in localStorage as a pending log. Note the file name. |
 | Page killed by the browser | The recorder autosaves to localStorage when the page is hidden; reopen the site and the log is pending (see section 8). |

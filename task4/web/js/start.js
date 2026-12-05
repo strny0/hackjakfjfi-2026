@@ -32,7 +32,20 @@ if (here) {
   say($('here-msg'), `Saved GPS fix ±${Math.round(here.accuracyM)} m.`);
 }
 
+const modeNow = () => document.querySelector('input[name=mode]:checked')?.value ?? 'sim';
+const START_TEXT = { ar: 'Start AR', sim: 'Start simulator', realmap: 'Open REALMAP' };
+/** Start button label and the one-line summary on the collapsed "Site & mode" disclosure. */
+function syncSummary() {
+  const m = modeNow();
+  $('start-btn').textContent = START_TEXT[m] ?? 'Start';
+  const sel = $('site');
+  const site = sel.selectedOptions?.[0]?.textContent || '—';
+  $('opts-sum').textContent = `${site} · ${{ ar: 'AR', sim: 'Simulator', realmap: 'REALMAP' }[m] ?? m}`;
+  $('ar-mode').hidden = m !== 'ar';
+}
+
 function showHere() {
+  syncSummary();
   const on = $('site').value === HERE;
   $('here').hidden = !on;
   store('hereChosen', on ? '1' : null);
@@ -88,7 +101,7 @@ function populate(r) {
 async function fromUrl() {
   say($('results-msg'), 'Loading…');
   try { populate(await loadResults($('results-url').value.trim())); }
-  catch (e) { say($('results-msg'), String(e.message || e), true); }
+  catch (e) { say($('results-msg'), String(e.message || e), true); $('opts').open = $('adv').open = true; }
 }
 
 $('results-url').value = resultsUrlFromLocation(location);
@@ -101,7 +114,7 @@ $('zip-file').onchange = async (e) => {
   $('zip-name').textContent = f.name;
   say($('results-msg'), 'Reading zip…');
   try { populate(await loadResultsZip(f)); }
-  catch (err) { say($('results-msg'), String(err.message || err), true); }
+  catch (err) { say($('results-msg'), String(err.message || err), true); $('opts').open = $('adv').open = true; }
 };
 
 // REALMAP needs a splat scene (docs/REALMAP.md): offered only if the scene.json realmap.js loads is there.
@@ -111,6 +124,7 @@ realmapOk.then((ok) => {
   if (!ok && document.querySelector('input[name=mode][value=realmap]').checked) {
     document.querySelector('input[name=mode][value=sim]').checked = true;
   }
+  syncSummary();
 });
 
 $('gkey').value = fetchStored('googleKey') || '';
@@ -138,7 +152,7 @@ function showArMode() {
 }
 
 async function startApp() {
-  const mode = document.querySelector('input[name=mode]:checked').value;
+  const mode = modeNow();
   if (mode === 'realmap') {
     // Separate page (own three.js version for Spark); needs results the page can fetch, not a local zip.
     if (results.base.protocol === 'zip:') {
@@ -209,8 +223,11 @@ $('start-btn').onclick = startApp;
 
 // Choosing AR mode asks for location early (WebXR: before the immersive session hides browser prompts).
 for (const r of document.querySelectorAll('input[name=mode]')) {
-  r.addEventListener('change', () => { if (r.checked && r.value === 'ar' && arChoice.mode === 'webxr') primeLocation(); });
+  r.addEventListener('change', () => { syncSummary(); if (r.checked && r.value === 'ar' && arChoice.mode === 'webxr') primeLocation(); });
 }
+// Phones and tablets default to AR; desktops to the simulator.
+if (globalThis.matchMedia?.('(pointer: coarse)').matches) document.querySelector('input[name=mode][value=ar]').checked = true;
+syncSummary();
 
 async function init() {
   const detected = detectAr();
@@ -233,8 +250,9 @@ async function init() {
   if (mode === 'realmap' && !(await realmapOk)) { say($('start-msg'), 'No REALMAP scene on this server.', true); mode = null; }
   if (results && (mode === 'sim' || mode === 'ar' || mode === 'realmap')) {
     document.querySelector(`input[name=mode][value=${mode}]`).checked = true;
+    syncSummary();
     const site = params.get('site');
-    if (site && [...$('site').options].some((o) => o.value === site)) $('site').value = site;
+    if (site && [...$('site').options].some((o) => o.value === site)) { $('site').value = site; syncSummary(); }
     else if (site) { say($('start-msg'), `unknown site "${site}"`, true); return; }
     // A WebXR session needs a tap: no auto-start.
     if (mode === 'ar' && arChoice.mode === 'webxr') { say($('start-msg'), 'Press Start to enter WebXR AR.'); return; }

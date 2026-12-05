@@ -9,10 +9,12 @@
 // Frames passed to onFrame: {t (ms, frame time on the performance.now clock), pose: {p, q, emulated} | null, hit: {p, q} | null,
 // reset?: true when the XR reference space was reset}.
 import * as THREE from 'three';
-import { buildOverlay, setLayerVisible, setLineResolution } from './overlay.js';
+import * as ov from './overlay.js';
+import { pitRadius } from './overlay-math.js';
 import { siteMapper, llToEnu, enuToLl } from './geo.js';
 import { guidance, nearestFirst, insideOffLimits, featuresToSite, hotspotsFromGeojson } from './guidance.js';
-import { createHud } from './ui.js';
+import { createXrHud } from './xr-hud.js';
+import { idleDimmer } from './glass.js';
 import { createMinimap } from './minimap.js';
 import { quatHeadingDeg } from './fusion.js';
 import { startSensors } from './sensors.js';
@@ -240,13 +242,20 @@ export async function startXrAr(app, results, siteId, opts) {
   let statusDirty = true, listDirty = true;
   const note = (code, text, error = true) => { messages.set(code, { text, error }); statusDirty = true; };
   const clear = (...codes) => { for (const c of codes) if (messages.delete(c)) statusDirty = true; };
-  let target = null, hotspots = [], offFeatures = [], mini = null, overlay = null;
+  let target = null, hotspots = [], offFeatures = [], mini = null, overlay = null, hud = null;
+  note('starting', 'Starting AR…', false);
 
-  const hud = createHud(app, results, {
-    onLayerToggle: (id, on) => { if (overlay) setLayerVisible(overlay, id, on); mini?.setVisible(id, on); },
-    onTargetSelect: (hs) => { target = hs; mini?.setTarget(hs); listDirty = true; },
-  });
-  hud.setStatus({ message: 'Starting AR…' });
+  // View layers (xr-hud.js popover) -> overlay.js setLayer (works with and without the HD dose grid; it only
+  // returns false for an unknown name). The minimap follows the matching manifest layers.
+  const LAYER_IDS = { dose: ['dose'], contours: ['isolines'], pits: ['hotspots'], labels: [] };
+  const applyLayer = (name, on) => {
+    if (!overlay) return;
+    ov.setLayer(overlay, name, on);
+    for (const id of LAYER_IDS[name] ?? []) mini?.setVisible(id, on);
+  };
+  const applyOpacity = (v) => { if (overlay) ov.setOpacity(overlay, v); };
+  const focusTarget = () => { if (overlay) ov.focus(overlay, target?.id ?? null); };
+  const selectTarget = (hs) => { target = hs; mini?.setTarget(hs); focusTarget(); listDirty = true; };
 
   // --- Known points: the site's calibration_points (+ simulated ones in the sim) and saved landmarks ---
   const toEnArr = ({ lat, lon }) => { const p = llToEnu(lat, lon, mapper.origin); return [p.e, p.n]; };
@@ -274,7 +283,7 @@ export async function startXrAr(app, results, siteId, opts) {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 2000);
   try {
-    overlay = await buildOverlay(results, siteId);
+    overlay = await ov.buildOverlay(results, siteId);
     overlay.matrixAutoUpdate = false;
     overlay.visible = false; // until the first transform
     scene.add(overlay);
@@ -302,7 +311,7 @@ export async function startXrAr(app, results, siteId, opts) {
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
     }
-    if (overlay) setLineResolution(overlay, w, h);
+    if (overlay) ov.setLineResolution(overlay, w, h);
   }
   resize();
   addEventListener('resize', resize);
@@ -415,7 +424,21 @@ export async function startXrAr(app, results, siteId, opts) {
       return r.via === 'server' ? `Saved on the server${r.response?.name ? ` (${r.response.name})` : ''}` : `Downloaded (${r.error})`;
     },
     onMarkMode() { reticle.visible = false; },
+    nextHotspot: () => hud?.nextHotspot() ?? false,
+    hasHotspots: () => hud?.hasHotspots() ?? false,
   });
+  hud = createXrHud(app, results, ui, {
+    onLayer: applyLayer,
+    onOpacity: applyOpacity,
+    onManifestLayer: (id, on) => { if (overlay) ov.setLayerVisible(overlay, id, on); mini?.setVisible(id, on); },
+    onTarget: selectTarget,
+    pitRadiusM: (hs) => pitRadius(hs, mapper), // same as the drawn pit (overlay.js pitSpec)
+    hdDose: !!overlay?.userData.hd?.dose,
+  });
+  for (const [name, on] of Object.entries(hud.prefs)) if (name in LAYER_IDS) applyLayer(name, on);
+  applyOpacity(hud.prefs.opacity);
+  focusTarget();
+  const dimmer = idleDimmer(app);
 
   // --- Sensors ---
   const onGps = ({ lat, lon, accuracyM, t }) => {
@@ -451,10 +474,7 @@ export async function startXrAr(app, results, siteId, opts) {
     createMinimap(miniEl, results, mapper, { googleKey: opts.googleKey, ionToken: opts.ionToken, hotspots })
       .then((mm) => {
         mini = mm;
-        for (const id of [...m.layers.map((l) => l.id), 'hotspots']) {
-          const cb = document.getElementById(`lt-${id}`);
-          if (cb) mm.setVisible(id, cb.checked);
-        }
+        for (const [name, ids] of Object.entries(LAYER_IDS)) for (const id of ids) mm.setVisible(id, hud.prefs[name] !== false);
         mm.setTarget(target);
         syncPins();
       })
@@ -536,7 +556,7 @@ export async function startXrAr(app, results, siteId, opts) {
 
   function updateStatus(t) {
     const msgs = [...messages.values()];
-    const tracking = `${provider.kind === 'xrsim' ? 'simulated XR' : 'WebXR'}${trackingState === 'ok' ? '' : ` (${trackingState})`}`;
+    const tracking = `Tracking: ${provider.kind === 'xrsim' ? 'simulated XR' : 'WebXR'}${trackingState === 'ok' ? '' : ` (${trackingState})`}`;
     const stale = lastFix && t - lastFix.t > 5000 ? `GPS fix ${Math.round((t - lastFix.t) / 1000)} s old` : null;
     let simErr = null;
     if (provider.truthT && cal.shown && lastPose) {
@@ -545,10 +565,10 @@ export async function startXrAr(app, results, siteId, opts) {
       const dth = Math.abs(wrap180((cal.shown.theta - provider.truthT.theta) * R2D));
       simErr = `sim error ${Math.hypot(a[0] - b[0], a[1] - b[1]).toFixed(1)} m / ${dth.toFixed(1)}° (L: lose tracking, R: reset)`;
     }
+    const gps = lastFix ? `GPS ±${lastFix.accuracyM < 10 ? lastFix.accuracyM.toFixed(1) : Math.round(lastFix.accuracyM)} m` : null;
     hud.setStatus({
-      gpsAccuracyM: lastFix?.accuracyM, tracking,
-      message: [...msgs.map((x) => x.text), stale, simErr].filter(Boolean).join(' · '),
-      error: msgs.some((x) => x.error),
+      notices: [...msgs, ...(stale ? [{ text: stale, error: false }] : [])],
+      lines: [tracking, gps, simErr].filter(Boolean),
     });
     statusDirty = false;
   }
@@ -563,6 +583,7 @@ export async function startXrAr(app, results, siteId, opts) {
         stopSensors?.();
         removeEventListener('resize', resize);
         stopAutosave();
+        hud?.destroy();
         rec.push({ k: 'event', name: 'final', T: cal.shown });
         // Upload; when that fails keep it as a pending log (no file download after the session).
         rec.save({ label: label(), download: () => {} })
@@ -576,6 +597,7 @@ export async function startXrAr(app, results, siteId, opts) {
     stopSensors?.();
     throw e;
   }
+  clear('starting');
   if (!info.hitTest) note('hit-test', 'No hit-test on this device: landmarks cannot be marked', false);
   if (!opts.sim && info.domOverlay == null) note('dom-overlay', 'No DOM overlay: controls are hidden during AR', true);
   rec.push({ k: 'event', name: 'start', provider: provider.kind, ...info, truthT: undefined });
@@ -584,8 +606,8 @@ export async function startXrAr(app, results, siteId, opts) {
   const api = {
     provider, cal, rec, scene, camera, overlay, renderer, hotspots,
     getPose: () => pose,
-    setTarget(hs) { target = hs; mini?.setTarget(hs); listDirty = true; },
-    stop() { provider.stop(); stopSensors?.(); stopAutosave(); removeEventListener('resize', resize); },
+    setTarget: selectTarget,
+    stop() { provider.stop(); stopSensors?.(); stopAutosave(); dimmer.dispose(); hud?.destroy(); removeEventListener('resize', resize); },
   };
   globalThis.hsAr = api; // automation / debugging
   return api;

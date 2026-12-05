@@ -72,7 +72,7 @@ async function main() {
   const m = results.manifest;
   let overlay = null, target = null, hotspots = [], listDirty = true, statusDirty = true;
   const hud = createHud(app, results, {
-    onLayerToggle: (id, on) => { if (overlay) setLayerVisible(overlay, id, on); },
+    onLayerToggle: (id, on) => { if (overlay && id !== 'hotspots') setLayerVisible(overlay, id, on); }, // pits stay hidden (unmasked)
     onTargetSelect: (hs) => { target = hs; listDirty = true; },
   });
   const status = (extra = {}) => hud.setStatus(extra);
@@ -130,13 +130,17 @@ async function main() {
   // follows the route ground under the walker each frame.
   const siteOff = llToEnu(mapper.origin.lat, mapper.origin.lon, origin);
   try {
-    overlay = await buildOverlay(results, siteId);
+    // The splat writes no depth and maskToCorridor only fades textured raster meshes and line materials. The HD
+    // dose shader, pits and labels are not covered, so REALMAP uses the PNG dose + line contours (masked) and
+    // keeps the pit / label group hidden rather than letting them paint over the facades.
+    overlay = await buildOverlay(results, siteId, { hd: false });
     overlay.position.set(siteOff.e, 0, -siteOff.n);
     maskToCorridor(overlay, route.map(([x, y]) => [x - siteOff.e, y - siteOff.n]), corridor);
-    for (const id of [...m.layers.map((l) => l.id), 'hotspots']) {
+    for (const id of m.layers.map((l) => l.id)) {
       const cb = document.getElementById(`lt-${id}`);
       if (cb) setLayerVisible(overlay, id, cb.checked);
     }
+    setLayerVisible(overlay, 'hotspots', false);
     scene.add(overlay);
   } catch (e) { errors.push(`overlay: ${e.message || e}`); console.error(e); }
 

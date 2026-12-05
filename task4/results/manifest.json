@@ -71,6 +71,10 @@
           ]
         ]
       },
+      "data": {
+        "file": "app/dose_grid.json",
+        "encoding": "log10-json"
+      },
       "visible": true
     },
     {

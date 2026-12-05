@@ -1,8 +1,10 @@
-// Calibration UI for WebXR AR (ar-webxr.js): accuracy chip, lock indicator, compass check, tracking-lost
-// banner, "Mark landmark" flow (aim at the ground -> tap the same spot on the minimap), recalibrate, and a
-// sheet listing the landmarks with their residuals. Plain DOM; the helpers at the top are DOM-free (tests).
+// Calibration UI for WebXR AR (ar-webxr.js): status pill (accuracy dot + value; tap = details sheet, hold =
+// recalibrate), the floating primary button (Mark point / Next hotspot), compass check, tracking-lost card,
+// the "Mark point" flow (aim at the ground -> hold the same spot on the minimap or pick a known point) and a
+// bottom sheet with the landmarks and their residuals. Plain DOM; the helpers at the top are DOM-free (tests).
 import { residuals } from './calib.js';
 import { snapToPin } from './xr-math.js';
+import { createSheet, el, firstRunHint, haptic, icon, pressable, section } from './glass.js';
 
 const COMPASS_SPREAD_DEG = 25;     // circular spread of theta samples that triggers the compass check
 const COMPASS_MIN_N = 10;
@@ -90,87 +92,157 @@ export function logLabel({ mode, siteId, runName, ua }) {
 
 // --- DOM ------------------------------------------------------------------------------------------------
 
-const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.flat()); return e; };
 const btn = (text, onclick, cls = '') => el('button', { type: 'button', textContent: text, className: cls, onclick });
 /** Destructive button: the first tap arms it ("Tap again …"), a second tap within 3 s runs the action.
  *  (Native confirm() dialogs are not shown inside an immersive WebXR session.) */
-function armedBtn(text, armedText, action) {
+function armedBtn(text, armedText, action, cls = '') {
   let timer = 0;
   const b = btn(text, () => {
     if (!b.classList.contains('armed')) {
       b.classList.add('armed'); b.textContent = armedText;
+      haptic(10);
       timer = setTimeout(() => { b.classList.remove('armed'); b.textContent = text; }, 3000);
       return;
     }
     clearTimeout(timer); b.classList.remove('armed'); b.textContent = text;
     action();
-  });
+  }, cls);
   return b;
 }
 
+const QUALITY_TEXT = { rough: 'Rough', good: 'Good', precise: 'Precise' };
+const SOURCE_TEXT = { compass: 'Compass', walk: 'Walk', landmarks: 'Landmarks' };
+
 /**
  * createCalibUi(app, opts) -> {update(est, cal), setTracking(state), setHit(hit|null), setPins(pins),
- *   promptRemark(n), markMode(): 'aim'|'map'|null, toast(text)}
- * opts: {getMini(), toEn({lat, lon}) -> [e, n], userEn() -> [e, n] | null, pins, runName, idleText (chip before
- *        the first estimate),
+ *   promptRemark(n), markMode(): 'aim'|'map'|null, toast(text), addSection(node), topRight, sheet, refreshFab()}
+ * opts: {getMini(), toEn({lat, lon}) -> [e, n], userEn() -> [e, n] | null, pins, runName, idleText (pill before
+ *        the first estimate), hintKey (first-run gesture hint, localStorage key),
  *        onLandmark({id, xrPoint, en, sigma, label}), onRemoveLandmark(id), onRecalibrate(), onClearLandmarks(),
- *        onSaveLog(runName) -> Promise<string>, onMarkMode(mode)}
+ *        onSaveLog(runName) -> Promise<string>, onMarkMode(mode),
+ *        nextHotspot() -> boolean (focus the next hotspot; false when there is none), hasHotspots() -> boolean}
+ *
+ * Layout: status pill (top left; tap = details sheet, hold = recalibrate), slot for the layers button (top
+ * right), one floating primary button (bottom centre; tap = primary, hold = the other action), the
+ * instruction card above it, the aim reticle, the tracking-lost card and the details sheet.
  */
 export function createCalibUi(app, opts) {
   let pins = opts.pins || [];
   let hit = null, captured = null, mode = null, est = null, cal = null, tracking = 'ok';
   let compassSnoozeUntil = 0, remark = 0, freeN = 0;
 
-  // Accuracy chip + bar
-  const chipVal = el('span', { className: 'calib-acc', textContent: opts.idleText ?? 'Calibrating…' });
-  const chipSrc = el('span', { className: 'calib-src' });
-  const lock = el('span', { className: 'calib-lock', textContent: 'LOCKED', hidden: true });
-  const chip = el('button', { type: 'button', className: 'calib-chip rough', title: 'Calibration details' }, chipVal, chipSrc, lock);
-  const markBtn = btn('Mark landmark', () => (mode ? cancelMark() : startAim()), 'calib-mark');
-  const recalBtn = armedBtn('Recalibrate', 'Tap again to reset', () => {
-    cancelMark(); opts.onRecalibrate(); toast('Calibration reset — walk a few steps or mark landmarks');
+  // --- Status pill ---
+  const dot = el('span', { className: 'pill-dot' });
+  const pillVal = el('span', { className: 'calib-acc', textContent: opts.idleText ?? 'Calibrating' });
+  const pillSrc = el('span', { className: 'calib-src' });
+  const lock = el('span', { className: 'calib-lock', hidden: true }, icon('lock'));
+  const pill = el('button', { type: 'button', className: 'pill calib-chip rough', 'aria-label': 'Calibration: tap for details, hold to recalibrate' },
+    dot, el('span', { className: 'pill-text' }, pillVal, pillSrc), lock);
+  const recalibrate = () => {
+    cancelMark(); opts.onRecalibrate();
+    toast('Calibration reset · walk a few steps or mark points');
+  };
+  pressable(pill, { onTap: () => toggleSheet(), onHold: recalibrate });
+  const topRight = el('div', { className: 'xr-top-right' });
+  const top = el('div', { className: 'xr-top' }, pill, topRight);
+
+  // --- Reticle, instruction card, tracking lost, toast ---
+  const cross = el('div', { className: 'calib-cross', hidden: true }, el('span', { className: 'cross-dot' }));
+  const banner = el('div', { className: 'calib-banner glass', hidden: true });
+  const lost = el('div', { className: 'calib-lost glass', hidden: true }, icon('warn', 'lost-ico'),
+    el('strong', { textContent: 'Tracking lost' }), el('div', { textContent: 'Move slowly, point at the ground' }));
+  const toastEl = el('div', { className: 'calib-toast glass', hidden: true, role: 'status' });
+
+  // --- Primary floating action ---
+  const fabIcon = el('span', { className: 'fab-ico' });
+  const fabText = el('span', { className: 'fab-text' });
+  const fabSub = el('span', { className: 'fab-sub' });
+  const fab = el('button', { type: 'button', className: 'fab calib-mark' }, fabIcon, el('span', { className: 'fab-label' }, fabText, fabSub));
+  const cancelBtn = el('button', { type: 'button', className: 'round-btn fab-cancel', hidden: true, 'aria-label': 'Cancel marking' }, icon('close'));
+  cancelBtn.addEventListener('click', () => cancelMark());
+  const fabRow = el('div', { className: 'fab-row' }, cancelBtn, fab);
+  let fabKind = '';
+  const calibrated = () => !!(est?.locked || est?.quality === 'precise');
+  const canNext = () => !!opts.hasHotspots?.();
+  const doNext = () => { if (!opts.nextHotspot?.()) toast('No hotspots to show'); };
+  pressable(fab, {
+    onTap: () => {
+      if (mode === 'aim') return captureAim();
+      if (fabKind === 'next') return doNext();
+      startAim();
+    },
+    // No hold while aiming (a long press on "Mark here" is a tap) or when it would do nothing (no hotspots).
+    canHold: () => !mode && (fabKind === 'next' || canNext()),
+    onHold: () => { if (fabKind === 'next') startAim(); else doNext(); },
   });
-  const bar = el('div', { className: 'calib-bar' }, chip, markBtn, recalBtn);
+  function setFab(kind, iconName, text, sub, disabled = false) {
+    if (fabKind !== kind) {
+      fabKind = kind;
+      fabIcon.replaceChildren(icon(iconName));
+      fab.dataset.kind = kind;
+    }
+    fabText.textContent = text;
+    fabSub.textContent = sub;
+    fab.disabled = disabled;
+  }
+  function refreshFab() {
+    fabRow.hidden = mode === 'map';
+    cancelBtn.hidden = mode !== 'aim';
+    if (mode === 'aim') {
+      const ok = !!hit && tracking === 'ok';
+      setFab('capture', 'scope', 'Mark here', ok ? 'cross is on the ground' : 'point at the ground', !ok);
+    } else if (calibrated() && canNext()) setFab('next', 'next', 'Next hotspot', 'hold · mark point');
+    else setFab('mark', 'scope', 'Mark point', canNext() ? 'hold · next hotspot' : 'align with a known spot');
+  }
 
-  // Crosshair (aim mode)
-  const cross = el('div', { className: 'calib-cross', hidden: true });
-
-  // Instruction / prompt banner (one at a time) and the big tracking-lost message.
-  const banner = el('div', { className: 'calib-banner', hidden: true });
-  const lost = el('div', { className: 'calib-lost', hidden: true }, el('strong', { textContent: 'Tracking lost' }),
-    el('div', { textContent: 'Move slowly, point at the ground' }));
-  const toastEl = el('div', { className: 'calib-toast', hidden: true });
-
-  // Details sheet
-  const details = el('div', { className: 'calib-details' });
-  const lmList = el('ol', { className: 'calib-landmarks' });
-  const saveMsg = el('small');
-  const runInput = el('input', { type: 'text', value: opts.runName || '', maxLength: 16, className: 'calib-run' });
+  // --- Details sheet ---
+  const sheet = createSheet({ title: 'Calibration', cls: 'calib-sheet' });
+  const summary = el('div', { className: 'calib-summary' });
+  const details = el('dl', { className: 'calib-details' });
+  const lmList = el('ol', { className: 'calib-landmarks list' });
+  const saveMsg = el('div', { className: 'save-msg', role: 'status' });
+  const runInput = el('input', { type: 'text', value: opts.runName || '', maxLength: 16, className: 'calib-run', 'aria-label': 'Run name' });
+  runInput.setAttribute('enterkeyhint', 'done');
   const saveBtn = btn('Save log', async () => {
     saveBtn.disabled = true;
     saveMsg.textContent = 'Saving…';
-    try { saveMsg.textContent = await opts.onSaveLog(runInput.value); }
+    try { saveMsg.textContent = await opts.onSaveLog(runInput.value); haptic([8, 40, 8]); }
     catch (e) { saveMsg.textContent = `Save failed: ${e?.message || e}`; }
     finally { saveBtn.disabled = false; }
-  });
-  const sheet = el('div', { className: 'calib-sheet', hidden: true },
-    el('h3', { textContent: 'Calibration' }), details,
-    el('h4', { textContent: 'Landmarks' }), lmList,
-    el('label', { className: 'calib-run-row' }, 'Run name ', runInput),
-    el('div', { className: 'row' },
-      armedBtn('Clear landmarks', 'Tap again: also forgets saved ones', () => { opts.onClearLandmarks(); renderSheet(); }),
-      saveBtn),
-    saveMsg,
-    btn('Close', () => { sheet.hidden = true; }, 'primary'));
-  chip.addEventListener('click', () => { sheet.hidden = !sheet.hidden; if (!sheet.hidden) renderSheet(); });
+  }, 'btn btn-primary calib-save');
+  saveBtn.prepend(icon('save'));
+  const markInSheet = btn('Mark point', () => startAim(), 'btn');
+  markInSheet.prepend(icon('scope'));
+  const recalBtn = armedBtn('Recalibrate', 'Tap again to reset', recalibrate, 'btn btn-danger');
+  const extra = el('div', { className: 'sheet-extra' });
+  sheet.body.append(
+    summary,
+    section('', details),
+    section('Landmarks', lmList, el('div', { className: 'btn-row' }, markInSheet, recalBtn)),
+    extra,
+    section('Session log',
+      el('label', { className: 'field calib-run-row' }, el('span', { textContent: 'Run name' }), runInput),
+      el('div', { className: 'btn-row' }, saveBtn,
+        armedBtn('Clear landmarks', 'Tap again: also forgets saved ones', () => { opts.onClearLandmarks(); renderSheet(); }, 'btn btn-quiet')),
+      saveMsg));
+  const toggleSheet = () => { sheet.toggle(); if (sheet.isOpen()) renderSheet(); };
+  sheet.onChange((on) => { app.classList.toggle('sheet-open', on); if (on) renderSheet(); });
 
-  const ui = el('div', { className: 'calib-ui' }, cross, banner, lost, toastEl, sheet, bar);
+  const ui = el('div', { className: 'calib-ui' }, cross, top, banner, lost, toastEl, fabRow, sheet.el);
   app.append(ui);
 
+  firstRunHint(ui, opts.hintKey ?? 'hotspots.hint.v1', [
+    ['tap', 'Tap — main action'],
+    ['hold', 'Hold — the other action (ring fills)'],
+    ['pill', 'Status pill: tap for details, hold to recalibrate'],
+  ]);
+
   let toastTimer = 0;
-  function toast(text, ms = 3500) {
+  function toast(text, ms = 3000) {
     toastEl.textContent = text; toastEl.hidden = false;
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastEl.hidden = true; }, ms);
+    toastEl.classList.remove('show'); void toastEl.offsetWidth; toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), ms);
   }
 
   function showBanner(kind, text, ...buttons) {
@@ -181,46 +253,55 @@ export function createCalibUi(app, opts) {
   }
   const hideBanner = (kind) => { if (!kind || banner.dataset.kind === kind) { banner.hidden = true; banner.dataset.kind = ''; } };
 
-  // --- Mark landmark flow ---
+  // --- Mark point flow: aim the cross at the ground -> capture -> pick the spot on the map / a known point ---
   const setMode = (m) => {
     mode = m;
     app.classList.toggle('marking', !!m);
+    app.classList.toggle('aiming', m === 'aim');
     cross.hidden = m !== 'aim';
-    markBtn.textContent = m ? 'Cancel' : 'Mark landmark';
-    markBtn.classList.toggle('on', !!m);
     opts.onMarkMode?.(m);
+    refreshFab();
   };
-  const aimMark = btn('Mark', () => {
-    if (!hit) return;
-    captured = [...hit.p];
-    startMap();
-  }, 'primary');
+  const AIM_TEXT = 'Put the cross on a spot you can also find on the map: a corner, post or manhole.';
+  const NO_FLOOR_TEXT = 'Point at the ground until the ring turns green.';
 
   function startAim() {
-    sheet.hidden = true;
+    sheet.close();
     setMode('aim');
-    showBanner('mark', AIM_TEXT,
-      aimMark, btn('Cancel', cancelMark));
+    showBanner('mark', AIM_TEXT);
     syncAim();
   }
-  const AIM_TEXT = 'Put the cross on a spot on the ground you can also find on the map (a corner, post, manhole). Then tap Mark.';
-  const NO_FLOOR_TEXT = 'Point at the ground until the circle turns green.';
   function syncAim() {
-    aimMark.disabled = !hit || tracking !== 'ok';
+    const ok = !!hit && tracking === 'ok';
     const text = banner.querySelector('.calib-banner-text');
-    if (text) text.textContent = aimMark.disabled ? NO_FLOOR_TEXT : AIM_TEXT;
-    cross.classList.toggle('ok', !!hit && tracking === 'ok');
+    if (text) text.textContent = ok ? AIM_TEXT : NO_FLOOR_TEXT;
+    cross.classList.toggle('ok', ok);
+    refreshFab();
+  }
+  function captureAim() {
+    if (!hit || tracking !== 'ok') return;
+    captured = [...hit.p];
+    haptic([10, 30, 10]);
+    startMap();
   }
 
   function startMap() {
     const m = opts.getMini(), mini = m?.pickMode ? m : null;
-    if (!mini && !pins.length) { toast('The map is not available — cannot mark landmarks'); cancelMark(); return; }
+    if (!mini && !pins.length) { toast('The map is not available — cannot mark points'); cancelMark(); return; }
     setMode('map');
-    const pinBtns = nearestPins(pins, opts.userEn?.() ?? null).map((p) => btn(p.label || String(p.id), () => finish(p.en, p), 'calib-pin'));
+    const pinBtns = nearestPins(pins, opts.userEn?.() ?? null).map((p) => {
+      const b = btn(p.label || String(p.id), () => finish(p.en, p), 'chip-btn calib-pin');
+      b.prepend(icon('pin'));
+      return b;
+    });
     // Without the map (no Cesium / tiles, e.g. indoors offline) the known points still work.
-    const zoomBtns = mini ? [btn('+', () => mini.zoomPick(0.6), 'calib-zoom'), btn('−', () => mini.zoomPick(1.6), 'calib-zoom')] : [];
-    showBanner('mark', !mini ? 'Pick the known point:' : pins.length ? 'Now tap the same spot on the map, or pick a known point:' : 'Now tap the same spot on the map',
-      ...pinBtns, ...zoomBtns, btn('Cancel', cancelMark));
+    const zoomBtns = mini ? [
+      el('button', { type: 'button', className: 'round-btn calib-zoom', 'aria-label': 'Zoom in', onclick: () => mini.zoomPick(0.6) }, icon('plus')),
+      el('button', { type: 'button', className: 'round-btn calib-zoom', 'aria-label': 'Zoom out', onclick: () => mini.zoomPick(1.6) }, icon('minus')),
+    ] : [];
+    const cancel = btn('Cancel', cancelMark, 'chip-btn chip-cancel');
+    showBanner('mark', !mini ? 'Pick the known point' : pins.length ? 'Hold the same spot on the map, or pick a known point' : 'Hold the same spot on the map',
+      ...pinBtns, el('span', { className: 'row-gap' }), ...zoomBtns, cancel);
     mini?.pickMode((ll) => finish(opts.toEn(ll), null));
   }
 
@@ -230,7 +311,8 @@ export function createCalibUi(app, opts) {
       ? { id: pin.id, en: [...pin.en], sigma: pin.sigma ?? PIN_SIGMA_M, label: pin.label || String(pin.id) }
       : { id: `tap${Date.now().toString(36)}`, en, sigma: TAP_SIGMA_M, label: `Point ${++freeN}` };
     opts.onLandmark({ ...lm, xrPoint: captured });
-    toast(`Landmark "${lm.label}" added`);
+    haptic([12, 50, 20]);
+    toast(`Point “${lm.label}” added`);
     captured = null;
     cancelMark();
   }
@@ -247,69 +329,88 @@ export function createCalibUi(app, opts) {
   function refreshPrompts() {
     if (mode) return;
     if (remark) {
-      showBanner('remark', `Tracking was reset: ${remark} landmark${remark > 1 ? 's' : ''} must be marked again.`,
-        btn('Mark now', () => { remark = 0; startAim(); }, 'primary'), btn('Later', () => { remark = 0; hideBanner('remark'); }));
+      showBanner('remark', `Tracking was reset: ${remark} point${remark > 1 ? 's' : ''} must be marked again.`,
+        btn('Mark now', () => { remark = 0; startAim(); }, 'chip-btn chip-primary'), btn('Later', () => { remark = 0; hideBanner('remark'); }, 'chip-btn'));
       return;
     }
     if (compassNeedsCheck(est) && performance.now() > compassSnoozeUntil) {
       if (banner.dataset.kind !== 'compass') {
         showBanner('compass', est.compassIgnored
-          ? 'The compass disagrees with where you walked and is being ignored. Wave the phone in a figure 8 away from metal, or mark landmarks.'
+          ? 'The compass disagrees with where you walked and is ignored. Wave the phone in a figure 8 away from metal, or mark points.'
           : 'The compass is unsteady. Wave the phone in a figure 8, away from cars and metal.',
-        el('span', { className: 'calib-fig8', textContent: '∞' }),
-        btn('OK', () => { compassSnoozeUntil = performance.now() + COMPASS_SNOOZE_MS; hideBanner('compass'); }));
+        el('span', { className: 'calib-fig8', textContent: '∞', 'aria-hidden': 'true' }),
+        btn('OK', () => { compassSnoozeUntil = performance.now() + COMPASS_SNOOZE_MS; hideBanner('compass'); }, 'chip-btn chip-primary'));
       }
     } else hideBanner('compass');
   }
 
-  // --- Details sheet ---
+  // --- Sheet content ---
+  const row = (k, v) => [el('dt', { textContent: k }), el('dd', { textContent: v })];
   let listKey = '';
   function renderSheet(force = true) {
-    if (sheet.hidden) return;
+    if (!sheet.isOpen()) return;
     const e = est;
+    summary.replaceChildren(
+      el('div', { className: `sum-val q-${e?.quality ?? 'none'}` }, e ? `± ${fmtM(e.sigmaPosM)} m` : (opts.idleText ?? 'Calibrating')),
+      el('div', { className: 'sum-sub' }, e
+        ? `${QUALITY_TEXT[e.quality] ?? e.quality} · ± ${fmtDeg(e.sigmaThetaDeg)}° · ${SOURCE_TEXT[e.source] ?? e.source}${e.locked ? ' · locked by landmarks' : ''}`
+        : 'No estimate yet: waiting for compass and GPS'));
     details.replaceChildren(...(e ? [
-      el('div', { textContent: `Accuracy ${fmtAccuracy(e)} (${e.quality})` }),
-      el('div', { textContent: `Source: ${e.source}${e.locked ? ' — locked by landmarks' : ''}` }),
-      el('div', { textContent: `GPS pairs ${e.nGps}, landmarks ${e.nLandmarks}, fit RMS ${fmtM(e.rms)} m` }),
-      el('div', { textContent: e.compass ? `Compass: ${e.compass.n} samples, spread ${fmtDeg(e.compass.spreadDeg)}°${e.compassIgnored ? ' (ignored)' : ''}` : 'Compass: no data' }),
-      e.monitor?.offsetM != null ? el('div', { textContent: `GPS vs lock: ${fmtM(e.monitor.offsetM)} m${e.monitor.suspicious ? ' — suspicious, re-mark?' : ''}` }) : '',
-    ] : [el('div', { textContent: 'No estimate yet: waiting for compass and GPS.' })]));
+      ...row('Accuracy', `${fmtAccuracy(e)} (${e.quality})`),
+      ...row('Source', `${e.source}${e.locked ? ' — locked by landmarks' : ''}`),
+      ...row('Fit', `GPS pairs ${e.nGps}, landmarks ${e.nLandmarks}, RMS ${fmtM(e.rms)} m`),
+      ...row('Compass', e.compass ? `${e.compass.n} samples, spread ${fmtDeg(e.compass.spreadDeg)}°${e.compassIgnored ? ' (ignored)' : ''}` : 'no data'),
+      ...(e.monitor?.offsetM != null ? row('GPS vs lock', `${fmtM(e.monitor.offsetM)} m${e.monitor.suspicious ? ' — suspicious, re-mark?' : ''}`) : []),
+    ] : []));
     const lms = cal ? [...cal.landmarks] : [];
     const res = e && lms.length ? residuals(e.T, lms.map(([, l]) => l)) : [];
     // Rebuilt only on change, so a periodic update cannot swallow a tap on "Remove".
     const key = lms.map(([id], i) => `${id}:${res[i] ? Math.hypot(res[i][0], res[i][1]).toFixed(1) : ''}`).join('|');
     if (!force && key === listKey) return;
     listKey = key;
-    lmList.replaceChildren(...(lms.length ? lms.map(([id, l], i) => el('li', {},
-      el('span', { textContent: `${l.label || id}` }),
-      el('small', { textContent: res[i] ? ` off by ${fmtM(Math.hypot(res[i][0], res[i][1]))} m` : '' }),
-      btn('Remove', () => { opts.onRemoveLandmark(id); renderSheet(); })))
-      : [el('li', { className: 'empty', textContent: 'None yet — use "Mark landmark".' })]));
+    lmList.replaceChildren(...(lms.length ? lms.map(([id, l], i) => {
+      const r = res[i] ? Math.hypot(res[i][0], res[i][1]) : null;
+      const rm = el('button', { type: 'button', className: 'icon-btn', 'aria-label': `Remove ${l.label || id}`, onclick: () => { opts.onRemoveLandmark(id); renderSheet(); } }, icon('trash'));
+      return el('li', {},
+        el('span', { className: 'li-main', textContent: `${l.label || id}` }),
+        el('small', { className: r != null && r > 0.5 ? 'bad' : '', textContent: r != null ? `off by ${fmtM(r)} m` : '' }),
+        rm);
+    }) : [el('li', { className: 'empty', textContent: 'None yet — tap “Mark point”.' })]));
   }
 
+  refreshFab();
   return {
     update(e, c) {
       est = e; cal = c;
-      chip.classList.remove('rough', 'good', 'precise');
-      chip.classList.add(e?.quality ?? 'rough');
-      chipVal.textContent = fmtAccuracy(e) ?? opts.idleText ?? 'Calibrating…';
-      chipSrc.textContent = e ? `${e.source}${e.monitor?.suspicious ? ' · GPS disagrees' : ''}` : '';
+      pill.classList.remove('rough', 'good', 'precise');
+      pill.classList.add(e?.quality ?? 'rough');
+      pill.classList.toggle('waiting', !e);
+      pillVal.textContent = e ? `± ${fmtM(e.sigmaPosM)} m` : opts.idleText ?? 'Calibrating';
+      pillSrc.textContent = e ? `${SOURCE_TEXT[e.source] ?? e.source}${e.monitor?.suspicious ? ' · GPS disagrees' : ''}` : '';
       lock.hidden = !e?.locked;
       refreshPrompts();
+      refreshFab();
       renderSheet(false);
     },
     setTracking(state) {
       tracking = state;
       lost.hidden = state === 'ok';
+      app.classList.toggle('lost', state !== 'ok');
       if (mode === 'aim') syncAim();
     },
     setHit(h) {
+      const had = !!hit;
       hit = h;
-      if (mode === 'aim') syncAim();
+      if (mode === 'aim' && had !== !!h) syncAim();
     },
     setPins(p) { pins = p; },
     promptRemark(n) { remark = n; if (mode) cancelMark(); else refreshPrompts(); },
     markMode: () => mode,
     toast,
+    /** Adds a section to the details sheet (above the session log). */
+    addSection(node) { extra.append(node); },
+    topRight,
+    sheet,
+    refreshFab,
   };
 }

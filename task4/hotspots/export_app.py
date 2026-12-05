@@ -51,6 +51,19 @@ def dose_overlay(survey: Survey, path: Path) -> dict:
     return {"min": vmin, "max": vmax, "scale": "log", "stops": stops}
 
 
+def dose_grid(survey: Survey, path: Path) -> dict:
+    """Raw H*(10) rate as a north-up JSON grid of log10(uSv/h) (null = no data), for GPU rendering
+    in the app (smooth interpolation and contours in the shader). Returns the manifest "data" entry."""
+    with np.errstate(invalid="ignore", divide="ignore"):
+        lg = np.log10(np.flipud(survey.h10) * 1e6)
+    ny, nx = lg.shape
+    vals = [None if not np.isfinite(v) else round(float(v), 4) for v in lg.ravel()]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"nx": nx, "ny": ny, "row0": "north", "unit": "log10 uSv/h",
+                                "values": vals}, separators=(",", ":")))
+    return {"file": f"app/{path.name}", "encoding": "log10-json"}
+
+
 def nuclide_overlay(tif: Path, color: str, path: Path) -> dict:
     """Constant colour, alpha proportional to the smoothed net cps (0 -> transparent)."""
     with rasterio.open(tif) as ds:
@@ -80,7 +93,7 @@ def write_manifest(cfg: Config, survey: Survey, l1: dict, l2: dict, l3: dict,
 
     layers = [{"id": "dose", "title": "H*(10) rate", "kind": "raster", "file": "app/dose.png",
                "unit": "µSv/h", "legend": dose_overlay(survey, out / "app" / "dose.png"),
-               "visible": True},
+               "data": dose_grid(survey, out / "app" / "dose_grid.json"), "visible": True},
               {"id": "isolines", "title": "Isolines", "kind": "lines",
                "file": "isolines_total.geojson", "property": "level_uSv_h",
                "colors": ISO_COLORS, "visible": True}]

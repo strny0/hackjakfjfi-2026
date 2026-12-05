@@ -44,8 +44,8 @@ and compass are switched off. Nothing shows until both marks are set.
 
 1. Put two tape marks on the floor or a table, **A** and then **B** 2 m from A (`?roomab=<m>` for
    another distance). The data area is centred on the midpoint of A-B; grid east points from A to B.
-2. Open `https://kam-bagr.jastr.dev/web/?site=room` (or pick the site), AR mode, Start.
-3. Mark landmark: cross on A, **Mark**, button `A (tape mark 1)`; the same for B. The fit locks at
+2. Open `https://kam-bagr.jastr.dev/web/?site=room` (or pick it under **Site & mode**), AR mode, **Start AR**.
+3. **Mark point**: cross on A, **Mark here**, then the known point `A (tape mark 1)`; the same for B. The fit locks at
    1 m span (outdoor default 5 m) and the data lies on the surface the marks are on.
 
 Desktop: `?xrsim=1&site=room` (the posts are A and B). Logs are labelled `webxr-room-<run>-<device>`.
