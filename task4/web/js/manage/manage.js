@@ -18,8 +18,8 @@ import {
 } from '../share/session-edit.js';
 import { track } from './analytics.js';
 import {
-  BUILTIN_ID, FORMATS, ADMIN_TOKEN_KEY, shapeSites, siteViewLinks, siteViewReason, siteOfSession, sessionsOfSite, siteStateText, siteArLink, makeFrame, framedMap,
-  siteShareUrl, siteFootprint, siteAt, sitesBounds, sceneNear, ZOOM_3D_OFFER, deliverablesZipUrl, deliverablesView, filterSites, evictedNotice,
+  BUILTIN_ID, FORMATS, ADMIN_TOKEN_KEY, shapeSites, siteViewLinks, siteViewReason, siteOfSession, sessionsOfSite, siteStateText, siteOpenLink, makeFrame, framedMap,
+  siteShareUrl, siteFootprint, siteAt, sitesBounds, siteScan, ZOOM_3D_OFFER, deliverablesZipUrl, deliverablesView, filterSites, evictedNotice,
 } from './manage-sites.js';
 import { copyLink, downloadFile, emailLink, makeQrFile, shareQr, shareSupport } from '../share/share-qr.js';
 import { chooserUrl } from '../share/open-core.js';
@@ -337,14 +337,30 @@ function drawOverview() {
     center: footprints[x.id] ? ringMid(footprints[x.id]) : x.center })).filter((x) => x.center);
   if (pendingPlace) list.push({ id: '__new', name: t('New site'), center: pendingPlace, footprint: null, pending: true, points: pendingPlace.landmarks || [] });
   rawMap?.setSites?.(list, (id) => { fittedSite = null; selectSite(id); });
+  syncWalk(); // the data areas are in: a scan near one counts
 }
 function fitAll() {
   const b = sitesBounds(filterSites(sites), footprints);
   if (b) rawMap.fitBounds?.(b, { duration: 0, maxZoom: 18 });
 }
 
-let scenes = []; // splat scans (splat-source.js): the simulator offers one near its start (?splat=1)
-listScenes().then((x) => { scenes = Array.isArray(x) ? x : []; onMapView(); }).catch(() => {});
+let scenes = []; // Gaussian splat scans (splat-source.js): Walk in 3D is on for a site with one
+listScenes().then((x) => { scenes = Array.isArray(x) ? x : []; syncWalk(); onMapView(); }).catch(() => {});
+const hasScan = (x) => !!siteScan(x, footprints[x.id], scenes);
+/** Walk in 3D of site x (site3d.html, the map turning into its scan; Back returns here): off without a scan. */
+function walkButton(x, label, cls, href = null) {
+  const b = button(label, (e) => { e.stopPropagation(); location.href = href || siteLinksHere(x).walk; }, cls, { 'data-walk': x.id });
+  setWalk(b, hasScan(x));
+  return b;
+}
+function setWalk(b, on) {
+  b.disabled = !on;
+  b.title = on ? t('Walk the site in 3D (its Back link returns here)') : t('No 3D scan at this site');
+}
+/** The scans or the sites' data areas arrived: the Walk in 3D buttons on or off. */
+function syncWalk() {
+  for (const b of document.querySelectorAll('[data-walk]')) { const x = sites.find((s) => s.id === b.dataset.walk); if (x) setWalk(b, hasScan(x)); }
+}
 queueMicrotask(() => { overviewOn = true; });
 
 /** The map position as a simulator start (real world, heading = the map's bearing), or null. */
@@ -357,7 +373,7 @@ function siteLinksHere(x) {
   const here = new URL(`manage.html?site=${encodeURIComponent(x.id)}`, location.href).href;
   const at = mapAt();
   const near = at && (siteAt(at, [{ ...x, ready: true }], footprints, x.id, 150) || (x.id === linkSite(at)?.id));
-  return siteViewLinks(x, here, near ? { at, splat: !!sceneNear(at, scenes) } : {});
+  return siteViewLinks(x, here, near ? { at } : {});
 }
 /** The site links from the map should name: the open session's (its placement on the built-in site), else the
  *  site under the map centre. */
@@ -378,13 +394,12 @@ function drawOffer(at) {
   if (!at || at.zoom < ZOOM_3D_OFFER) offerOff = false;
   const s = at && !is3d && !offerOff && at.zoom >= ZOOM_3D_OFFER ? linkSite(at) : null;
   if (!s?.ready) { offer.hidden = true; return; }
-  const scene = sceneNear(at, scenes);
   const here = new URL(`manage.html?site=${encodeURIComponent(s.id)}`, location.href).href;
-  const go = siteViewLinks(s, here, { at, splat: !!scene });
+  const go = siteViewLinks(s, here, { at });
   offer.replaceChildren(
     el('span', { className: 'zo-text', textContent: t('See this spot in 3D:') }),
     el('a', { className: 'btn btn-s btn-primary', href: go.view, target: '_blank', rel: 'noopener', textContent: t('Open 3D simulator here') }),
-    el('a', { className: 'btn btn-s', href: go.walk, textContent: t('Walk in 3D here') }),
+    walkButton(s, t('Walk in 3D here'), 'btn btn-s', go.walk),
     button('×', () => { offerOff = true; offer.hidden = true; }, 'btn btn-s btn-quiet zo-x', { 'aria-label': t('Hide'), title: t('Hide until the next zoom in') }));
   offer.hidden = false;
 }
@@ -544,9 +559,9 @@ function siteCard(x, on, nSessions, scope) {
     el('span', { className: 'sc-go', 'data-tut': 'site-view', ...(why ? { title: t(why) } : {}) },
       go ? el('a', { className: 'btn btn-s btn-primary', href: go.view, target: '_blank', rel: 'noopener', textContent: t('View'), title: t('Open the site in the simulator (new tab), where the map looks if it looks at the site'), onclick: (e) => { stop(e); e.currentTarget.href = siteLinksHere(x).view; } })
         : el('button', { type: 'button', className: 'btn btn-s', disabled: true, textContent: t('View') }),
-      go ? el('a', { className: 'btn btn-s', href: go.walk, textContent: t('Walk in 3D'), title: t('Walk the site in 3D (its Back link returns here)'), onclick: (e) => { stop(e); e.currentTarget.href = siteLinksHere(x).walk; } })
+      go ? walkButton(x, t('Walk in 3D'), 'btn btn-s')
         : el('button', { type: 'button', className: 'btn btn-s', disabled: true, textContent: t('Walk in 3D') }),
-      x.ready ? el('a', { className: 'btn btn-s sc-sel', href: siteArLink(x, './', 'ar'), target: '_blank', rel: 'noopener', textContent: t('Open in AR'), title: t('Starts AR on this site. On a phone with full AR (WebXR), tap Start AR once more.'), onclick: stop }) : null,
+      x.ready ? el('a', { className: 'btn btn-s sc-sel', href: siteOpenLink(x, location.href), target: '_blank', rel: 'noopener', textContent: t('Open in AR'), title: t('On this device in AR, or on a table'), onclick: stop }) : null,
       why ? el('span', { className: 'sc-why muted', textContent: t(why) }) : null),
     el('span', { className: 'sc-more' },
     x.ready ? button(t('Share'), (e) => { stop(e); shareSite(x); }, 'btn btn-s sc-sel', { title: t('A link and QR code that open this site on another phone') }) : null,
@@ -572,7 +587,7 @@ function siteViewRow(site) {
   const li = el('li', { className: 'sess-row site-view', tabIndex: 0, title: t('Centre the map on the site') },
     el('div', { className: 'sr-top' }, el('span', { className: 'sr-title', textContent: `${site.name} · ${t('site view')}` }), el('span', { className: 'badge ro', textContent: t('default') })),
     el('div', { className: 'sr-meta muted', textContent: t('The site without a plan: its hotspots and dose map, as the phones show it.') }),
-    site.ready ? el('div', { className: 'sr-acts show' }, el('a', { className: 'btn btn-quiet', href: siteArLink(site, './', 'ar'), target: '_blank', rel: 'noopener', textContent: t('Open in AR'), onclick: (e) => e.stopPropagation() }),
+    site.ready ? el('div', { className: 'sr-acts show' }, el('a', { className: 'btn btn-quiet', href: siteOpenLink(site, location.href), target: '_blank', rel: 'noopener', textContent: t('Open in AR'), onclick: (e) => e.stopPropagation() }),
       button(t('Share'), (e) => { e.stopPropagation(); shareSite(site); }, 'btn btn-quiet')) : null);
   const open = () => fitSite(site, analysis);
   li.addEventListener('click', open);
@@ -791,7 +806,7 @@ function buildEditor(c) {
   const links = el('div', { className: 'link-row' },
     ...(ro ? [link(t('Open as operator'), arLink(c, { operator: true }))] : [
       button(t('Share…'), () => openShare(c), 'btn btn-s btn-primary', { 'data-tut': 'share' }),
-      link(t('Open in AR'), arLink(c, { editKey: c.key, mode: 'ar' }), { target: '_blank', rel: 'noopener' }),
+      link(t('Open in AR'), chooserUrl(arLink(c, { editKey: c.key })), { target: '_blank', rel: 'noopener', title: t('On this device in AR, or on a table') }),
       link(t('Simulator'), arLink(c, { editKey: c.key, mode: 'sim' }), { target: '_blank', rel: 'noopener' }),
     ]),
     link(t('Live ops'), `ops.html?session=${encodeURIComponent(c.id)}`, { target: '_blank', rel: 'noopener' }));

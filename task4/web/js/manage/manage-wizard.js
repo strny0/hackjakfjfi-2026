@@ -5,7 +5,7 @@
 // X-Hotspots-Admin), hotspots/sites.py. Checks: manage-sites.js.
 import { el } from '../glass.js';
 import {
-  WIZARD_STEPS, FORMATS, validateWizard, checkDatasetFiles, wizardFields, jobView, siteArLink, planReport,
+  WIZARD_STEPS, FORMATS, validateWizard, checkDatasetFiles, wizardFields, jobView, siteOpenLink, planReport,
   PLACEMENT_PRESETS, presetPlacement,
 } from './manage-sites.js';
 import { t, tn } from '../i18n/i18n.js';
@@ -211,7 +211,7 @@ export function openSiteWizard(o) {
     const done = view.state === 'done', failed = view.failed;
     const acts = done
       ? [button(t('Close'), close, 'btn btn-quiet'), el('span', { className: 'spacer' }),
-        el('a', { className: 'btn', href: siteArLink({ builtin: false, id, resultsUrl: `/results/sites/${encodeURIComponent(id)}/` }), target: '_blank', rel: 'noopener', textContent: t('Open in AR') }),
+        el('a', { className: 'btn', href: siteOpenLink({ builtin: false, id, resultsUrl: `/results/sites/${encodeURIComponent(id)}/` }, location.href), target: '_blank', rel: 'noopener', textContent: t('Open in AR') }),
         o.onShare ? button(t('Share'), () => o.onShare(id)) : null,
         button(t('Plan a session'), () => { close(); o.onPlanSession?.(id); }, 'btn btn-primary')]
       : [button(failed ? t('Close') : id ? t('Close (keeps running)') : t('Cancel'), close, 'btn btn-quiet'), el('span', { className: 'spacer' }),
