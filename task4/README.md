@@ -270,7 +270,7 @@ crossings are joined by straight segments (no resampling, no smoothing). By defa
 Between 0.5 and 1.5 µSv/h the 1 µSv/h line sits 63 % of the way from the 0.5 µSv/h point (ln 2 / ln 3) instead of 50 %
 (linear). `isoline_interpolation: linear` in the config switches the submitted file back; the other method is always
 written as a comparison file, and `isolines.md` lists the areas of both. Smoothing (Gaussian, 1 cell) is only computed for comparison: it lowers the
-maximum of this dataset from 49.6 to 28.8 µSv/h and moves the 10 µSv/h contour by about 11 % of its area, because
+maximum of this dataset from 49.6 to 28.8 µSv/h and moves the 10 µSv/h contour by about 12 % of its area, because
 every cell is an independent measurement and the jury compares polygons against the true field. The 1 and 10 µSv/h
 levels are reached, **100 µSv/h is not reached** (maximum 49.6 µSv/h). See `results/isolines.md`.
 

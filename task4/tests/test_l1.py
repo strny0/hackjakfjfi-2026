@@ -340,3 +340,13 @@ def test_isolines_md_compares_methods(tmp_path):
     assert "## Interpolation" in md
     assert "63" in md and "0.5" in md and "1.5" in md
     assert "area log [m2]" in md and "area linear [m2]" in md
+
+
+@pytest.mark.parametrize("method", ["log", "linear"])
+def test_off_limits_band_follows_method(tmp_path, method):
+    grid = make_grid()
+    cfg = Config(name="t", input=tmp_path, out_dir=tmp_path / "out", isoline_levels_uSv_h=[1, 10],
+                 off_limits_uSv_h=10, isoline_interpolation=method)
+    res = run_l1(_survey_with_counts(gauss(amp=20.0), grid), cfg)
+    main = sum(p.area for p in res["off_limits_polys"])
+    assert res["off_limits_band"]["nominal_area_m2"] == pytest.approx(main, abs=1e-6)

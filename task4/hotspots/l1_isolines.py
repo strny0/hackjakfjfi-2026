@@ -113,9 +113,9 @@ def compute_off_limits_band(survey: Survey, cfg: Config) -> dict:
     lvl = float(cfg.off_limits_uSv_h)
     raw = survey.h10 * 1e6
 
-    p_inner = contour_polygons(info["lo_field"], grid, lvl)
-    p_nom = contour_polygons(raw, grid, lvl)
-    p_outer = contour_polygons(info["hi_field"], grid, lvl)
+    p_inner = contour_polygons(info["lo_field"], grid, lvl, interpolation=cfg.isoline_interpolation)
+    p_nom = contour_polygons(raw, grid, lvl, interpolation=cfg.isoline_interpolation)
+    p_outer = contour_polygons(info["hi_field"], grid, lvl, interpolation=cfg.isoline_interpolation)
 
     return {
         "level_uSv_h": lvl,
