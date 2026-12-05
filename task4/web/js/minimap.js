@@ -91,6 +91,14 @@ export async function createMinimap(container, results, mapper, opts = {}) {
   }
   const api = {
     viewer,
+    /** Diagnostics for the recorder: data mode, tile counters, context loss, ground height, camera. */
+    diag() {
+      const i = viewer.hsInfo || {};
+      const cam = Cs.Cartographic.fromCartesian(viewer.camera.positionWC);
+      return { mode: i.mode, notes: i.notes, ...(i.stats || {}), groundH: Math.round(groundH * 10) / 10, groundSampled: !!groundAt,
+        camH: Math.round(cam.height), tilesLoaded: i.tileset ? i.tileset.tilesLoaded : undefined, globe: viewer.scene.globe.show, globeLoaded: viewer.scene.globe.show ? viewer.scene.globe.tilesLoaded : undefined,
+        w: viewer.canvas.width, h: viewer.canvas.height, expanded };
+    },
     setVisible(id, on) { layers.setVisible(id, on); viewer.scene.requestRender(); },
     update(pose, force = false) {
       last = pose;

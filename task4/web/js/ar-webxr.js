@@ -496,14 +496,15 @@ export async function startXrAr(app, results, siteId, opts) {
         getPos: () => pose, getEye: () => lastPose?.p ?? null,
         baseThetaDeg: () => (cal.shown ? cal.shown.theta * R2D : null),
         simThetaDeg: () => (provider.truthT?.theta ?? 0) * R2D,
-        apply(deg, sigmaDeg, how) {
+        apply(deg, sigmaDeg, how, extra = {}) {
           cal.addHeadingObservation({ deg, sigmaDeg, source: 'skyline', t: performance.now() });
-          rec.push({ k: 'event', name: 'skyline', deg, sigmaDeg, how });
+          rec.push({ k: 'event', name: 'skyline', deg, sigmaDeg, how, ...extra });
           snapNext = true;
           const est = estimateNow(performance.now());
           return est?.skyline?.ignored ? `Skyline lock ignored: ${Math.round(Math.abs(est.skyline.conflictDeg))}° off the walk / landmark fit` : null;
         },
         addSection: (node) => ui.addSection(node), topRight: ui.topRight, toast: ui.toast, onAlign: () => ui.sheet.close(),
+        log: (name, data) => rec.push({ k: 'event', name, ...data }),
       });
       provider.onAfterRender?.((...a) => skyline.onXrFrame(...a));
     } catch (e) { console.error(e); note('skyline', `skyline: ${e.message || e}`, false); }
@@ -619,10 +620,19 @@ export async function startXrAr(app, results, siteId, opts) {
   navigator.wakeLock?.request?.('screen').catch(() => {});
 
   // --- Minimap (failure must not stop AR) ---
+  // Diagnostics every 15 s and on context loss / Google fallback: tile counters, mode, ground height (grey-map reports).
+  let lastMiniDiag = 0;
+  const logMiniDiag = (why = 'tick') => { try { rec.push({ k: 'event', name: 'minimap', why, ...mini.diag() }); } catch { /* diagnostics only */ } };
   if (globalThis.Cesium) {
     createMinimap(miniEl, results, mapper, { googleKey: opts.googleKey, ionToken: opts.ionToken, hotspots })
       .then((mm) => {
         mini = mm;
+        logMiniDiag();
+        if (mm.viewer.hsInfo) {
+          mm.viewer.hsInfo.onContextLost = () => { logMiniDiag('context-lost'); note('minimap', 'Minimap lost its graphics context (GPU busy) — reopen AR to restore it', false); };
+          const prev = mm.viewer.hsInfo.onChange;
+          mm.viewer.hsInfo.onChange = (i) => { prev?.(i); logMiniDiag('fallback'); };
+        }
         for (const [name, ids] of Object.entries(LAYER_IDS)) for (const id of ids) mm.setVisible(id, hud.prefs[name] !== false);
         mm.setTarget(target);
         syncPins();
@@ -700,6 +710,7 @@ export async function startXrAr(app, results, siteId, opts) {
         } catch (e) { console.error(e); routeOn = false; ov.setRoute(overlay, null); hud.setRoute(null); } // fail off, keep AR running
       }
       if (mini && t - lastMini > 100) { lastMini = t; try { mini.update(pose); } catch (e) { console.error(e); } }
+      if (mini && t - lastMiniDiag > 15000) { lastMiniDiag = t; logMiniDiag(); }
     }
     if (t - lastSlow > 250 || listDirty || statusDirty) {
       lastSlow = t;

@@ -30,12 +30,13 @@ const osmProvider = (Cs) => new Cs.UrlTemplateImageryProvider({ url: OSM_URL, ma
  *  level 7 and none outside CZ, so it is restricted to CZ and levels 7–20). */
 async function openImagery(viewer, info) {
   const Cs = C();
-  viewer.imageryLayers.add(new Cs.ImageryLayer(osmProvider(Cs)));
+  const count = (prov) => { prov.errorEvent?.addEventListener?.((err) => { info.stats.imgFailed++; info.stats.lastErr = `imagery: ${err?.message || err}`.slice(0, 160); }); return prov; };
+  viewer.imageryLayers.add(new Cs.ImageryLayer(count(osmProvider(Cs))));
   if (await cuzkAvailable()) {
-    viewer.imageryLayers.add(new Cs.ImageryLayer(new Cs.UrlTemplateImageryProvider({
+    viewer.imageryLayers.add(new Cs.ImageryLayer(count(new Cs.UrlTemplateImageryProvider({
       url: CUZK_URL, minimumLevel: 7, maximumLevel: 20, rectangle: Cs.Rectangle.fromDegrees(12.0, 48.5, 18.9, 51.1),
       credit: new Cs.Credit('Ortofoto © ČÚZK', true),
-    })));
+    }))));
     info.notes.push('Imagery: ČÚZK orthophoto');
   } else {
     info.notes.push('Imagery: OpenStreetMap (ČÚZK unreachable)');
@@ -49,6 +50,7 @@ async function useOpenData(viewer, info) {
   if (info.ionToken) {
     try {
       viewer.terrainProvider = await Cs.createWorldTerrainAsync();
+      viewer.terrainProvider.errorEvent?.addEventListener?.((err) => { info.stats.terrainFailed = (info.stats.terrainFailed || 0) + 1; info.stats.lastErr = `terrain: ${err?.message || err}`.slice(0, 160); });
       viewer.scene.primitives.add(await Cs.createOsmBuildingsAsync());
       info.mode = 'ion';
       info.notes.push('Terrain + OSM buildings: Cesium ion');
@@ -63,7 +65,8 @@ async function useOpenData(viewer, info) {
 }
 
 /** createViewer(container, {googleKey, minimal, ionToken}) -> Promise<Cesium.Viewer>.
- *  viewer.hsInfo = {mode: 'google'|'ion'|'open', notes: string[], tileset, onChange}. */
+ *  viewer.hsInfo = {mode: 'google'|'ion'|'open', notes: string[], tileset, onChange,
+ *                   stats: {loaded, failed, lastErr, imgFailed, ctxLost, ctxRestored}} (diagnostics). */
 export async function createViewer(container, { googleKey = null, minimal = false, ionToken = null } = {}) {
   const Cs = C();
   if (ionToken) Cs.Ion.defaultAccessToken = ionToken;
@@ -89,8 +92,13 @@ export async function createViewer(container, { googleKey = null, minimal = fals
     viewer.scene.requestRenderMode = true;
     viewer.scene.maximumRenderTimeChange = Infinity;
   }
-  const info = { mode: 'open', notes: [], tileset: null, ionToken, onChange: null };
+  const info = { mode: 'open', notes: [], tileset: null, ionToken, onChange: null,
+    stats: { loaded: 0, failed: 0, lastErr: '', imgFailed: 0, ctxLost: 0, ctxRestored: 0 } };
   viewer.hsInfo = info;
+  // A lost WebGL context (too many contexts on the phone: XR + minimap + hidden skyline viewers) leaves the canvas
+  // blank or grey for good: count it so the recorder shows it.
+  viewer.canvas.addEventListener('webglcontextlost', () => { info.stats.ctxLost++; info.onContextLost?.(); });
+  viewer.canvas.addEventListener('webglcontextrestored', () => { info.stats.ctxRestored++; });
 
   if (googleKey) {
     try {
@@ -106,14 +114,15 @@ export async function createViewer(container, { googleKey = null, minimal = fals
       info.notes.push('Google Photorealistic 3D Tiles');
       // Bad key / quota: first tiles fail and none ever load -> switch to open data.
       let loaded = 0, failed = 0, lastErr = '';
-      tileset.tileLoad.addEventListener(() => { loaded++; });
+      tileset.tileLoad.addEventListener(() => { loaded++; info.stats.loaded++; });
       tileset.tileFailed.addEventListener(async (err) => {
         failed++; lastErr = err?.message || String(err);
+        info.stats.failed++; info.stats.lastErr = lastErr.replace(/key=[^&\s]+/g, 'key=…').slice(0, 160);
         if (loaded === 0 && failed >= 3 && info.tileset) {
           viewer.scene.primitives.remove(tileset);
           info.tileset = null;
           info.notes.length = 0;
-          info.notes.push(`Google tiles failed (${lastErr.slice(0, 80)})`);
+          info.notes.push(`Google tiles failed (${info.stats.lastErr.slice(0, 80)})`);
           await useOpenData(viewer, info);
           info.onChange?.(info);
         }

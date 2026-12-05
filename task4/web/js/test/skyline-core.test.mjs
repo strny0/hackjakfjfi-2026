@@ -173,6 +173,21 @@ test('matchProfiles recovers the offset, with noise, bias and outliers', () => {
   }
 });
 
+test('matchProfiles: a large vertical bias (model ground height off) needs the line-height prior', () => {
+  const M = cityModel(1);
+  const obs = observe(M, 9, { noise: 0.5, bias: 7 });
+  const r0 = matchProfiles(obs, M, { theta0Deg: 0 }); // default: bias clamped to ±4°, residuals stay large
+  assert.equal(r0.ok, false, 'no prior: a 7° offset is not explained');
+  near(r0.biasDeg, 4, 1e-9, 'clamped');
+  const r = matchProfiles(obs, M, { theta0Deg: 0, biasDeg0: 6, maxBiasDeg: 8 }); // the user raised the line ~6°
+  assert.ok(r.ok, r.reason);
+  near(angDiff(r.thetaDeg, 9), 0, 0.5, 'theta');
+  near(r.biasDeg, 7, 0.5, 'bias');
+  const r2 = matchProfiles(obs, M, { theta0Deg: 0, maxBiasDeg: 8 }); // wider range alone also works
+  assert.ok(r2.ok, r2.reason);
+  near(r2.biasDeg, 7, 0.5, 'bias, wide range');
+});
+
 test('matchProfiles around a non-zero prior and across the 0/360 wrap', () => {
   const M = cityModel(2);
   const r = matchProfiles(observe(M, 350, { noise: 0.5 }), M, { theta0Deg: 340 });

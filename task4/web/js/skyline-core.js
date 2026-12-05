@@ -180,7 +180,7 @@ export function frameUsable(q, { minEl = -25, maxEl = 50, maxRoll = 35 } = {}) {
  */
 export function matchProfiles(obs, model, o = {}) {
   const {
-    theta0Deg = 0, rangeDeg = 45, stepDeg = 0.25, clipDeg = 4, maxBiasDeg = 4, minOverlapDeg = 90,
+    theta0Deg = 0, rangeDeg = 45, stepDeg = 0.25, clipDeg = 4, biasDeg0 = 0, maxBiasDeg = 4, minOverlapDeg = 90,
     minStructureDeg = 1.5, maxScoreDeg = 2, sepDeg = 5, corrBins = 8,
   } = o;
   const obsIdx = [];
@@ -192,7 +192,8 @@ export function matchProfiles(obs, model, o = {}) {
       if (Number.isFinite(mv)) { d.push(obs[i] - mv); m.push(mv); }
     }
     if (d.length * BIN_DEG < minOverlapDeg) return { score: Infinity, E: Infinity, n: d.length };
-    const b = Math.max(-maxBiasDeg, Math.min(maxBiasDeg, median(d)));
+    // Vertical offset (model eye height error, pitch bias): the median difference, within maxBiasDeg of biasDeg0.
+    const b = Math.max(biasDeg0 - maxBiasDeg, Math.min(biasDeg0 + maxBiasDeg, median(d)));
     let s = 0, s2 = 0;
     for (const v of d) { const e = Math.min(clipDeg, Math.abs(v - b)); s += e; s2 += e * e; }
     let mm = 0, mq = 0;

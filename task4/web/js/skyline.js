@@ -18,6 +18,9 @@ const LINE_DIST_M = 150;
 const GRAB_MS = 150;              // auto: one camera frame every 150 ms
 const FRAME_W = 160;              // ... downsampled to 160 px wide
 const DRAG_DEG_PER_PX = 0.08;
+const DRAG_EL_DEG_PER_PX = 0.04;  // vertical drag: the line's height (model eye height error)
+const MAX_EL_OFF_DEG = 15;
+const AXIS_LOCK_PX = 9;           // a drag moves one axis: whichever the finger went first this far
 const MANUAL_SIGMA_DEG = 1.5;
 const MIN_LOCK_SIGMA_DEG = 1;     // match sigma ignores position parallax and model error
 const AUTO_TIMEOUT_MS = 60000;
@@ -26,6 +29,7 @@ const FULL_DEG = 345;             // coverage at which collecting stops
 const LINE_KEY = 'hotspots.skyline.line';
 const STALE_M = 3;                // opening the panel this far from the model's spot re-renders it first
 const HIDE_STALE_M = 15;          // ... and the line is hidden beyond this (parallax makes it misleading)
+const r1 = (v, k = 10) => (Number.isFinite(v) ? Math.round(v * k) / k : undefined);
 const wrap180 = (d) => ((((d + 180) % 360) + 360) % 360) - 180;
 const fmtSigned = (d) => `${d >= 0 ? '+' : '−'}${Math.abs(d).toFixed(1)}°`;
 
@@ -39,10 +43,11 @@ const CSS = `
 .skyline-txt { flex: 1 1 auto; min-width: 0; }
 .skyline-title { font-weight: 600; }
 .skyline-sub { color: rgba(255, 255, 255, .72); font-size: 13px; margin-top: 2px; }
-.skyline-off { font-variant-numeric: tabular-nums; font-size: 20px; font-weight: 600; white-space: nowrap; }
+.skyline-off { font-variant-numeric: tabular-nums; font-size: 20px; font-weight: 600; white-space: nowrap; text-align: right; }
+.skyline-off small { display: block; font-size: 12px; font-weight: 500; color: rgba(255, 255, 255, .72); }
 .skyline-btns { display: flex; gap: 8px; flex-wrap: wrap; }
 .skyline-btns .chip-cancel { margin-left: auto; }
-.skyline-drag { position: absolute; inset: 0; z-index: 35; touch-action: none; cursor: ew-resize; }
+.skyline-drag { position: absolute; inset: 0; z-index: 35; touch-action: none; cursor: move; }
 .skyline-drag-hint { position: absolute; left: 50%; top: 42%; transform: translateX(-50%); padding: 6px 14px; border-radius: 16px; background: rgba(0, 0, 0, .35);
   color: #fff; font-size: 14px; pointer-events: none; transition: opacity .4s; }
 .skyline-drag.dragging .skyline-drag-hint { opacity: 0; }
@@ -61,10 +66,10 @@ const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
   + '<path d="M2 20h20M3.5 20v-6h4v6M7.5 20V8.5h5V20M12.5 20v-4h3v4M15.5 20V5h5v15"/></svg>';
 const iconEl = (cls = '') => { const s = el('span', { className: `skyline-ico ${cls}` }); s.innerHTML = ICON; return s; };
 
-/** Line segments (three-ENU, eye at the origin) between consecutive bins with data, LINE_DIST_M out. */
-function linePositions(profile) {
+/** Line segments (three-ENU, eye at the origin) between consecutive bins with data, LINE_DIST_M out, raised elOff deg. */
+export function linePositions(profile, elOff = 0) {
   const pt = (az, elDeg) => {
-    const a = az * D2R, e = elDeg * D2R;
+    const a = az * D2R, e = (elDeg + elOff) * D2R;
     return [LINE_DIST_M * Math.cos(e) * Math.sin(a), LINE_DIST_M * Math.sin(e), -LINE_DIST_M * Math.cos(e) * Math.cos(a)];
   };
   const out = [];
@@ -85,7 +90,8 @@ function linePositions(profile) {
  * @param {() => {lat, lon, e, n}|null} o.getPos       position for the model
  * @param {() => number[]|null} o.getEye              eye position in the scene frame
  * @param {() => number|null} o.baseThetaDeg          current calibration theta (deg); null = none yet
- * @param {(thetaDeg, sigmaDeg, how) => string|null} o.apply   lock; returns a message to show instead of the default
+ * @param {(thetaDeg, sigmaDeg, how, extra) => string|null} o.apply   lock (extra: {elOffDeg}); returns a message to show instead of the default
+ * @param {(name, data) => void} [o.log]  diagnostics (model status, match results, auto failures) for the recorder
  * @param {THREE.Camera} [o.camera]      xrsim / basic: projection + orientation of the frames
  * @param {HTMLVideoElement} [o.video]   basic: camera frames
  * @param {() => number} [o.simThetaDeg] xrsim: true theta for the synthetic frames
@@ -107,7 +113,20 @@ export function createSkyline(o) {
       return fakeProfile(Number(fakeSeed) || 1);
     } : null);
   let geomFor = null;
-  const model = createSkylineModel({ ...o.model, render, onChange: () => { refreshStatus(); if (model.state.profile !== geomFor) rebuildLine(); } });
+  const log = (name, data = {}) => { try { o.log?.(name, data); } catch { /* diagnostics only */ } };
+  let lastStatus = null;
+  const model = createSkylineModel({
+    ...o.model, render, onChange: () => {
+      refreshStatus();
+      if (model.state.profile !== geomFor) rebuildLine();
+      const s = model.state;
+      if (s.status !== lastStatus) {
+        lastStatus = s.status;
+        log('skyline-model', { status: s.status, error: s.error || undefined, coverageDeg: s.status === 'ready' ? Math.round(s.coverageDeg) : undefined,
+          at: s.at ? [Math.round(s.at.e * 10) / 10, Math.round(s.at.n * 10) / 10] : undefined });
+      }
+    },
+  });
   const worldSeed = Number(params.get('skylineworld'));
   const simWorld = Number.isFinite(worldSeed) && worldSeed > 0 ? fakeProfile(worldSeed) : null; // sim: a city the model does not match
 
@@ -127,11 +146,14 @@ export function createSkyline(o) {
   };
   const outlineMat = mk(0x000000, 1.1, 0.5, 60);
   const lineMat = mk(0x00e5ff, 0.45, 0.95, 61);
+  let elOff = 0, geomEl = 0; // line height offset (deg): vertical drag or the match's bias; kept for the session
   function rebuildLine() {
     geomFor = model.state.profile;
+    geomEl = elOff;
     if (!geomFor) return;
-    geo.setPositions(linePositions(geomFor));
+    geo.setPositions(linePositions(geomFor, elOff));
   }
+  const setElOff = (v) => { elOff = Math.max(-MAX_EL_OFF_DEG, Math.min(MAX_EL_OFF_DEG, v)); if (Math.abs(elOff - geomEl) > 0.01) rebuildLine(); };
   let showLine = globalThis.localStorage?.getItem(LINE_KEY) !== '0';
   let lockedUntil = 0;
 
@@ -154,7 +176,7 @@ export function createSkyline(o) {
   const btns = el('div', { className: 'skyline-btns' });
   const panel = el('div', { className: 'skyline-panel', hidden: true, role: 'dialog', 'aria-label': 'Skyline alignment' },
     el('div', { className: 'skyline-head' }, ring, el('div', { className: 'skyline-txt' }, title, sub), off), btns);
-  const hint = el('div', { className: 'skyline-drag-hint', textContent: '◀  drag sideways  ▶' });
+  const hint = el('div', { className: 'skyline-drag-hint', textContent: '◀ ▶  heading   ·   ▲ ▼  height' });
   const drag = el('div', { className: 'skyline-drag', hidden: true }, hint);
   const toastEl = el('div', { className: 'skyline-toast', hidden: true });
   app.append(drag, panel, toastEl);
@@ -165,19 +187,36 @@ export function createSkyline(o) {
   });
   const chip = (text, fn, cls = '') => el('button', { type: 'button', className: `chip-btn ${cls}`, textContent: text, onclick: fn });
 
-  let dragX = null, dragAcc = 0;
-  drag.addEventListener('pointerdown', (e) => { dragX = e.clientX; try { drag.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ } drag.classList.add('dragging'); });
+  // One drag moves one axis (the first AXIS_LOCK_PX decide): sideways = heading, up/down = the line's height.
+  let dragX = null, dragY = 0, dragX0 = 0, dragY0 = 0, axis = null, dragAcc = 0;
+  drag.addEventListener('pointerdown', (e) => {
+    dragX = dragX0 = e.clientX; dragY = dragY0 = e.clientY; axis = null;
+    try { drag.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
+    drag.classList.add('dragging');
+  });
   drag.addEventListener('pointermove', (e) => {
     if (dragX == null) return;
-    const before = Math.floor(held);
-    held = wrap180(held + (e.clientX - dragX) * DRAG_DEG_PER_PX); // finger right -> line right (clockwise)
-    dragAcc += Math.abs(e.clientX - dragX);
-    dragX = e.clientX;
-    if (Math.floor(held) !== before) haptic(4);
+    if (!axis) {
+      const ax = Math.abs(e.clientX - dragX0), ay = Math.abs(e.clientY - dragY0);
+      if (Math.max(ax, ay) < AXIS_LOCK_PX) return;
+      axis = ax >= ay ? 'x' : 'y';
+    }
+    if (axis === 'x') {
+      const before = Math.floor(held);
+      held = wrap180(held + (e.clientX - dragX) * DRAG_DEG_PER_PX); // finger right -> line right (clockwise)
+      if (Math.floor(held) !== before) haptic(4);
+      dragAcc += Math.abs(e.clientX - dragX);
+    } else {
+      const before = Math.floor(elOff * 2);
+      setElOff(elOff - (e.clientY - dragY) * DRAG_EL_DEG_PER_PX); // finger up -> line up
+      if (Math.floor(elOff * 2) !== before) haptic(4);
+      dragAcc += Math.abs(e.clientY - dragY);
+    }
+    dragX = e.clientX; dragY = e.clientY;
     if (mode === 'auto' && dragAcc > 12) { auto = null; mode = 'manual'; } // dragging takes over from a match
     renderPanel();
   });
-  const endDrag = () => { dragX = null; dragAcc = 0; drag.classList.remove('dragging'); };
+  const endDrag = () => { dragX = null; axis = null; dragAcc = 0; drag.classList.remove('dragging'); };
   drag.addEventListener('pointerup', endDrag);
   drag.addEventListener('pointercancel', endDrag);
 
@@ -195,13 +234,14 @@ export function createSkyline(o) {
     app.classList.toggle('skyline-align', !!mode);
     if (!mode) { drag.hidden = true; return; }
     const base = o.baseThetaDeg();
-    off.textContent = base == null ? '' : fmtSigned(wrap180(held - base));
+    off.replaceChildren(base == null ? '' : fmtSigned(wrap180(held - base)), el('small', { textContent: `height ${fmtSigned(elOff)}` }));
     drag.hidden = mode === 'auto' && !auto?.match && !auto?.failed; // while turning, taps go to the scene (the sim's look-drag)
     ring.style.display = mode === 'auto' ? '' : 'none';
     btns.replaceChildren();
     if (mode === 'manual') {
-      title.textContent = 'Drag sideways until the line sits on the rooftops';
-      sub.textContent = canAuto() ? 'Or tap Auto and turn slowly in a full circle' : 'Fine steps: a short drag is a fraction of a degree';
+      title.textContent = 'Drag the line onto the rooftops';
+      sub.textContent = canAuto() ? 'Sideways turns it, up/down raises it. Or tap Auto and turn slowly in a full circle'
+        : 'Sideways turns it, up/down raises it; a short drag is a fraction of a degree';
       btns.append(chip('Lock', () => lock('manual'), 'chip-primary'));
       if (canAuto()) btns.append(chip('Auto', startAuto));
     } else {
@@ -253,7 +293,8 @@ export function createSkyline(o) {
   function startAuto() {
     if (!canAuto()) { toast(`Auto align unavailable: ${autoBlocked()}`); return; }
     mode = 'auto';
-    auto = { acc: new ProfileAcc(), t0: performance.now(), lastCov: 0, match: null, failed: null, done: false, hint: '', last: null };
+    auto = { acc: new ProfileAcc(), t0: performance.now(), lastCov: 0, match: null, failed: null, done: false, hint: '', last: null, frames: 0, skipped: {} };
+    log('skyline-auto', { state: 'start', thetaDeg: r1(held), elOffDeg: r1(elOff) });
     renderPanel();
   }
   function finish() {
@@ -266,7 +307,7 @@ export function createSkyline(o) {
     const sigma = how === 'auto' && auto?.match ? Math.max(MIN_LOCK_SIGMA_DEG, auto.match.sigmaDeg) : MANUAL_SIGMA_DEG;
     const theta = held;
     finish();
-    const msg = o.apply(theta, sigma, how);
+    const msg = o.apply(theta, sigma, how, { elOffDeg: r1(elOff) });
     lockedUntil = performance.now() + 2500;
     haptic([10, 40, 10]);
     toast(msg || `Skyline lock ±${sigma.toFixed(1)}°`);
@@ -275,20 +316,28 @@ export function createSkyline(o) {
   // --- Auto: frames -> observed profile -> match ---
   function ingest(fr) {
     if (!fr || !auto) return;
-    if (!frameUsable(fr.q)) { auto.hint = 'Hold the phone upright with the horizon in view'; return; }
+    auto.frames++;
+    const skip = (why, hint) => { auto.skipped[why] = (auto.skipped[why] || 0) + 1; auto.hint = hint; };
+    if (!frameUsable(fr.q)) { skip('tilt', 'Hold the phone upright with the horizon in view'); return; }
     const seg = segmentSky(fr.rgba, fr.w, fr.h);
-    if (!seg.ok) { auto.hint = `Skipped a frame: ${seg.reason}`; return; }
+    if (!seg.ok) { skip(seg.reason, `Skipped a frame: ${seg.reason}`); return; }
     auto.hint = '';
     auto.acc.addAll(frameSamples(seg.rows, fr.w, fr.h, fr.P, fr.q));
     const cov = auto.acc.coverageDeg();
     if (cov >= 90 && cov - auto.lastCov >= MATCH_EVERY_DEG) {
       auto.lastCov = cov;
-      const r = matchProfiles(auto.acc.profile(), model.state.profile, { theta0Deg: held });
+      // The line height is the prior for the vertical bias: a drag up/down first lets the match accept a model
+      // whose ground (eye) height is off by more than a few degrees' worth at rooftop distance.
+      const r = matchProfiles(auto.acc.profile(), model.state.profile, { theta0Deg: held, biasDeg0: elOff, maxBiasDeg: 8 });
       auto.last = r;
+      log('skyline-match', { ok: r.ok, reason: r.reason || undefined, covDeg: Math.round(cov), thetaDeg: r1(r.thetaDeg), sigmaDeg: r1(r.sigmaDeg),
+        score: r1(r.score, 100), second: r1(r.second, 100), overlapDeg: Math.round(r.overlapDeg ?? 0), structureDeg: r1(r.structureDeg),
+        biasDeg: r1(r.biasDeg), frames: auto.frames, skipped: auto.skipped });
       if (r.ok) {
         if (!auto.match) haptic(15);
         auto.match = r;
         held = r.thetaDeg;
+        if (Number.isFinite(r.biasDeg)) setElOff(r.biasDeg);
         if (r.autoLock) { lock('auto'); return; }
       } else {
         auto.match = null; // more skyline no longer agrees: the earlier match was not trustworthy
@@ -300,6 +349,8 @@ export function createSkyline(o) {
   function endCollect() {
     auto.done = true;
     if (!auto.match) auto.failed = auto.last?.reason ?? (auto.acc.coverageDeg() < 90 ? 'too little skyline seen (need 90°)' : 'no match');
+    log('skyline-auto', { state: auto.match ? 'matched' : 'failed', reason: auto.failed || undefined, covDeg: Math.round(auto.acc.coverageDeg()),
+      frames: auto.frames, skipped: auto.skipped, secs: Math.round((performance.now() - auto.t0) / 1000) });
   }
   const collecting = () => mode === 'auto' && !!auto && !auto.done;
 
@@ -436,12 +487,12 @@ export function createSkyline(o) {
       if (now - lastGrab < GRAB_MS) return;
       lastGrab = now;
       const fr = grabXr(frame, refSpace, renderer);
-      if (!fr && xrCamErr) { auto.done = true; auto.failed = `Auto align unavailable: ${xrCamErr}`; }
+      if (!fr && xrCamErr) { auto.done = true; auto.failed = `Auto align unavailable: ${xrCamErr}`; log('skyline-auto', { state: 'failed', reason: auto.failed }); }
       else ingest(fr);
       renderPanel();
     },
     open, startAuto, cancel,
-    state: () => ({ mode, held, match: auto?.match ?? null, failed: auto?.failed ?? null, coverageDeg: auto?.acc.coverageDeg() ?? 0, model: model.state.status }),
+    state: () => ({ mode, held, elOff, match: auto?.match ?? null, failed: auto?.failed ?? null, coverageDeg: auto?.acc.coverageDeg() ?? 0, model: model.state.status }),
     dispose() {
       model.dispose();
       scene.remove(group);
