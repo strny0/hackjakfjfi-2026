@@ -72,8 +72,8 @@ Entry points: `task4/hotspots/__main__.py` (CLI `run | serve | synth | pack`) an
   of compact sources ([task4/docs/depth-estimation.md](../task4/docs/depth-estimation.md)).
 - `hotspots/export_app.py` writes the PNG layers and `manifest.json`. `hotspots/report.py` writes `REPORT.md`.
 
-**Sanity check.** The notebook in [task4-manual-levels1-3/](../task4-manual-levels1-3/) recomputes Levels 1 to 3
-independently with simpler methods. It is a cross-check of the pipeline's numbers. The graded files come from the
+**Sanity check.** The notebook in [task4-manual-levels1-3/](../task4-manual-levels1-3/) recomputes Levels 0 to 3
+independently with simpler methods and writes its files to [deliverables/](../deliverables/). It is a cross-check of the pipeline's numbers. The graded files come from the
 pipeline.
 
 ## Level 4: tabletop 3D (`results/tabletop.mp4`)

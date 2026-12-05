@@ -179,7 +179,8 @@ task4/
   tools/                      tabletop recorder, AR log replay
   realmap/                    optional splat pipeline scripts (no data)
   CREDITS.md                  third-party notices
-task4-manual-levels1-3/       notebook that recomputes Levels 1 to 3 by hand, a sanity check of the pipeline
+task4-manual-levels1-3/       notebook that recomputes Levels 0 to 3 by hand, a sanity check of the pipeline
+deliverables/                 the notebook's output: rough.png, isolines, nuclide verdicts and maps
 ```
 
 ## How the code works
