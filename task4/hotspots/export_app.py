@@ -234,7 +234,10 @@ def write_manifest(cfg: Config, survey: Survey, l1: dict, l2: dict, l3: dict,
                "data": dose_grid(survey, out / "app" / "dose_grid.json"), "visible": True},
               {"id": "isolines", "title": "Isolines", "kind": "lines",
                "file": "isolines_total.geojson", "property": "level_uSv_h",
-               "colors": ISO_COLORS, "visible": True}]
+               "colors": ISO_COLORS, "visible": True},
+              {"id": "offlimits-band", "title": "Off-limits uncertainty band", "kind": "lines",
+               "file": "offlimits_band.geojson", "property": "band",
+               "colors": {"inner": "#d7191c", "outer": "#ffae42"}, "visible": False}]
     # Note: no 'dose-err' raster layer is emitted because the input survey carries no per-cell
     # H*(10) uncertainty column or dosimeter noise model; spectrum Poisson noise (~0.9 % in cold
     # cells) severely understates observed cold H*(10) jitter (~15 %) and fails at H*(10)/spectrum

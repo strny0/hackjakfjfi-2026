@@ -262,6 +262,41 @@ def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dic
         f"- **Peak H*(10):** {max_raw_s} (raw), {max_sm_s} (smoothed)",
         f"- **Isoline levels reached:** {_fmt_levels(l1.get('reached') or [])} | "
         f"**Not reached:** {_fmt_levels(l1.get('not_reached') or [])}",
+    ]
+
+    band = l1.get("off_limits_band")
+    if isinstance(band, dict):
+        cal_pct = 100.0 * float(band.get("cal_rel_uncertainty", cfg.dose_cal_rel_uncertainty))
+        stat_pct = 100.0 * float(band.get("median_rel_stat", 0.0))
+        k_sig = float(band.get("k_sigma", cfg.off_limits_band_k))
+        pos_c = int(band.get("pos_cells", cfg.off_limits_pos_cells))
+        pos_m = float(band.get("pos_m", pos_c * max(g.dx, g.dy)))
+        q_val = float(band.get("count_quantum", 1.0))
+        lines += [
+            "",
+            "## Off-limits boundary uncertainty",
+            "",
+            "| Band | Definition | Area [m2] | Cells |",
+            "|---|---|---|---|",
+            f"| Inner (certainly off-limits) | Lower {k_sig:g}-sigma bound > {_fmt_num(off_lvl)} uSv/h "
+            f"(eroded by {pos_c} cell) | {float(band['inner_area_m2']):.1f} "
+            f"| {int(band['n_certainly_above'])} |",
+            f"| Nominal | Raw {_fmt_num(off_lvl)} uSv/h contour | {float(band['nominal_area_m2']):.1f} | - |",
+            f"| Outer (possibly off-limits) | Upper {k_sig:g}-sigma bound >= {_fmt_num(off_lvl)} uSv/h "
+            f"(dilated by {pos_c} cell) | {float(band['outer_area_m2']):.1f} "
+            f"| {int(band['n_certainly_above']) + int(band['n_possibly_above'])} "
+            f"({int(band['n_possibly_above'])} straddling) |",
+            "",
+            f"Assumptions: per-cell Poisson counting uncertainty from total spectrum counts "
+            f"(median {stat_pct:.2f}% at count quantum q={q_val:g}) combined in quadrature with "
+            f"{cal_pct:g}% (1-sigma) dosimeter calibration/response uncertainty (IEC 60846-1 field "
+            f"H*(10) assumption) at k = {k_sig:g}, plus {pos_c}-cell ({_fmt_num(pos_m)} m) "
+            "positional erosion/dilation. "
+            "**Recommendation:** use the **outer** (possibly off-limits) boundary for the operational "
+            "site safety plan so hotspots near the threshold are conservatively enclosed.",
+        ]
+
+    lines += [
         "",
         "## Hotspots",
         "",
@@ -391,6 +426,8 @@ def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dic
         "nuclide identification, Currie limits, null calibration, low-energy excess",
         "- [isolines.md](isolines.md) / [isolines_total.geojson](isolines_total.geojson) - "
         "total H*(10) isolines and smoothing check",
+        "- [offlimits_band.geojson](offlimits_band.geojson) - "
+        "inner (certainly off-limits) and outer (possibly off-limits) uncertainty polygons",
         "- [hotspots.geojson](hotspots.geojson) - "
         "hotspot locations, consistency flags, and burial-depth estimates",
         "- [rough.png](rough.png) / [summary_spectrum.png](summary_spectrum.png) - "

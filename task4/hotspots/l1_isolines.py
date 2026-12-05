@@ -6,6 +6,7 @@ import math
 from pathlib import Path
 
 import numpy as np
+from scipy import ndimage as ndi
 from scipy.ndimage import gaussian_filter
 import shapely
 from shapely import make_valid
@@ -17,10 +18,123 @@ from .config import Config
 from .geo import to_wgs84
 from .io import Grid, Survey
 from .rasterio_io import write_geotiff
+from .spectra import count_quantum
 
 # Stands in for -inf: finite so contour interpolation stays well defined,
 # far enough below any level that the edge contour lands on the edge sample.
 _LOW = -1e30
+
+# Per-cell off-limits uncertainty class codes
+CELL_INVALID = -1
+CELL_BELOW = 0
+CELL_POSSIBLY_ABOVE = 1
+CELL_CERTAINLY_ABOVE = 2
+
+
+def _disk_footprint(radius_cells: int) -> np.ndarray:
+    """Isotropic binary disk of Euclidean radius `radius_cells` (1 -> 4-connected cross)."""
+    r = np.arange(-radius_cells, radius_cells + 1)
+    return (r[:, None] ** 2 + r[None, :] ** 2) <= radius_cells ** 2
+
+
+def classify_off_limits_cells(survey: Survey, cfg: Config) -> dict:
+    """Classify each grid cell against `cfg.off_limits_uSv_h` with dose + positional uncertainty.
+
+    Per-cell relative uncertainty combines:
+      - Poisson counting statistics from total spectrum counts (using detected count quantum `q`,
+        so rel_stat = sqrt(q / N_tot) where N_tot > 0), and
+      - `cfg.dose_cal_rel_uncertainty` (1-sigma dosimeter calibration/response uncertainty)
+    in quadrature, expanded by `cfg.off_limits_band_k` (default k = 2).
+    Positional uncertainty is applied via 1-cell morphological erosion (`minimum_filter` on the
+    lower bound) for the inner "certainly above" zone and dilation (`maximum_filter` on the
+    upper bound) for the outer "possibly above" zone.
+    """
+    raw = survey.h10 * 1e6  # uSv/h
+    valid = np.isfinite(raw)
+    q = float(count_quantum(survey.spectra))
+
+    spec_ok = np.isfinite(survey.spectra).all(-1)
+    tot_counts = np.where(spec_ok, survey.spectra.sum(axis=-1, dtype=float), np.nan)
+    has_counts = spec_ok & np.isfinite(tot_counts) & (tot_counts > 0)
+    rel_stat = np.zeros_like(raw, dtype=float)
+    rel_stat[has_counts] = np.sqrt(q / tot_counts[has_counts])
+
+    cal = float(cfg.dose_cal_rel_uncertainty)
+    k = float(cfg.off_limits_band_k)
+    rel_tot = np.hypot(rel_stat, cal)
+
+    lo = np.where(valid, np.maximum(0.0, raw * (1.0 - k * rel_tot)), np.nan)
+    hi = np.where(valid, raw * (1.0 + k * rel_tot), np.nan)
+
+    lo_f = np.where(valid, lo, _LOW)
+    hi_f = np.where(valid, hi, _LOW)
+    pos_cells = int(cfg.off_limits_pos_cells)
+    if pos_cells > 0:
+        fp = _disk_footprint(pos_cells)
+        lo_pos = ndi.minimum_filter(lo_f, footprint=fp, mode="constant", cval=_LOW)
+        hi_pos = ndi.maximum_filter(hi_f, footprint=fp, mode="constant", cval=_LOW)
+    else:
+        lo_pos = lo_f
+        hi_pos = hi_f
+
+    lvl = float(cfg.off_limits_uSv_h)
+    certainly = valid & (lo_pos > lvl)
+    possibly = valid & (hi_pos >= lvl) & ~certainly
+    below = valid & ~certainly & ~possibly
+
+    cls_map = np.full(raw.shape, CELL_INVALID, dtype=np.int8)
+    cls_map[below] = CELL_BELOW
+    cls_map[possibly] = CELL_POSSIBLY_ABOVE
+    cls_map[certainly] = CELL_CERTAINLY_ABOVE
+
+    stat_valid = rel_stat[valid & has_counts]
+    med_rel_stat = float(np.median(stat_valid)) if stat_valid.size else 0.0
+    return {
+        "class_map": cls_map,
+        "lo_field": lo_pos,
+        "hi_field": hi_pos,
+        "rel_stat": rel_stat,
+        "rel_tot": rel_tot,
+        "count_quantum": q,
+        "median_rel_stat": med_rel_stat,
+        "cal_rel_uncertainty": cal,
+        "k_sigma": k,
+        "pos_cells": pos_cells,
+        "n_certainly_above": int(certainly.sum()),
+        "n_possibly_above": int(possibly.sum()),
+        "n_below": int(below.sum()),
+    }
+
+
+def compute_off_limits_band(survey: Survey, cfg: Config) -> dict:
+    """Compute inner (certainly off-limits) and outer (possibly off-limits) polygons and stats."""
+    info = classify_off_limits_cells(survey, cfg)
+    grid = survey.grid
+    lvl = float(cfg.off_limits_uSv_h)
+    raw = survey.h10 * 1e6
+
+    p_inner = contour_polygons(info["lo_field"], grid, lvl)
+    p_nom = contour_polygons(raw, grid, lvl)
+    p_outer = contour_polygons(info["hi_field"], grid, lvl)
+
+    return {
+        "level_uSv_h": lvl,
+        "inner_poly": p_inner,
+        "nominal_poly": p_nom,
+        "outer_poly": p_outer,
+        "inner_area_m2": float(p_inner.area),
+        "nominal_area_m2": float(p_nom.area),
+        "outer_area_m2": float(p_outer.area),
+        "n_certainly_above": info["n_certainly_above"],
+        "n_possibly_above": info["n_possibly_above"],
+        "n_below": info["n_below"],
+        "count_quantum": info["count_quantum"],
+        "median_rel_stat": info["median_rel_stat"],
+        "cal_rel_uncertainty": info["cal_rel_uncertainty"],
+        "k_sigma": info["k_sigma"],
+        "pos_cells": info["pos_cells"],
+        "pos_m": float(info["pos_cells"] * max(grid.dx, grid.dy)),
+    }
 
 
 def contour_polygons(arr: np.ndarray, grid: Grid, level: float) -> MultiPolygon:
@@ -128,6 +242,28 @@ def run_l1(survey: Survey, cfg: Config) -> dict:
     (out / "isolines_total.geojson").write_text(
         json.dumps({"type": "FeatureCollection", "features": features}))
 
+    band = compute_off_limits_band(survey, cfg)
+    band_features = []
+    for key, label, poly in (
+        ("inner", "certainly off-limits", band["inner_poly"]),
+        ("outer", "possibly off-limits", band["outer_poly"]),
+    ):
+        if not poly.is_empty:
+            band_features.append(polygon_feature(poly, {
+                "band": key,
+                "label": label,
+                "level_uSv_h": band["level_uSv_h"],
+                "area_m2": round(poly.area, 2),
+                "k_sigma": band["k_sigma"],
+                "cal_rel_uncertainty": band["cal_rel_uncertainty"],
+                "pos_cells": band["pos_cells"],
+            }))
+    (out / "offlimits_band.geojson").write_text(
+        json.dumps({"type": "FeatureCollection", "features": band_features}),
+        encoding="utf-8",
+        newline="\n",
+    )
+
     md = ["# Total dose-rate isolines (H*(10))", "",
           "| level [uSv/h] | reached (raw) | reached (smoothed) | area raw [m2] "
           "| area smoothed [m2] |", "|---|---|---|---|---|"]
@@ -141,4 +277,5 @@ def run_l1(survey: Survey, cfg: Config) -> dict:
     return {"reached": reached, "not_reached": not_reached,
             "max_raw_uSv_h": max_raw, "max_smoothed_uSv_h": max_sm,
             "areas": {r[0]: {"raw": r[3], "smoothed": r[4]} for r in rows},
-            "off_limits_polys": off_limits_polys}
+            "off_limits_polys": off_limits_polys,
+            "off_limits_band": band}

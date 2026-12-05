@@ -1,6 +1,9 @@
 name: hackathon
 input: ../assignments/4/Dataset.zip
 out_dir: results
+# 1-sigma relative calibration + energy/angular response uncertainty for H*(10) survey meters
+# (conservative field assumption per IEC 60846-1, combined in quadrature with Poisson statistics at k=2).
+dose_cal_rel_uncertainty: 0.15
 # Candidate nuclides tested by Level 2 / mapped by Level 3 (defaults from hotspots/config.py _default_nuclides).
 # Uncomment and edit to override (first line = main line; any new line needs an entry in line_intensities).
 # nuclides:

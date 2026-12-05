@@ -7,8 +7,9 @@ import pytest
 from hotspots import pipeline
 from hotspots.config import Config, load_config
 
-MANDATED = ["rough.png", "isolines_total.geojson", "summary_spectrum.png", "nuclides.md",
-            "hotspots.geojson", "manifest.json", "REPORT.md", "app/dose.png"]
+MANDATED = ["rough.png", "isolines_total.geojson", "offlimits_band.geojson",
+            "summary_spectrum.png", "nuclides.md", "hotspots.geojson",
+            "manifest.json", "REPORT.md", "app/dose.png"]
 
 
 @pytest.fixture
@@ -50,6 +51,12 @@ def test_run_end_to_end(tmp_path, tiny_zip, monkeypatch):
     assert set(m["sites"]) == {"original", "x"} and m["sites"]["x"]["rotation_deg"] == 10
     ids = [layer["id"] for layer in m["layers"]]
     assert ids[:2] == ["dose", "isolines"] and "Cs-137" in ids and "Cs-137-lines" in ids
+    band_layer = next(layer for layer in m["layers"] if layer["id"] == "offlimits-band")
+    assert band_layer["kind"] == "lines"
+    assert band_layer["file"] == "offlimits_band.geojson"
+    assert band_layer["property"] == "band"
+    assert band_layer["visible"] is False
+    assert set(band_layer["colors"]) == {"inner", "outer"}
     for layer in m["layers"]:
         assert (res / layer["file"]).exists(), layer["file"]
     assert (res / m["hotspots"]).exists()
@@ -298,8 +305,23 @@ def test_report_md_contents_and_determinism(tmp_path, tiny_csv, monkeypatch):
 
     # Strict determinism: byte-identical across separate runs, no paths or timestamps
     assert rep1 == rep2
+    assert (r1 / "offlimits_band.geojson").read_bytes() == (r2 / "offlimits_band.geojson").read_bytes()
+    assert b"\r\n" not in (r1 / "offlimits_band.geojson").read_bytes()
     assert str(tmp_path) not in rep1
     assert not re.search(r"\b20\d{2}-\d{2}-\d{2}\b", rep1)
+
+    # Off-limits boundary uncertainty section & area ordering (inner <= nominal <= outer)
+    assert "## Off-limits boundary uncertainty" in rep1
+    assert "**Recommendation:** use the **outer**" in rep1
+    band_areas = {}
+    for key, prefix in (("inner", "| Inner (certainly off-limits) |"),
+                        ("nominal", "| Nominal |"),
+                        ("outer", "| Outer (possibly off-limits) |")):
+        line = next(ln for ln in rep1.splitlines() if ln.startswith(prefix))
+        cols = [c.strip() for c in line.strip("|").split("|")]
+        band_areas[key] = float(cols[2])
+    assert band_areas["inner"] <= band_areas["nominal"] <= band_areas["outer"]
+    assert band_areas["outer"] > 0.0
 
     # (1) Input line: file name, grid size, cell size
     assert "`survey_fixture.csv`" in rep1
@@ -345,5 +367,6 @@ def test_report_md_contents_and_determinism(tmp_path, tiny_csv, monkeypatch):
     assert "## Decay projection" in rep1
     assert "| #1 | Cs-137 | 30.08 y | 15.00 |" in rep1
     for link in ("[nuclides.md](nuclides.md)", "[isolines.md](isolines.md)",
+                 "[offlimits_band.geojson](offlimits_band.geojson)",
                  "[maps/](maps/)", "[spectra/](spectra/)", "[app/](app/)"):
         assert link in rep1

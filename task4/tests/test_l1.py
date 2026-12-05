@@ -4,9 +4,18 @@ import numpy as np
 import pytest
 from shapely.geometry import MultiPolygon, Point, Polygon
 
-from hotspots.config import Config
+from hotspots.config import Config, load_config, validate_config
 from hotspots.io import Grid, Survey
-from hotspots.l1_isolines import contour_polygons, run_l1
+from hotspots.l1_isolines import (
+    CELL_BELOW,
+    CELL_CERTAINLY_ABOVE,
+    CELL_INVALID,
+    CELL_POSSIBLY_ABOVE,
+    classify_off_limits_cells,
+    compute_off_limits_band,
+    contour_polygons,
+    run_l1,
+)
 from hotspots.rasterio_io import write_geotiff
 
 X0, Y0 = 458128.0, 5549483.0
@@ -111,3 +120,134 @@ def test_render_rough_without_basemap(tmp_path):
     out = tmp_path / "rough.png"
     render_rough(make_survey(gauss() + 0.1, make_grid()), out, basemap=False)
     assert out.stat().st_size > 1000
+
+
+def _survey_with_counts(arr_uSv, grid, total_counts=6000.0, quantum=6.0):
+    s = make_survey(arr_uSv, grid)
+    # Place `quantum` in one channel and the remainder in the next so GCD == quantum.
+    n_tot = quantum * max(2, round(total_counts / quantum))
+    s.spectra[..., 10] = quantum
+    s.spectra[..., 11] = n_tot - quantum
+    return s
+
+
+def test_classify_off_limits_cells_math_and_morphology(tmp_path):
+    grid = make_grid(11)
+    arr = np.full((11, 11), 0.1, dtype=float)
+    arr[0, 0] = np.nan
+    arr[5, 5] = 50.0  # single isolated peak cell
+    # 3x3 plateau at 20 uSv/h (with cal=0.15, k=2 -> lower bound ~ 13.8 > 10)
+    arr[7:10, 7:10] = 20.0
+    # Single cell just below threshold (9.0 uSv/h -> upper bound ~ 11.8 >= 10)
+    arr[2, 8] = 9.0
+
+    # Counts = 6000 with quantum = 6 -> rel_stat = sqrt(6 / 6000) = sqrt(0.001)
+    survey = _survey_with_counts(arr, grid, total_counts=6000.0, quantum=6.0)
+
+    cfg0 = Config(name="t", input=tmp_path, out_dir=tmp_path,
+                  dose_cal_rel_uncertainty=0.15, off_limits_band_k=2.0, off_limits_pos_cells=0)
+    res0 = classify_off_limits_cells(survey, cfg0)
+    assert res0["count_quantum"] == pytest.approx(6.0)
+    expected_stat = np.sqrt(6.0 / 6000.0)
+    expected_tot = np.hypot(expected_stat, 0.15)
+    assert res0["rel_stat"][5, 5] == pytest.approx(expected_stat, rel=1e-6)
+    assert res0["rel_tot"][5, 5] == pytest.approx(expected_tot, rel=1e-6)
+
+    cls0 = res0["class_map"]
+    assert cls0[0, 0] == CELL_INVALID
+    assert cls0[5, 5] == CELL_CERTAINLY_ABOVE
+    assert (cls0[7:10, 7:10] == CELL_CERTAINLY_ABOVE).all()
+    assert cls0[2, 8] == CELL_POSSIBLY_ABOVE
+    assert cls0[1, 1] == CELL_BELOW
+    assert res0["n_certainly_above"] == 10  # 1 isolated + 9 plateau
+    assert res0["n_possibly_above"] == 1
+
+    # With 1-cell positional erosion/dilation:
+    # - isolated peak (5,5) is eroded out of certainly_above, but stays possibly_above (+ 4 neighbours)
+    # - 3x3 plateau (7:10, 7:10) erodes to its single center cell (8,8)
+    # - cell (2,8) dilates to 5 possibly_above cells
+    cfg1 = Config(name="t", input=tmp_path, out_dir=tmp_path,
+                  dose_cal_rel_uncertainty=0.15, off_limits_band_k=2.0, off_limits_pos_cells=1)
+    res1 = classify_off_limits_cells(survey, cfg1)
+    cls1 = res1["class_map"]
+    assert cls1[0, 0] == CELL_INVALID
+    assert cls1[5, 5] == CELL_POSSIBLY_ABOVE
+    assert cls1[5, 6] == CELL_POSSIBLY_ABOVE and cls1[4, 5] == CELL_POSSIBLY_ABOVE
+    assert cls1[8, 8] == CELL_CERTAINLY_ABOVE
+    assert cls1[7, 7] == CELL_POSSIBLY_ABOVE
+    assert res1["n_certainly_above"] == 1
+    assert res1["n_possibly_above"] > res0["n_possibly_above"]
+
+
+def test_off_limits_band_area_ordering(tmp_path):
+    grid = make_grid(41)
+    cfg = Config(name="t", input=tmp_path, out_dir=tmp_path,
+                 off_limits_uSv_h=10.0, dose_cal_rel_uncertainty=0.15,
+                 off_limits_band_k=2.0, off_limits_pos_cells=1)
+
+    # Broad hotspot peaking well above threshold: strictly 0 < inner < nominal < outer
+    b_broad = compute_off_limits_band(_survey_with_counts(gauss(41, amp=40.0, sigma=4.0), grid), cfg)
+    assert 0.0 < b_broad["inner_area_m2"] < b_broad["nominal_area_m2"] < b_broad["outer_area_m2"]
+
+    # Sub-threshold hotspot (9.5 uSv/h vs 10 uSv/h level): inner = nominal = 0 < outer
+    b_near = compute_off_limits_band(_survey_with_counts(gauss(41, amp=9.5, sigma=3.0), grid), cfg)
+    assert b_near["inner_area_m2"] == 0.0
+    assert b_near["nominal_area_m2"] == 0.0
+    assert b_near["outer_area_m2"] > 0.0
+
+    # Flat low background: all three zero
+    b_low = compute_off_limits_band(_survey_with_counts(np.full((41, 41), 0.1), grid), cfg)
+    assert b_low["inner_area_m2"] == 0.0
+    assert b_low["nominal_area_m2"] == 0.0
+    assert b_low["outer_area_m2"] == 0.0
+
+    # Positional uncertainty monotonicity: pos_cells=1 widens the band vs pos_cells=0
+    cfg0 = Config(name="t", input=tmp_path, out_dir=tmp_path,
+                  off_limits_uSv_h=10.0, dose_cal_rel_uncertainty=0.15,
+                  off_limits_band_k=2.0, off_limits_pos_cells=0)
+    b0 = compute_off_limits_band(_survey_with_counts(gauss(41, amp=40.0, sigma=4.0), grid), cfg0)
+    assert b_broad["inner_area_m2"] <= b0["inner_area_m2"] <= b0["nominal_area_m2"]
+    assert b0["nominal_area_m2"] <= b0["outer_area_m2"] <= b_broad["outer_area_m2"]
+
+
+def test_off_limits_band_geojson_crs_and_properties(tmp_path):
+    grid = make_grid(41)
+    cfg = Config(name="t", input=tmp_path, out_dir=tmp_path,
+                 isoline_levels_uSv_h=[1, 10, 100], off_limits_uSv_h=10.0)
+    res = run_l1(_survey_with_counts(gauss(41, amp=40.0, sigma=4.0), grid), cfg)
+    p = tmp_path / "offlimits_band.geojson"
+    raw_bytes = p.read_bytes()
+    assert b"\r\n" not in raw_bytes
+    gj = json.loads(raw_bytes.decode("utf-8"))
+    assert gj["type"] == "FeatureCollection"
+    feats = gj["features"]
+    assert [f["properties"]["band"] for f in feats] == ["inner", "outer"]
+    for f in feats:
+        props = f["properties"]
+        assert props["level_uSv_h"] == pytest.approx(10.0)
+        assert props["k_sigma"] == pytest.approx(2.0)
+        assert props["cal_rel_uncertainty"] == pytest.approx(0.15)
+        assert props["pos_cells"] == 1
+        assert props["area_m2"] > 0
+        ring = f["geometry"]["coordinates"][0][0]
+        lon, lat = ring[0][:2]
+        assert 14 < lon < 15 and 50 < lat < 51
+    assert feats[0]["properties"]["area_m2"] < feats[1]["properties"]["area_m2"]
+    band = res["off_limits_band"]
+    assert band["inner_area_m2"] < band["nominal_area_m2"] < band["outer_area_m2"]
+
+
+def test_off_limits_band_config_validation(tmp_path):
+    from pathlib import Path
+
+    with pytest.raises(ValueError, match="dose_cal_rel_uncertainty"):
+        validate_config(Config(name="t", input=tmp_path, out_dir=tmp_path,
+                               dose_cal_rel_uncertainty=-0.05))
+    with pytest.raises(ValueError, match="off_limits_band_k"):
+        validate_config(Config(name="t", input=tmp_path, out_dir=tmp_path,
+                               off_limits_band_k=0.0))
+    with pytest.raises(ValueError, match="off_limits_pos_cells"):
+        validate_config(Config(name="t", input=tmp_path, out_dir=tmp_path,
+                               off_limits_pos_cells=-1))
+    repo_cfg = Path(__file__).resolve().parents[1] / "config.yaml"
+    assert load_config(repo_cfg).dose_cal_rel_uncertainty == pytest.approx(0.15)

@@ -52,6 +52,11 @@ class Config:
     detector_height_m: float = 1.05  # detector height above ground (fallback if CSV has no Z)
     soil_density_g_cm3: float = 1.6  # nominal soil bulk density for burial-depth attenuation
     off_limits_uSv_h: float = 10.0
+    # 1-sigma relative dosimeter calibration/energy/angular uncertainty for the off-limits band
+    # (IEC 60846-1 typical field H*(10) survey-meter assumption: 15 %).
+    dose_cal_rel_uncertainty: float = 0.15
+    off_limits_band_k: float = 2.0  # coverage factor (k=2, ~95 % interval)
+    off_limits_pos_cells: int = 1   # positional uncertainty radius in grid cells (erosion/dilation)
     sites: dict[str, dict] = field(default_factory=dict)
     default_site: str = "original"
     eye_height_m: float = 1.6
@@ -73,6 +78,18 @@ def validate_config(cfg: Config) -> None:
     if cfg.off_limits_uSv_h <= 0:
         raise ValueError(
             f"off_limits_uSv_h must be positive, got {cfg.off_limits_uSv_h!r}"
+        )
+    if cfg.dose_cal_rel_uncertainty < 0 or not math.isfinite(cfg.dose_cal_rel_uncertainty):
+        raise ValueError(
+            f"dose_cal_rel_uncertainty must be finite and >= 0, got {cfg.dose_cal_rel_uncertainty!r}"
+        )
+    if cfg.off_limits_band_k <= 0 or not math.isfinite(cfg.off_limits_band_k):
+        raise ValueError(
+            f"off_limits_band_k must be positive, got {cfg.off_limits_band_k!r}"
+        )
+    if cfg.off_limits_pos_cells < 0:
+        raise ValueError(
+            f"off_limits_pos_cells must be >= 0, got {cfg.off_limits_pos_cells!r}"
         )
     if not any(math.isclose(cfg.off_limits_uSv_h, lvl, rel_tol=1e-9, abs_tol=1e-12)
                for lvl in levels):
