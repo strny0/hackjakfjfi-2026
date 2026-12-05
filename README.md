@@ -173,11 +173,15 @@ Open the printed URL on a phone on the same Wi-Fi network and accept the self-si
 
 All environment variables are optional and can be placed in `task4/.env` (never committed).
 
+> [!TIP]
 > **Map keys are optional.** The Google Maps API key (Map Tiles API) and the Cesium ion token are **not needed**
 > for any part of the app: the pipeline, the results, the AR modes, the simulator, the tabletop and site management
-> all work without them, using free open data (ČÚZK orthophotos, OpenStreetMap tiles and OpenStreetMap buildings).
-> The keys only give higher-quality visuals: Google photorealistic 3D tiles, Cesium world terrain and ion buildings,
-> and the skyline lock in AR.
+> all work without them, using free open data (ČÚZK orthophotos, OpenStreetMap tiles and OpenFreeMap buildings on
+> flat terrain). The keys only give higher-quality visuals: Google Photorealistic 3D Tiles, Cesium world terrain and
+> ion buildings, and the skyline lock in AR. To get them:
+>
+> - `GOOGLE_MAPS_API_KEY`: create a key in the [Google Cloud console](https://console.cloud.google.com/apis/credentials) and enable the [Map Tiles API](https://console.cloud.google.com/apis/library/tile.googleapis.com) for its project (see [Google's guide](https://developers.google.com/maps/documentation/tile/get-api-key)).
+> - `CESIUM_ION_TOKEN`: sign up at [Cesium ion](https://ion.cesium.com/signup) and create a token under [Access Tokens](https://ion.cesium.com/tokens).
 
 | Variable | Behavior when unset |
 |---|---|
