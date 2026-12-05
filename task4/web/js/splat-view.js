@@ -105,6 +105,10 @@ scene.add(table); table.add(pivot); pivot.add(world);
 const route = sc.route || [[0, 0]];
 const cE = route.reduce((a, p) => a + p[0], 0) / route.length, cN = route.reduce((a, p) => a + p[1], 0) / route.length;
 pivot.position.set(-cE, -ground, cN);     // three coords of ENU (cE, cN, ground) are (cE, ground, -cN)
+// AR table: an opaque base plate under the round diorama, so the scan reads against the camera image.
+const disc = new THREE.Mesh(new THREE.CircleGeometry(1, 96), new THREE.MeshBasicMaterial({ color: 0x2b3138 }));
+disc.position.set(cE, cN, ground - 0.15); disc.visible = false; disc.renderOrder = -1;
+world.add(disc);
 const ext = sc.bounds_enu ? Math.max(sc.bounds_enu.max[0] - sc.bounds_enu.min[0], sc.bounds_enu.max[1] - sc.bounds_enu.min[1]) : 60;
 
 const splat = new SplatMesh({
@@ -124,7 +128,29 @@ function lines(posArr, color, width, z) {
   lineMats.push(mat);
   const l = new LineSegments2(geo, mat);
   l.renderOrder = 10;
+  l.userData.src = posArr.map((v, i) => (i % 3 === 2 ? z : v));
+  lineObjs.push(l);
   return l;
+}
+const lineObjs = [];
+/** Crop the isolines / outline to the AR diorama circle (scene ENU radius r about the route centre; 0 = all). */
+function clipLines(r) {
+  scene.updateMatrixWorld(true);
+  const M = new THREE.Matrix4().copy(world.matrixWorld).invert().multiply(dataG.matrixWorld), a = new THREE.Vector3(), b = new THREE.Vector3();
+  const inside = (p) => (p.x - cE) ** 2 + (p.y - cN) ** 2 <= r * r;
+  for (const l of lineObjs) {
+    const s = l.userData.src;
+    let out = s;
+    if (r > 0) {
+      out = [];
+      for (let i = 0; i < s.length; i += 6) {
+        a.set(s[i], s[i + 1], s[i + 2]).applyMatrix4(M); b.set(s[i + 3], s[i + 4], s[i + 5]).applyMatrix4(M);
+        if (inside(a) && inside(b)) out.push(s[i], s[i + 1], s[i + 2], s[i + 3], s[i + 4], s[i + 5]);
+      }
+    }
+    l.visible = out.length > 0;
+    if (out.length) { l.geometry.dispose(); l.geometry = new LineSegmentsGeometry().setPositions(out); }
+  }
 }
 const segs = (pts) => pts.slice(1).flatMap((p, i) => [pts[i].e, pts[i].n, 0, p.e, p.n, 0]);
 
@@ -234,6 +260,7 @@ function applyPlacement({ save = true, retint = true } = {}) {
   $('cfg').value = `sites:\n  splat_demo:   # survey data placed on the ${sc.name} capture\n    lat: ${placement.lat.toFixed(7)}\n    lon: ${placement.lon.toFixed(7)}\n    rotation_deg: ${placement.rot.toFixed(1)}`;
   if (save) { localStorage.setItem(lsKey, JSON.stringify(placement)); if ($('siteSel').value !== '__custom' && !sites[$('siteSel').value]?.__) { /* keep */ } }
   if (retint) scheduleTint();
+  if (tint.crop) clipLines(tint.crop);
 }
 $('siteSel').onchange = (e) => { const p = presetOf(e.target.value); if (p) { Object.assign(placement, p); applyPlacement(); } };
 $('centre').onclick = () => { Object.assign(placement, presetOf('__centre')); $('siteSel').value = '__custom'; applyPlacement(); };
@@ -245,7 +272,8 @@ for (const id of ['offE', 'offN']) $(id).onchange = () => {
 
 // ------------------------------------------------------------------ painting the splat
 let paint = { id: doseL ? 'dose' : 'none', fn: doseL ? doseColour : null };
-const tint = { k: 0.85, h: 2.0, gain: 1.15, noHaze: true, crop: Number(params.get('crop') || 0) };
+const tint = { k: 0.85, h: 2.0, gain: 1.15, noHaze: true, crop: Number(params.get('crop') || 0), boost: Number(params.get('boost') || 1) };
+const AR_BOOSTS = [1, 2.5, 5];
 const AR_CROPS = [12, 20, 35];
 let base = null;     // original colours etc.
 for (const l of [{ id: 'none', title: 'Off (plain scene)' }, ...rasterLayers]) {
@@ -312,7 +340,11 @@ function runTint() {
   tintBusy = true;
   const t0 = performance.now();
   const { n, pos, col, fast, ps, haze, alpha } = base;
-  const noHaze = tint.noHaze, crop = tint.crop, cropTop = Math.max(6, crop * 0.5);
+  const noHaze = tint.noHaze, crop = tint.crop, cropTop = Math.max(6, crop * 0.5), boost = tint.boost;
+  // Opacity boost (AR): a' = 1 - (1 - a)^boost. Shrunk to table size, most splats are sub-pixel and the
+  // renderer's anti-alias filter fades them, so the scan looks see-through over the camera image.
+  const boostLut = new Uint8Array(256);
+  for (let a = 0; a < 256; a++) boostLut[a] = Math.round(255 * (1 - Math.pow(1 - a / 255, boost)));
   const fn = paint.fn, k = tint.k, hTop = tint.h, hFull = Math.min(0.5, hTop), gain = tint.gain;
   const o = offset(), th = placement.rot * D2R, c = Math.cos(th), s = Math.sin(th);
   const arr = ps.packedArray;
@@ -334,7 +366,7 @@ function runTint() {
       }
     }
     if (fast) {
-      let al = noHaze && haze[i] ? 0 : alpha[i];
+      let al = noHaze && haze[i] ? 0 : (boost > 1 ? boostLut[alpha[i]] : alpha[i]);
       if (crop > 0) {                       // AR table: a round diorama around the capture, no sky / far background
         const de = pos[3 * i] - cE, dn = pos[3 * i + 1] - cN;
         if (de * de + dn * dn > crop * crop || pos[3 * i + 2] - ground > cropTop) al = 0;
@@ -406,6 +438,7 @@ function setMode(mo) {
 $('mOrbit').onclick = () => setMode('orbit');
 $('mWalk').onclick = () => setMode('walk');
 $('mAr').onclick = () => setMode('ar');
+if (tint.crop) { applyPlacement({ save: false }); disc.scale.setScalar(tint.crop); disc.visible = true; }   // ?crop= preview of the AR diorama
 if (params.get('ar') === '1') {            // from site3d: AR needs a tap (user gesture) to start
   const b = Object.assign(document.createElement('button'), { textContent: '📱 Start AR – put the scan on a table',
     style: 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:20;padding:14px 18px;font-size:16px;border-radius:12px;border:0;background:#0a84ff;color:#fff' });
@@ -482,14 +515,15 @@ async function startAr() {
   renderer.xr.setReferenceSpaceType('local');
   await renderer.xr.setSession(session);
   const viewer = await session.requestReferenceSpace('viewer');
-  tint.crop = tint.crop || 20; scheduleTint();
+  tint.crop = tint.crop || 20; tint.boost = AR_BOOSTS[1]; scheduleTint(); clipLines(tint.crop);
+  disc.scale.setScalar(tint.crop); disc.visible = true;
   xr = { session, src: await session.requestHitTestSource({ space: viewer }), placed: false, k: 0.9 / (2 * tint.crop) };   // ~90 cm across
   $('arCrop').textContent = `⌀ ${2 * tint.crop} m`;
   scene.background = null;
   table.visible = false;
   $('panel').classList.add('collapsed'); $('arbar').style.display = 'flex'; $('hint').textContent = 'point at a table, tap Place here';
   session.addEventListener('end', () => {
-    xr = null; tint.crop = Number(params.get('crop') || 0); scheduleTint(); scene.background = sky; table.visible = true; table.position.set(0, 0, 0); table.scale.setScalar(1);
+    xr = null; tint.crop = Number(params.get('crop') || 0); tint.boost = Number(params.get('boost') || 1); disc.visible = false; scheduleTint(); clipLines(tint.crop); scene.background = sky; table.visible = true; table.position.set(0, 0, 0); table.scale.setScalar(1);
     reticle.visible = false; $('arbar').style.display = 'none'; setMode('orbit');
   });
 }
@@ -503,11 +537,15 @@ $('arPlace').onclick = () => {
 $('arSmaller').onclick = () => { if (xr) { xr.k /= 1.4; table.scale.setScalar(xr.k); } };
 $('arBigger').onclick = () => { if (xr) { xr.k *= 1.4; table.scale.setScalar(xr.k); } };
 $('arExit').onclick = () => xr?.session.end();
+$('arSolid').onclick = () => {      // cycle opacity boost
+  tint.boost = AR_BOOSTS[(AR_BOOSTS.indexOf(tint.boost) + 1) % AR_BOOSTS.length];
+  $('arSolid').textContent = `◐ ×${tint.boost}`; scheduleTint();
+};
 $('arCrop').onclick = () => {        // cycle the diorama radius, keep its size on the table
   if (!xr) return;
   const i = (AR_CROPS.indexOf(tint.crop) + 1) % AR_CROPS.length, k0 = xr.k * 2 * tint.crop;
-  tint.crop = AR_CROPS[i]; xr.k = k0 / (2 * tint.crop); table.scale.setScalar(xr.k);
-  $('arCrop').textContent = `⌀ ${2 * tint.crop} m`; scheduleTint();
+  tint.crop = AR_CROPS[i]; xr.k = k0 / (2 * tint.crop); table.scale.setScalar(xr.k); disc.scale.setScalar(tint.crop);
+  $('arCrop').textContent = `⌀ ${2 * tint.crop} m`; scheduleTint(); clipLines(tint.crop);
 };
 
 // ------------------------------------------------------------------ loop
