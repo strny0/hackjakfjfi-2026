@@ -1,6 +1,7 @@
 """Survey input: locate files, detect the grid, load H10 and spectra."""
 from __future__ import annotations
 
+import logging
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,8 +11,17 @@ import pandas as pd
 
 from .config import Config
 
+log = logging.getLogger(__name__)
 N_CH = 1024
 CH_WIDTH_KEV = 3.0
+
+_LIVE_TIME_COLS = ("live_time_s", "live_time", "livetime_s", "livetime",
+                   "real_time_s", "real_time", "acq_time_s", "dwell_s")
+_TOTAL_COUNT_COLS = ("total_counts", "total_count", "tot_counts", "counts", "sum_counts")
+_TOTAL_RATE_COLS = ("total_cps", "tot_cps", "cps", "count_rate")
+# Plausible 2" NaI sensitivity band [cps per uSv/h] for background sanity check
+_NAI_SENS_MIN = 50.0
+_NAI_SENS_MAX = 50_000.0
 
 
 @dataclass
@@ -41,6 +51,10 @@ class Survey:
     spectra: np.ndarray  # (ny, nx, 1024) float32 counts
     e_lo: np.ndarray     # (1024,) keV lower channel edges
     detector_height_m: float | None = None  # median Z above ground, if provided in CSV
+    live_time_s: float | None = None        # median live time [s], if CSV has a live-time column
+    live_time_cv: float = 0.0               # relative std of CSV live-time column, if present
+    total_counts: np.ndarray | None = None  # (ny, nx) total counts or cps column, if present
+    total_counts_is_rate: bool = False      # True when total_counts column is a count rate (cps)
 
     @property
     def e_mid(self) -> np.ndarray:
@@ -103,5 +117,94 @@ def load_survey(csv_path: Path) -> Survey:
         z_ok = z_vals[np.isfinite(z_vals) & (z_vals > 0)]
         if z_ok.size:
             det_h = float(np.median(z_ok))
+
+    col_lower = {c.strip().lower(): c for c in df.columns}
+    lt_val: float | None = None
+    lt_cv = 0.0
+    for key in _LIVE_TIME_COLS:
+        if key in col_lower:
+            vals = pd.to_numeric(df[col_lower[key]], errors="coerce").to_numpy(dtype=float)
+            ok = vals[np.isfinite(vals) & (vals > 0)]
+            if ok.size:
+                lt_val = float(np.median(ok))
+                lt_cv = float(np.std(ok) / lt_val) if lt_val > 0 else 0.0
+            break
+
+    tot_arr: np.ndarray | None = None
+    tot_is_rate = False
+    for key in _TOTAL_COUNT_COLS:
+        if key in col_lower:
+            tot_arr = np.full((ny, nx), np.nan)
+            tot_arr[iy, ix] = pd.to_numeric(df[col_lower[key]], errors="coerce").to_numpy(dtype=float)
+            break
+    if tot_arr is None:
+        for key in _TOTAL_RATE_COLS:
+            if key in col_lower:
+                tot_arr = np.full((ny, nx), np.nan)
+                tot_arr[iy, ix] = pd.to_numeric(df[col_lower[key]], errors="coerce").to_numpy(dtype=float)
+                tot_is_rate = True
+                break
+
     return Survey(grid=grid, h10=h10, spectra=spectra,
-                  e_lo=CH_WIDTH_KEV * np.arange(N_CH), detector_height_m=det_h)
+                  e_lo=CH_WIDTH_KEV * np.arange(N_CH), detector_height_m=det_h,
+                  live_time_s=lt_val, live_time_cv=lt_cv,
+                  total_counts=tot_arr, total_counts_is_rate=tot_is_rate)
+
+
+def validate_live_time(survey: Survey, cfg: Config) -> tuple[float, list[str]]:
+    """Resolve and sanity-check live_time_s against CSV columns or spectrum totals.
+
+    Returns (effective_live_time_s, warnings). Warnings are also logged via `log.warning`.
+    """
+    warnings: list[str] = []
+    eff_lt = float(cfg.live_time_s)
+
+    if survey.live_time_s is not None:
+        if survey.live_time_cv > 0.05:
+            warnings.append(
+                f"CSV live-time column varies across cells (CV={survey.live_time_cv:.1%}); "
+                f"using median {survey.live_time_s:g} s"
+            )
+        if abs(survey.live_time_s - eff_lt) / max(eff_lt, 1e-12) > 0.05:
+            warnings.append(
+                f"CSV live-time column ({survey.live_time_s:g} s) differs from configured "
+                f"live_time_s ({eff_lt:g} s); using CSV value {survey.live_time_s:g} s"
+            )
+        eff_lt = float(survey.live_time_s)
+
+    valid = np.isfinite(survey.h10) & np.isfinite(survey.spectra).all(-1)
+    if valid.any():
+        spec_sum = survey.spectra.sum(-1, dtype=float)
+        if survey.total_counts is not None:
+            m = valid & np.isfinite(survey.total_counts) & (survey.total_counts > 0) & (spec_sum > 0)
+            if m.any():
+                if survey.total_counts_is_rate:
+                    implied_lt = float(np.median(spec_sum[m] / survey.total_counts[m]))
+                    if abs(implied_lt - eff_lt) / max(eff_lt, 1e-12) > 0.15:
+                        warnings.append(
+                            f"Spectrum sum / total-cps column implies live_time_s ≈ {implied_lt:.1f} s "
+                            f"(vs {eff_lt:g} s); check live_time_s"
+                        )
+                else:
+                    ratio = float(np.median(spec_sum[m] / survey.total_counts[m]))
+                    if abs(ratio - 1.0) > 0.10:
+                        warnings.append(
+                            f"Spectrum sum differs from total-count column (median ratio {ratio:.3f}); "
+                            "check spectrum units or dead-time scaling"
+                        )
+        elif survey.live_time_s is None:
+            # No live-time or total-count column: sanity-check implied cps/(uSv/h) sensitivity
+            h_uSv = survey.h10 * 1e6
+            m = valid & (h_uSv > 0) & (spec_sum > 0)
+            if m.any():
+                med_sens = float(np.median((spec_sum[m] / eff_lt) / h_uSv[m]))
+                if med_sens < _NAI_SENS_MIN or med_sens > _NAI_SENS_MAX:
+                    warnings.append(
+                        f"Implied median spectrometer sensitivity {med_sens:.1f} cps/(uSv/h) at "
+                        f"live_time_s={eff_lt:g} s is outside plausible NaI range "
+                        f"[{_NAI_SENS_MIN:g}, {_NAI_SENS_MAX:g}]; verify live_time_s"
+                    )
+
+    for w in warnings:
+        log.warning("live_time_s check: %s", w)
+    return eff_lt, warnings

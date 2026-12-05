@@ -51,6 +51,8 @@ class Config:
 
 def validate_config(cfg: Config) -> None:
     """Validate cross-field config invariants before running the pipeline."""
+    if cfg.live_time_s <= 0:
+        raise ValueError(f"live_time_s must be positive, got {cfg.live_time_s!r}")
     levels = list(cfg.isoline_levels_uSv_h)
     if not levels or any(lvl <= 0 for lvl in levels):
         raise ValueError(

@@ -1,6 +1,7 @@
 """End-to-end run: L0 overview, L1 isolines, L2 nuclides, L3 maps, hotspots, app export."""
 from __future__ import annotations
 
+from dataclasses import replace
 import logging
 import time
 from pathlib import Path
@@ -8,7 +9,7 @@ from pathlib import Path
 from .config import Config, validate_config
 from .export_app import write_manifest
 from .hotspot_detect import append_consistency_reports, find_hotspots, write_hotspots_geojson
-from .io import load_survey, resolve_input
+from .io import load_survey, resolve_input, validate_live_time
 from .l0_overview import render_rough
 from .l1_isolines import run_l1
 from .l2_nuclides import run_l2
@@ -25,8 +26,11 @@ def run(cfg: Config) -> Path:
     out.mkdir(parents=True, exist_ok=True)
     csv, _ = resolve_input(cfg)
     survey = load_survey(csv)
-    log.info("loaded %s: grid %d x %d, spacing %g m", csv.name,
-             len(survey.grid.xs), len(survey.grid.ys), survey.grid.dx)
+    eff_lt, _ = validate_live_time(survey, cfg)
+    if eff_lt != cfg.live_time_s:
+        cfg = replace(cfg, live_time_s=eff_lt)
+    log.info("loaded %s: grid %d x %d, spacing %g m, live_time_s=%g s", csv.name,
+             len(survey.grid.xs), len(survey.grid.ys), survey.grid.dx, cfg.live_time_s)
     render_rough(survey, out / "rough.png")
     l1 = run_l1(survey, cfg)
     l2 = run_l2(survey, cfg)
