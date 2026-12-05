@@ -606,6 +606,23 @@ def test_named_placement_of_the_builtin_results_is_a_builtin_site(env, monkeypat
     assert sites.site_start_url("http://h", "mentor", builtin=True) == "http://h/web/?site=mentor"
 
 
+def test_builtin_site_links_name_its_default_placement(env, monkeypatch):
+    """The built-in site (id ntk) shown at another placement (default_site fjfi): its share link and QR name fjfi,
+    since the start page reads ?site=ntk as the NTK placement."""
+    import qrcode
+    links = []
+    real = qrcode.make
+    monkeypatch.setattr(qrcode, "make", lambda data, **kw: links.append(data) or real(data, **kw))
+    make, tmp = env
+    (tmp / "results" / "manifest.json").write_text(json.dumps({"default_site": "fjfi", "sites": {
+        "ntk": {"center_lat": 50.1, "center_lon": 14.39, "rotation_deg": -90.9},
+        "fjfi": {"center_lat": 50.10287, "center_lon": 14.4029233, "rotation_deg": 0}}}))
+    c = make()
+    assert c.get("/api/sites/ntk/qr.svg?origin=http://192.168.1.5:8000").status_code == 200
+    assert links[-1] == "http://192.168.1.5:8000/web/open.html?site=fjfi"
+    assert c.get("/api/sites/ntk/share").json()["start_url"].endswith("/web/?site=fjfi")
+
+
 def test_site_json_survives_readers_during_updates(tmp_path):
     """Windows: os.replace fails while another thread has site.json open; a poll must never see 'no such site'."""
     import threading
