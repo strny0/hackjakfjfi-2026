@@ -1,6 +1,6 @@
 /* Desk pages (plan.html, ops.html): sidebar + map, built for a laptop or a projector. Tokens from app.css. */
 html, body { height: 100%; }
-body.desk { margin: 0; display: grid; grid-template-columns: minmax(340px, 420px) 1fr; grid-template-rows: auto 1fr; height: 100vh; overflow: hidden; background: radial-gradient(1200px 700px at 70% 30%, #1b2130, var(--bg)); color: var(--fg); font-family: var(--font); }
+body.desk { margin: 0; display: grid; grid-template-columns: minmax(340px, 420px) 1fr; grid-template-rows: auto 1fr; height: 100vh; overflow: hidden; background: radial-gradient(1200px 700px at 70% 30%, var(--bg-glow), var(--bg)); color: var(--fg); font-family: var(--font); }
 .desk-head { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; padding: 14px 20px; border-bottom: 1px solid var(--hair); }
 .desk-head h1 { font-size: 20px; margin: 0; font-weight: 700; letter-spacing: -.01em; }
 .desk-head .sub { color: var(--fg2); font-size: 14px; }
@@ -14,7 +14,7 @@ body.desk { margin: 0; display: grid; grid-template-columns: minmax(340px, 420px
 .live.poll::before { background: var(--orange); }
 @keyframes pulse { 50% { opacity: .35; } }
 .desk-side { overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; border-right: 1px solid var(--hair); }
-.desk-map { position: relative; min-height: 0; }
+.desk-map { position: relative; min-height: 0; background: radial-gradient(900px 600px at 60% 40%, #1b2130, #0b0d10); color: var(--fg); }
 .desk-map canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
 .desk-legend { position: absolute; right: 16px; bottom: 16px; display: flex; gap: 12px; padding: 8px 12px; border-radius: var(--r-s); background: var(--glass); backdrop-filter: var(--blur); font-size: 13px; color: var(--fg2); }
 .desk-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
@@ -28,7 +28,7 @@ body.desk { margin: 0; display: grid; grid-template-columns: minmax(340px, 420px
 .btn-wide { width: 100%; justify-content: center; }
 /* plan: hotspot picker */
 .pick { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.pick li { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; align-items: center; padding: 8px 10px; border-radius: 12px; background: rgba(255, 255, 255, .04); }
+.pick li { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; align-items: center; padding: 8px 10px; border-radius: 12px; background: var(--tint); }
 .pick li.on { background: rgba(10, 132, 255, .16); }
 .pick .ord { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font: 700 13px var(--font); background: var(--fill); }
 .pick li.on .ord { background: var(--accent); }
@@ -59,7 +59,7 @@ body.desk { margin: 0; display: grid; grid-template-columns: minmax(340px, 420px
 .feed { list-style: none; margin: 0; padding: 0; font-size: 13px; display: flex; flex-direction: column; gap: 4px; color: var(--fg2); }
 .feed b { color: var(--fg); font-weight: 600; }
 .sess-pick { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.sess-pick li { padding: 8px 10px; border-radius: 10px; background: rgba(255, 255, 255, .04); cursor: pointer; font-size: 14px; }
+.sess-pick li { padding: 8px 10px; border-radius: 10px; background: var(--tint); cursor: pointer; font-size: 14px; }
 .sess-pick li.sel { background: rgba(10, 132, 255, .2); }
 @media (max-width: 760px) { body.desk { grid-template-columns: 1fr; grid-template-rows: auto auto 60vh; overflow: auto; height: auto; } .desk-side { border-right: 0; } }
 /* Phone landscape (viewport-fit=cover): keep the header and sidebar clear of the camera cut-out and gesture bar. */

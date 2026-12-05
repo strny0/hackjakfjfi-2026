@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f3f5f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0d10" media="(prefers-color-scheme: dark)">
 <title>Hotspots — 3D site (own splat)</title>
 <!-- Own import map: Spark 2.4 needs three >= 0.180; index.html (Cesium simulator, AR) stays on three 0.170. -->
 <script type="importmap">
@@ -13,9 +16,13 @@
 } }
 </script>
 <style>
-  :root { color-scheme: dark; --panel: rgba(18, 22, 28, 0.86); --mut: #9aa6b5; --acc: #5aa9ff; }
+  /* Light by default; dark with the system theme. The panels float over a 3D scene, so they stay translucent cards with a blur. */
+  :root { color-scheme: light dark; --panel: rgba(255, 255, 255, 0.9); --mut: #4a5563; --acc: #0060c7; --fg: #12161c; --ctl: #eef1f5; --ctl-line: #b6bfcc;
+    --on-acc: #fff; --hint-bg: rgba(255, 255, 255, .8); --ta-bg: #f4f6f9; --ta-fg: #14301f; }
+  @media (prefers-color-scheme: dark) { :root { --panel: rgba(18, 22, 28, 0.86); --mut: #9aa6b5; --acc: #5aa9ff; --fg: #e8edf3; --ctl: #222a35; --ctl-line: #344052;
+    --on-acc: #06121f; --hint-bg: rgba(0, 0, 0, .4); --ta-bg: #0e1116; --ta-fg: #cfe; } }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #aebfd0; color: #e8edf3;
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #aebfd0; color: var(--fg);
     font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
   #view { position: fixed; inset: 0; }
   #view canvas { display: block; touch-action: none; }
@@ -26,9 +33,9 @@
   header b { flex: 1; font-size: 15px; }
   h3 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--mut); margin: 12px 0 6px; }
   label { display: flex; align-items: center; gap: 6px; margin: 3px 0; cursor: pointer; }
-  select, button, input[type=number] { font: inherit; color: inherit; background: #222a35; border: 1px solid #344052;
+  select, button, input[type=number] { font: inherit; color: inherit; background: var(--ctl); border: 1px solid var(--ctl-line);
     border-radius: 7px; padding: 5px 8px; }
-  button { cursor: pointer; } button.on { background: var(--acc); color: #06121f; border-color: var(--acc); }
+  button { cursor: pointer; } button.on { background: var(--acc); color: var(--on-acc); border-color: var(--acc); }
   .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 4px 0; }
   .row > * { flex: 1 1 auto; }
   input[type=range] { width: 100%; }
@@ -40,13 +47,13 @@
   #status { position: fixed; right: 10px; top: 10px; background: var(--panel); border-radius: 10px; padding: 6px 10px;
     font-size: 12px; color: var(--mut); z-index: 5; max-width: 50vw; }
   #hint { position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); color: var(--mut); font-size: 12px;
-    background: rgba(0,0,0,.4); padding: 3px 10px; border-radius: 8px; pointer-events: none; z-index: 4; }
+    background: var(--hint-bg); padding: 3px 10px; border-radius: 8px; pointer-events: none; z-index: 4; }
   #arbar { position: fixed; bottom: 20px; left: 0; right: 0; display: none; justify-content: center; gap: 10px; z-index: 10; }
   #arbar button { font-size: 16px; padding: 10px 14px; }
   .hs { display: flex; gap: 6px; align-items: center; margin: 3px 0; }
   .hs button { flex: 1; text-align: left; }
   .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
-  textarea { width: 100%; height: 70px; font: 11px monospace; background: #0e1116; color: #cfe; border: 1px solid #344052; border-radius: 6px; }
+  textarea { width: 100%; height: 70px; font: 11px monospace; background: var(--ta-bg); color: var(--ta-fg); border: 1px solid var(--ctl-line); border-radius: 6px; }
 </style>
 </head>
 <body>
