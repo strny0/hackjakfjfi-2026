@@ -106,7 +106,9 @@ if ! grep -q '^HOTSPOTS_ADMIN_TOKEN=' .env 2>/dev/null; then
 fi
 
 echo "== caddy config"
-sed "s/kam-bagr\.jastr\.dev/$DOMAIN/g" task4/deploy/Caddyfile | rssh "cat > /etc/caddy/Caddyfile.new"
+# Server-only site blocks (other instances on this VM) stay in /etc/caddy/Caddyfile.local and are appended.
+sed "s/kam-bagr\.jastr\.dev/$DOMAIN/g" task4/deploy/Caddyfile \
+  | rssh "{ cat; cat /etc/caddy/Caddyfile.local 2>/dev/null || true; } > /etc/caddy/Caddyfile.new"
 rssh "caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile.new \
       && mv /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile"
 
@@ -118,7 +120,9 @@ rm -rf app.old
 if [ -d app ]; then mv app app.old; fi
 mv app.new app
 systemctl daemon-reload && systemctl enable hotspots >/dev/null 2>&1
-systemctl restart hotspots && systemctl reload-or-restart caddy"
+systemctl restart hotspots && systemctl reload-or-restart caddy
+# other instances running from the same app tree (hotspots-<name>.service, server-only units) pick up the new code
+systemctl try-restart 'hotspots-*.service' || true"
 
 echo "== smoke test"
 fail=0
