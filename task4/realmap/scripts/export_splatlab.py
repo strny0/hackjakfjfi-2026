@@ -79,9 +79,10 @@ def main(job: Path, out: Path, name: str, max_splats: int):
     # ground estimate first (needed for the height filter): cameras are ~1.4 m above the ground
     near0 = (d < 4) & (alpha > 0.3)
     g0 = float(np.percentile(xyz[near0, 2], 8)) if near0.sum() > 100 else 0.0
-    keep = ((alpha > 0.05) & (scale.max(1) < 2.5) & (d < 60)
-            & (xyz[:, 2] < g0 + 25) & (xyz[:, 2] > g0 - 3)
-            & ~((scale.max(1) > 0.6) & (alpha < 0.35)))     # big faint blobs = sky / fog
+    # keep the big faint splats near the scene: they are haze/sky that fills gaps (dropping them left the
+    # scene dark and holey); drop only huge or far / high / underground ones
+    keep = ((alpha > 0.03) & (scale.max(1) < 6.0) & (d < 70)
+            & (xyz[:, 2] < g0 + 30) & (xyz[:, 2] > g0 - 3))
     imp = np.cbrt(scale.prod(1)) * alpha
     idx = np.flatnonzero(keep)
     idx = idx[np.argsort(-imp[idx])][:max_splats]
