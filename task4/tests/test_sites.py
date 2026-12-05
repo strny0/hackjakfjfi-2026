@@ -143,12 +143,15 @@ def test_create_run_and_serve(env, tiny_csv, monkeypatch):
     m = c.get(f"/results/sites/{sid}/manifest.json")
     assert m.status_code == 200 and m.headers["cache-control"] == "no-store"
     assert m.json()["default_site"] == "placed" and m.json()["nuclides"] == ["Co-60", "Cs-137"]
-    s = c.get("/api/sites").json()["sites"]
+    assert [x["id"] for x in c.get("/api/sites").json()["sites"]] == ["ntk"]  # listed to its owner or the admin
+    s = c.get("/api/sites", headers=ADMIN).json()["sites"]
     assert [x["id"] for x in s] == ["ntk", sid]
-    assert s[1] | {"created": None} == {
+    assert s[1]["bytes"] > 0
+    assert s[1] | {"created": None, "bytes": 0} == {
         "id": sid, "name": "Test field", "builtin": False, "results_url": f"/results/sites/{sid}/",
         "center": {"lat": 50.08, "lon": 14.42}, "rotation_deg": 30, "created": None, "state": "done",
-        "nuclides": ["Cs-137", "Co-60"], "error": None, "kind": "dataset", "files": r.json()["files"]}
+        "nuclides": ["Cs-137", "Co-60"], "error": None, "kind": "dataset", "files": r.json()["files"],
+        "mine": False, "shared": False, "n_editors": 0, "bytes": 0}
     assert r.json()["kind"] == "dataset" and r.json()["mode"] == "pipeline" and r.json()["crs"] == "EPSG:3045"
     by = {f["name"]: f for f in r.json()["files"]}
     assert by["Hackathon_data.csv"]["roles"] == ["survey"] and "1024 spectrum channels" in by[
@@ -261,10 +264,13 @@ def test_delete_and_limits(env, tiny_csv, monkeypatch):
     monkeypatch.setattr(sites, "MAX_SITES", 1)
     make, _ = env
     c = make()
-    sid = post(c, [("d.zip", dataset_zip(tiny_csv))]).json()["id"]
+    old = post(c, [("d.zip", dataset_zip(tiny_csv))]).json()["id"]
+    wait(c, old)
+    r = post(c, [("d.zip", dataset_zip(tiny_csv))])  # over MAX_SITES: the oldest site makes room
+    assert r.status_code == 202 and r.json()["evicted"] == [old]
+    assert c.get(f"/api/sites/{old}/job").status_code == 404
+    sid = r.json()["id"]
     wait(c, sid)
-    r = post(c, [("d.zip", dataset_zip(tiny_csv))])
-    assert r.status_code == 409 and "at most 1 sites" in r.json()["detail"]
     assert c.delete("/api/sites/ntk", headers=ADMIN).status_code == 400
     assert c.delete(f"/api/sites/{sid}").status_code == 401
     assert c.delete(f"/api/sites/{sid}", headers=ADMIN).json() == {"ok": True}
@@ -541,7 +547,7 @@ def test_session_qr_of_an_uploaded_site_carries_its_results(admin, monkeypatch):
     for site in (r["id"], "ntk", None):
         sid = admin.post("/api/sessions", json={"title": "Dig", "site": site}).json()["id"]
         assert admin.get(f"/api/sessions/{sid}/qr.svg").status_code == 200
-    assert links[0].endswith(f"/web/?session={links[0].split('session=')[1].split('&')[0]}&role=operator"
+    assert links[0].endswith(f"/web/open.html?session={links[0].split('session=')[1].split('&')[0]}&role=operator"
                              f"&results=/results/sites/{r['id']}/")
     assert [u.endswith("&role=operator") for u in links[1:]] == [True, True]
 
@@ -574,9 +580,9 @@ def test_site_qr_opens_the_start_page_on_the_site(admin, monkeypatch):
     res, _, _ = run_site(admin, [("hotspots.geojson", POINT_GJ)])
     q = admin.get(f"/api/sites/{res['id']}/qr.svg?origin=http://192.168.1.5:8000")
     assert q.status_code == 200 and q.headers["content-type"].startswith("image/svg+xml") and b"<svg" in q.content
-    assert links[-1] == f"http://192.168.1.5:8000/web/?results=%2Fresults%2Fsites%2F{res['id']}%2F&site={res['id']}"
+    assert links[-1] == f"http://192.168.1.5:8000/web/open.html?results=%2Fresults%2Fsites%2F{res['id']}%2F&site={res['id']}"
     assert admin.get("/api/sites/ntk/qr.svg?origin=http://192.168.1.5:8000").status_code == 200
-    assert links[-1] == "http://192.168.1.5:8000/web/?site=ntk"
+    assert links[-1] == "http://192.168.1.5:8000/web/open.html?site=ntk"
     assert admin.get("/api/sites/no-such/qr.svg").status_code == 404
     assert sites.site_start_url("http://h", "a b") == "http://h/web/?results=%2Fresults%2Fsites%2Fa+b%2F&site=a+b"
 

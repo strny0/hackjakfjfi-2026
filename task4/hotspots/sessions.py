@@ -543,6 +543,16 @@ class SessionStore:
     def mine(self, uid: str) -> list[dict]:
         return self.summaries(owner=uid) if uid else []
 
+    def sizes(self) -> dict[str, int]:
+        """Bytes on disk of each session file (an imported survey grid lives in its session's file)."""
+        out = {}
+        for p in self.dir.glob("*.json"):
+            try:
+                out[p.stem] = p.stat().st_size
+            except OSError:
+                pass
+        return out
+
 
 def summary(s: dict) -> dict:
     return {"id": s["id"], "title": s.get("title"), "site": s.get("site"), "created": s.get("created"),
@@ -604,6 +614,12 @@ def _origin_ok(origin: str, request: Request) -> bool:
 
 def session_url(origin: str, sid: str) -> str:
     return f"{origin}/web/?session={sid}"
+
+
+def chooser_url(start_url: str) -> str:
+    """A share QR's link: the landing chooser (web/open.html: AR on site, tabletop, cancel) with the start page's
+    query. Its "Open AR on site" goes on to the start page with the same query, so old /web/?... links keep working."""
+    return start_url.replace("/web/?", "/web/open.html?", 1)
 
 
 def add_session_routes(app: FastAPI, sessions_dir: Path, check_token: Callable[[Request], None],
@@ -725,8 +741,8 @@ def add_session_routes(app: FastAPI, sessions_dir: Path, check_token: Callable[[
         import qrcode
         import qrcode.image.svg
         results = site_results(site)  # an uploaded site: the field app loads its results
-        img = qrcode.make(session_url(_origin(request, origin), sid) + "&role=operator"
-                          + (f"&results={results}" if results else ""),
+        img = qrcode.make(chooser_url(session_url(_origin(request, origin), sid) + "&role=operator"
+                                      + (f"&results={results}" if results else "")),
                           image_factory=qrcode.image.svg.SvgPathImage, border=2)
         return Response(img.to_string(encoding="unicode"), media_type="image/svg+xml",
                         headers={"Cache-Control": "no-store"})

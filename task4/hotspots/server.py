@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import Config
 from .analytics import add_analytics_routes
+from .deliverables import add_deliverables_routes
 from .readings import add_readings_routes
 from .sessions import add_session_routes
 from .sites import add_site_routes
@@ -247,8 +248,11 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
     # registered before the /results mount so it wins). Next to sessions/ unless given: outside the deployed app tree.
     site_store = add_site_routes(app, cfg, Path(sites_dir) if sites_dir else sessions_dir.parent / "sites",
                                  Path(results_dir), lambda: client_key("HOTSPOTS_ADMIN_TOKEN", dotenv_path))
+    # A site's assignment deliverables as one zip (deliverables.py), read-only like /results.
+    add_deliverables_routes(app, site_store)
     # A session on an uploaded site: its QR link carries that site's results URL.
     store = add_session_routes(app, sessions_dir, check_token, is_admin, site_store.results_url)
+    site_store.sessions = store  # /api/me lists a device's sessions; session files count against the upload limit
     # Reading files -> measurements to add to a session (readings.py): parses only, stores nothing.
     add_readings_routes(app, is_admin)
     # Anonymous usage events + admin overview (analytics.py), next to sessions/.

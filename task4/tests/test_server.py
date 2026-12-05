@@ -564,7 +564,7 @@ def test_sessions_qr_is_operator_link(env, tmp_path, monkeypatch):
     c = sess_client(env, tmp_path)
     sid, _ = create_owned(c)
     assert c.get(f"/api/sessions/{sid}/qr.svg").status_code == 200
-    assert seen == [f"http://testserver/web/?session={sid}&role=operator"] and hs
+    assert seen == [f"http://testserver/web/open.html?session={sid}&role=operator"] and hs
 
 
 def test_sessions_sse_hides_secrets(env, tmp_path, monkeypatch):
