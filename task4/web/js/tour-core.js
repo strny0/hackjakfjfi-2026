@@ -14,7 +14,7 @@ export const TOUR_STEPS = [
   { id: 'explore', target: '#site3d-link, .k-manage', title: 'Zoom in to 3D',
     text: 'Explore in 3D zooms from the map down to the ground. Where a zone has a photo scan you can walk it, with the dose painted on. The simulator shows the same view the phones get.' },
   { id: 'ar', target: '#start-btn, #pick-list', title: 'See it in AR',
-    text: 'On your phone pick a zone above, then tap Start AR. Point the camera at the ground: the dose is drawn around you, red where it is highest. On iPhone or iPad, use the App Clip button for full AR.' },
+    text: 'On your phone open Site management, pick a zone and tap Open in AR, or pick an AR mode above and tap Start AR. Point the camera at the ground: the dose is drawn around you, red where it is highest. On iPhone or iPad, use the App Clip button for full AR.' },
   { id: 'share', target: '#tour-btn', title: 'Share a zone',
     text: 'In Site management, Share on a zone gives a link and a QR code. Scan it on another phone and it opens straight at that zone\'s AR start. You can replay this tour any time with the Tour button.' },
 ];

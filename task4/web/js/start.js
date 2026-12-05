@@ -9,7 +9,7 @@ import { fmtBuild, loadedBuild, watchBuild } from './app-version.js';
 import { el, haptic, icon } from './glass.js';
 import { allSettled, permissionStates, showPermissionGuide } from './ar/permissions.js';
 import { roleFromSearch } from './share/identity.js';
-import { arModeText, noDataResults, presetMeta, presetSite, presetTitle, searchWithoutSession, sessionSite, siteTitle, uploadedSiteId } from './site-picker.js';
+import { arModeText, noDataResults, presetSite, presetTitle, searchWithoutSession, sessionSite, siteMeta, siteName, siteTitle, uploadedSiteId } from './site-picker.js';
 import { track } from './manage/analytics.js';
 import { site3dHref } from './sim/site3d-core.js';
 import { appClipHref, clipPageUrl, isAppleMobile } from './ar/ios-xr.js';
@@ -32,10 +32,12 @@ const params = new URLSearchParams(location.search);
 // replaces the three choices with the session's card and Start.
 const sessionId = sessionIdFromSearch(location.search);
 let digSession = null;
-// What Start loads (js/site-picker.js): the default site, the sandbox (AR at the GPS fix without data, test
-// markers: js/ar/sandbox.js) or the indoor room test; a ?session= link loads its session.
-let pick = sessionId ? { kind: 'session', id: sessionId } : { kind: 'preset' };
-let siteOverride = null, siteParam = null; // ?site=<id> (automation, old links): wins over the pick's site
+// What Start loads (js/site-picker.js): the site a link names (kind 'preset': ?site=<id> from Site management's Open
+// in AR or a share link, an uploaded site's ?results=), the sandbox (AR at the GPS fix without data, test markers:
+// js/ar/sandbox.js) or the indoor room test; a ?session= link loads its session. Nothing picked (kind ''): Start waits.
+let pick = sessionId ? { kind: 'session', id: sessionId } : { kind: '' };
+let siteOverride = null, siteParam = null; // ?site=<id>: wins over the pick's site
+let siteNamed = false; // a site card is shown: the link named a site (or a session that did not load fell back to one)
 // Role (identity.js): ?session=ID[&role=operator] is the crew (read-only plan); ?session=ID&edit=KEY is the
 // manager (toolbar in the views). The key is remembered in this browser and replaced by edit=1 in the URL.
 const role = roleFromSearch(location.search);
@@ -91,17 +93,16 @@ function syncSummary() {
     if (siteId === HERE) where = gpsFix ? t('at your GPS position') : waiting || t('no GPS fix');
     else if (siteId === GPS_SITE) where = t('at your GPS position');
     else if (pick.kind === 'none') where = waiting || t('no GPS fix, at site {site}', { site: siteId });
-    else if (pick.kind === 'preset' && siteTitle(siteId)) where = ''; // the title below names it
-    else if (pick.kind !== 'room' && siteId !== presetSite(results.manifest)) where = t('site {site}', { site: siteId });
+    else if (pick.kind === 'session' && siteId !== presetSite(results.manifest)) where = t('site {site}', { site: siteId });
   }
   const title = pick.kind === 'session' ? digSession?.title || t('Session')
-    : pick.kind === 'preset' ? t(siteTitle(siteId) || presetTitle(results?.manifest)) : t(TITLES[pick.kind]);
+    : pick.kind === 'preset' ? pickedName() : pick.kind ? t(TITLES[pick.kind]) : t('Pick a site or an AR mode above');
   $('start-sub').textContent = [title, where].filter(Boolean).join(' · ');
   $('ar-mode').hidden = m !== 'ar';
   syncClip();
   gpsRetry.hidden = !(siteId === HERE && !gpsFix && !gpsFixing); // ?site=my-location: Start waits for a fix
   if (siteId === HERE && gpsFix) { $('here-line').textContent = hereYaml(hereSite(gpsFix.lat, gpsFix.lon)); $('here-copy').hidden = false; }
-  $('start-btn').disabled = !results || (pick.kind === 'session' && !digSession)
+  $('start-btn').disabled = !results || !pick.kind || (pick.kind === 'session' && !digSession)
     || ((pick.kind === 'none' || siteId === HERE) && !!gpsFixing) || (siteId === HERE && !gpsFix);
   // 3D site (map that turns into the photo scan, dose painted on): the loaded results and the picked site.
   const link3d = $('site3d-link');
@@ -133,14 +134,15 @@ function fixGps() {
 }
 
 // ?dev=1 "Place the data here" (= ?site=my-location) and its config.yaml line (README "Sites").
-$('here-btn').onclick = () => { siteParam = HERE; choose({ kind: 'preset' }); if (!gpsFix) fixGps(); };
+$('here-btn').onclick = () => { siteParam = HERE; siteNamed = true; drawPick(); choose({ kind: 'preset' }); if (!gpsFix) fixGps(); };
 $('here-copy').onclick = () => (navigator.clipboard?.writeText($('here-line').textContent) ?? Promise.reject())
   .then(() => startToast(t('Copied')), () => startToast(t('Copy failed: select the line')));
 
 const gpsRetry = el('button', { type: 'button', className: 'start-link gps-retry', textContent: t('Retry GPS'), hidden: true, onclick: () => fixGps() });
 $('start-msg').after(gpsRetry);
 
-// Where to go: three cards (or a ?session= link's card)
+// Where to go: Site management (a link: pick a site there, its Open in AR comes back here with ?site=), the site a
+// link named, Freeroam AR and the indoor test (or a ?session= link's card)
 const sessCard = el('section', { className: 'sess-card glass' });
 let noneExtra = null; // the sandbox card's GPS line (drawNone)
 let pickMsg = ''; // a ?session= link that did not load
@@ -156,6 +158,14 @@ function pickCard({ ic, cls, title, meta, badge = null, on, onPick }) {
   el('span', { className: 'pick-check', 'aria-hidden': 'true' }));
 }
 
+/** Name of the site the 'preset' pick loads (translated). */
+function pickedName() {
+  if (!results) return '';
+  const id = siteOverride || presetSite(results.manifest);
+  if (id === HERE) return t(presetTitle(results.manifest));
+  return siteName(results.manifest, id, !siteOverride && !!uploadedSiteId(results.base?.href)) || id;
+}
+
 function drawPick() {
   const m = results?.manifest;
   $('pick').hidden = pick.kind === 'session';
@@ -163,8 +173,8 @@ function drawPick() {
     meta: 'Enter AR mode and load site information later.' });
   noneExtra = none.querySelector('.pick-extra');
   $('pick-list').replaceChildren(
-    pickCard({ ic: '◎', cls: 'k-preset', title: presetTitle(m), badge: 'default', on: pick.kind === 'preset', onPick: () => choose({ kind: 'preset' }),
-      meta: presetMeta(m) }),
+    ...(siteNamed && m ? [pickCard({ ic: '◎', cls: 'k-preset', title: pickedName(), on: pick.kind === 'preset',
+      onPick: () => choose({ kind: 'preset' }), meta: siteMeta(siteOverride || presetSite(m)) })] : []),
     none,
     ...(!m || m.sites?.room ? [pickCard({ ic: '⌂', cls: 'k-room', title: TITLES.room, on: pick.kind === 'room', onPick: () => choose({ kind: 'room' }),
       meta: 'Enter AR mode, calibrated to work indoors.' })] : []));
@@ -196,16 +206,19 @@ function choose(p) {
   if (p.kind === 'none' && !gpsFix) fixGps();
 }
 
-/** ?site=<id> (automation, old links): every manifest site, room and my-location; the uploaded site the results
- *  come from (manage.html's View) is their default site; false for an unknown one. */
+/** ?site=<id> (Site management's Open in AR, share links, automation): every manifest site, room and my-location;
+ *  the uploaded site the results come from (?results=/results/sites/<id>/, also without ?site=) is their default
+ *  site. A named site is shown as a card and picked unless something else is (a session, the home button's pick);
+ *  false for an unknown one. */
 function applySiteParam(site) {
-  if (!site) return true;
   const sites = results.manifest.sites || {};
-  if (site === HERE) siteOverride = siteParam = HERE;
-  else if (site === 'room' && !sessionId && sites.room) pick = { kind: 'room' };
-  else if (sites[site]) siteOverride = siteParam = site;
-  else if (site === uploadedSiteId(results.base?.href)) return true;
-  else return false;
+  const uploaded = uploadedSiteId(results.base?.href);
+  if (site === 'room' && !sessionId && sites.room) { if (!pick.kind) pick = { kind: 'room' }; drawPick(); syncSummary(); return true; }
+  if (site === HERE || sites[site]) siteOverride = siteParam = site;
+  else if (site && site !== uploaded) return false;
+  else if (!site && !uploaded) return true;
+  siteNamed = true;
+  if (!pick.kind) pick = { kind: 'preset' };
   drawPick(); syncSummary();
   return true;
 }
@@ -214,7 +227,7 @@ function populate(r) {
   results = r;
   const sites = (r.manifest.sites ||= {});
   if (r.manifest.grid?.corners_wgs84 && !sites.room) sites.room = roomSite(r.manifest, params); // indoor test: data shrunk between two tape marks
-  if (pick.kind === 'room' && !sites.room) pick = { kind: 'preset' };
+  if (pick.kind === 'room' && !sites.room) pick = { kind: '' };
   drawPick(); syncSummary();
   say($('start-msg'), '');
   say($('results-msg'), tn(r.manifest.layers.length, 'Loaded "{name}" ({n} layers).', 'Loaded "{name}" ({n} layers).', { name: r.manifest.name ?? t('results') }));
@@ -484,6 +497,8 @@ async function loadSession(id) {
     // reload after a network error tries the link again).
     card.remove();
     if (/not found/.test(e.message || '')) history.replaceState(null, '', `${location.pathname}${searchWithoutSession(location.search)}${location.hash}`);
+    siteNamed = true;
+    drawPick();
     choose({ kind: 'preset' });
     const at = launchPlan().siteId;
     pickMsg = siteTitle(at) || at === presetSite(results.manifest)
@@ -521,6 +536,7 @@ async function init() {
   if (mode === 'basic' || (arChoice.mode === 'xrsim' && !mode)) mode = 'ar';
   if (results && (mode === 'sim' || mode === 'ar')) {
     document.querySelector(`input[name=mode][value=${mode}]`).checked = true;
+    if (!pick.kind) { siteNamed = true; drawPick(); choose({ kind: 'preset' }); } // no site named: the results' default site
     syncSummary();
     if (!siteOk) { say($('start-msg'), t('unknown site "{site}"', { site: params.get('site') }), true); return; }
     // A WebXR session needs a tap: no auto-start.

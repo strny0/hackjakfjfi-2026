@@ -45,6 +45,12 @@
     <section class="start-col col-ar" aria-labelledby="col-ar-h">
       <h2 id="col-ar-h" class="col-h">AR modes</h2>
       <section id="pick" class="pick" aria-label="Where to go">
+        <a class="pick-card k-manage" href="manage.html">
+          <span class="pick-ic" aria-hidden="true">▦</span>
+          <span class="pick-txt"><strong><span>Site management</span></strong>
+            <span class="pick-meta">Pick a site and open it in AR. Import, edit and share sites.</span></span>
+          <span class="pick-go" aria-hidden="true">›</span>
+        </a>
         <div id="pick-list" class="pick-list" role="radiogroup" aria-label="Where to go"></div>
         <div id="pick-note" class="pick-note" role="status"></div>
       </section>
@@ -61,7 +67,7 @@
       </div>
     </section>
 
-    <!-- Site management: import a dataset, then manage, edit, view and share the sites (js/start-sites.js lists this
+    <!-- Sites: import a dataset, explore in 3D (Site management is the first AR mode; js/start-sites.js lists this
          device's own and joined sites; js/start.js sets the 3D link for the loaded results and site). -->
     <section class="start-col col-sites" aria-labelledby="col-sites-h">
       <h2 id="col-sites-h" class="col-h">Sites</h2>
@@ -71,12 +77,6 @@
             <span class="pick-ic" aria-hidden="true">＋</span>
             <span class="pick-txt"><strong><span>Import dataset</span></strong>
               <span class="pick-meta">Turn survey files into a site: hotspots, isolines and the dose map, ready for AR.</span></span>
-            <span class="pick-go" aria-hidden="true">›</span>
-          </a>
-          <a class="pick-card k-manage" href="manage.html">
-            <span class="pick-ic" aria-hidden="true">▦</span>
-            <span class="pick-txt"><strong><span>Site management</span><span class="pick-badge">computer</span></strong>
-              <span class="pick-meta">Manage, edit and view your sites on the map, in the simulator or in 3D, and share them.</span></span>
             <span class="pick-go" aria-hidden="true">›</span>
           </a>
           <a class="pick-card k-3d" id="site3d-link" href="site3d.html" hidden>

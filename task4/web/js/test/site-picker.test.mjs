@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { arModeText, noDataResults, presetMeta, presetSite, presetTitle, searchWithoutSession, sessionSite, siteTitle, uploadedSiteId } from '../site-picker.js';
+import { arModeText, noDataResults, presetSite, presetTitle, searchWithoutSession, sessionSite, siteMeta, siteName, siteTitle, uploadedSiteId } from '../site-picker.js';
 
 const manifest = { sites: { original: {}, field: {}, ntk: {}, street: {} }, default_site: 'ntk', layers: [{ id: 'dose' }], hotspots: 'hotspots.geojson', grid: { center_wgs84: [14, 50] } };
 
@@ -54,15 +54,27 @@ test('sessionSite: a session on the uploaded site these results come from: the d
   assert.match(sessionSite('up-2', m, 'https://h.example/results/sites/up-1/manifest.json').note, /not in these results/);
 });
 
-test('siteTitle / presetTitle / presetMeta: known sites by id, else the generic survey site', () => {
+test('siteTitle / presetTitle / siteMeta: known sites by id, else the generic survey site', () => {
   assert.equal(siteTitle('fjfi'), 'FJFI statue site');
   assert.equal(siteTitle('ntk'), 'NTK site');
   assert.equal(siteTitle('placed'), null);
   assert.equal(presetTitle({ sites: { ntk: {}, fjfi: {} }, default_site: 'fjfi' }), 'FJFI statue site');
   assert.equal(presetTitle(manifest), 'NTK site');
   assert.equal(presetTitle({ sites: { placed: {} }, default_site: 'placed' }), 'Survey site');
-  assert.match(presetMeta({ sites: { fjfi: {} }, default_site: 'fjfi' }), /statue/);
-  assert.match(presetMeta({ sites: { placed: {} } }), /survey dataset/);
+  assert.match(siteMeta('fjfi'), /statue/);
+  assert.match(siteMeta('ntk_site'), /National Technical Library/);
+  assert.match(siteMeta('placed'), /survey dataset/);
+});
+
+test('siteName: known title, the manifest site name, an uploaded site\'s manifest name, else null', () => {
+  const m = { name: 'hackathon', default_site: 'fjfi', sites: { fjfi: {}, ntk_site: { name: 'NTK site' }, mentor: { name: 'Mentor site' }, original: {} } };
+  assert.equal(siteName(m, 'fjfi'), 'FJFI statue site');
+  assert.equal(siteName(m, 'ntk_site'), 'NTK site');
+  assert.equal(siteName(m, 'mentor'), 'Mentor site');
+  assert.equal(siteName(m, 'original'), null);
+  const up = { name: 'Garage', default_site: 'placed', sites: { placed: {}, original: {} } };
+  assert.equal(siteName(up, 'placed', true), 'Garage');
+  assert.equal(siteName(up, 'placed'), null);
 });
 
 test('arModeText: plain words, the technical reason only with dev', () => {
