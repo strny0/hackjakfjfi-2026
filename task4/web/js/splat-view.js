@@ -90,8 +90,10 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.xr.enabled = true;
 $('view').append(renderer.domElement);
 const scene = new THREE.Scene();
-const sky = new THREE.Color(0x0b0e12);
-scene.background = sky;
+// light overcast sky behind the splat (transparent canvas over a CSS gradient); null in AR (camera passthrough)
+const sky = null;
+scene.background = null;
+document.body.style.background = 'linear-gradient(#aebfd0 0%, #d7dee6 55%, #8f9aa3 100%)';
 const camera = new THREE.PerspectiveCamera(55, 1, 0.05, 3000);
 scene.add(new SparkRenderer({ renderer }));
 const table = new THREE.Group();          // AR: placed + scaled on the table; identity otherwise
@@ -243,7 +245,7 @@ for (const id of ['offE', 'offN']) $(id).onchange = () => {
 
 // ------------------------------------------------------------------ painting the splat
 let paint = { id: doseL ? 'dose' : 'none', fn: doseL ? doseColour : null };
-const tint = { k: 0.85, h: 2.0 };
+const tint = { k: 0.85, h: 2.0, gain: 1.15, noHaze: true };
 let base = null;     // original colours etc.
 for (const l of [{ id: 'none', title: 'Off (plain scene)' }, ...rasterLayers]) {
   const lab = document.createElement('label');
@@ -269,6 +271,8 @@ function legend(layer) {
 }
 legend(doseL);
 $('tintK').oninput = (e) => { tint.k = Number(e.target.value); scheduleTint(); };
+$('haze').onchange = (e) => { tint.noHaze = e.target.checked; scheduleTint(); };
+$('gain').oninput = (e) => { tint.gain = Number(e.target.value); $('gainV').textContent = tint.gain.toFixed(2); scheduleTint(); };
 $('tintH').oninput = (e) => { tint.h = Number(e.target.value); $('tintHv').textContent = tint.h.toFixed(1); scheduleTint(); };
 $('isoOn').onchange = (e) => { isoG.visible = e.target.checked; };
 $('hsOn').onchange = (e) => { hsG.visible = e.target.checked; };
@@ -277,9 +281,13 @@ $('gridOn').onchange = (e) => { outlineG.visible = e.target.checked; };
 async function readBase() {
   await splat.initialized;
   const ps = splat.packedSplats;
-  const n = ps.numSplats, pos = new Float32Array(3 * n), col = new Uint8Array(3 * n);
+  const n = ps.numSplats, pos = new Float32Array(3 * n), col = new Uint8Array(3 * n), alpha = new Uint8Array(n);
+  const haze = new Uint8Array(n);   // big faint splats: fill gaps at street level, but fog the view from above
+  let nHaze = 0;
   ps.forEachSplat((i, c, s, q, o, colr) => {
     pos[3 * i] = c.x; pos[3 * i + 1] = c.y; pos[3 * i + 2] = c.z;
+    const big = Math.max(s.x, s.y, s.z);
+    if ((big > 0.6 && o < 0.35) || big > 2.5) { haze[i] = 1; nHaze++; }
     col[3 * i] = Math.round(colr.r * 255); col[3 * i + 1] = Math.round(colr.g * 255); col[3 * i + 2] = Math.round(colr.b * 255);
   });
   // Fast path: Spark's packed word 0 is RGBA8 (r = low byte). Verified on load against getSplat(); else setSplat().
@@ -287,7 +295,8 @@ async function readBase() {
   const w0 = arr ? arr[4 * Math.min(5, n - 1)] : 0;
   const fast = !!arr && Math.abs((w0 & 0xff) / 255 - probe.color.r) < 0.01 && Math.abs(((w0 >>> 8) & 0xff) / 255 - probe.color.g) < 0.01
     && Math.abs(((w0 >>> 16) & 0xff) / 255 - probe.color.b) < 0.01;
-  base = { n, pos, col, fast, ps };
+  if (fast) for (let i = 0; i < n; i++) alpha[i] = arr[4 * i] >>> 24;
+  base = { n, pos, col, fast, ps, haze, alpha, nHaze };
   console.log(`splat-view: ${n} splats, fast recolour ${fast}`);
 }
 
@@ -301,14 +310,15 @@ function runTint() {
   if (tintBusy) { tintAgain = true; return; }
   tintBusy = true;
   const t0 = performance.now();
-  const { n, pos, col, fast, ps } = base;
-  const fn = paint.fn, k = tint.k, hTop = tint.h, hFull = Math.min(0.5, hTop);
+  const { n, pos, col, fast, ps, haze, alpha } = base;
+  const noHaze = tint.noHaze;
+  const fn = paint.fn, k = tint.k, hTop = tint.h, hFull = Math.min(0.5, hTop), gain = tint.gain;
   const o = offset(), th = placement.rot * D2R, c = Math.cos(th), s = Math.sin(th);
   const arr = ps.packedArray;
   const tmp = new THREE.Color();
   let painted = 0;
   for (let i = 0; i < n; i++) {
-    let r = col[3 * i], g = col[3 * i + 1], b = col[3 * i + 2];
+    let r = Math.min(255, col[3 * i] * gain), g = Math.min(255, col[3 * i + 1] * gain), b = Math.min(255, col[3 * i + 2] * gain);
     if (fn && k > 0) {
       const h = pos[3 * i + 2] - ground;
       if (h < hTop) {
@@ -323,7 +333,8 @@ function runTint() {
       }
     }
     if (fast) {
-      arr[4 * i] = (arr[4 * i] & 0xff000000) | (Math.round(b) << 16) | (Math.round(g) << 8) | Math.round(r);
+      const al = noHaze && haze[i] ? 0 : alpha[i];
+      arr[4 * i] = ((al << 24) | (Math.round(b) << 16) | (Math.round(g) << 8) | Math.round(r)) >>> 0;
     } else {
       const sp = ps.getSplat(i);
       tmp.setRGB(r / 255, g / 255, b / 255);
