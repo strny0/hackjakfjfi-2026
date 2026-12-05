@@ -601,8 +601,8 @@ function siteCard(x, on, nSessions, scope) {
   const go = x.ready ? siteViewLinks(x, new URL(`manage.html?site=${encodeURIComponent(x.id)}`, location.href).href) : null, why = siteViewReason(x);
   const acts = el('div', { className: 'sc-acts' },
     el('span', { className: 'sc-go', 'data-tut': 'site-view', ...(why ? { title: t(why) } : {}) },
-      go ? el('a', { className: 'btn btn-s btn-primary', href: go.view, target: '_blank', rel: 'noopener', textContent: t('View'), title: t('Open the site in the simulator (new tab), where the map looks if it looks at the site'), onclick: (e) => { stop(e); e.currentTarget.href = siteLinksHere(x).view; } })
-        : el('button', { type: 'button', className: 'btn btn-s', disabled: true, textContent: t('View') }),
+      go ? el('a', { className: 'btn btn-s btn-primary', href: go.view, target: '_blank', rel: 'noopener', textContent: t('Detailed view'), title: t('Open the site in the simulator (new tab), where the map looks if it looks at the site'), onclick: (e) => { stop(e); e.currentTarget.href = siteLinksHere(x).view; } })
+        : el('button', { type: 'button', className: 'btn btn-s', disabled: true, textContent: t('Detailed view') }),
       go ? walkButton(x, t('Walk in 3D'), 'btn btn-s')
         : el('button', { type: 'button', className: 'btn btn-s', disabled: true, textContent: t('Walk in 3D') }),
       x.ready ? el('a', { className: 'btn btn-s sc-sel', href: siteOpenLink(x, location.href), target: '_blank', rel: 'noopener', textContent: t('Open in AR'), title: t('On this device in AR, or on a table'), onclick: stop }) : null,
