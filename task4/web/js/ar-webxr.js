@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import * as ov from './overlay.js';
 import { pitRadius } from './overlay-math.js';
+import { fmtRoute, routeTracker } from './alara.js';
 import { siteMapper, llToEnu, enuToLl } from './geo.js';
 import { basicSigmaAt, digSigmaEff, digSpotControlled, guidance, nearestFirst, insideOffLimits, featuresToSite, hotspotsFromGeojson } from './guidance.js';
 import { createXrHud } from './xr-hud.js';
@@ -249,10 +250,13 @@ export async function startXrAr(app, results, siteId, opts) {
 
   // View layers (xr-hud.js popover) -> overlay.js setLayer (works with and without the HD dose grid; it only
   // returns false for an unknown name). The minimap follows the matching manifest layers.
-  const LAYER_IDS = { dose: ['dose'], contours: ['isolines'], pits: ['hotspots'], labels: [], pegs: [] };
+  const LAYER_IDS = { dose: ['dose'], contours: ['isolines'], pits: ['hotspots'], labels: [], pegs: [], route: [] };
+  let routeOn = false;
+  const routeTrk = routeTracker();
   const applyLayer = (name, on) => {
     if (!overlay) return;
     ov.setLayer(overlay, name, on);
+    if (name === 'route') { routeOn = on; routeTrk.reset(); if (!on) { ov.setRoute(overlay, null); hud?.setRoute(null); } }
     for (const id of LAYER_IDS[name] ?? []) mini?.setVisible(id, on);
   };
   const applyOpacity = (v) => { if (overlay) ov.setOpacity(overlay, v); };
@@ -560,6 +564,11 @@ export async function startXrAr(app, results, siteId, opts) {
       // 1-sigma position error at the target: calibration rotation lever arm (calib #1), else GPS + heading.
       targetSigmaM = !g ? Infinity : cal.last ? estimateSigmaAt(cal.last, [target.e, target.n]) : basicSigmaAt(pose.accuracyM, g.distanceM);
       hud.setGuidance(g ? { ...g, target, sigmaM: targetSigmaM, rmsM: cal.last?.rms, controlled: target.controlled } : null);
+      if (routeOn && overlay && routeTrk.due(pose, target, t)) { // low-dose route: new target or moved > 3 m, max 1 Hz
+        const r = overlay.userData.route?.(pose, target, pitRadius(target, mapper)) ?? null;
+        ov.setRoute(overlay, r?.points);
+        hud.setRoute(r && fmtRoute(r));
+      }
       if (mini && t - lastMini > 100) { lastMini = t; try { mini.update(pose); } catch (e) { console.error(e); } }
     }
     if (t - lastSlow > 250 || listDirty || statusDirty) {

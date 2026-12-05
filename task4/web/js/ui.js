@@ -46,8 +46,9 @@ function legendEl(layer) {
 }
 
 /** createHud(root, results, {onLayerToggle(id, on), onTargetSelect(hotspot), pegs}). pegs: show the
- *  "Stake-out pegs" toggle (onLayerToggle('pegs', on)), for viewers whose overlay has the pegs layer. */
-export function createHud(root, results, { onLayerToggle = () => {}, onTargetSelect = () => {}, pegs = false } = {}) {
+ *  "Stake-out pegs" toggle (onLayerToggle('pegs', on)), for viewers whose overlay has the pegs layer. route: same for
+ *  the "Low-dose route" toggle ('route'); the caller writes the route text via setRoute(text|null). */
+export function createHud(root, results, { onLayerToggle = () => {}, onTargetSelect = () => {}, pegs = false, route = false } = {}) {
   const layers = results.manifest.layers || [];
   const visible = new Map(layers.map((l) => [l.id, l.visible !== false]));
   visible.set('hotspots', true);
@@ -62,7 +63,8 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
   arrow.innerHTML = '<svg viewBox="0 0 100 100"><path d="M50 6 L86 80 L50 62 L14 80 Z"/></svg>';
   const gDist = h('div', { class: 'guide-dist' });
   const gName = h('div', { class: 'guide-name' });
-  const guide = h('div', { class: 'hud-guide', hidden: true }, arrow, h('div', {}, gDist, gName));
+  const gRoute = h('div', { class: 'guide-name', hidden: true });
+  const guide = h('div', { class: 'hud-guide', hidden: true }, arrow, h('div', {}, gDist, gName, gRoute));
   const offl = h('div', { class: 'hud-offlimits', hidden: true },
     h('span', {}, `Inside off-limits zone (≥ ${results.manifest.off_limits_uSv_h ?? '?'} µSv/h, site plan) — step back`));
   const safety = h('div', { class: 'hud-safety-lines' });
@@ -91,6 +93,7 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
     main.map((l) => toggle(l, false)),
     toggle({ id: 'hotspots', title: 'Hotspots', kind: 'points' }, false),
     pegs ? toggle({ id: 'pegs', title: 'Stake-out pegs (posts on the off-limits line)', kind: 'pegs' }, false) : null,
+    route ? toggle({ id: 'route', title: 'Low-dose route (ALARA path to the target)', kind: 'route' }, false) : null,
     absent.length ? h('div', { class: 'absent-head' }, 'Not detected') : null,
     absent.map((l) => toggle(l, true)));
 
@@ -229,6 +232,8 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
       const tail = Number.isFinite(ringM) && ringM > SIGMA_RING_MAX_M ? ` · ±${fmtLen(ringM)} (2σ)` : '';
       gName.textContent = (cue?.sub ? `${cue.sub} — ${name}` : name) + tail;
     },
+    /** Low-dose route line under the guidance (alara.js fmtRoute text); null hides it. */
+    setRoute(text) { if (text !== (gRoute.hidden ? null : gRoute.textContent)) { gRoute.textContent = text ?? ''; gRoute.hidden = !text; } },
     /** Inside the off-limits zone; hidden while the guide shows the "Controlled area" cue (one message). */
     setOffLimits(on) {
       const was = offOn;

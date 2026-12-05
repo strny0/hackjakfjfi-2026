@@ -11,18 +11,20 @@
 // stems 22 -> contour labels 30 -> pit labels 31. Calibration rings / reticle from the AR modes use
 // depthTest:false and are unaffected by the collar's depth.
 //
-// API: buildOverlay, setLayer(root, 'dose'|'contours'|'pits'|'labels'|'pegs', on), setOpacity(root, 0..1),
+// API: buildOverlay, setLayer(root, 'dose'|'contours'|'pits'|'labels'|'pegs'|'route', on), setOpacity(root, 0..1),
 // focus(root, hotspotId|null), setLayerVisible(root, manifestLayerId|'hotspots', on), setLineResolution.
 import * as THREE from 'three';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { siteMapper } from './geo.js';
+import { alaraRoute } from './alara.js';
 import { DOSE_RAMP, SIGMA_RING_MAX_M, decodeDoseGrid, doseT, makeDoseSampler, fmtLen, labelHeight, pitSpec, quantRingM, rampCss, rampLut, stakeoutPegs } from './overlay-math.js';
 
 export { DOSE_RAMP, rampCss };
 
 const LINE_Y = 0.02;        // 2 cm above ground
+const ROUTE_Y = 0.03;       // 3 cm above ground
 const LINE_WIDTH_M = 0.12;  // world-unit line width
 const LAYER_DY = 0.002;     // raster stacking (2 mm per layer) on top of polygonOffset
 const PIT_K = 2.6;          // pitProfile rim sharpness (keep in sync with the vertex shader)
@@ -606,8 +608,12 @@ export async function buildOverlay(results, siteId, { visible, hd: useHd = true 
   const hs = pitsLayer(hsGj, mapper, shared, doseL?.legend);
   const levels = Object.entries(isoL?.colors ?? DEFAULT_LEVELS).map(([k, color]) => ({ level: Number(k), color }))
     .filter((l) => l.level > 0).sort((a, b) => a.level - b.level);
-  const hd = { shared, state: { dose: true, contours: true, pits: true, labels: true, pegs: false }, dose: null, contourLabels: null, ...hs };
+  const hd = { shared, state: { dose: true, contours: true, pits: true, labels: true, pegs: false, route: false }, dose: null, contourLabels: null, ...hs };
   hd.pegsG = pegsLayer(isoGj, Number(m.off_limits_uSv_h), mapper);
+  hd.routeG = new THREE.Group();
+  hd.routeG.name = 'route';
+  hd.routeG.visible = false;
+  hd.routeW = LINE_WIDTH_M * mapper.markScale;
   root.userData.hd = hd;
   let i = 0;
   for (const layer of m.layers) {
@@ -626,10 +632,16 @@ export async function buildOverlay(results, siteId, { visible, hd: useHd = true 
   }
   hs.group.name = 'hotspots';
   hs.group.visible = vis.has('hotspots');
-  root.add(hs.group, hd.pegsG);
+  root.add(hs.group, hd.pegsG, hd.routeG);
   if (grid) {
     // Map dose at a site ENU point (Geiger clicks, sonify.js); the same grid the colour field is drawn from.
-    root.userData.doseAt = makeDoseSampler(grid, results.manifest.grid.corners_wgs84.map(([lon, lat]) => { const p = mapper.toEnu(lat, lon); return [p.e, p.n]; }));
+    const corners = results.manifest.grid.corners_wgs84.map(([lon, lat]) => { const p = mapper.toEnu(lat, lon); return [p.e, p.n]; });
+    root.userData.doseAt = makeDoseSampler(grid, corners);
+    // ALARA walking route start -> goal rim ({e, n} site ENU); see alara.js. null when already there (< 2 m).
+    root.userData.route = (start, goal, goalRadiusM) => {
+      const r = alaraRoute(grid, corners, start, goal, { goalRadiusM, offLimitsUSvH: Number(m.off_limits_uSv_h) || Infinity });
+      return r && r.lengthM >= 2 ? r : null;
+    };
     // In HD the dose wrap carries both the colour field and the contours; drive them by uniforms.
     if (doseL) { root.getObjectByName('dose').visible = true; setLayer(root, 'dose', vis.has('dose')); }
     if (isoL) { root.getObjectByName('isolines').visible = true; setLayer(root, 'contours', vis.has('isolines')); }
@@ -646,9 +658,10 @@ function syncHd(hd) {
   hd.pitsG.visible = s.pits;
   hd.labelsG.visible = s.labels;
   hd.pegsG.visible = s.pegs;
+  hd.routeG.visible = s.route;
 }
 
-/** name: 'dose' | 'contours' | 'pits' | 'labels' | 'pegs'. Returns false for an unknown name. */
+/** name: 'dose' | 'contours' | 'pits' | 'labels' | 'pegs' | 'route'. Returns false for an unknown name. */
 export function setLayer(root, name, on) {
   const hd = root?.userData?.hd;
   if (!hd || !(name in hd.state)) return false;
@@ -659,6 +672,23 @@ export function setLayer(root, name, on) {
   }
   syncHd(hd);
   return true;
+}
+
+/** (Re)build the low-dose route line from site-ENU points [{e, n}]; null / < 2 points clears it. Shown by setLayer(root, 'route'). */
+export function setRoute(root, points) {
+  const hd = root?.userData?.hd;
+  if (!hd) return;
+  for (const o of hd.routeG.children.splice(0)) { o.geometry.dispose(); o.material.dispose(); }
+  if (!points || points.length < 2) return;
+  const pos = [];
+  for (let i = 0; i + 1 < points.length; i++) pos.push(points[i].e, ROUTE_Y, -points[i].n, points[i + 1].e, ROUTE_Y, -points[i + 1].n);
+  const geo = new LineSegmentsGeometry();
+  geo.setPositions(pos);
+  const mat = new LineMaterial({ color: new THREE.Color('#33ff88'), linewidth: hd.routeW, worldUnits: true, transparent: true, depthWrite: false });
+  root.traverse((o) => { if (o !== mat && o.material?.isLineMaterial) mat.resolution.copy(o.material.resolution); }); // as setLineResolution left them
+  const l = new LineSegments2(geo, mat);
+  l.renderOrder = 23;
+  hd.routeG.add(l);
 }
 
 /** Overall opacity of the dose colour field and contours (0..1). Pits and labels stay solid. */

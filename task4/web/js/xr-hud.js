@@ -17,11 +17,12 @@ export const VIEW_LAYERS = [
   { id: 'pits', title: 'Dig pits', sub: 'where to dig' },
   { id: 'labels', title: 'Labels', sub: 'hotspot numbers' },
   { id: 'pegs', title: 'Stake-out pegs', sub: 'orange posts on the off-limits line, mark them on the ground' },
+  { id: 'route', title: 'Low-dose route', sub: 'ALARA path to the target, avoids the off-limits zone' },
 ];
 
 function loadPrefs() {
-  try { return { dose: true, contours: true, pits: true, labels: true, pegs: false, opacity: 0.85, ...JSON.parse(globalThis.localStorage?.getItem(LAYER_KEY) || '{}') }; }
-  catch { return { dose: true, contours: true, pits: true, labels: true, pegs: false, opacity: 0.85 }; }
+  try { return { dose: true, contours: true, pits: true, labels: true, pegs: false, route: false, opacity: 0.85, ...JSON.parse(globalThis.localStorage?.getItem(LAYER_KEY) || '{}') }; }
+  catch { return { dose: true, contours: true, pits: true, labels: true, pegs: false, route: false, opacity: 0.85 }; }
 }
 const savePrefs = (p) => { try { globalThis.localStorage?.setItem(LAYER_KEY, JSON.stringify(p)); } catch { /* storage off */ } };
 
@@ -107,7 +108,8 @@ export function createXrHud(app, results, ui, opts) {
   const list = el('ol', { className: 'list hs-list' });
   ui.addSection(section('Hotspots', list));
   const safetyBox = el('div', { className: 'status-lines safety-lines' });
-  ui.addSection(section('Before digging', safetyBox));
+  const routeLine = el('div', { className: 'route-line', hidden: true });
+  ui.addSection(section('Before digging', el('div', {}, safetyBox, routeLine)));
   ui.addSection(section('Dose scale', legendBar(doseLayer, !!opts.hdDose) ?? el('div', { className: 'muted', textContent: 'No legend' })));
   const statusBox = el('div', { className: 'status-lines' });
   ui.addSection(section('Status', statusBox));
@@ -215,6 +217,8 @@ export function createXrHud(app, results, ui, opts) {
       if (badgeKey !== shownGuide.badge) badge.replaceChildren(cue ? icon(dig ? 'shovel' : 'warn') : el('span', { textContent: badgeKey }));
       shownGuide = { kind, rot, dist: distText, meta: metaText, badge: badgeKey };
     },
+    /** Low-dose route text (alara.js fmtRoute) in the "Before digging" panel; null hides it. DOM only on change. */
+    setRoute(text) { if (text !== (routeLine.hidden ? null : routeLine.textContent)) { routeLine.textContent = text ?? ''; routeLine.hidden = !text; } },
     /** Inside the off-limits zone; the banner yields to the card's "Controlled area" cue (one message). */
     setOffLimits(on) {
       const was = offOn;

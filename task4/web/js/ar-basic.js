@@ -3,7 +3,8 @@
 // position from GPS through a Kalman filter (fusion.js); manual "Align" corrections on top.
 // Desktop testing: ?fakegps=lat,lon&fakeheading=deg[&fakenoise=sigma_m] feeds the same fusion path.
 import * as THREE from 'three';
-import { buildOverlay, setLayer, setLayerVisible, setLineResolution, setSigmaRing } from './overlay.js';
+import { buildOverlay, setLayer, setLayerVisible, setLineResolution, setRoute, setSigmaRing } from './overlay.js';
+import { fmtRoute, routeTracker } from './alara.js';
 import { pitRadius } from './overlay-math.js';
 import { siteMapper, llToEnu, enuToLl } from './geo.js';
 import { basicSigmaAt, digSigmaEff, digSpotControlled, guidance, nearestFirst, insideOffLimits, featuresToSite, hotspotsFromGeojson } from './guidance.js';
@@ -126,14 +127,23 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
   const cornersEnu = m.grid.corners_wgs84.map(([lon, lat]) => mapper.toEnu(lat, lon));
   const display = { e: 0, n: Math.min(...cornersEnu.map((c) => c.n)) - 6, init: false };
 
+  let routeOn = false;
+  const routeTrk = routeTracker();
   const hud = createHud(app, results, {
     onLayerToggle: (id, on) => {
+      if (id === 'route') {
+        routeOn = on; routeTrk.reset();
+        if (overlay) { setLayer(overlay, 'route', on); if (!on) setRoute(overlay, null); }
+        if (!on) hud.setRoute(null);
+        return;
+      }
       if (id === 'pegs') { if (overlay) setLayer(overlay, 'pegs', on); return; }
       if (overlay) setLayerVisible(overlay, id, on);
       mini?.setVisible(id, on);
     },
     onTargetSelect: (hs) => { target = hs; mini?.setTarget(hs); listDirty = true; sess?.selected(hs); },
     pegs: true,
+    route: true,
   });
   let sess = null; // dig session (?session=, session-ui.js)
   hud.setStatus({ message: 'Starting camera and sensors…' });
@@ -367,6 +377,11 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
     const sigmaM = g ? basicSigmaAt(fp.accuracyM, g.distanceM) : Infinity;
     const pitR = target ? pitRadius(target, mapper) : 0;
     hud.setGuidance(g ? { ...g, target, pitRadiusM: pitR, sigmaM, controlled: target.controlled } : null);
+    if (routeOn && overlay && routeTrk.due(pose, target, now)) { // low-dose route: new target or moved > 3 m, max 1 Hz
+      const r = overlay.userData.route?.(pose, target, pitRadius(target, mapper)) ?? null;
+      setRoute(overlay, r?.points);
+      hud.setRoute(r && fmtRoute(r));
+    }
 
     if (mini && now - lastMini > 100) { lastMini = now; try { mini.update(pose); } catch (e) { console.error(e); } }
     if (now - lastSlow > 250 || listDirty || statusDirty) {
