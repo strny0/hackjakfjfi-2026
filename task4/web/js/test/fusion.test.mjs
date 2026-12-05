@@ -177,3 +177,12 @@ test('compass disturbance: a permanent bias change is re-seeded eventually', () 
   assert.ok(Math.abs(last.offset - (35 - 0.5 * 2.5)) < 6, `offset ${last.offset}`);
   assert.ok(!last.disturbed);
 });
+
+test('Android relative + offset: yaw(rel - abs) * q(rel) equals q(abs) at any tilt and screen angle', () => {
+  const oq = orientationQuaternion, yq = yawQuaternion, qm = quatMul;
+  for (const [rel, abs, b, g, sa] of [[200, 90, 80, 0, 0], [10, 300, 45, 20, 90], [123, 7, 85, -10, 270], [350, 20, 30, 5, 180]]) {
+    const a = qm(yq(rel - abs), oq(rel, b, g, sa)), c = oq(abs, b, g, sa);
+    const dot = Math.abs(a.reduce((s, v, i) => s + v * c[i], 0));
+    assert.ok(1 - dot < 1e-9, `rel ${rel} abs ${abs}: 1-|dot| = ${1 - dot}`);
+  }
+});

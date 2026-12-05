@@ -3,6 +3,7 @@
 // position-unavailable, orientation-permission, needs-gesture, no-compass.
 
 const NO_COMPASS_AFTER_MS = 3000;
+const REL_FRESH_MS = 250; // Android: a relative sample older than this is not used as the gyro reference
 
 export const isIos = () => typeof DeviceOrientationEvent !== 'undefined'
   && typeof DeviceOrientationEvent.requestPermission === 'function';
@@ -32,10 +33,13 @@ export function requestOrientationPermission() {
  * startSensors({onGps({lat, lon, accuracyM, t}), onHeading(deg, t, refYawDeg), onOrientation({alpha, beta,
  * gamma, screenAngle, absolute, t}), onError(code, message), permission?: Promise from a gesture}) -> stop()
  * Headings are device-frame compass headings (0 = north, clockwise), i.e. "360 - absolute alpha";
- * refYawDeg (iOS) is the same quantity from the gyro-stable relative alpha (arbitrary zero).
+ * refYawDeg is the same quantity from the gyro-stable relative alpha (arbitrary zero): iOS always; Android
+ * (Chrome: separate absolute and relative events) only when onRelativeOrientation is given, which then gets
+ * the relative event's {alpha, beta, gamma, screenAngle, absolute: false, t}. onOrientation keeps getting the
+ * absolute event either way (WebXR derives its compass heading from it).
  * The view direction (screen-orientation aware) is computed from the orientation quaternion (fusion.js).
  */
-export function startSensors({ onGps = () => {}, onHeading = () => {}, onOrientation = () => {}, onError = () => {}, permission = null } = {}) {
+export function startSensors({ onGps = () => {}, onHeading = () => {}, onOrientation = () => {}, onRelativeOrientation = null, onError = () => {}, permission = null } = {}) {
   const stops = [];
   // A permission request made earlier inside the Start click (start.js) is reused here.
   if (permission && !permissionPromise) {
@@ -60,7 +64,7 @@ export function startSensors({ onGps = () => {}, onHeading = () => {}, onOrienta
   }
 
   // --- Orientation / compass ---
-  let gotHeading = false;
+  let gotHeading = false, rel = null;
   const ios = isIos();
   const handler = (absoluteEvent) => (ev) => {
     if (ev.alpha == null && ev.webkitCompassHeading == null) return;
@@ -73,8 +77,16 @@ export function startSensors({ onGps = () => {}, onHeading = () => {}, onOrienta
       onHeading(ev.webkitCompassHeading, t, Number.isFinite(ev.alpha) ? (360 - ev.alpha) % 360 : undefined);
     } else if (absolute && Number.isFinite(ev.alpha)) {
       gotHeading = true;
-      onHeading((360 - ev.alpha) % 360, t);
+      const ref = rel && t - rel.t < REL_FRESH_MS ? (360 - rel.alpha) % 360 : undefined;
+      onHeading((360 - ev.alpha) % 360, t, ref);
     }
+  };
+  // Chrome Android fires a separate relative (gyro + accelerometer, no magnetometer) deviceorientation.
+  const relHandler = (ev) => {
+    if (ev.absolute === true || !Number.isFinite(ev.alpha)) return;
+    const t = performance.now();
+    rel = { alpha: ev.alpha, t };
+    onRelativeOrientation({ alpha: ev.alpha, beta: ev.beta ?? 0, gamma: ev.gamma ?? 0, screenAngle: screenAngle(), absolute: false, t });
   };
   const listen = (type, fn) => { window.addEventListener(type, fn); stops.push(() => window.removeEventListener(type, fn)); };
 
@@ -82,8 +94,10 @@ export function startSensors({ onGps = () => {}, onHeading = () => {}, onOrienta
   const attach = () => {
     if (attached) return;
     attached = true;
-    if ('ondeviceorientationabsolute' in window) listen('deviceorientationabsolute', handler(true));
-    else listen('deviceorientation', handler(false)); // iOS (webkitCompassHeading) / Firefox (absolute flag)
+    if ('ondeviceorientationabsolute' in window) {
+      listen('deviceorientationabsolute', handler(true));
+      if (onRelativeOrientation) listen('deviceorientation', relHandler);
+    } else listen('deviceorientation', handler(false)); // iOS (webkitCompassHeading) / Firefox (absolute flag)
     const timer = setTimeout(() => {
       if (!gotHeading) onError('no-compass', 'No compass on this device — drag in Align to set the heading');
     }, NO_COMPASS_AFTER_MS);

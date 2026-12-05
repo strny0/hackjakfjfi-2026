@@ -119,7 +119,7 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
   let statusDirty = true, listDirty = true;
   const note = (code, text, error = true) => { messages.set(code, { text, error }); statusDirty = true; };
   const clear = (...codes) => { for (const c of codes) if (messages.delete(c)) statusDirty = true; };
-  let lastFix = null, lastOrient = null, compassSeen = false, frozen = false;
+  let lastFix = null, lastOrient = null, lastRel = null, compassSeen = false, frozen = false;
   let target = null, hotspots = [], offFeatures = [], offLoaded = false, mini = null;
   const offLevel = Number(m.off_limits_uSv_h);
   // Without any GPS fix the camera starts 6 m south of the grid looking north (desktop keeps rendering).
@@ -197,6 +197,7 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
     if (!compassSeen) { compassSeen = true; clear('no-compass', 'needs-gesture'); compassBtn.hidden = true; }
   };
   const onOrientation = (o) => { lastOrient = o; };
+  const onRelativeOrientation = (o) => { lastRel = o; };
   const onError = (code, message) => {
     if (code === 'no-compass' && compassSeen) return;
     note(code, message);
@@ -210,7 +211,7 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
     sensors = startFakeSensors(fake, { onGps, onHeading });
   } else {
     note('gps-wait', 'Waiting for GPS…', false);
-    sensors = startSensors({ onGps, onHeading, onOrientation, onError, permission: opts.orientationPermission });
+    sensors = startSensors({ onGps, onHeading, onOrientation, onRelativeOrientation, onError, permission: opts.orientationPermission });
     compassBtn.addEventListener('click', () => { sensors.enableCompass?.(); compassBtn.hidden = true; });
   }
   navigator.wakeLock?.request?.('screen').catch(() => {});
@@ -319,15 +320,19 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
 
   // --- Frame loop ---
   const orientationLive = () => lastOrient && performance.now() - lastOrient.t < ORIENTATION_STALE_MS;
+  const relLive = () => lastRel && performance.now() - lastRel.t < ORIENTATION_STALE_MS;
   let last = performance.now(), lastSlow = 0, lastMini = 0, pose = null;
 
   function cameraQuaternion(fp) {
     const manualYaw = fusion.manualOffset().dyawDeg;
-    if (orientationLive()) {
-      const o = lastOrient;
+    const offset = fusion.headingOffsetDeg();
+    // Android with the relative event: gyro orientation + the gated compass offset, as on iOS.
+    const useRel = offset != null && relLive();
+    if (useRel || orientationLive()) {
+      const o = useRel ? lastRel : lastOrient;
       const q = orientationQuaternion(o.alpha, o.beta, o.gamma, o.screenAngle);
-      // iOS: relative alpha + filtered compass offset; Android absolute: alpha already north-referenced.
-      const yaw = (fusion.headingOffsetDeg() ?? 0) + manualYaw;
+      // iOS: relative alpha + filtered compass offset; Android absolute only: alpha already north-referenced (offset null).
+      const yaw = (offset ?? 0) + manualYaw;
       return quatMul(yawQuaternion(yaw), q);
     }
     return poseQuaternion(fp.headingDeg ?? manualYaw, pitchDeg);
