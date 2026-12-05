@@ -56,8 +56,22 @@ export async function createMinimap(container, results, mapper, opts = {}) {
     if (groundAt && Math.abs(lat - groundAt.lat) * 111e3 < 30 && Math.abs(lon - groundAt.lon) * 71e3 < 30) return;
     sampling = true;
     viewer.scene.sampleHeightMostDetailed([Cs.Cartographic.fromDegrees(lon, lat)]).then(([c]) => {
-      if (Number.isFinite(c?.height)) { groundH = c.height; groundAt = { lat, lon }; if (last) api.update(last, true); }
+      if (Number.isFinite(c?.height)) { groundH = c.height; groundAt = { lat, lon }; placePins(); if (last) api.update(last, true); }
     }, () => {}).finally(() => { sampling = false; });
+  }
+
+  // Pins are usually set before the first ground sample: re-place them whenever the ground height is known or
+  // changes, or they sit ~250 m under the mesh and, with the tilted camera and no depth test, are drawn far
+  // off their spot (towards the camera).
+  let pinH = null;
+  function placePins() {
+    const h = gnd() + 0.5;
+    pinH = h;
+    for (const p of pins) {
+      const c = Cs.Cartographic.fromCartesian(p.position.getValue(Cs.JulianDate.now()));
+      p.position = Cs.Cartesian3.fromRadians(c.longitude, c.latitude, h);
+    }
+    if (pins.length) viewer.scene.requestRender();
   }
 
   function pickAt(x, y) {
@@ -89,6 +103,7 @@ export async function createMinimap(container, results, mapper, opts = {}) {
       shown = pose; shownAt = now;
       sampleGround(pose.lat, pose.lon);
       const ground = (Number.isFinite(pose.groundM) ? pose.groundM : 0) + groundH;
+      if (pinH === null || Math.abs(ground + 0.5 - pinH) > 0.3) placePins();
       const pos = Cs.Cartesian3.fromDegrees(pose.lon, pose.lat, ground + 1);
       user.position = pos;
       if (pick) {
