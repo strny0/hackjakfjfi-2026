@@ -542,7 +542,7 @@ export const CS = {
   'Import session file…': 'Importovat soubor relace…',
   'Sites': 'Lokality',
   'a dataset and where it is shown': 'datová sada a kde se zobrazuje',
-  'Sessions': 'Relace',
+  'Sessions': 'Anotovat', // site management sidebar heading (the sessions annotate the site)
   'on {name}': 'na lokalitě {name}',
   'Only sessions this browser can edit': 'Jen relace, které může tento prohlížeč upravovat',
   'Mine': 'Moje',
