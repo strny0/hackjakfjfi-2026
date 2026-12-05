@@ -136,6 +136,23 @@ function buildCorridor(w) {
   discMat.alphaMap?.dispose(); discMat.alphaMap = new THREE.CanvasTexture(cv); discMat.needsUpdate = true;
   disc.scale.set(W, H, 1); disc.position.set(corr.x0 + W / 2, corr.y0 + H / 2, ground - 0.15);
 }
+/** AR diorama: markers shrink (arrow, pole, label are sized for life-size viewing) and the base plate takes
+ *  the scan's own ground colour instead of a flat dark grey. */
+function dioramaStyle(on) {
+  const k = on ? 0.55 : 1;
+  for (const h of hotspots) {
+    h.arrow.scale.setScalar(k); h.pole.scale.set(1, k, 1); h.pole.position.z = 3 * k;
+    h.label.scale.set(7.2 * k, 2.25 * k, 1); h.label.position.z = 7.2 * k;
+  }
+  if (on && base && corr.mask) {
+    const { n, pos, col } = base; let r = 0, g = 0, b = 0, c = 0;
+    for (let i = 0; i < n; i += 7) {
+      if (pos[3 * i + 2] - ground > 0.4 || !inCorridor(pos[3 * i], pos[3 * i + 1])) continue;
+      r += col[3 * i]; g += col[3 * i + 1]; b += col[3 * i + 2]; c++;
+    }
+    if (c) discMat.color.setRGB(r / c / 255, g / c / 255, b / c / 255, THREE.SRGBColorSpace).multiplyScalar(0.85);
+  }
+}
 function inCorridor(e, n) {
   const i = Math.floor((e - corr.x0) / CELL), j = Math.floor((n - corr.y0) / CELL);
   return i >= 0 && j >= 0 && i < corr.nx && j < corr.ny && corr.mask[j * corr.nx + i] === 1;
@@ -230,7 +247,8 @@ if (m.hotspots) {
     pole.rotation.x = Math.PI / 2; pole.position.z = 3;
     const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.7, 1.6, 20), mat);
     arrow.rotation.x = -Math.PI / 2;
-    const ring = new THREE.Mesh(new THREE.RingGeometry(Math.max(0.6, (pr.radius_m || 1.5) * 0.9), Math.max(0.75, pr.radius_m || 1.5), 48),
+    const rr = Math.max(0.75, pr.radius_m || 1.5);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(rr - 0.18, rr, 64),      // thin outline: the zone, not a blob
       new THREE.MeshBasicMaterial({ color: col, depthTest: false, transparent: true, opacity: 0.8, side: THREE.DoubleSide }));
     ring.position.z = 0.12;
     const label = textSprite([`#${pr.id} ${pr.nuclide ?? '?'}`, fmtDose(pr.peak_uSv_h)], `#${col.getHexString()}`);
@@ -238,7 +256,7 @@ if (m.hotspots) {
     g.add(pole, arrow, ring, label);
     for (const o of [pole, arrow, ring, label]) o.renderOrder = 20;
     hsG.add(g);
-    hotspots.push({ ...pr, ge: p.e, gn: p.n, arrow, col, g });
+    hotspots.push({ ...pr, ge: p.e, gn: p.n, arrow, col, g, pole, label });
   }
 }
 dataG.add(hsG);
@@ -360,6 +378,7 @@ async function readBase() {
     && Math.abs(((w0 >>> 16) & 0xff) / 255 - probe.color.b) < 0.01;
   if (fast) for (let i = 0; i < n; i++) alpha[i] = arr[4 * i] >>> 24;
   base = { n, pos, col, fast, ps, haze, alpha, nHaze };
+  if (tint.crop) dioramaStyle(true);
   console.log(`splat-view: ${n} splats, fast recolour ${fast}`);
 }
 
@@ -469,7 +488,7 @@ function setMode(mo) {
 $('mOrbit').onclick = () => setMode('orbit');
 $('mWalk').onclick = () => setMode('walk');
 $('mAr').onclick = () => setMode('ar');
-if (tint.crop) { buildCorridor(tint.crop); applyPlacement({ save: false }); disc.visible = true; }   // ?crop= preview of the AR diorama
+if (tint.crop) { buildCorridor(tint.crop); applyPlacement({ save: false }); disc.visible = true; dioramaStyle(true); }   // ?crop= preview of the AR diorama
 if (params.get('ar') === '1') {            // from site3d: AR needs a tap (user gesture) to start
   const b = Object.assign(document.createElement('button'), { textContent: '📱 Start AR – put the scan on a table',
     style: 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:20;padding:14px 18px;font-size:16px;border-radius:12px;border:0;background:#0a84ff;color:#fff' });
@@ -547,14 +566,14 @@ async function startAr() {
   await renderer.xr.setSession(session);
   const viewer = await session.requestReferenceSpace('viewer');
   tint.crop = tint.crop || 12; tint.boost = AR_BOOSTS[1]; buildCorridor(tint.crop); scheduleTint(); clipLines(tint.crop);
-  disc.visible = true;
+  disc.visible = true; dioramaStyle(true);
   xr = { session, src: await session.requestHitTestSource({ space: viewer }), placed: false, k: 0.9 / corr.size };   // ~90 cm across
   $('arCrop').textContent = `↔ ${2 * tint.crop} m`;
   scene.background = null;
   table.visible = false;
   $('panel').classList.add('collapsed'); $('arbar').style.display = 'flex'; $('hint').textContent = 'point at a table, tap Place here';
   session.addEventListener('end', () => {
-    xr = null; tint.crop = Number(params.get('crop') || 0); buildCorridor(tint.crop); tint.boost = Number(params.get('boost') || 1); disc.visible = false; scheduleTint(); clipLines(tint.crop); scene.background = sky; table.visible = true; table.position.set(0, 0, 0); table.scale.setScalar(1);
+    xr = null; tint.crop = Number(params.get('crop') || 0); buildCorridor(tint.crop); tint.boost = Number(params.get('boost') || 1); disc.visible = false; dioramaStyle(false); scheduleTint(); clipLines(tint.crop); scene.background = sky; table.visible = true; table.position.set(0, 0, 0); table.scale.setScalar(1);
     reticle.visible = false; $('arbar').style.display = 'none'; setMode('orbit');
   });
 }
@@ -575,7 +594,7 @@ $('arSolid').onclick = () => {      // cycle opacity boost
 $('arCrop').onclick = () => {        // cycle the diorama radius, keep its size on the table
   if (!xr) return;
   const i = (AR_CROPS.indexOf(tint.crop) + 1) % AR_CROPS.length, k0 = xr.k * corr.size;
-  tint.crop = AR_CROPS[i]; buildCorridor(tint.crop); xr.k = k0 / corr.size; table.scale.setScalar(xr.k);
+  tint.crop = AR_CROPS[i]; buildCorridor(tint.crop); dioramaStyle(true); xr.k = k0 / corr.size; table.scale.setScalar(xr.k);
   $('arCrop').textContent = `↔ ${2 * tint.crop} m`; scheduleTint(); clipLines(tint.crop);
 };
 
