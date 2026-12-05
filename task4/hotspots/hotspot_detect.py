@@ -25,6 +25,10 @@ MIN_NUCLIDE_FRACTION = 0.10  # fallback share when no L3 error map or noise esti
 SPECTRUM_CONSISTENCY_K = 8.0         # robust sigma (1.4826 * MAD in log10 ratio) threshold
 SPECTRUM_CONSISTENCY_MIN_FOLD = 5.0  # minimum H*(10)/cps excess over site median to flag
 SPECTRUM_CONSISTENCY_HARD_FOLD = 10.0  # physical ceiling even when anomaly tails inflate MAD
+# A confirmed nuclide keeps its label, but photon energy explains only a few-fold H*(10)/cps
+# excess (Co-60 ~2-3x Cs-137): above this the dose gets a second "not explained" note.
+DOSE_EXPLAINED_MAX_FOLD = SPECTRUM_CONSISTENCY_HARD_FOLD
+DOSE_UNEXPLAINED_TEXT = "H*(10) not explained by the spectrum"
 SPECTRUM_CONSISTENCY_SIGMA_FLOOR = 0.05  # dex (~12%) floor for noiseless/synthetic grids
 ANOMALY_LABEL = "H*(10) anomaly, not confirmed by spectrum"
 
@@ -169,13 +173,25 @@ def find_hotspots(survey: Survey, l3: dict, cfg: Config) -> list[dict]:
         # A high dose per count is expected from a confirmed high-energy emitter (Co-60's
         # 1.17/1.33 MeV lines): only an excess without a significant nuclide is an anomaly.
         consistent = not dose_excess or confirmed
+        # Second, independent question: does the spectrum explain the dose rate? A confirmed
+        # nuclide sets the label, but cannot explain an excess beyond the physical ceiling.
+        dose_unexplained = dose_excess and (not confirmed or not fold < DOSE_EXPLAINED_MAX_FOLD)
+        dose_note = None
 
         if consistent and dose_excess:
             label = best
             note = (f"{best} confirmed by spectrum (net {net:.1f} cps, {best_score:.1f} sigma above "
                     f"the local background); high H*(10)/cps ({fold:.0f}x site median, "
-                    f"{z_log:+.1f} MAD-sigma; the median is dominated by background and Cs-137), "
-                    f"not flagged as an anomaly.")
+                    f"{z_log:+.1f} MAD-sigma; the median is dominated by background and Cs-137)")
+            if dose_unexplained:
+                note += "."
+                dose_note = (f"{DOSE_UNEXPLAINED_TEXT}: {peak_raw:.2f} uSv/h on {hs_cps:.1f} cps "
+                             f"total is {fold:.0f}x the site H*(10)/cps median, while photon energy "
+                             f"explains at most ~{DOSE_EXPLAINED_MAX_FOLD:g}x for a confirmed "
+                             f"nuclide (Co-60 ~2-3x Cs-137). The nuclide label stands; the off-limits "
+                             f"zone follows H*(10) directly, so this spot stays off-limits.")
+            else:
+                note += ", within what its photon energy explains."
         elif consistent:
             label = best
             if np.isfinite(fold):
@@ -201,7 +217,8 @@ def find_hotspots(survey: Survey, l3: dict, cfg: Config) -> list[dict]:
                     "h10_per_cps_ratio": round(fold, 2) if np.isfinite(fold) else None,
                     "h10_per_cps_sigma": round(z_log, 2) if np.isfinite(z_log) else None,
                     "spectrum_consistent": consistent,
-                    "label": label, "note": note})
+                    "dose_unexplained": bool(dose_unexplained),
+                    "label": label, "note": note, "dose_note": dose_note})
     for hs, est in zip(out, estimate_hotspot_depths(survey, l3, out, cfg)):
         hs.update(est.as_properties())
     return out
@@ -228,7 +245,9 @@ def format_consistency_markdown(survey: Survey, hotspots: list[dict], cfg: Confi
         f"**and** no present nuclide has a significant L3 net signal there (>= "
         f"{cfg.significance_sigma:g} sigma above the local background ring). The median is "
         "dominated by background and Cs-137, so a confirmed high-energy source such as Co-60 "
-        "can exceed it by far; it keeps its nuclide label and is not flagged."
+        "can exceed it; it keeps its nuclide label. Photon energy explains only a few-fold "
+        f"excess, so at >= {DOSE_EXPLAINED_MAX_FOLD:g}x a confirmed hotspot gets a second note, "
+        f"*{DOSE_UNEXPLAINED_TEXT}* (column *Dose explained*)."
     )
     lines.append("")
     if not hotspots:
@@ -236,27 +255,34 @@ def format_consistency_markdown(survey: Survey, hotspots: list[dict], cfg: Confi
         return "\n".join(lines) + "\n"
     lines += [
         f"| # | Label | Nuclide | Peak H*(10) rate [{unit}] | Total cps | H*(10) rate / cps vs site "
-        "| Deviation [MAD-sigma] | Consistent |",
-        "|---|---|---|---:|---:|---:|---:|---|",
+        "| Deviation [MAD-sigma] | Consistent | Dose explained |",
+        "|---|---|---|---:|---:|---:|---:|---|---|",
     ]
-    flagged = []
+    flagged, unexplained = [], []
     for h in hotspots:
         r_txt = f"{h['h10_per_cps_ratio']:.2f}x" if h.get("h10_per_cps_ratio") is not None else "inf"
         z_txt = f"{h['h10_per_cps_sigma']:+.1f}" if h.get("h10_per_cps_sigma") is not None else "+inf"
         ok = bool(h.get("spectrum_consistent", True))
+        explained = not h.get("dose_unexplained", False)
         lines.append(
             f"| #{h['id']} | {h.get('label', h['nuclide'])} | {h['nuclide']} "
             f"| {h['peak_uSv_h']:.2f} | {h.get('total_cps', 0.0):.1f} | {r_txt} | {z_txt} "
-            f"| {'yes' if ok else '**NO**'} |"
+            f"| {'yes' if ok else '**NO**'} | {'yes' if explained else '**NO**'} |"
         )
         if not ok:
             flagged.append(h)
-    if flagged:
+        elif h.get("dose_note"):
+            unexplained.append(h)
+    if flagged or unexplained:
         lines.append("")
         for h in flagged:
             note = h["note"].replace("uSv/h", unit)
             lines.append(f"- **Warning (#{h['id']}):** {note} Kept off-limits conservatively; "
                          "verify with a handheld dosimeter before excavation.")
+        for h in unexplained:
+            note = h["dose_note"].replace("uSv/h", unit)
+            lines.append(f"- **Note (#{h['id']}, {h['nuclide']}):** {note} Verify with a handheld "
+                         "dosimeter before excavation.")
     return "\n".join(lines) + "\n"
 
 

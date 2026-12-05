@@ -134,10 +134,16 @@ def test_dose_vs_spectrum_consistency_flags_anomalies_and_keeps_consistent(tmp_p
     assert co60["spectrum_consistent"] is True
     assert co60["label"] == "Co-60"
     assert "Co-60 confirmed by spectrum" in co60["note"]
+    # ...but its H*(10)/cps is above what any confirmed nuclide explains -> second note
+    assert co60["dose_unexplained"] is True
+    assert "not explained by the spectrum" in co60["dose_note"]
+    assert cs["dose_unexplained"] is False and cs["dose_note"] is None
+    assert co57["dose_unexplained"] is False and co57["dose_note"] is None
 
     pure_anom = near(18, 5)
     assert pure_anom["nuclide"] == "unknown" and pure_anom["net_cps"] == 0.0
     assert pure_anom["spectrum_consistent"] is False
+    assert pure_anom["dose_unexplained"] is True
     assert pure_anom["label"] == ANOMALY_LABEL
     assert "no significant nuclide net cps" in pure_anom["note"]
 
@@ -150,4 +156,5 @@ def test_dose_vs_spectrum_consistency_flags_anomalies_and_keeps_consistent(tmp_p
         txt = (cfg.out_dir / fname).read_text(encoding="utf-8")
         assert txt.count("## Dose-vs-spectrum consistency") == 1
         assert ANOMALY_LABEL in txt
+        assert "not explained by the spectrum" in txt
         assert "**NO**" in txt

@@ -344,7 +344,8 @@ def test_report_md_contents_and_determinism(tmp_path, tiny_csv, monkeypatch):
     cols = [c.strip() for c in row.strip("|").split("|")]
     assert float(cols[3].split()[0]) > 0.0  # off-limits area > 0 m2
     assert "Cs-137" in cols[4] and "cps, site L2" in cols[4] and "sigma)" in cols[4]
-    assert ("consistent" in cols[5]) or ("MAD-sigma)" in cols[5])
+    assert (("consistent" in cols[5]) or ("MAD-sigma)" in cols[5])
+            or ("not explained by spectrum" in cols[5]))
     assert cols[6] != ""
 
     # (3) Off-limits level and total area
