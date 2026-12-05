@@ -42,8 +42,10 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
+import rasterio  # noqa: E402
 from scipy.ndimage import binary_dilation, gaussian_filter, label, maximum_filter  # noqa: E402
 from scipy.optimize import nnls  # noqa: E402
+from scipy.stats import spearmanr  # noqa: E402
 
 from .config import Config  # noqa: E402
 from .io import Survey  # noqa: E402
@@ -304,3 +306,128 @@ def _plot(name, sm, cont, levels, grid, present, max_cps, path: Path) -> None:
     fig.tight_layout()
     fig.savefig(path, dpi=110)
     plt.close(fig)
+
+
+LOW_ENERGY_BAND_KEV = (100.0, 150.0)
+
+
+def map_low_energy_excess(survey: Survey, l3: dict, cfg: Config) -> dict:
+    """Map the 100-150 keV cold-subtracted excess and correlate it with the Cs-137 L3 map.
+
+    Writes `maps/excess_100_150_kev_cps.tif` and returns correlation statistics.
+    """
+    out = Path(cfg.out_dir) / "maps"
+    out.mkdir(parents=True, exist_ok=True)
+    grid, h10, lt = survey.grid, survey.h10, cfg.live_time_s
+    valid = np.isfinite(h10) & np.isfinite(survey.spectra).all(-1)
+    cold = valid & (h10 <= np.nanpercentile(np.where(valid, h10, np.nan), cfg.cold_percentile))
+    if not cold.any():
+        cold = valid
+
+    lo_e, hi_e = LOW_ENERGY_BAND_KEV
+    band = (survey.e_mid >= lo_e) & (survey.e_mid <= hi_e)
+    band_cps = np.where(valid, survey.spectra[..., band].sum(-1, dtype=float) / lt, np.nan)
+    cold_med = float(np.nanmedian(band_cps[cold])) if cold.any() else 0.0
+    excess_raw = band_cps - cold_med
+    excess_sm = _smooth(excess_raw, cfg.l3_smoothing_sigma_cells)
+    write_geotiff(out / "excess_100_150_kev_cps.tif",
+                  np.where(np.isfinite(excess_sm), np.maximum(excess_sm, 0.0), np.nan), grid)
+
+    info: dict = {
+        "band_kev": [lo_e, hi_e],
+        "cold_median_cps": cold_med,
+        "max_excess_cps": float(np.nanmax(excess_sm)) if np.isfinite(excess_sm).any() else 0.0,
+        "map_file": "maps/excess_100_150_kev_cps.tif",
+        "cs137_present": bool(l3.get("Cs-137", {}).get("present")),
+        "pearson_r": None,
+        "spearman_rho": None,
+        "r_squared": None,
+        "max_residual_cps": None,
+        "peak_distance_m": None,
+    }
+    cs_tif = out / "Cs-137_cps.tif"
+    if not info["cs137_present"] or not cs_tif.exists():
+        return info
+
+    with rasterio.open(cs_tif) as ds:
+        cs_sm = np.flipud(ds.read(1).astype(float))
+    if cs_sm.shape != excess_sm.shape:
+        return info
+
+    m = valid & np.isfinite(excess_sm) & np.isfinite(cs_sm)
+    if int(m.sum()) < 3:
+        return info
+    bx, cx = excess_sm[m], cs_sm[m]
+    if float(np.std(bx)) <= 1e-12 or float(np.std(cx)) <= 1e-12:
+        return info
+
+    r_p = float(np.corrcoef(bx, cx)[0, 1])
+    rho_s = float(spearmanr(bx, cx).statistic)
+    slope = float((bx @ cx) / max(float(cx @ cx), 1e-12))
+    resid = bx - slope * cx
+    r2 = float(1.0 - np.var(resid) / max(float(np.var(bx)), 1e-12))
+    ib = np.unravel_index(int(np.nanargmax(np.where(m, excess_sm, -np.inf))), excess_sm.shape)
+    ic = np.unravel_index(int(np.nanargmax(np.where(m, cs_sm, -np.inf))), cs_sm.shape)
+    dist_m = float(np.hypot((grid.xs[ib[1]] - grid.xs[ic[1]]), (grid.ys[ib[0]] - grid.ys[ic[0]])))
+
+    info.update({
+        "pearson_r": r_p,
+        "spearman_rho": rho_s,
+        "r_squared": r2,
+        "cs137_slope": slope,
+        "max_residual_cps": float(np.max(resid)),
+        "peak_distance_m": dist_m,
+    })
+    return info
+
+
+def append_low_energy_report(out_dir: Path, diag: dict) -> None:
+    """Append the 100-150 keV spatial scatter diagnostic section to nuclides.md."""
+    p = Path(out_dir) / "nuclides.md"
+    if not p.exists():
+        return
+    lo_e, hi_e = diag["band_kev"]
+    lines = [f"## Low-energy ({lo_e:g}–{hi_e:g} keV) scatter check", ""]
+    lines.append(
+        f"The cold-subtracted {lo_e:g}–{hi_e:g} keV count-rate excess is mapped to "
+        f"`{diag['map_file']}` (cold median {diag['cold_median_cps']:.1f} cps, "
+        f"smoothed max {diag['max_excess_cps']:.1f} cps)."
+    )
+    if diag.get("pearson_r") is None:
+        lines.append("Cs-137 is absent or has zero spatial variance; spatial correlation against "
+                     "the Cs-137 L3 map is not applicable.")
+    else:
+        r = diag["pearson_r"]
+        rho = diag["spearman_rho"]
+        r2 = diag["r_squared"]
+        dist = diag["peak_distance_m"]
+        max_res = diag["max_residual_cps"]
+        lines += [
+            "",
+            "| Metric (100–150 keV excess vs Cs-137 L3 map) | Value |",
+            "|---|---:|",
+            f"| Pearson r | {r:.4f} |",
+            f"| Spearman rho | {rho:.4f} |",
+            f"| Variance explained (R²) | {r2:.4f} |",
+            f"| Peak-to-peak offset | {dist:.2f} m |",
+            f"| Max positive residual after linear Cs-137 subtraction | {max_res:.1f} cps |",
+            "",
+        ]
+        if r >= 0.95 and r2 >= 0.90:
+            lines.append(
+                f"Spatial correlation is very strong (r = {r:.4f}, R² = {r2:.4f}, peak offset "
+                f"{dist:.2f} m): the {lo_e:g}–{hi_e:g} keV excess tracks the Cs-137 footprint "
+                "as multiple-scatter / backscatter continuum rather than an independent Co-57 source."
+            )
+        else:
+            lines.append(
+                f"Spatial correlation with Cs-137 is modest (r = {r:.4f}, R² = {r2:.4f}, peak offset "
+                f"{dist:.2f} m, max residual {max_res:.1f} cps): an independent low-energy source "
+                "component is spatially distinct from Cs-137."
+            )
+    section = "\n" + "\n".join(lines) + "\n"
+    txt = p.read_text(encoding="utf-8")
+    marker = f"\n## Low-energy ({lo_e:g}–{hi_e:g} keV) scatter check\n"
+    if marker in txt:
+        txt = txt[:txt.index(marker)]
+    p.write_text(txt.rstrip() + "\n" + section, encoding="utf-8")

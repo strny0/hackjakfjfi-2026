@@ -13,7 +13,7 @@ from .io import load_survey, resolve_input, validate_live_time
 from .l0_overview import render_rough
 from .l1_isolines import run_l1
 from .l2_nuclides import run_l2
-from .l3_unmix import run_l3
+from .l3_unmix import append_low_energy_report, map_low_energy_excess, run_l3
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +35,8 @@ def run(cfg: Config) -> Path:
     l1 = run_l1(survey, cfg)
     l2 = run_l2(survey, cfg)
     l3 = run_l3(survey, cfg, l2)
+    low_e = map_low_energy_excess(survey, l3, cfg)
+    append_low_energy_report(out, low_e)
     hotspots = find_hotspots(survey, l3, cfg)
     write_hotspots_geojson(hotspots, out / "hotspots.geojson")
     append_consistency_reports(out, survey, hotspots, cfg)

@@ -234,3 +234,47 @@ def test_l3_high_dynamic_range_adds_low_contours(tmp_path):
     with rasterio.open(err_tif) as ds:
         err = ds.read(1)
     assert np.all(np.isfinite(err)) and np.all(err > 0)
+
+
+def test_low_energy_excess_map_and_cs137_correlation(tmp_path):
+    """100-150 keV excess correlates strongly with Cs-137 when only Cs-137 scatter is
+    present, and drops sharply when a separate Co-57 source is placed elsewhere."""
+    from hotspots.l3_unmix import append_low_energy_report, map_low_energy_excess
+
+    def _run_case(sub, with_co57: bool):
+        cfg = Config(name="t", input=tmp_path / "in.csv", out_dir=tmp_path / sub)
+        n = 20
+        yy, xx = np.mgrid[:n, :n].astype(float)
+        rng = np.random.default_rng(19)
+        lam = np.broadcast_to(_background(), (n, n, 1024)).copy()
+        cs_w = np.exp(-((yy - 6) ** 2 + (xx - 6) ** 2) / (2 * 2.5**2))
+        # Cs-137 peak + low-energy scatter hump in 100-150 keV tracking Cs-137
+        cs_spec = _cs137(80_000) + 1500 * np.exp(-0.5 * ((E - 125.0) / 30.0) ** 2)
+        lam += cs_w[..., None] * cs_spec[None, None, :]
+        if with_co57:
+            co_w = np.exp(-((yy - 15) ** 2 + (xx - 15) ** 2) / (2 * 2.0**2))
+            lam += co_w[..., None] * _gauss(122.1, 40_000)[None, None, :]
+        h10 = 1e-7 * (1.0 + 50.0 * cs_w)
+        grid = Grid(xs=458000.0 + np.arange(n, dtype=float),
+                    ys=5549000.0 + np.arange(n, dtype=float), dx=1.0, dy=1.0)
+        survey = Survey(grid=grid, h10=h10, spectra=rng.poisson(lam).astype(np.float32),
+                        e_lo=3.0 * np.arange(1024))
+        verdicts = {"Cs-137": {"present": True}, "Co-60": {"present": False},
+                    "Co-57": {"present": with_co57}, "Ir-192": {"present": False}}
+        l3 = run_l3(survey, cfg, verdicts)
+        (cfg.out_dir / "nuclides.md").write_text("# L2\n", encoding="utf-8")
+        diag = map_low_energy_excess(survey, l3, cfg)
+        append_low_energy_report(cfg.out_dir, diag)
+        assert (cfg.out_dir / "maps" / "excess_100_150_kev_cps.tif").exists()
+        md = (cfg.out_dir / "nuclides.md").read_text(encoding="utf-8")
+        assert "Low-energy (100–150 keV) scatter check" in md
+        assert "Pearson r" in md
+        return diag
+
+    d_scatter = _run_case("scatter_only", with_co57=False)
+    assert d_scatter["pearson_r"] > 0.98 and d_scatter["r_squared"] > 0.95
+    assert d_scatter["peak_distance_m"] <= 1.5
+
+    d_co57 = _run_case("with_co57", with_co57=True)
+    assert d_co57["pearson_r"] < 0.70
+    assert d_co57["peak_distance_m"] > 8.0
