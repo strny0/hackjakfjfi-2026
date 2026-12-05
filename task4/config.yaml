@@ -13,6 +13,10 @@ dose_cal_rel_uncertainty: 0.15
 #   Ir-192: [316.5, 468.1, 296.0, 308.5]  # first = main line
 sites:
   original: {}
+  field:
+    lat: 50.070041
+    lon: 14.449862
+    rotation_deg: 0
   ntk:
     lat: 50.10395
     lon: 14.39030

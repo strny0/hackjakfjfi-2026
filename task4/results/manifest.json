@@ -300,6 +300,11 @@
       "center_lon": 14.415266819083167,
       "rotation_deg": 0
     },
+    "field": {
+      "center_lat": 50.070041,
+      "center_lon": 14.449862,
+      "rotation_deg": 0
+    },
     "ntk": {
       "center_lat": 50.10395,
       "center_lon": 14.3903,
@@ -363,5 +368,5 @@
   },
   "default_site": "original",
   "eye_height_m": 1.6,
-  "generated": "2026-12-05T05:18:23Z"
+  "generated": "2026-12-05T09:53:55Z"
 }
