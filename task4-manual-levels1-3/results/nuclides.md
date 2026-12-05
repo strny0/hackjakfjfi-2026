@@ -4,9 +4,9 @@ Dataset: `../assignments/4/Dataset.zip` (10201 points, 180 s each, grid 101 x 10
 
 | Nuclide | Verdict | max z (3x3, weakest window) | z per window | Where (m from SW corner) |
 |---|---|---|---|---|
-| Co-57 | **not present** | 3.2 | 3.2 | - |
-| Co-60 | **present** | 22.4 | 22.9, 22.4 | (51, 50) |
-| Cs-137 | **present** | 1006.4 | 1006.4 | (61, 27) |
+| Co-57 | **not present** | 3.1 | 3.1 | - |
+| Co-60 | **present** | 22.2 | 22.7, 22.2 | (51, 50) |
+| Cs-137 | **present** | 1006.3 | 1006.3 | (61, 27) |
 | Ir-192 | **not present** | 2.5 | 2.9, 2.5 | - |
 
 ## How we decided

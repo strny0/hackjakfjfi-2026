@@ -1,40 +1,57 @@
-# Task 4 — data exploration
+# Task 4, Levels 0–3 by hand: the analysis notebook
 
-## Analysis notebook (Levels 0–3)
+`task4_analysis.ipynb` walks through the analysis step by step, with every choice justified and every number
+calculated in the cells: grid and counting statistics, the GeoTIFF on a map (L0), isolines and why they are not
+smoothed (L1), the summary spectrum and the nuclide verdict (L2), and the per-nuclide net count-rate maps (L3).
 
-`task4_analysis.ipynb` is the first step of the pipeline: it reads the dataset and writes the deliverables to `results/` (`rough.png`, `isolines_total.geojson`, `summary_spectrum.png`, `nuclides.md`, `maps/<nuclide>_cps.geojson` + `.tif`). Methods, justifications and the calculations behind every chosen number are in the notebook cells.
+The automatic pipeline in [`../task4/`](../task4/) (`python -m hotspots run`) implements the same method and
+produces the same results (identical verdicts, stripping ratios and map values; isoline polygons agree to
+sub-millimetre rounding), and adds hotspots, depth estimates, the off-limits uncertainty band and the AR viewer.
 
-```sh
-python3.12 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-.venv/bin/jupyter execute --inplace task4_analysis.ipynb   # headless run
-```
-
-Or open the notebook in VS Code / Jupyter, select `.venv` as the kernel and Run All.
-
-All dataset-specific settings sit in the first code cell (tagged `parameters`). For another survey, change `DATA` (a zip or a folder with `Hackathon_data.csv` + `Complete_dose_map.tif`).
-
-## Exploration script
-
-Exploratory plots of the Task 4 dataset (`assignments/4/Dataset.zip`): what the dose rate, the GeoTIFF and the spectra actually capture.
+## Install and run
 
 ```sh
-../task4/.venv/bin/python explore.py            # reads ../assignments/4/Dataset.zip, writes plots/
-../task4/.venv/bin/python explore.py <zip|dir> <out_dir>
+python3.12 -m venv .venv                   # Python 3.11 or newer (numpy 2.5 / pandas 3.1)
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python run_notebook.py                   # headless run, outputs saved in the notebook
 ```
 
-| Plot | Shows |
-|---|---|
-| `1_dose_field.png` | H*(10) map (log) with 0.3/1/10 µSv/h contours; dose histogram; GeoTIFF ÷ CSV ratio |
-| `2_spectra.png` | summary spectrum; mean hot vs cold spectrum; hot − cold difference |
-| `3_spectral_zooms.png` | hot vs cold around Co-57, Ir-192, Cs-137 and Co-60 lines and their natural neighbours |
-| `4_window_maps.png` | net cps per photopeak window (side-band continuum, no stripping) |
-| `5_counts_vs_dose.png` | total cps vs H*(10) (two branches = Cs-137 vs Co-60); per-point window counts at background |
-| `6_point_spectra.png` | single 180 s spectra: background, brightest Cs-137, brightest Co-60, max H*(10) |
+Or open the notebook in VS Code / Jupyter, select `.venv` as the kernel and Run All. If VS Code keeps running an
+old kernel after the venv was rebuilt, use **Restart Kernel**. The Level 0 basemap needs internet; without it the
+plot shows the raster alone.
 
-## Findings
+`run_notebook.py` runs the kernel in the venv's own Python. `jupyter execute` is not used because it starts the
+kernel named `python3` of whichever Jupyter comes first (for example a system JupyterLab), which may not have the
+packages. A venv cannot be moved: after renaming the folder, delete `.venv` and create it again.
 
-- Three man-made sources: Cs-137 at about (36, 31) and (61, 27) m, Co-60 at (50, 50) m (offsets from the SW grid corner). Max H*(10) is 49.6 µSv/h at the Co-60 point; 1311 points ≥ 1 µSv/h, 22 points ≥ 10 µSv/h, none ≥ 100 µSv/h.
-- No Co-57 or Ir-192 peak in hot − cold. Their naive window maps are artefacts: Cs-137 backscatter/continuum fills the Co-57 window; the Cs-137 Compton edge (477 keV) breaks the linear side-band continuum in the Ir-192 window, which goes negative. The Co-60 1332 keV peak leaks into the K-40 side band. Per-nuclide maps need stripping or a fitted continuum.
-- **Every spectrum count is a multiple of 6**, most likely a 30 s simulation scaled to 180 s. If so, real Poisson σ is √6 ≈ 2.4× larger than √N; divide counts by 6 before any significance estimate.
-- **The GeoTIFF is stored south-up** (positive y pixel size, row 0 = southernmost row) and its pixel corners sit on the CSV point coordinates (half-pixel offset). Its values match the CSV H10 only statistically (median ratio 1.00, per pixel 0.5–2×), so it looks like a separate noisy realisation.
+All dataset-specific settings are in the first code cell (tagged `parameters`). For another survey, change `DATA`
+(a zip or a folder with `Hackathon_data.csv` + `Complete_dose_map.tif`); `ISO_INTERPOLATION` picks `log` (default)
+or `linear` interpolation for the isolines.
+
+## Deliverables (written to `results/`)
+
+| File | Level | Content |
+|---|---|---|
+| `rough.png` | L0 | H\*(10) GeoTIFF over Esri aerial imagery, EPSG:3045 axes |
+| `isolines_total.geojson` | L1 | polygons H\*(10) ≥ level (1, 10, 100 µSv/h), property `level_uSv_h`; raw grid, bilinear interpolation in log10(H\*(10)) on a 0.25 m step, no smoothing; levels not reached are in the collection's `properties` (100 µSv/h here) |
+| `isolines_linear.geojson` | L1 | the same with linear interpolation, for comparison (`isolines_log.geojson` when `ISO_INTERPOLATION = "linear"`) |
+| `isolines_total.png` | L1 | the isolines over the raw raster |
+| `summary_spectrum.png` | L2 | summary spectrum with identified peaks labelled, and the hot-minus-cold spectrum |
+| `nuclides.md` | L2 | verdict per candidate (present: Cs-137, Co-60; absent: Co-57, Ir-192), evidence, stripping ratios, method and limits |
+| `maps/<nuclide>_cps.tif` | L3 | net count rate per point (cps), EPSG:3045, present nuclides |
+| `maps/<nuclide>_cps.geojson` | L3 | contours of the 3×3 mean at the Currie detection limit and every decade above, property `level_cps` |
+| `maps/nuclide_maps.png` | L3 | figure of the maps with contours |
+
+GeoJSON files are WGS 84 lon/lat (RFC 7946); GeoTIFFs are north-up EPSG:3045.
+
+## What the data show
+
+- Three man-made sources: Cs-137 at about (36, 31) and (61, 27) m, Co-60 at (50, 50) m (offsets from the SW grid
+  corner). Max H\*(10) is 49.6 µSv/h at the Co-60 point; 1311 points ≥ 1 µSv/h, 22 points ≥ 10 µSv/h, none ≥ 100 µSv/h.
+- No Co-57 or Ir-192: their windows only carry the Cs-137 Compton continuum and scattered photons, which the stripping
+  removes.
+- **Every spectrum count is a multiple of 6**, most likely a 30 s simulation scaled to 180 s; the variance of N counts
+  is therefore 6 N, not N.
+- **The GeoTIFF is stored south-up** (positive y pixel size), its pixel corners sit on the CSV points, and its values
+  match the CSV H10 only statistically (median ratio 1.00), so it looks like a separate noisy realisation.
+- The Cs-137 peak sits at 667 keV, about 0.8 % gain above the readme calibration; the windows still keep ~95 % of it.
