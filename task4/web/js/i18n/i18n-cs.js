@@ -86,6 +86,8 @@ export const CS = {
   'camera AR: WebXR AR not supported here (no ARCore?)': 'AR přes kameru: WebXR AR zde není podporováno (chybí ARCore?)',
   'WebXR AR (ARCore tracking)': 'WebXR AR (sledování ARCore)',
   'The indoor test needs WebXR AR (Android with ARCore). Camera AR cannot track your position indoors.': 'Test v interiéru vyžaduje WebXR AR (Android s ARCore). AR přes kameru v interiéru nesleduje vaši polohu.',
+  'Here: {why}.': 'Zde: {why}.',
+  'Open this page in Google Chrome (other Chromium browsers often lack WebXR AR) and install or update Google Play Services for AR.': 'Otevřete stránku v Google Chrome (jiné prohlížeče na Chromiu WebXR AR často nemají) a nainstalujte nebo aktualizujte Služby Google Play pro AR.',
   'No GPS fix yet.': 'Zatím žádný fix GPS.',
   'Simulator not available ({err}).': 'Simulátor není k dispozici ({err}).',
   'AR not available ({err}).': 'AR není k dispozici ({err}).',
