@@ -1,7 +1,14 @@
 // Pure guidance maths (Node-importable): distance/bearing to a target, hotspot ordering, off-limits test.
 import { bearingDeg, distanceM } from './geo.js';
+import { fmtDose, fmtLen } from './overlay-math.js';
 
 export const ARRIVED_M = 2;
+/** Default dose budget (mSv) for the stay-time hint in the hotspot detail. */
+export const DOSE_BUDGET_MSV = 1;
+/** Stop rule: a dosimeter reading above this multiple of the mapped value means stop and call the RPO. */
+export const STOP_RULE_FACTOR = 2;
+/** Camera AR (no calibrator): assumed 1-sigma compass heading error (deg) for the position sigma at a target. */
+export const BASIC_HEADING_SIGMA_DEG = 8;
 
 /** Normalise an angle to (-180, 180]. */
 export function wrap180(deg) {
@@ -83,4 +90,86 @@ export function hotspotsFromGeojson(geojson, mapper) {
       return { ...ft.properties, ...mapper.toSite(lat, lon) };
     })
     .sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
+}
+
+/** Camera AR 1-sigma position error (m) at a target distanceM away: GPS accuracy plus the heading error's
+ *  lever arm. Infinity without a GPS accuracy. */
+export function basicSigmaAt(accuracyM, distanceM_, headingSigmaDeg = BASIC_HEADING_SIGMA_DEG) {
+  if (!Number.isFinite(accuracyM)) return Infinity;
+  return Math.hypot(Math.max(0, accuracyM), (distanceM_ || 0) * headingSigmaDeg * Math.PI / 180);
+}
+
+/** Is digging at hotspot hs ({lat, lon, peak_uSv_h}, site coordinates) inside the off-limits area?
+ *  true: inside the `level` contour, or (conservative fallback when the contour misses the peak) its mapped
+ *  peak is at or above the level. null (unknown, fails closed): no level in the site plan, the isolines did
+ *  not load (offFeatures not an array) or the hotspot has no position. false only when the contour test ran. */
+export function digSpotControlled(hs, offFeatures, level) {
+  if (!hs) return false;
+  if (!Number.isFinite(level)) return null;
+  if (Number.isFinite(hs.peak_uSv_h) && hs.peak_uSv_h >= level) return true;
+  if (!Array.isArray(offFeatures) || !Number.isFinite(hs.lat) || !Number.isFinite(hs.lon)) return null;
+  return insideOffLimits(hs, offFeatures, level);
+}
+
+/** Dig-gate radius (m): twice the 1-sigma position error at the target, or the calibration fit's RMS residual
+ *  when that is larger (a poor fit is not hidden by a small formal sigma). The sigma ring is drawn at it. */
+export function digSigmaEff(sigmaM, rmsM) {
+  const s = 2 * sigmaM;
+  return Number.isFinite(rmsM) && rmsM > s ? rmsM : s;
+}
+
+/**
+ * The one dig cue to show near a target, by priority: controlled area > off-limits unknown > uncertain
+ * position > dig here.
+ * {distanceM, pitRadiusM, sigmaM (1-sigma position error at the target), rmsM (fit RMS, optional),
+ *  controlled (true | false | null = unknown), inOffLimits (user is inside the zone now), arrived (within
+ *  ARRIVED_M; only callers without a pit-scale gate pass it)} ->
+ *   null | {kind: 'controlled'|'uncertain'|'dig', title, sub}
+ * Inside the pit radius a cue is always returned; only arrived (outside the pit) still gets the controlled /
+ * unknown cues. "Dig here" needs digSigmaEff < pitRadiusM, not controlled and not inside the off-limits zone.
+ */
+export function digCue({ distanceM: d, pitRadiusM, sigmaM, rmsM, controlled = false, inOffLimits = false, arrived = false }) {
+  const inPit = d <= pitRadiusM;
+  if (!inPit && !arrived) return null;
+  const s = digSigmaEff(sigmaM, rmsM);
+  const uncertain = !(s < pitRadiusM);
+  const pos = Number.isFinite(s) ? `Position ±${fmtLen(s)}` : 'Position unknown';
+  if (controlled === true || inOffLimits) {
+    return { kind: 'controlled', title: 'Controlled area',
+      sub: `Dig only with RP supervision + dosimeter${inPit && uncertain ? ` · ${pos}` : ''}` };
+  }
+  if (controlled === null) return { kind: 'uncertain', title: 'Off-limits zone unknown', sub: 'check with RP before digging' };
+  if (!inPit) return null;
+  if (uncertain) return { kind: 'uncertain', title: pos, sub: 'add a landmark before digging' };
+  return { kind: 'dig', title: 'Dig here', sub: '' };
+}
+
+/** Hours to reach budgetMSv at uSv_h (Infinity for a non-positive rate). */
+export function stayTimeH(uSv_h, budgetMSv = DOSE_BUDGET_MSV) {
+  return uSv_h > 0 ? (budgetMSv * 1000) / uSv_h : Infinity;
+}
+
+/** "45 min", "20 h", "2.5 h", "42 d", "—" */
+export function fmtStay(h) {
+  if (!Number.isFinite(h)) return '—';
+  if (h < 1) return `${Math.max(1, Math.round(h * 60))} min`;
+  if (h >= 1000) return `${Math.round(h / 24)} d`;
+  return `${Number(h.toPrecision(2))} h`;
+}
+
+/** Safety lines for a hotspot's detail: stay time to the dose budget at the mapped peak, and the stop rule. */
+export function safetyLines(hs, { budgetMSv = DOSE_BUDGET_MSV } = {}) {
+  const v = hs?.peak_uSv_h;
+  if (!(v > 0)) return [`If your dosimeter reads > ${STOP_RULE_FACTOR}× the mapped value, stop and call the RPO.`];
+  return [
+    `${budgetMSv} mSv in ~${fmtStay(stayTimeH(v, budgetMSv))} at ${fmtDose(v)} (mapped peak)`,
+    `If your dosimeter reads > ${STOP_RULE_FACTOR}× the mapped value (> ${fmtDose(STOP_RULE_FACTOR * v)}), stop and call the RPO.`,
+  ];
+}
+
+/** Explains the off-limits threshold: a site-plan parameter (manifest off_limits_uSv_h), not a legal limit. */
+export function offLimitsNote(level) {
+  return Number.isFinite(level)
+    ? `Off-limits ≥ ${fmtDose(level)} is a site-plan parameter, not a legal limit.`
+    : 'Off-limits threshold: not set in the site plan.';
 }

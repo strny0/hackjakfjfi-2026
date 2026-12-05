@@ -2,6 +2,7 @@
 // Cesium 1.123 is a classic script (global `Cesium`). No ion assets unless an ion token is given.
 
 import { rasterPlacement } from './geo.js';
+import { hotspotName } from './overlay-math.js';
 
 const C = () => {
   const c = globalThis.Cesium;
@@ -240,7 +241,7 @@ export async function addDataLayers(viewer, results, mapper, { hotspots = [], li
       hs.entities.add({
         position: Cs.Cartesian3.fromDegrees(h.lon, h.lat, 1.5),
         label: {
-          text: `#${h.id} ${h.nuclide ?? ''} ${fmtDose(h.peak_uSv_h ?? 0)} µSv/h`.replace(/\s+/g, ' '),
+          text: `#${h.id} ${hotspotName(h, '')} ${fmtDose(h.peak_uSv_h ?? 0)} µSv/h`.replace(/\s+/g, ' '),
           font: '600 15px system-ui, sans-serif', fillColor: Cs.Color.WHITE, outlineColor: Cs.Color.BLACK, outlineWidth: 3,
           style: Cs.LabelStyle.FILL_AND_OUTLINE, showBackground: true, backgroundColor: Cs.Color.BLACK.withAlpha(0.55),
           heightReference: Cs.HeightReference.RELATIVE_TO_GROUND, verticalOrigin: Cs.VerticalOrigin.BOTTOM,

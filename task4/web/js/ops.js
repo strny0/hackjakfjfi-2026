@@ -5,6 +5,7 @@ import { loadResults, resultsUrlFromLocation } from './data.js';
 import { initLogToken } from './recorder.js';
 import { el } from './glass.js';
 import { fmtValue } from './ui.js';
+import { hotspotName } from './overlay-math.js';
 import { createDeskMap, aggregateStates, STATE_COLORS } from './desk-map.js';
 
 const LS_TOKEN = 'hotspots.logToken';
@@ -31,7 +32,7 @@ let session = null, sid = new URLSearchParams(location.search).get('session'), e
 // "seen" is server epoch seconds; the desk and the server are assumed to share a clock (NTP).
 const age = (t) => Math.max(0, Date.now() / 1000 - t);
 const fmtAge = (s) => (s < 60 ? `${Math.round(s)} s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`);
-const hsName = (id) => { const p = info.get(String(id)); return p ? `#${id} ${p.nuclide && p.nuclide !== 'unknown' ? p.nuclide : ''}`.trim() : `#${id}`; };
+const hsName = (id) => { const p = info.get(String(id)); return p ? `#${id} ${hotspotName(p, '')}`.trim() : `#${id}`; };
 const accClass = (a) => (a == null ? '' : a <= 0.5 ? 'good' : a <= 2 ? 'ok' : 'bad');
 
 function render() {

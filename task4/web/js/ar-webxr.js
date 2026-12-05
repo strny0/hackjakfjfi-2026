@@ -12,13 +12,13 @@ import * as THREE from 'three';
 import * as ov from './overlay.js';
 import { pitRadius } from './overlay-math.js';
 import { siteMapper, llToEnu, enuToLl } from './geo.js';
-import { guidance, nearestFirst, insideOffLimits, featuresToSite, hotspotsFromGeojson } from './guidance.js';
+import { basicSigmaAt, digSigmaEff, digSpotControlled, guidance, nearestFirst, insideOffLimits, featuresToSite, hotspotsFromGeojson } from './guidance.js';
 import { createXrHud } from './xr-hud.js';
 import { idleDimmer } from './glass.js';
 import { createMinimap } from './minimap.js';
 import { quatHeadingDeg } from './fusion.js';
 import { startSensors } from './sensors.js';
-import { Calibrator, R2D, applyT, enuToXrMatrix, invApplyT, wrap180, wrap360 } from './calib.js';
+import { Calibrator, R2D, applyT, enuToXrMatrix, estimateSigmaAt, invApplyT, wrap180, wrap360 } from './calib.js';
 import { Recorder } from './recorder.js';
 import { DRAG_DEG_PER_PX, WALK_KEYS, stepWalk } from './walker.js';
 import { createTouchControls, wantTouchControls } from './touchpad.js';
@@ -244,7 +244,7 @@ export async function startXrAr(app, results, siteId, opts) {
   let statusDirty = true, listDirty = true;
   const note = (code, text, error = true) => { messages.set(code, { text, error }); statusDirty = true; };
   const clear = (...codes) => { for (const c of codes) if (messages.delete(c)) statusDirty = true; };
-  let target = null, hotspots = [], offFeatures = [], mini = null, overlay = null, hud = null;
+  let target = null, hotspots = [], offFeatures = [], offLoaded = false, mini = null, overlay = null, hud = null;
   note('starting', 'Starting AR…', false);
 
   // View layers (xr-hud.js popover) -> overlay.js setLayer (works with and without the HD dose grid; it only
@@ -329,8 +329,10 @@ export async function startXrAr(app, results, siteId, opts) {
   const offLevel = Number(m.off_limits_uSv_h);
   const isoLayer = m.layers.find((l) => l.id === 'isolines') || m.layers.find((l) => l.kind === 'lines' && l.property === 'level_uSv_h');
   if (isoLayer) {
-    try { offFeatures = featuresToSite(await results.json(isoLayer.file), mapper); } catch (e) { note('isolines', `isolines: ${e.message}`); }
+    try { offFeatures = featuresToSite(await results.json(isoLayer.file), mapper); offLoaded = true; } catch (e) { note('isolines', `isolines: ${e.message}`); }
   }
+  // Dig spot inside off-limits: true / false, or null (unknown: no level or no isolines) which blocks "Dig here".
+  for (const hs of hotspots) hs.controlled = digSpotControlled(hs, offLoaded ? offFeatures : null, offLevel);
 
   // --- Calibration state ---
   const provider = opts.sim
@@ -346,7 +348,7 @@ export async function startXrAr(app, results, siteId, opts) {
   let snapNext = true, trackingState = 'init', everOk = false, lostSince = null, lostReset = false, ended = false;
   let runName = nextRunName(globalThis.localStorage);
   const label = () => logLabel({ mode: provider.kind, siteId, runName, ua: navigator.userAgent });
-  let pose = null, lastMini = 0, lastSlow = 0;
+  let pose = null, lastMini = 0, lastSlow = 0, targetSigmaM = Infinity;
 
   const savedFromCal = () => {
     const byId = new Map(saved.map((s) => [s.id, s]));
@@ -554,7 +556,10 @@ export async function startXrAr(app, results, siteId, opts) {
       pose = { lat: lastFix.lat, lon: lastFix.lon, e: lastFix.e, n: lastFix.n, headingDeg: lastHeading?.deg ?? 0, groundM: 0, accuracyM: lastFix.accuracyM, t };
     }
     if (pose) {
-      hud.setGuidance(target ? { ...guidance(pose, target), target } : null);
+      const g = target ? guidance(pose, target) : null;
+      // 1-sigma position error at the target: calibration rotation lever arm (calib #1), else GPS + heading.
+      targetSigmaM = !g ? Infinity : cal.last ? estimateSigmaAt(cal.last, [target.e, target.n]) : basicSigmaAt(pose.accuracyM, g.distanceM);
+      hud.setGuidance(g ? { ...g, target, sigmaM: targetSigmaM, rmsM: cal.last?.rms, controlled: target.controlled } : null);
       if (mini && t - lastMini > 100) { lastMini = t; try { mini.update(pose); } catch (e) { console.error(e); } }
     }
     if (t - lastSlow > 250 || listDirty || statusDirty) {
@@ -563,6 +568,9 @@ export async function startXrAr(app, results, siteId, opts) {
         hud.setHotspots(nearestFirst(hotspots, pose), target?.id ?? null);
         hud.setOffLimits(Number.isFinite(offLevel) && insideOffLimits(pose, offFeatures, offLevel));
       }
+      // Same radius and test as the "Dig here" gate (digCue): 2 sigma, or the fit RMS when larger.
+      const ringM = digSigmaEff(targetSigmaM, cal.last?.rms);
+      ov.setSigmaRing(overlay, target, ringM, target ? ringM < pitRadius(target, mapper) : false);
       listDirty = false;
       if (statusDirty || t - (lastFix?.t ?? t) > 5000) updateStatus(t);
     }

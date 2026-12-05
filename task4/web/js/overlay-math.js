@@ -90,16 +90,31 @@ export function pitRadius(props, { scale = 1 } = {}) {
   return Math.min(RADIUS_MAX_M, Math.max(RADIUS_MIN_M, rData)) * scale;
 }
 
+/** True when the pipeline flagged the hotspot as not confirmed by the spectrum (spectrum_consistent === false;
+ *  a missing field, as in older geojson, is not a flag). */
+export const spectrumUnconfirmed = (hs) => hs?.spectrum_consistent === false;
+
+/** Display name of a hotspot: the pipeline's `label` when present, else the nuclide (old geojson), else
+ *  `unknown`. A spectrum-unconfirmed hotspot gets a visible "⚠" and, unless the label already says so,
+ *  "(not confirmed by spectrum)". */
+export function hotspotName(hs, unknown = 'unknown nuclide') {
+  const label = typeof hs?.label === 'string' ? hs.label.trim() : '';
+  const base = label || (hs?.nuclide && hs.nuclide !== 'unknown' ? hs.nuclide : unknown);
+  if (!spectrumUnconfirmed(hs)) return base;
+  return `⚠ ${base}${/not confirmed/i.test(base) ? '' : ' (not confirmed by spectrum)'}`;
+}
+
 /** Pit dimensions and label for one hotspot feature's properties. mapper: siteMapper (scale, markScale).
  *  radius = the hotspot's half-max zone radius (radius_m, clamped to 0.5..3 m) on the site scale; depth =
- *  props.depth_m when the pipeline provides one, else a nominal visual depth with depthKnown = false. */
+ *  props.depth_m when the pipeline provides one, else 0 (a flat footprint, depthKnown = false): an
+ *  unestimated depth is never drawn as a depth. */
 export function pitSpec(props, { scale = 1, markScale = 1 } = {}) {
   const rData = Number.isFinite(props.radius_m) ? props.radius_m : 1;
   const rPhys = Math.min(RADIUS_MAX_M, Math.max(RADIUS_MIN_M, rData));
   const depthKnown = Number.isFinite(props.depth_m) && props.depth_m >= 0;
-  const dPhys = depthKnown ? Math.max(0.05, props.depth_m) : Math.min(0.6, Math.max(0.3, 0.3 * rPhys));
+  const dPhys = depthKnown ? Math.max(0.05, props.depth_m) : 0;
   const dose = props.peak_uSv_h;
-  const nuclide = props.nuclide && props.nuclide !== 'unknown' ? props.nuclide : 'Unidentified';
+  const nuclide = hotspotName(props, 'Unidentified');
   const width = `Ø ${rData > RADIUS_MAX_M ? '≥' : ''}${fmtLen(2 * rPhys)}`;
   return {
     radius: pitRadius(props, { scale }),
@@ -108,7 +123,7 @@ export function pitSpec(props, { scale = 1, markScale = 1 } = {}) {
     label: {
       kicker: `DIG ZONE ${props.id ?? ''}`.trim(),
       title: `${nuclide} · ${fmtDose(dose)}`,
-      detail: `${width} · ${depthKnown ? `dig ≈ ${fmtLen(props.depth_m)}` : 'depth unknown'}`,
+      detail: `${width} · ${depthKnown ? `dig ≈ ${fmtLen(props.depth_m)}` : 'depth not estimated'}`,
     },
   };
 }
@@ -123,6 +138,15 @@ export function fmtDose(v) {
 /** Lengths: < 1 m in cm ("35 cm"), else metres with one decimal ("4.5 m"). */
 export function fmtLen(m) {
   return m < 1 ? `${Math.round(m * 100)} cm` : `${m.toFixed(1)} m`;
+}
+
+/** Above this radius (m) the 2-sigma ring is not drawn (it would swamp the site); the HUD shows the value as text. */
+export const SIGMA_RING_MAX_M = 10;
+
+/** Ring label value (m), quantised so it does not flicker: 1 cm below 0.2 m, 0.1 m below 2 m, else 0.5 m. */
+export function quantRingM(r) {
+  const step = r < 0.2 ? 0.01 : r < 2 ? 0.1 : 0.5;
+  return Math.round(r / step) * step;
 }
 
 /** World height of a billboard label at distance d (m): ~constant on-screen size, clamped so it never

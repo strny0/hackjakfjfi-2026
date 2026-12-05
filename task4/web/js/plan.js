@@ -4,6 +4,7 @@ import { loadResults, resultsUrlFromLocation } from './data.js';
 import { initLogToken } from './recorder.js';
 import { el } from './glass.js';
 import { fmtValue } from './ui.js';
+import { hotspotName } from './overlay-math.js';
 import { createDeskMap } from './desk-map.js';
 
 const LS_TOKEN = 'hotspots.logToken';
@@ -52,7 +53,7 @@ function render() {
     const move = (d) => { const j = i + d; if (j < 0 || j >= order.length) return; [order[i], order[j]] = [order[j], order[i]]; render(); };
     const li = el('li', { className: on ? 'on' : '' },
       el('span', { className: 'ord', textContent: on ? String(i + 1) : '–' }),
-      el('span', { className: 'name' }, `#${id} ${p.nuclide && p.nuclide !== 'unknown' ? p.nuclide : 'unknown'}`,
+      el('span', { className: 'name' }, `#${id} ${hotspotName(p, 'unknown')}`,
         el('small', { textContent: ` · ${fmtValue(p.peak_uSv_h)} µSv/h · r ${fmtValue(p.radius_m)} m` })),
       el('span', { className: 'mv' }, ...(on ? [
         el('button', { type: 'button', textContent: '↑', title: 'Earlier', onclick: (e) => { e.stopPropagation(); move(-1); } }),

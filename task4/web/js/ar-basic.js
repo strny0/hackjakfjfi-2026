@@ -3,9 +3,10 @@
 // position from GPS through a Kalman filter (fusion.js); manual "Align" corrections on top.
 // Desktop testing: ?fakegps=lat,lon&fakeheading=deg[&fakenoise=sigma_m] feeds the same fusion path.
 import * as THREE from 'three';
-import { buildOverlay, setLayerVisible, setLineResolution } from './overlay.js';
+import { buildOverlay, setLayerVisible, setLineResolution, setSigmaRing } from './overlay.js';
+import { pitRadius } from './overlay-math.js';
 import { siteMapper, llToEnu, enuToLl } from './geo.js';
-import { guidance, nearestFirst, insideOffLimits, featuresToSite, hotspotsFromGeojson } from './guidance.js';
+import { basicSigmaAt, digSigmaEff, digSpotControlled, guidance, nearestFirst, insideOffLimits, featuresToSite, hotspotsFromGeojson } from './guidance.js';
 import { createHud, fmtDist } from './ui.js';
 import { orderHotspots } from './session.js';
 import { attachSession } from './session-ui.js';
@@ -119,7 +120,7 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
   const note = (code, text, error = true) => { messages.set(code, { text, error }); statusDirty = true; };
   const clear = (...codes) => { for (const c of codes) if (messages.delete(c)) statusDirty = true; };
   let lastFix = null, lastOrient = null, compassSeen = false, frozen = false;
-  let target = null, hotspots = [], offFeatures = [], mini = null;
+  let target = null, hotspots = [], offFeatures = [], offLoaded = false, mini = null;
   const offLevel = Number(m.off_limits_uSv_h);
   // Without any GPS fix the camera starts 6 m south of the grid looking north (desktop keeps rendering).
   const cornersEnu = m.grid.corners_wgs84.map(([lon, lat]) => mapper.toEnu(lat, lon));
@@ -169,8 +170,10 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
   target = hotspots[0] || null;
   const isoLayer = m.layers.find((l) => l.id === 'isolines') || m.layers.find((l) => l.kind === 'lines' && l.property === 'level_uSv_h');
   if (isoLayer) {
-    try { offFeatures = featuresToSite(await results.json(isoLayer.file), mapper); } catch (e) { note('isolines', `isolines: ${e.message}`); }
+    try { offFeatures = featuresToSite(await results.json(isoLayer.file), mapper); offLoaded = true; } catch (e) { note('isolines', `isolines: ${e.message}`); }
   }
+  // Dig spot inside off-limits: true / false, or null (unknown: no level or no isolines) which blocks "Dig here".
+  for (const hs of hotspots) hs.controlled = digSpotControlled(hs, offLoaded ? offFeatures : null, offLevel);
 
   // --- Camera video ---
   startCamera(video).then(() => clear('camera')).catch((e) => {
@@ -348,7 +351,11 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
     const ll = enuToLl(display.e, display.n, mapper.origin);
     const headingDeg = quatHeadingDeg(q);
     pose = { lat: ll.lat, lon: ll.lon, e: display.e, n: display.n, headingDeg, groundM: 0, accuracyM: fp.accuracyM, t: now };
-    hud.setGuidance(target ? { ...guidance(pose, target), target } : null);
+    const g = target ? guidance(pose, target) : null;
+    // No calibrator here: 1-sigma position error at the target from GPS accuracy + compass heading lever arm.
+    const sigmaM = g ? basicSigmaAt(fp.accuracyM, g.distanceM) : Infinity;
+    const pitR = target ? pitRadius(target, mapper) : 0;
+    hud.setGuidance(g ? { ...g, target, pitRadiusM: pitR, sigmaM, controlled: target.controlled } : null);
 
     if (mini && now - lastMini > 100) { lastMini = now; try { mini.update(pose); } catch (e) { console.error(e); } }
     if (now - lastSlow > 250 || listDirty || statusDirty) {
@@ -356,6 +363,7 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
       hud.setHotspots(nearestFirst(hotspots, pose), target?.id ?? null);
       listDirty = false;
       hud.setOffLimits(Number.isFinite(offLevel) && fp.e != null && insideOffLimits(pose, offFeatures, offLevel));
+      setSigmaRing(overlay, target, digSigmaEff(sigmaM), digSigmaEff(sigmaM) < pitR); // same gate as digCue
       if (statusDirty || now - lastFix?.t > 5000) {
         const live = orientationLive();
         const compass = compassSeen && (live || fake);

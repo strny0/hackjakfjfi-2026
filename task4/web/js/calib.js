@@ -161,6 +161,13 @@ export function positionSigmaAt(sol, uv) {
   return Math.hypot(base, lever);
 }
 
+/** 1-sigma position uncertainty (m) of an estimate() result at an ENU point [e, n] (e.g. a hotspot):
+ *  the rotation sigma times the lever arm from the fit centroid, plus the centroid term. Infinity without a fit. */
+export function estimateSigmaAt(est, en) {
+  if (!est?.fit || !est.T || !en) return Infinity;
+  return positionSigmaAt(est.fit, invApplyT(est.T, en));
+}
+
 /**
  * Compass prior from samples {yawXrDeg, headingDeg, t}: theta_i = yaw_xr - heading. Circular mean and
  * spread; sigma = max(floorDeg, spread / sqrt(effective n)), where samples within corrS seconds count as one.
@@ -381,6 +388,8 @@ export class Calibrator {
       nGps: this.gps.length, nLandmarks: lms.length,
       compass: comp, compassIgnored: this.compassIgnored, compassConflictDeg,
       monitor: locked ? this.monitor(sol, t) : null,
+      // Fit terms for positionSigmaAt at other points (estimateSigmaAt: sigma at a target hotspot).
+      fit: { sumW: sol.sumW, centroidUv: sol.centroidUv, sigmaTheta: sol.sigmaTheta },
       t,
     };
     return (this.last = est);

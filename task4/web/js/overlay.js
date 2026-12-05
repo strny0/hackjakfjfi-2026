@@ -18,7 +18,7 @@ import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { siteMapper } from './geo.js';
-import { DOSE_RAMP, decodeDoseGrid, doseT, labelHeight, pitSpec, rampCss, rampLut } from './overlay-math.js';
+import { DOSE_RAMP, SIGMA_RING_MAX_M, decodeDoseGrid, doseT, fmtLen, labelHeight, pitSpec, quantRingM, rampCss, rampLut } from './overlay-math.js';
 
 export { DOSE_RAMP, rampCss };
 
@@ -271,7 +271,7 @@ void main() {
   float glow = pow(vF, known ? 10.0 : 5.0) * (known ? 0.95 : 0.6) * (pulse ? 0.8 + 0.2 * sin(uTime * 2.2) : 1.0);
   if (uFocus >= 0.0 && abs(vIdx - uFocus) > 0.5) glow *= 0.35; // not the target: the hole stays, its glow dims
   col += lut(min(vInfo.y, 0.9)).rgb * glow;
-  float a = mix(0.92, 0.98, vF) * uPitOpacity;
+  float a = mix(0.92, 0.98, vF) * (known ? 1.0 : 0.45) * uPitOpacity; // unknown depth: flat, see-through footprint
   gl_FragColor = vec4(col, a);
 }`;
 
@@ -356,8 +356,21 @@ function roundRect(ctx, x, y, w, h, r) {
 const css = (rgb, a = 1) => `rgba(${rgb.map((v) => Math.round(v * 255)).join(',')},${a})`;
 
 /** Frosted-glass pill label on a canvas. lines: [{text, size, weight, color, track}]; dot: optional colour. */
-function labelTexture(lines, { dot = null, padX = 34, padY = 22, gap = 6 } = {}) {
+function labelTexture(lines, opts) {
   const cv = document.createElement('canvas');
+  const aspect = drawLabel(cv, lines, opts);
+  return { tex: canvasTexture(cv), aspect };
+}
+
+function canvasTexture(cv) {
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/** Draw a label pill into canvas cv (resized to fit); returns its aspect ratio. */
+function drawLabel(cv, lines, { dot = null, padX = 34, padY = 22, gap = 6 } = {}) {
   const ctx = cv.getContext('2d');
   const font = (l) => `${l.weight ?? 600} ${l.size}px ${LABEL_FONT}`;
   const widths = lines.map((l) => {
@@ -388,10 +401,7 @@ function labelTexture(lines, { dot = null, padX = 34, padY = 22, gap = 6 } = {})
     }
     y += l.size * 1.18 + gap;
   });
-  const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return { tex, aspect: cv.width / cv.height };
+  return cv.width / cv.height;
 }
 
 const _cam = new THREE.Vector3(), _pos = new THREE.Vector3(), _inv = new THREE.Matrix4();
@@ -403,12 +413,13 @@ function labelSprite(lines, opts, sizeOpts) {
   const s = new THREE.Sprite(mat);
   s.center.set(0.5, 0);
   s.userData.size = { ...sizeOpts };
+  s.userData.aspect = aspect;
   s.frustumCulled = false;
   s.onBeforeRender = (renderer, scene, camera) => {
     _cam.setFromMatrixPosition(camera.matrixWorld);
     _pos.setFromMatrixPosition(s.matrixWorld);
     const h = labelHeight(_pos.distanceTo(_cam), s.userData.size);
-    s.scale.set(h * aspect, h, 1);
+    s.scale.set(h * s.userData.aspect, h, 1);
     s.updateMatrix();
     if (s.parent) s.matrixWorld.multiplyMatrices(s.parent.matrixWorld, s.matrix);
     else s.matrixWorld.copy(s.matrix);
@@ -654,4 +665,79 @@ export function setLayerVisible(group, id, bool) {
 /** LineMaterial needs the viewport size; call on resize / before render. */
 export function setLineResolution(group, width, height) {
   group.traverse((o) => { if (o.material?.isLineMaterial) o.material.resolution.set(width, height); });
+}
+
+/** Flat dashed annulus (radius r, width w) on the ground, merged into one geometry, facing +y. */
+function dashedRingGeometry(r, w, dashes = 24, fill = 0.6, seg = 4) {
+  const pos = [], idx = [];
+  for (let k = 0; k < dashes; k++) {
+    const a0 = (k / dashes) * 2 * Math.PI, da = (fill / dashes) * 2 * Math.PI;
+    const base = pos.length / 3;
+    for (let j = 0; j <= seg; j++) {
+      const a = a0 + (j / seg) * da, c = Math.cos(a), sn = Math.sin(a);
+      pos.push((r - w / 2) * c, 0, (r - w / 2) * sn, (r + w / 2) * c, 0, (r + w / 2) * sn);
+    }
+    for (let j = 0; j < seg; j++) {
+      const i = base + 2 * j;
+      idx.push(i, i + 1, i + 2, i + 1, i + 3, i + 2);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  return g;
+}
+
+/**
+ * Dashed dig-gate ring on the ground around the target's dig marker, with a "±2σ 4.0 m" label at its edge.
+ * root: the overlay group (three-ENU); target {e, n} or null; radiusM: guidance.js digSigmaEff (2-sigma
+ * position error, or the fit RMS when larger; site metres); ok: radius < pit radius, the same test as the
+ * "Dig here" cue (green) or not (amber). Hidden for no target, a non-finite radius or one above
+ * SIGMA_RING_MAX_M (the HUD shows it as text). Geometry is rebuilt only when the radius changes by > 5 %;
+ * the label value is quantised and redrawn into the same canvas.
+ */
+export function setSigmaRing(root, target, radiusM, ok) {
+  if (!root) return;
+  let g = root.userData.sigmaRing;
+  const show = !!target && Number.isFinite(target.e) && Number.isFinite(target.n) && radiusM > 0 && radiusM <= SIGMA_RING_MAX_M;
+  if (!g) {
+    if (!show) return;
+    g = new THREE.Group();
+    g.name = 'sigma-ring';
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffb020, side: THREE.DoubleSide, transparent: true, opacity: 0.75, depthTest: false, depthWrite: false });
+    const ring = new THREE.Mesh(new THREE.BufferGeometry(), mat);
+    ring.renderOrder = 25; ring.frustumCulled = false;
+    g.add(ring);
+    g.userData = { ring, r: 0, text: '', label: null, ok: null };
+    root.add(g);
+    root.userData.sigmaRing = g;
+  }
+  g.visible = show;
+  if (!show) return;
+  const st = g.userData;
+  g.position.set(target.e, 0.025, -target.n);
+  if (!(Math.abs(radiusM - st.r) <= 0.05 * st.r)) {
+    st.ring.geometry.dispose();
+    st.ring.geometry = dashedRingGeometry(radiusM, Math.min(0.12, Math.max(0.006, 0.035 * radiusM)));
+    st.r = radiusM;
+    if (st.label) st.label.position.set(radiusM, 0, 0);
+  }
+  if (ok !== st.ok) { st.ring.material.color.set(ok ? 0x30d158 : 0xffb020); st.ok = ok; }
+  const text = `±2σ ${fmtLen(quantRingM(radiusM))}`;
+  if (text === st.text) return;
+  st.text = text;
+  const lines = [{ text, size: 30, weight: 600, color: '#fff' }], pad = { padX: 20, padY: 12 };
+  if (!st.label) {
+    st.label = labelSprite(lines, pad, { k: 0.04, min: 0.03, max: 0.8 });
+    st.label.renderOrder = 26;
+    st.label.name = 'sigma-ring-label';
+    st.label.position.set(st.r, 0, 0);
+    g.add(st.label);
+    return;
+  }
+  // Reuse the sprite and its canvas; a new texture only when the canvas size changed.
+  const mat = st.label.material, cv = mat.map.image, w = cv.width, h = cv.height;
+  st.label.userData.aspect = drawLabel(cv, lines, pad);
+  if (cv.width === w && cv.height === h) mat.map.needsUpdate = true;
+  else { mat.map.dispose(); mat.map = canvasTexture(cv); mat.needsUpdate = true; }
 }

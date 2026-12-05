@@ -364,6 +364,14 @@ button.primary:active { transform: scale(.97); }
 .hs-card.dig .hs-dist { color: #b9f6c9; }
 .hs-card.dig .hs-badge { color: var(--green); }
 .hs-card.dig .hs-badge .ico { width: 26px; height: 26px; }
+/* Dig cue inside the pit radius but not "Dig here": controlled area (red) > position too uncertain (amber) */
+.hs-card.controlled { background: rgba(120, 24, 24, .7); }
+.hs-card.controlled .hs-dist { color: #ffb4ab; }
+.hs-card.uncertain { background: rgba(110, 72, 8, .66); }
+.hs-card.uncertain .hs-dist { color: #ffd79a; }
+.hs-card.controlled .hs-meta, .hs-card.uncertain .hs-meta { white-space: normal; color: var(--fg); }
+.hs-card.controlled .hs-badge, .hs-card.uncertain .hs-badge { color: #fff; }
+.hs-card.controlled .hs-badge .ico, .hs-card.uncertain .hs-badge .ico { width: 24px; height: 24px; }
 .offlimits { position: absolute; left: 50%; top: calc(var(--st) + 112px); transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-radius: 20px; background: var(--red); color: #fff; font-weight: 600; font-size: 14px; white-space: nowrap; box-shadow: var(--shadow); animation: drop .35s var(--spring); }
 .offlimits .ico { width: 18px; height: 18px; }
 

@@ -1,10 +1,12 @@
 // WebXR AR HUD (ar-webxr.js): status notices under the pill, the layers button + popover (dose, contours,
 // dig pits, labels, opacity, nuclide maps, dose legend), the hotspot guidance card (nuclide, dose, distance,
-// direction arrow, "Dig here" inside the pit radius), off-limits warning and the hotspot list in the sheet.
+// direction arrow, one prioritised dig cue inside the pit radius: controlled area > position too uncertain >
+// "Dig here"), off-limits warning, the hotspot list and the "Before digging" safety detail in the sheet.
 // Same contract as ui.js createHud where ar-webxr.js uses it (setStatus, setHotspots, setGuidance, setOffLimits).
 import { el, haptic, icon, pressable, createPopover, section, switchRow } from './glass.js';
 import { fmtDist, fmtValue } from './ui.js';
-import { rampCss } from './overlay-math.js';
+import { SIGMA_RING_MAX_M, fmtLen, hotspotName, rampCss } from './overlay-math.js';
+import { digCue, digSigmaEff, offLimitsNote, safetyLines } from './guidance.js';
 
 const LAYER_KEY = 'hotspots.layers.v1';
 export const VIEW_LAYERS = [
@@ -80,17 +82,19 @@ export function createXrHud(app, results, ui, opts) {
   const card = el('button', { type: 'button', className: 'hs-card glass', hidden: true, 'aria-label': 'Focused hotspot: tap for the list, hold for the next one' },
     arrow, el('div', { className: 'hs-body' }, dist, meta), badge);
   const offl = el('div', { className: 'offlimits', hidden: true, role: 'alert' }, icon('warn'),
-    el('span', { textContent: `Off-limits (≥ ${m.off_limits_uSv_h ?? '?'} µSv/h) — step back` }));
+    el('span', { textContent: `Off-limits (≥ ${m.off_limits_uSv_h ?? '?'} µSv/h, site plan) — step back` }));
   app.querySelector('.calib-ui')?.append(notice, card, offl);
 
   // --- Hotspot list section in the sheet ---
   const list = el('ol', { className: 'list hs-list' });
   ui.addSection(section('Hotspots', list));
+  const safetyBox = el('div', { className: 'status-lines safety-lines' });
+  ui.addSection(section('Before digging', safetyBox));
   ui.addSection(section('Dose scale', legendBar(doseLayer, !!opts.hdDose) ?? el('div', { className: 'muted', textContent: 'No legend' })));
   const statusBox = el('div', { className: 'status-lines' });
   ui.addSection(section('Status', statusBox));
 
-  let hotspots = [], selectedId = null, wasDig = false, shownGuide = {};
+  let hotspots = [], selectedId = null, wasDig = false, shownGuide = {}, offOn = false, cueKind = null, safetyKey = '';
   // opts.order(list): dig-session order (session-ui.js); default by id.
   const byId = () => opts.order?.(hotspots) ?? [...hotspots].sort((a, b) => (a.id > b.id ? 1 : a.id < b.id ? -1 : 0));
   const pickTarget = (hs) => { selectedId = hs.id; opts.onTarget(hs); renderList(); };
@@ -107,7 +111,7 @@ export function createXrHud(app, results, ui, opts) {
     list.replaceChildren(...(hotspots.length ? hotspots.map((hs) => {
       const li = el('li', { className: hs.id === selectedId ? 'sel' : '', tabIndex: 0 },
         el('span', { className: 'hs-num', textContent: String(hs.id) }),
-        el('span', { className: 'li-main' }, `${hs.nuclide && hs.nuclide !== 'unknown' ? hs.nuclide : 'Unknown nuclide'}`,
+        el('span', { className: 'li-main' }, hotspotName(hs, 'Unknown nuclide'),
           el('small', { textContent: ` · ${fmtValue(hs.peak_uSv_h)} µSv/h` })),
         el('small', { className: 'li-end', textContent: hs.distanceM != null ? fmtDist(hs.distanceM) : '' }));
       li.addEventListener('click', () => { pickTarget(hs); ui.sheet.close(); });
@@ -115,7 +119,30 @@ export function createXrHud(app, results, ui, opts) {
       return li;
     }) : [el('li', { className: 'empty', textContent: 'No hotspots above threshold' })]));
   }
-  ui.sheet.onChange((on) => { if (on) { listKey = ''; renderList(); } });
+  ui.sheet.onChange((on) => { if (on) { listKey = ''; renderList(); renderSafety(lastG); } });
+
+  // Safety detail for the guided hotspot: stay time to the dose budget, stop rule, depth, position sigma.
+  let lastG = null;
+  function renderSafety(g) {
+    lastG = g;
+    if (!ui.sheet.isOpen() && safetyKey) return; // per-frame caller: only while the sheet shows it
+    const hs = g?.target;
+    const lines = hs ? [
+      `#${hs.id} · ${hotspotName(hs)}`,
+      ...safetyLines(hs),
+      Number.isFinite(hs.depth_m) ? `Depth ≈ ${fmtLen(hs.depth_m)}` : 'Depth not estimated',
+      Number.isFinite(g.sigmaM) ? `Position at the dig spot ±${fmtLen(digSigmaEff(g.sigmaM, g.rmsM))} (2σ)` : 'Position at the dig spot: not calibrated yet',
+      g.controlled ? 'Controlled area: dig only with RP supervision + dosimeter'
+        : g.controlled === null ? 'Off-limits zone unknown: check with RP before digging' : null,
+      offLimitsNote(Number(m.off_limits_uSv_h)),
+    ].filter(Boolean) : ['Pick a hotspot to see its dose budget and stop rule.'];
+    const key = lines.join('\n');
+    if (key === safetyKey) return;
+    safetyKey = key;
+    safetyBox.replaceChildren(...lines.map((t) => el('div', { textContent: t })));
+  }
+  renderSafety(null);
+  const syncOffl = () => { const on = offOn && cueKind !== 'controlled'; offl.hidden = !on; app.classList.toggle('off-limits', on); };
 
   const api = {
     prefs,
@@ -137,26 +164,42 @@ export function createXrHud(app, results, ui, opts) {
       selectedId = selected;
       renderList();
     },
+    /** g: guidance() result plus {target, sigmaM (1-sigma position error at the target), rmsM (calibration fit
+     *  RMS), controlled (true | false | null = unknown)} or null. */
     setGuidance(g) {
       card.hidden = !g;
+      renderSafety(g);
+      // Pit radius, not g.arrived (2 m): a 3 m room site would always say Dig here.
+      const cue = g ? digCue({ distanceM: g.distanceM, pitRadiusM: opts.pitRadiusM?.(g.target) ?? 0, sigmaM: g.sigmaM, rmsM: g.rmsM,
+        controlled: g.controlled, inOffLimits: offOn }) : null;
+      const kind = cue?.kind ?? null;
+      if (kind !== cueKind) { cueKind = kind; syncOffl(); }
       if (!g) return;
       const hs = g.target;
-      const dig = g.distanceM <= (opts.pitRadiusM?.(hs) ?? 0); // not g.arrived (2 m): a 3 m room site would always say Dig here
+      const dig = cue?.kind === 'dig';
       if (dig && !wasDig) haptic([20, 60, 20]);
       wasDig = dig;
       // Called every XR frame: touch the DOM only on change (each write re-rasterises the DOM overlay).
       const rot = `rotate(${Math.round(g.relativeDeg)}deg)`;
-      const distText = dig ? 'Dig here' : fmtDist(g.distanceM);
-      const metaText = `#${hs.id} · ${hs.nuclide && hs.nuclide !== 'unknown' ? hs.nuclide : 'unknown'} · ${fmtValue(hs.peak_uSv_h)} µSv/h`;
-      const badgeKey = dig ? 'dig' : `${byId().findIndex((h) => h.id === hs.id) + 1 || '–'}/${hotspots.length}`;
-      if (dig !== shownGuide.dig) card.classList.toggle('dig', dig);
+      const distText = cue ? cue.title : fmtDist(g.distanceM);
+      const ringM = digSigmaEff(g.sigmaM, g.rmsM); // above SIGMA_RING_MAX_M the ring is hidden: show it here
+      const metaText = cue?.sub || `#${hs.id} · ${hotspotName(hs, 'unknown')} · ${fmtValue(hs.peak_uSv_h)} µSv/h`
+        + (Number.isFinite(ringM) && ringM > SIGMA_RING_MAX_M ? ` · ±${fmtLen(ringM)} (2σ)` : '');
+      const badgeKey = cue ? cue.kind : `${byId().findIndex((h) => h.id === hs.id) + 1 || '–'}/${hotspots.length}`;
+      if (kind !== shownGuide.kind) for (const k of ['dig', 'controlled', 'uncertain']) card.classList.toggle(k, k === kind);
       if (rot !== shownGuide.rot) arrow.style.transform = rot;
       if (distText !== shownGuide.dist) dist.textContent = distText;
       if (metaText !== shownGuide.meta) meta.textContent = metaText;
-      if (badgeKey !== shownGuide.badge) badge.replaceChildren(dig ? icon('shovel') : el('span', { textContent: badgeKey }));
-      shownGuide = { dig, rot, dist: distText, meta: metaText, badge: badgeKey };
+      if (badgeKey !== shownGuide.badge) badge.replaceChildren(cue ? icon(dig ? 'shovel' : 'warn') : el('span', { textContent: badgeKey }));
+      shownGuide = { kind, rot, dist: distText, meta: metaText, badge: badgeKey };
     },
-    setOffLimits(on) { offl.hidden = !on; app.classList.toggle('off-limits', !!on); },
+    /** Inside the off-limits zone; the banner yields to the card's "Controlled area" cue (one message). */
+    setOffLimits(on) {
+      const was = offOn;
+      offOn = !!on;
+      if (offOn !== was && lastG) api.setGuidance(lastG); // re-gate the cue now: never "Dig here" + "step back"
+      syncOffl();
+    },
     hasHotspots: () => hotspots.length > 0,
     /** Focus the next hotspot (by distance order, wrapping); false without hotspots. */
     nextHotspot() {

@@ -3,6 +3,7 @@
 // list, sync state). Heartbeat every 5 s and right after each action; offline it queues (session.js).
 import { el, haptic, pressable, section } from './glass.js';
 import { fmtDist, fmtValue } from './ui.js';
+import { hotspotName } from './overlay-math.js';
 import {
   initState, reduce, progress, orderHotspots, buildStatus, HeartbeatQueue, deviceLabel, loadState, saveState, statusSender, siteToData,
 } from './session.js';
@@ -71,7 +72,7 @@ export function attachSession(o) {
       const hs = byId.get(id);
       const li = el('li', { className: id === cur ? 'sel' : '', tabIndex: 0 },
         el('span', { className: 'hs-num', textContent: id }),
-        el('span', { className: 'li-main' }, hs ? `${hs.nuclide && hs.nuclide !== 'unknown' ? hs.nuclide : 'Unknown'}` : 'not in results',
+        el('span', { className: 'li-main' }, hs ? hotspotName(hs, 'Unknown') : 'not in results',
           el('small', { textContent: hs ? ` · ${fmtValue(hs.peak_uSv_h)} µSv/h` : '' }),
           notes[id] ? el('small', { className: 'sess-li-note', textContent: notes[id] }) : null),
         el('span', { className: `sess-state s-${state.hs[id]}`, textContent: STATE_TEXT[state.hs[id]] }));

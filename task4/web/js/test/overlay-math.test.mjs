@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DOSE_RAMP, DOSE_ALPHA_MAX, rampColor, rampLut, rampCss, doseT, doseAlpha, decodeDoseGrid,
-  pitProfile, pitSpec, pitRadius, fmtDose, fmtLen, labelHeight,
+  pitProfile, pitSpec, pitRadius, fmtDose, fmtLen, labelHeight, hotspotName, spectrumUnconfirmed,
 } from '../overlay-math.js';
 
 const close = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) <= eps, `${a} != ${b}`);
@@ -67,13 +67,14 @@ test('pitProfile: 1 at the centre, 0 at the rim, monotone decreasing', () => {
   assert.ok((pitProfile(0.95) - pitProfile(1)) / 0.05 > 0.2);
 });
 
-test('pitSpec: radius from radius_m on the site scale, depth unknown without depth_m', () => {
+test('pitSpec: radius from radius_m on the site scale, flat footprint and "depth not estimated" without depth_m', () => {
   const p = { id: 1, nuclide: 'Co-60', peak_uSv_h: 49.59, radius_m: 2.2568 };
   const s = pitSpec(p, { scale: 1, markScale: 1 });
   close(s.radius, 2.2568);
   assert.equal(s.depthKnown, false);
-  assert.ok(s.depth >= 0.3 && s.depth <= 0.6);
-  assert.deepEqual(s.label, { kicker: 'DIG ZONE 1', title: 'Co-60 · 49.6 µSv/h', detail: 'Ø 4.5 m · depth unknown' });
+  assert.equal(s.depth, 0); // never a visual depth that reads as an estimate
+  assert.deepEqual(s.label, { kicker: 'DIG ZONE 1', title: 'Co-60 · 49.6 µSv/h', detail: 'Ø 4.5 m · depth not estimated' });
+  assert.equal(pitSpec({ ...p, depth_m: null }).depth, 0);
   const room = pitSpec(p, { scale: 0.03, markScale: 0.1 });
   close(room.radius, 2.2568 * 0.03);
   close(room.depth, s.depth * 0.1);
@@ -91,7 +92,7 @@ test('pitRadius: clamps to 0.5..3 m, defaults to 1 m, applies the site scale, an
 test('pitSpec: clamps huge zones (label says >=) and uses depth_m when present', () => {
   const big = pitSpec({ id: 2, nuclide: 'Cs-137', peak_uSv_h: 9.5, radius_m: 5.29 });
   close(big.radius, 3);
-  assert.equal(big.label.detail, 'Ø ≥6.0 m · depth unknown');
+  assert.equal(big.label.detail, 'Ø ≥6.0 m · depth not estimated');
   const deep = pitSpec({ id: 3, nuclide: 'unknown', peak_uSv_h: 0.5, radius_m: 0.1, depth_m: 0.35 });
   assert.equal(deep.depthKnown, true);
   close(deep.depth, 0.35);
@@ -109,4 +110,22 @@ test('formatters and label sizing', () => {
   assert.equal(labelHeight(0.1), 0.035);
   close(labelHeight(10), 0.5);
   assert.equal(labelHeight(1000), 1.6);
+});
+
+test('hotspotName: label first, nuclide fallback for old geojson, spectrum-unconfirmed marked', () => {
+  // old geojson: no label / spectrum_consistent
+  assert.equal(hotspotName({ nuclide: 'Co-60' }), 'Co-60');
+  assert.equal(hotspotName({ nuclide: 'unknown' }), 'unknown nuclide');
+  assert.equal(hotspotName({}, 'Unidentified'), 'Unidentified');
+  assert.equal(spectrumUnconfirmed({ nuclide: 'Co-60' }), false);
+  // new fields
+  assert.equal(hotspotName({ nuclide: 'Cs-137', label: 'Cs-137', spectrum_consistent: true }), 'Cs-137');
+  assert.equal(hotspotName({ nuclide: 'Co-60', label: 'H*(10) anomaly, not confirmed by spectrum', spectrum_consistent: false }),
+    '⚠ H*(10) anomaly, not confirmed by spectrum');
+  assert.equal(hotspotName({ nuclide: 'Co-60', spectrum_consistent: false }), '⚠ Co-60 (not confirmed by spectrum)');
+  assert.equal(hotspotName({ nuclide: 'Co-60', label: '  ', spectrum_consistent: null }), 'Co-60');
+  assert.equal(spectrumUnconfirmed({ spectrum_consistent: false }), true);
+  // the pit label uses it too
+  assert.equal(pitSpec({ id: 1, nuclide: 'Co-60', label: 'H*(10) anomaly, not confirmed by spectrum', spectrum_consistent: false, peak_uSv_h: 49.59 }).label.title,
+    '⚠ H*(10) anomaly, not confirmed by spectrum · 49.6 µSv/h');
 });

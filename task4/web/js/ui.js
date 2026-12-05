@@ -1,4 +1,6 @@
 // HUD shared by simulator and AR: layer toggles, legend, hotspot list, guidance arrow, status, off-limits.
+import { SIGMA_RING_MAX_M, fmtLen, hotspotName } from './overlay-math.js';
+import { digCue, digSigmaEff, offLimitsNote, safetyLines } from './guidance.js';
 
 const h = (tag, attrs = {}, ...kids) => {
   const el = document.createElement(tag);
@@ -16,7 +18,7 @@ export function fmtValue(v) { return v == null || !Number.isFinite(v) ? '?' : v 
 
 export function hotspotLabel(hs) {
   const parts = [`#${hs.id}`];
-  if (hs.nuclide) parts.push(hs.nuclide === 'unknown' ? 'unknown nuclide' : hs.nuclide);
+  parts.push(hotspotName(hs)); // always: spectrum_consistent === false must warn
   if (hs.peak_uSv_h != null) parts.push(`${fmtValue(hs.peak_uSv_h)} µSv/h`);
   if (hs.distanceM != null) parts.push(fmtDist(hs.distanceM));
   return parts.join(' · ');
@@ -58,7 +60,9 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
   const gName = h('div', { class: 'guide-name' });
   const guide = h('div', { class: 'hud-guide', hidden: true }, arrow, h('div', {}, gDist, gName));
   const offl = h('div', { class: 'hud-offlimits', hidden: true },
-    h('span', {}, `Inside off-limits zone (≥ ${results.manifest.off_limits_uSv_h ?? '?'} µSv/h) — step back`));
+    h('span', {}, `Inside off-limits zone (≥ ${results.manifest.off_limits_uSv_h ?? '?'} µSv/h, site plan) — step back`));
+  const safety = h('div', { class: 'hud-safety-lines' });
+  const safetyBox = h('details', { class: 'hud-safety' }, h('summary', {}, 'Before digging'), safety);
 
   const toggle = (layer, absent) => {
     const id = `lt-${layer.id}`;
@@ -92,11 +96,34 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
   renderLegend();
 
   const panel = h('div', { class: 'hud-panel' }, layersBox, legend,
-    h('details', { class: 'hud-list', open: true }, h('summary', {}, 'Hotspots'), list), controls);
+    h('details', { class: 'hud-list', open: true }, h('summary', {}, 'Hotspots'), list),
+    safetyBox, controls);
   const hud = h('div', { class: 'hud' }, status, panel, guide, offl);
   root.append(hud);
 
-  let selectedId = null;
+  let selectedId = null, offOn = false, cueKind = null, safetyKey = '', lastG = null;
+  const syncOffl = () => { const on = offOn && cueKind !== 'controlled'; offl.hidden = !on; hud.classList.toggle('off-limits', on); };
+  // Stay time, stop rule, depth and (cue-aware callers) position sigma for the guided hotspot.
+  function renderSafety(g) {
+    lastG = g;
+    if (!safetyBox.open && safetyKey) return; // per-frame caller: only while the panel is open
+    const hs = g?.target;
+    const lines = hs ? [
+      `#${hs.id} · ${hotspotName(hs)}`,
+      ...safetyLines(hs),
+      Number.isFinite(hs.depth_m) ? `Depth ≈ ${fmtLen(hs.depth_m)}` : 'Depth not estimated',
+      'sigmaM' in g ? (Number.isFinite(g.sigmaM) ? `Position at the dig spot ±${fmtLen(digSigmaEff(g.sigmaM, g.rmsM))} (2σ)` : 'Position at the dig spot: unknown') : null,
+      g.controlled ? 'Controlled area: dig only with RP supervision + dosimeter'
+        : g.controlled === null ? 'Off-limits zone unknown: check with RP before digging' : null,
+      offLimitsNote(Number(results.manifest.off_limits_uSv_h)),
+    ].filter(Boolean) : ['Pick a hotspot to see its dose budget and stop rule.'];
+    const key = lines.join('\n');
+    if (key === safetyKey) return;
+    safetyKey = key;
+    safety.replaceChildren(...lines.map((t) => h('div', {}, t)));
+  }
+  renderSafety(null);
+  safetyBox.addEventListener('toggle', () => { if (safetyBox.open) { safetyKey = ''; renderSafety(lastG); } });
   // Hotspot rows are kept and updated in place (keyed by id) so clicks are not lost to re-renders.
   const rows = new Map();
   const emptyLi = h('li', { class: 'empty', hidden: true }, 'No hotspots above threshold');
@@ -105,7 +132,7 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
   list.addEventListener('pointerleave', () => { listBusy = false; });
   list.addEventListener('pointerdown', () => { listBusy = true; });
   globalThis.addEventListener?.('pointerup', (e) => { if (!list.contains?.(e.target)) listBusy = false; });
-  return {
+  const api = {
     el: hud,
     controls,
     setStatus({ gpsAccuracyM, tracking, confidence, message, error } = {}) {
@@ -145,15 +172,35 @@ export function createHud(root, results, { onLayerToggle = () => {}, onTargetSel
       // replaceChildren with the same nodes moves them: listeners and focus targets survive.
       if (changed && (!listBusy || removed || current.length !== ids.length)) list.replaceChildren(...ids.map((id) => rows.get(id).li), emptyLi);
     },
-    /** g: guidance() result plus {target} or null */
+    /** g: guidance() result plus {target} or null. Cue-aware callers (camera AR) also pass {pitRadiusM, sigmaM,
+     *  rmsM, controlled (true | false | null = unknown)}: inside the pit radius the one prioritised dig cue
+     *  (guidance.js digCue) replaces "Arrived". Any caller: arrived at a controlled target (or inside the
+     *  off-limits zone) shows the controlled cue, never a green "Arrived". */
     setGuidance(g) {
       guide.hidden = !g;
+      renderSafety(g);
+      const cue = g ? digCue({ distanceM: g.distanceM, pitRadiusM: g.pitRadiusM, sigmaM: g.sigmaM, rmsM: g.rmsM,
+        controlled: g.controlled !== undefined ? g.controlled : g.target?.controlled, inOffLimits: offOn, arrived: !!g.arrived }) : null;
+      if ((cue?.kind ?? null) !== cueKind) { cueKind = cue?.kind ?? null; syncOffl(); }
       if (!g) return;
-      guide.classList.toggle('arrived', !!g.arrived);
+      const arrived = cue ? cue.kind === 'dig' : !!g.arrived;
+      guide.classList.toggle('arrived', arrived);
+      guide.classList.toggle('controlled', cue?.kind === 'controlled');
+      guide.classList.toggle('uncertain', cue?.kind === 'uncertain');
       arrow.style.transform = `rotate(${g.relativeDeg}deg)`;
-      gDist.textContent = g.arrived ? 'Arrived' : fmtDist(g.distanceM);
-      gName.textContent = g.target ? hotspotLabel({ ...g.target, distanceM: undefined }) : '';
+      gDist.textContent = cue ? cue.title : g.arrived ? 'Arrived' : fmtDist(g.distanceM);
+      const name = g.target ? hotspotLabel({ ...g.target, distanceM: undefined }) : '';
+      const ringM = digSigmaEff(g.sigmaM, g.rmsM); // above SIGMA_RING_MAX_M the ring is hidden: show it here
+      const tail = Number.isFinite(ringM) && ringM > SIGMA_RING_MAX_M ? ` · ±${fmtLen(ringM)} (2σ)` : '';
+      gName.textContent = (cue?.sub ? `${cue.sub} — ${name}` : name) + tail;
     },
-    setOffLimits(on) { offl.hidden = !on; hud.classList.toggle('off-limits', !!on); },
+    /** Inside the off-limits zone; hidden while the guide shows the "Controlled area" cue (one message). */
+    setOffLimits(on) {
+      const was = offOn;
+      offOn = !!on;
+      if (offOn !== was && lastG) api.setGuidance(lastG); // re-gate the cue now: never "Dig here" + "step back"
+      syncOffl();
+    },
   };
+  return api;
 }
