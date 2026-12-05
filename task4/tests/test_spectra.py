@@ -513,3 +513,88 @@ def test_null_calibration_at_least_100_trials_and_reports_fp_rate(tmp_path):
     md = (cfg.out_dir / "nuclides.md").read_text(encoding="utf-8")
     assert "Empirical false-positive rate" in md
     assert "Empirical FP @" in md
+
+
+def test_currie_limits_identities_and_quantum_scaling():
+    """Verify Currie (1968) L_C/L_D formulas, asymmetric power equation, and q-scaling."""
+    from hotspots.spectra import CURRIE_K_95, currie_limits
+
+    # Classic Currie 1968: L_C = 1.645 * sigma0, L_D = 2.71 + 3.29 * sigma0 (q=1, gamma=1, lt=1)
+    s0 = 100.0
+    lc, ld = currie_limits(s0)
+    assert lc == pytest.approx(CURRIE_K_95 * s0)
+    assert ld == pytest.approx(CURRIE_K_95**2 + 2 * CURRIE_K_95 * s0)
+
+    # Zero-background limit: L_C = 0, L_D = k_beta^2 * q_eff * gamma / lt
+    lc0, ld0 = currie_limits(0.0, q_eff=6.0, gamma=2.0, live_time_s=180.0, k_alpha=5.0, k_beta=CURRIE_K_95)
+    assert lc0 == 0.0
+    assert ld0 == pytest.approx((CURRIE_K_95**2) * 6.0 * 2.0 / 180.0)
+
+    # Asymmetric 5-sigma threshold with 95% detection power must satisfy exact defining equation:
+    # (L_D - L_C) / sqrt(sigma0^2 + q_eff * gamma * L_D) == k_beta
+    q_eff, gamma, lt, ka, kb = 6.0, 1.85, 180.0, 5.0, CURRIE_K_95
+    lc5, ld5 = currie_limits(s0, q_eff=q_eff, gamma=gamma, live_time_s=lt, k_alpha=ka, k_beta=kb)
+    lc_cnt, ld_cnt = lc5 * lt, ld5 * lt
+    assert (ld_cnt - lc_cnt) / np.sqrt(s0**2 + q_eff * gamma * ld_cnt) == pytest.approx(kb, rel=1e-12)
+
+    # Symmetric 5-sigma/5-sigma identity
+    _, ld5_sym = currie_limits(s0, q_eff=q_eff, gamma=gamma, live_time_s=lt, k_alpha=ka, k_beta=ka)
+    assert ld5_sym == pytest.approx((ka**2 * q_eff * gamma + 2 * ka * s0) / lt)
+    assert ld5_sym > ld5 > lc5 > 0.0
+
+    # Scaling recorded counts by q=6 scales sigma0 and q_eff by 6 -> L_C and L_D scale by 6
+    lc1, ld1 = currie_limits(s0, q_eff=1.0, gamma=gamma, live_time_s=lt, k_alpha=ka, k_beta=kb)
+    lc6, ld6 = currie_limits(6.0 * s0, q_eff=6.0, gamma=gamma, live_time_s=lt, k_alpha=ka, k_beta=kb)
+    assert lc6 == pytest.approx(6.0 * lc1)
+    assert ld6 == pytest.approx(6.0 * ld1)
+
+    with pytest.raises(ValueError, match="live_time_s"):
+        currie_limits(s0, live_time_s=0.0)
+
+
+def test_run_l2_currie_detection_limits_and_quantum_invariance(tmp_path):
+    """run_l2 writes Currie L_C/L_D (95% & 5-sigma) to nuclides.json/md with defensible H*(10) flags."""
+    raw = _survey({(7, 7): (_cs137(), 50.0), (7, 8): (_cs137(20000), 25.0)})
+    six = Survey(grid=raw.grid, h10=raw.h10, spectra=6.0 * raw.spectra, e_lo=raw.e_lo)
+    r1 = run_l2(raw, _cfg(tmp_path / "q1"))
+    r6 = run_l2(six, _cfg(tmp_path / "q6"))
+
+    js = json.loads((tmp_path / "q6" / "out" / "nuclides.json").read_text(encoding="utf-8"))
+    md = (tmp_path / "q6" / "out" / "nuclides.md").read_text(encoding="utf-8")
+    assert "## Detection limits (Currie)" in md
+    assert "When H*(10) conversion is defensible" in md
+
+    expected_def = {"Cs-137": "yes", "Co-60": "approximate", "Ir-192": "approximate", "Co-57": "no"}
+    for name in ("Co-57", "Co-60", "Cs-137", "Ir-192"):
+        dl1 = r1[name]["detection_limits"]
+        dl6 = js[name]["detection_limits"]
+        assert dl1["quantum"] == 1.0 and dl6["quantum"] == 6.0
+        assert dl6["site_h10_per_total_cps_median"] == pytest.approx(
+            dl1["site_h10_per_total_cps_median"] / 6.0, rel=1e-6)
+
+        for scope in ("global_hot_minus_cold", "l3_single_cell"):
+            s1, s6 = dl1[scope], dl6[scope]
+            c95, c5 = s6["currie_95"], s6["pipeline_sigma"]
+            assert 0.0 < c95["lc_cps"] < c95["ld_cps"] < c5["lc_cps"] < c5["ld_cps_95"] < c5["ld_cps_sym"]
+            # Recorded net cps limits scale by q=6 (true event rate limit is invariant)
+            assert c95["lc_cps"] == pytest.approx(6.0 * s1["currie_95"]["lc_cps"], rel=1e-5)
+            assert c95["ld_cps"] == pytest.approx(6.0 * s1["currie_95"]["ld_cps"], rel=1e-5)
+            assert c5["ld_cps_95"] == pytest.approx(6.0 * s1["pipeline_sigma"]["ld_cps_95"], rel=1e-5)
+            assert c5["ld_cps_sym"] == pytest.approx(6.0 * s1["pipeline_sigma"]["ld_cps_sym"], rel=1e-5)
+
+        # Global hot-minus-cold never converts to a 1 m point-source dose rate
+        assert dl6["global_hot_minus_cold"]["dose_conversion_defensible"] == "no"
+        assert dl6["global_hot_minus_cold"]["mda_h10_uSv_h_currie_95"] is None
+
+        # Single-cell L3 dose-rate conversion defensibility and q-invariance
+        c1, c6 = dl1["l3_single_cell"], dl6["l3_single_cell"]
+        assert c6["dose_conversion_defensible"] == expected_def[name]
+        if expected_def[name] == "no":
+            assert c6["mda_h10_uSv_h_currie_95"] is None
+            assert c6["mda_h10_uSv_h_pipeline_95"] is None
+            assert c6["mda_h10_uSv_h_pipeline_sym"] is None
+        else:
+            assert c6["mda_h10_uSv_h_currie_95"] > 0.0
+            assert c6["mda_h10_uSv_h_currie_95"] == pytest.approx(c1["mda_h10_uSv_h_currie_95"], rel=1e-5)
+            assert c6["mda_h10_uSv_h_pipeline_95"] == pytest.approx(c1["mda_h10_uSv_h_pipeline_95"], rel=1e-5)
+            assert c6["mda_h10_uSv_h_pipeline_sym"] == pytest.approx(c1["mda_h10_uSv_h_pipeline_sym"], rel=1e-5)

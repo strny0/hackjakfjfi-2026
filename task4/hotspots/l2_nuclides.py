@@ -17,10 +17,11 @@ from scipy.optimize import nnls  # noqa: E402
 from .config import Config, DEFAULT_LINE_INTENSITY  # noqa: E402
 from .io import Survey  # noqa: E402
 from .io import N_CH, CH_WIDTH_KEV  # noqa: E402
-from .spectra import (E_MID, FIT_HALF_FWHM, NATURAL_LINES, _fit_design, calibrate_fwhm,  # noqa: E402
-                      compton_features, count_quantum, fit_peak, fwhm_kev, net_counts,
-                      peak_amplitude, peak_amplitude_and_var, peak_window, resolved_neighbours,
-                      side_windows, unresolved_neighbours)
+from .spectra import (CURRIE_K_95, E_MID, FIT_HALF_FWHM, NATURAL_LINES, _fit_design,  # noqa: E402
+                      _gauss_col, _wls_solve, calibrate_fwhm, compton_features, count_quantum,
+                      currie_limits, fit_peak, fwhm_kev, net_counts, peak_amplitude,
+                      peak_amplitude_and_var, peak_window, resolved_neighbours, side_windows,
+                      unresolved_neighbours)
 
 log = logging.getLogger(__name__)
 
@@ -40,6 +41,11 @@ SIDEBAND_CONFIRM_SIGMA = 3.0
 NATURAL_CHECK = {"K-40 1461": 1460.8, "Tl-208 2614": 2614.5}
 CONTROL_EXCLUDE_FWHM = 1.5  # controls keep this far from any known line or feature
 CONTROL_MIN_KEV = 20.0      # below this the spectrum has its electronic threshold
+L3_SUM_LINE_FRACTION = 0.9  # mirrors l3_unmix.SUM_LINE_FRACTION (avoid circular import)
+# Approximate field 2" NaI(Tl) photopeak-to-total fraction vs gamma energy [keV]
+# (empirically anchored to ~0.25 at 662 keV on unshielded Cs-137 hotspots).
+_NAI_PEAK_TO_TOTAL_KEV = np.array([122.1, 316.5, 661.7, 1250.0])
+_NAI_PEAK_TO_TOTAL_VAL = np.array([0.75, 0.48, 0.25, 0.20])
 
 
 def control_energies(cfg: Config) -> np.ndarray:
@@ -399,6 +405,210 @@ def _make_template(spec: np.ndarray, amp: np.ndarray, var: np.ndarray, med: floa
     return _diff(spec, ph, bg, quantum) if (ph.any() and bg.any()) else None
 
 
+def _l3_map_lines(name: str, cfg: Config) -> list[float]:
+    """Lines summed by the L3 map filter (matches l3_unmix.map_lines)."""
+    lines = cfg.nuclides[name]
+    tbl = cfg.line_intensities
+    i0 = tbl.get(float(lines[0]), 100.0)
+    return [float(lines[0])] + [
+        float(e) for e in lines[1:]
+        if tbl.get(float(e), 0.0) >= L3_SUM_LINE_FRACTION * i0
+        and abs(e - lines[0]) >= 2 * fwhm_kev(lines[0], cfg.fwhm_rel_662, cfg.fwhm_power)
+    ]
+
+
+def _nominal_peak_to_total(name: str, map_lines: list[float], cfg: Config) -> float:
+    """Approximate 2\" NaI field photopeak-to-total fraction for `map_lines` of `name`."""
+    tbl = cfg.line_intensities
+    all_lines = [float(e) for e in cfg.nuclides[name]]
+    tot_i = sum(tbl.get(e, 100.0) for e in all_lines)
+    map_i = sum(tbl.get(e, 100.0) for e in map_lines)
+    share = (map_i / tot_i) if tot_i > 0.0 else 1.0
+    e_eff = float(np.mean(map_lines))
+    p2t = float(np.exp(np.interp(
+        np.log(np.clip(e_eff, _NAI_PEAK_TO_TOTAL_KEV[0], _NAI_PEAK_TO_TOTAL_KEV[-1])),
+        np.log(_NAI_PEAK_TO_TOTAL_KEV),
+        np.log(_NAI_PEAK_TO_TOTAL_VAL),
+    )))
+    return max(p2t * share, 1e-3)
+
+
+def _compute_detection_limits(survey: Survey, valid: np.ndarray, hot: np.ndarray, cold: np.ndarray,
+                              g_diff: np.ndarray, g_var: np.ndarray, c_mean: np.ndarray,
+                              quantum: float, cfg_raw: Config, cfg_cal: Config) -> dict[str, dict]:
+    """Currie (1968) L_C and L_D in net cps for global hot-minus-cold and single-cell L3 maps.
+
+    Uses real count-quantum variances (`Var(N) = quantum * N`) and converts single-cell L_D
+    to an approximate 1 m / surface H*(10) contribution via the site H*(10)/total_cps median
+    only where physically defensible.
+    """
+    spec = survey.spectra
+    nh, nc = int(hot.sum()), int(cold.sum())
+    lt = float(cfg_cal.live_time_s)
+    k_sig = float(cfg_cal.significance_sigma)
+    n_ch = spec.shape[-1]
+    eye = np.eye(n_ch)
+
+    h_uSv = survey.h10 * 1e6
+    total_cps = spec.sum(-1, dtype=float) / lt
+    ok_r = valid & np.isfinite(h_uSv) & np.isfinite(total_cps) & (h_uSv > 0.0) & (total_cps > 0.0)
+    r_site = float(10.0 ** np.median(np.log10(h_uSv[ok_r] / total_cps[ok_r]))) if ok_r.any() else None
+
+    out: dict[str, dict] = {}
+    for name, lines in cfg_cal.nuclides.items():
+        e0 = float(lines[0])
+        others, mult = _neighbours(e0, lines, cfg_cal)
+
+        # (a) Global hot-minus-cold WLS peak-fit test (H0 variance strips candidate photopeak
+        # while preserving real elevated scatter continuum in hot cells).
+        sl, X = _fit_design(e0, e0, cfg_cal, 1.0, others, mult)
+        cf_g, _, _, _ = _wls_solve(X, g_diff[sl], 1.0 / np.maximum(g_var[sl], 1e-30))
+        cont_diff = X[:, -3:] @ cf_g[-3:]
+        h_null = np.maximum(c_mean[sl] + cont_diff, 0.0)
+        v_null = quantum * np.maximum(h_null / nh + c_mean[sl] / nc,
+                                      quantum * (1.0 / nh**2 + 1.0 / nc**2))
+        w_inv = 1.0 / np.maximum(v_null, 1e-30)
+        xtw = X.T * w_inv
+        cov_null = np.linalg.pinv(xtw @ X)
+        w_g = (cov_null @ xtw)[0]
+        sigma0_g_cnt = float(np.sqrt(max(float((w_g**2) @ v_null), 0.0)))
+        gamma_g = float(max(float((w_g**2) @ X[:, 0]), 0.0))
+        lc_g95, ld_g95 = currie_limits(sigma0_g_cnt, quantum / nh, gamma_g, lt,
+                                       CURRIE_K_95, CURRIE_K_95)
+        lc_g5, ld_g5_95 = currie_limits(sigma0_g_cnt, quantum / nh, gamma_g, lt,
+                                        k_sig, CURRIE_K_95)
+        _, ld_g5_sym = currie_limits(sigma0_g_cnt, quantum / nh, gamma_g, lt, k_sig, k_sig)
+
+        # (b) Single grid cell of the L3 map (median cold-background cell variance, matching
+        # l3_unmix.line_net / _net_var on cfg_raw).
+        ml = _l3_map_lines(name, cfg_raw)
+        w_l3 = sum(peak_amplitude(eye, e, cfg_raw) for e in ml)
+        cold_vars = quantum * (np.maximum(spec[cold], 0.0) @ (w_l3**2))
+        var_cell = float(np.nanmedian(cold_vars)) if cold_vars.size else 0.0
+        sigma0_c_cnt = float(np.sqrt(max(var_cell, 0.0)))
+        g_sum = np.zeros(n_ch, dtype=float)
+        for e in ml:
+            g_e = _gauss_col(E_MID, e, fwhm_kev(e, cfg_raw.fwhm_rel_662, cfg_raw.fwhm_power))
+            g_sum += cfg_raw.line_intensities.get(e, 100.0) * g_e
+        resp = float(w_l3 @ g_sum)
+        g_unit = (g_sum / resp) if resp > 0.0 else np.zeros(n_ch, dtype=float)
+        gamma_c = float(max(float((w_l3**2) @ g_unit), 0.0))
+        lc_c95, ld_c95 = currie_limits(sigma0_c_cnt, quantum, gamma_c, lt,
+                                       CURRIE_K_95, CURRIE_K_95)
+        lc_c5, ld_c5_95 = currie_limits(sigma0_c_cnt, quantum, gamma_c, lt,
+                                        k_sig, CURRIE_K_95)
+        _, ld_c5_sym = currie_limits(sigma0_c_cnt, quantum, gamma_c, lt, k_sig, k_sig)
+
+        # Dose-rate conversion for single-cell L3 L_D (at 1 m / unshielded surface).
+        if r_site is None or not np.isfinite(r_site) or r_site <= 0.0:
+            defensible = "no"
+            f_peak = None
+            h10_per_net = None
+            mda_c95 = mda_c5_95 = mda_c5_sym = None
+            dose_note = "No positive site H*(10)/total_cps cells available for dose conversion."
+        elif e0 < 250.0 or e0 > 2000.0:
+            defensible = "no"
+            f_peak = None
+            h10_per_net = None
+            mda_c95 = mda_c5_95 = mda_c5_sym = None
+            if e0 < 250.0:
+                dose_note = (
+                    f"Not defensible at {e0:g} keV: NaI H*(10)/total_cps is ~7-8x lower than the "
+                    "~662 keV/natural site median, soil/container attenuation is severe, and "
+                    "100-150 keV sits inside the higher-energy Compton scatter hump."
+                )
+            else:
+                dose_note = (
+                    f"Not defensible at {e0:g} keV: far above the ~662 keV/natural site "
+                    "H*(10)/total_cps calibration regime."
+                )
+        else:
+            f_peak = _nominal_peak_to_total(name, ml, cfg_raw)
+            h10_per_net = r_site / f_peak
+            mda_c95 = ld_c95 * h10_per_net
+            mda_c5_95 = ld_c5_95 * h10_per_net
+            mda_c5_sym = ld_c5_sym * h10_per_net
+            if 500.0 <= e0 <= 800.0:
+                defensible = "yes"
+                dose_note = (
+                    f"Defensible for an unshielded surface/1 m source (~25 %): {e0:g} keV matches "
+                    f"the site H*(10)/total_cps energy regime with field f_peak = {f_peak:.2f}; "
+                    "not valid for buried or heavily shielded sources."
+                )
+            else:
+                defensible = "approximate"
+                direction = "lower" if e0 < 500.0 else "higher"
+                dose_note = (
+                    f"Order-of-magnitude only (factor ~2-3): site median H*(10)/total_cps reflects "
+                    f"~662 keV/natural radiation whereas true H*(10)/total_cps at {e0:g} keV is "
+                    f"~2x {direction}; assumes an unshielded surface/1 m source with field "
+                    f"f_peak = {f_peak:.2f} (not valid if buried, shielded, or dose/spectrum-anomalous)."
+                )
+
+        out[name] = {
+            "quantum": float(quantum),
+            "live_time_s": lt,
+            "site_h10_per_total_cps_median": r_site,
+            "global_hot_minus_cold": {
+                "line_kev": e0,
+                "n_hot": nh,
+                "n_cold": nc,
+                "sigma0_cps": sigma0_g_cnt / lt,
+                "gamma": gamma_g,
+                "currie_95": {
+                    "k_alpha": CURRIE_K_95,
+                    "k_beta": CURRIE_K_95,
+                    "lc_cps": lc_g95,
+                    "ld_cps": ld_g95,
+                },
+                "pipeline_sigma": {
+                    "k_alpha": k_sig,
+                    "k_beta_95": CURRIE_K_95,
+                    "k_beta_sym": k_sig,
+                    "lc_cps": lc_g5,
+                    "ld_cps_95": ld_g5_95,
+                    "ld_cps_sym": ld_g5_sym,
+                },
+                "dose_conversion_defensible": "no",
+                "mda_h10_uSv_h_currie_95": None,
+                "mda_h10_uSv_h_pipeline_95": None,
+                "mda_h10_uSv_h_pipeline_sym": None,
+                "dose_conversion_note": (
+                    f"Not defensible for a 1 m point source: global L_D is a mean net cps "
+                    f"averaged over n_hot = {nh} cells, so a localised source is diluted by its "
+                    "spatial footprint / n_hot."
+                ),
+            },
+            "l3_single_cell": {
+                "map_lines_kev": ml,
+                "sigma0_cps": sigma0_c_cnt / lt,
+                "gamma": gamma_c,
+                "currie_95": {
+                    "k_alpha": CURRIE_K_95,
+                    "k_beta": CURRIE_K_95,
+                    "lc_cps": lc_c95,
+                    "ld_cps": ld_c95,
+                },
+                "pipeline_sigma": {
+                    "k_alpha": k_sig,
+                    "k_beta_95": CURRIE_K_95,
+                    "k_beta_sym": k_sig,
+                    "lc_cps": lc_c5,
+                    "ld_cps_95": ld_c5_95,
+                    "ld_cps_sym": ld_c5_sym,
+                },
+                "assumed_peak_to_total": f_peak,
+                "h10_per_net_cps_uSv_h": h10_per_net,
+                "dose_conversion_defensible": defensible,
+                "mda_h10_uSv_h_currie_95": mda_c95,
+                "mda_h10_uSv_h_pipeline_95": mda_c5_95,
+                "mda_h10_uSv_h_pipeline_sym": mda_c5_sym,
+                "dose_conversion_note": dose_note,
+            },
+        }
+    return out
+
+
 def run_l2(survey: Survey, cfg: Config) -> dict[str, dict]:
     """Decide presence of each candidate nuclide; write PNG, Markdown and JSON."""
     h10 = survey.h10
@@ -477,6 +687,8 @@ def run_l2(survey: Survey, cfg: Config) -> dict[str, dict]:
 
     # Pass 2: evaluate per-nuclide local hot sets, stripping only globally confirmed
     # templates (`templates`) so weak local-only confirmations never cascade into later nuclides.
+    det_limits = _compute_detection_limits(survey, valid, hot, cold, g_diff, g_var, c_spec,
+                                           quantum, cfg, cfg_cal)
     results: dict[str, dict] = {}
     for name, lines in cfg_cal.nuclides.items():
         sets = {"global": (global_eval[name], int(hot.sum()))}
@@ -533,6 +745,7 @@ def run_l2(survey: Survey, cfg: Config) -> dict[str, dict]:
             "second_line": ev["second_line"],
             "threshold": float(ev["threshold"]),
             "null_calibration": null_info,
+            "detection_limits": det_limits[name],
             "by_hot_set": {k: {"n_points": n, "significance": float(e["significance"]),
                                "threshold": float(e["threshold"]),
                                "control_max_z": float(e["control_max_z"]),
@@ -668,6 +881,47 @@ def _markdown(results: dict, natural: dict, cfg: Config, n_hot: int, n_cold: int
             )
     nat = ["| Natural line | Side-band σ | Peak-fit σ |", "|---|---|---|"]
     nat += [f"| {k} | {v['sideband_sigma']:.1f} | {v['fit_sigma']:.1f} |" for k, v in natural.items()]
+    dl_global = [
+        f"| Nuclide | Main line [keV] | σ₀ [cps] | Currie 95% L_C [cps] | Currie 95% L_D [cps] "
+        f"| {s:g}σ L_C [cps] | {s:g}σ L_D (β=0.05) [cps] | {s:g}σ L_D (sym) [cps] |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    dl_cell = [
+        f"| Nuclide | L3 lines [keV] | σ₀ [cps] | Currie 95% L_C [cps] | Currie 95% L_D [cps] "
+        f"| {s:g}σ L_C [cps] | {s:g}σ L_D (β=0.05) [cps] | {s:g}σ L_D (sym) [cps] "
+        f"| MDA H*(10) 95% / {s:g}σ (β=0.05) [µSv/h] | Dose conv. |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---|---|",
+    ]
+    r_site_val: float | None = None
+    for name, r in results.items():
+        dl = r.get("detection_limits")
+        if not dl:
+            continue
+        if r_site_val is None:
+            r_site_val = dl.get("site_h10_per_total_cps_median")
+        dg = dl["global_hot_minus_cold"]
+        dc = dl["l3_single_cell"]
+        dl_global.append(
+            f"| {name} | {dg['line_kev']:g} | {dg['sigma0_cps']:.4f} "
+            f"| {dg['currie_95']['lc_cps']:.4f} | {dg['currie_95']['ld_cps']:.4f} "
+            f"| {dg['pipeline_sigma']['lc_cps']:.4f} | {dg['pipeline_sigma']['ld_cps_95']:.4f} "
+            f"| {dg['pipeline_sigma']['ld_cps_sym']:.4f} |"
+        )
+        ml_txt = "+".join(f"{e:g}" for e in dc["map_lines_kev"])
+        if dc["mda_h10_uSv_h_currie_95"] is not None:
+            mda_txt = f"{dc['mda_h10_uSv_h_currie_95']:.4f} / {dc['mda_h10_uSv_h_pipeline_95']:.4f}"
+        else:
+            mda_txt = "–"
+        dl_cell.append(
+            f"| {name} | {ml_txt} | {dc['sigma0_cps']:.3f} "
+            f"| {dc['currie_95']['lc_cps']:.3f} | {dc['currie_95']['ld_cps']:.3f} "
+            f"| {dc['pipeline_sigma']['lc_cps']:.3f} | {dc['pipeline_sigma']['ld_cps_95']:.3f} "
+            f"| {dc['pipeline_sigma']['ld_cps_sym']:.3f} | {mda_txt} "
+            f"| {dc['dose_conversion_defensible']} |"
+        )
+    r_site_txt = (f"{r_site_val:.3e} µSv/h per total cps"
+                  if r_site_val is not None and np.isfinite(r_site_val)
+                  else "unavailable")
     return "\n".join([
         f"# Level 2 — nuclide identification ({cfg.name})", "",
         "## Verdict", "", *rows, "",
@@ -752,6 +1006,38 @@ def _markdown(results: dict, natural: dict, cfg: Config, n_hot: int, n_cold: int
         "confirmed-source leak templates, with zero candidate photopeak). The table reports the "
         f"null spatial-scan peak-fit σ distribution and the empirical false-positive rate at both "
         f"the nominal {s:g} σ cut and the calibrated local threshold.", "", *null_tbl, "",
+        "## Detection limits (Currie)", "",
+        "Decision thresholds $L_C$ and detection limits $L_D$ (Currie 1968 / ISO 11929) in net "
+        f"cps for live time {cfg.live_time_s:g} s, propagating the real count-quantum variance "
+        f"($\\mathrm{{Var}}(N) = {quantum:g}\\,N$) through the linear peak-fit / L3 filter "
+        "($L_C = k_\\alpha \\sigma_0$, "
+        "$L_D = L_C + \\tfrac{1}{2}k_\\beta^2 c + k_\\beta\\sqrt{\\sigma_0^2 + c L_C + \\tfrac{1}{4}k_\\beta^2 c^2}$ "
+        "with $c = q_{\\text{eff}} \\sum w_i^2 g_i$). Both the standard Currie 95% convention "
+        f"($k_\\alpha = k_\\beta = {CURRIE_K_95:g}$, $\\alpha = \\beta = 0.05$) and the pipeline's "
+        f"{s:g} σ cut ($k_\\alpha = {s:g}$ with 95% detection power $k_\\beta = {CURRIE_K_95:g}$ "
+        f"and symmetric $k_\\beta = {s:g}$) are reported.", "",
+        f"**(a) Global hot-minus-cold test** (mean net cps over {n_hot} hot vs {n_cold} cold "
+        "points; $H_0$ variance keeps the hot continuum excess while removing the candidate's own "
+        "photopeak):", "", *dl_global, "",
+        "**(b) Single grid cell of the L3 map** (median cold-background cell, before spatial "
+        "smoothing; `MDA H*(10)` converts $L_D$ via the site median "
+        f"$H^*(10)/\\text{{total cps}} =$ {r_site_txt} divided by a field 2\" NaI peak-to-total "
+        "fraction $f_{\\text{peak}}$):", "", *dl_cell, "",
+        "**When H*(10) conversion is defensible:**",
+        "- *Global hot-minus-cold (`no`):* global $L_D$ is a mean over all "
+        f"{n_hot} hot points; a localised 1 m source is diluted by its footprint / {n_hot}, so "
+        "converting global mean cps to a 1 m source dose rate is not defensible without assuming "
+        "source extent.",
+        "- *Single-cell L3, 500–800 keV (`yes`, e.g. Cs-137):* matches the site median "
+        "$H^*(10)/\\text{total cps}$ energy regime (within ~25% for an unshielded surface/1 m "
+        "source); invalid for buried or heavily shielded sources.",
+        "- *Single-cell L3, 250–500 or 800–2000 keV (`approximate`, e.g. Ir-192, Co-60):* "
+        "order-of-magnitude only (factor ~2–3) because true NaI $H^*(10)/\\text{total cps}$ "
+        "varies strongly with photon energy (~0.4× site median at 316 keV, ~1.8× at 1.25 MeV); "
+        "invalid for buried/shielded sources or dose/spectrum anomalies.",
+        "- *Single-cell L3, < 250 keV (`no`, e.g. Co-57 at 122 keV):* omitted because NaI "
+        "$H^*(10)/\\text{total cps}$ is ~7–8× lower than the site median, soil/container "
+        "attenuation is severe, and 100–150 keV sits in the higher-energy Compton scatter hump.", "",
         "## Sanity check: natural lines in the global difference spectrum", "",
         "Natural-only lines should give no peak in hot − cold. A clear positive peak here "
         "would mean hot and cold points differ in natural content (soil), and residual natural "

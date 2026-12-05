@@ -168,6 +168,19 @@ The app reads only `manifest.json` and the files it references → new data need
 - **Hotspots:** local maxima (maximum filter, window configurable) on smoothed H\*(10) above a threshold
   (default 1 µSv/h); dominant nuclide = the one with the highest net cps relative to its own map
   maximum at that point; radius = equivalent radius of the 1 µSv/h (or half-max) region.
+- **Detection limits (Currie):** for every candidate nuclide, Level 2 computes the Currie (1968) / ISO 11929
+  decision threshold $L_C$ and detection limit $L_D$ in net cps for both (a) the global hot-minus-cold WLS
+  peak-fit test (using the $H_0$ continuum-only hot variance) and (b) a single cold-background cell of the
+  L3 unmixed map, propagating the empirical count-quantum variance ($\mathrm{Var}(N) = q\,N$) through the
+  linear filter weights and reporting both the standard 95% convention ($k_\alpha = k_\beta = 1.645$) and
+  the pipeline's 5σ cut ($k_\alpha = 5$, with $k_\beta = 1.645$ and symmetric $k_\beta = 5$). Results are
+  written to `nuclides.json` and `nuclides.md`. Single-cell $L_D$ is converted to an approximate unshielded
+  surface/1 m $H^*(10)$ contribution via the site median $H^*(10)/\text{total cps}$ divided by a field 2" NaI
+  photopeak-to-total fraction only where energy-appropriate (`yes` for 500–800 keV such as Cs-137;
+  order-of-magnitude `approximate` for 250–500 / 800–2000 keV such as Ir-192 and Co-60); conversion is
+  explicitly omitted (`no`) for global hot-minus-cold means (diluted by footprint/$n_{\text{hot}}$), for
+  low-energy lines < 250 keV (Co-57 at 122 keV, where $H^*(10)/\text{cps}$ is ~7–8× lower, self-attenuation
+  is severe, and higher-energy scatter dominates), and does not apply to buried/shielded sources.
 
 ### Synthetic dataset (near NTK)
 
