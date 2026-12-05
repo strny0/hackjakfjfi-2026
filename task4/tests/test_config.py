@@ -98,3 +98,15 @@ def test_repo_config_yaml_documents_default_nuclides_unchanged():
         block.append(ln[2:])
     parsed = yaml.safe_load("\n".join(block))
     assert parsed == {"nuclides": _default_nuclides()}
+
+
+def test_isoline_interpolation_default_and_validation(tmp_path):
+    c = tmp_path / "c.yaml"
+    c.write_text("name: t\ninput: a\nout_dir: o\n")
+    assert load_config(c).isoline_interpolation == "log"
+    c.write_text("name: t\ninput: a\nout_dir: o\nisoline_interpolation: linear\n")
+    assert load_config(c).isoline_interpolation == "linear"
+    for bad in ("Log", "cubic"):
+        c.write_text(f"name: t\ninput: a\nout_dir: o\nisoline_interpolation: {bad}\n")
+        with pytest.raises(ValueError, match="log.*linear|linear.*log"):
+            load_config(c)

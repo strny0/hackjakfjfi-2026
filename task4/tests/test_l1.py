@@ -301,3 +301,42 @@ def test_contour_unknown_interpolation():
     a, g = _ramp()
     with pytest.raises(ValueError, match="log"):
         contour_polygons(a, g, 1.0, interpolation="cubic")
+
+
+def _features(path):
+    return json.loads(path.read_text())["features"]
+
+
+@pytest.mark.parametrize("method,other", [("log", "linear"), ("linear", "log")])
+def test_run_l1_writes_both_methods(tmp_path, method, other):
+    grid = make_grid()
+    cfg = Config(name="t", input=tmp_path, out_dir=tmp_path / "out", isoline_levels_uSv_h=[1, 10],
+                 isoline_interpolation=method)
+    res = run_l1(make_survey(gauss(amp=20.0), grid), cfg)
+    main = _features(tmp_path / "out" / "isolines_total.geojson")
+    comp = _features(tmp_path / "out" / f"isolines_{other}.geojson")
+    assert main and {f["properties"]["interpolation"] for f in main} == {method}
+    assert comp and {f["properties"]["interpolation"] for f in comp} == {other}
+    assert all("level_uSv_h" in f["properties"] for f in main + comp)
+    assert res["interpolation"] == method and res["comparison_file"] == f"isolines_{other}.geojson"
+
+
+@pytest.mark.parametrize("method", ["log", "linear"])
+def test_off_limits_polygon_follows_method(tmp_path, method):
+    grid = make_grid()
+    arr = gauss(amp=20.0)
+    cfg = Config(name="t", input=tmp_path, out_dir=tmp_path / "out", isoline_levels_uSv_h=[1, 10],
+                 off_limits_uSv_h=10, isoline_interpolation=method)
+    res = run_l1(make_survey(arr, grid), cfg)
+    expected = contour_polygons(arr, grid, 10, interpolation=method).area
+    assert sum(p.area for p in res["off_limits_polys"]) == pytest.approx(expected, abs=1e-6)
+
+
+def test_isolines_md_compares_methods(tmp_path):
+    grid = make_grid()
+    cfg = Config(name="t", input=tmp_path, out_dir=tmp_path / "out", isoline_levels_uSv_h=[1, 10])
+    run_l1(make_survey(gauss(amp=20.0), grid), cfg)
+    md = (tmp_path / "out" / "isolines.md").read_text()
+    assert "## Interpolation" in md
+    assert "63" in md and "0.5" in md and "1.5" in md
+    assert "area log [m2]" in md and "area linear [m2]" in md

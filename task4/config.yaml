@@ -1,6 +1,9 @@
 name: hackathon
 input: ../assignments/4/Dataset.zip
 out_dir: results
+# L1 isolines: where a level crosses between two grid points - 'log' (linear in log10 H*(10), default)
+# or 'linear'. The other method is also written to results/isolines_<other>.geojson for comparison.
+isoline_interpolation: log
 # 1-sigma relative calibration + energy/angular response uncertainty for H*(10) survey meters
 # (conservative field assumption per IEC 60846-1, combined in quadrature with Poisson statistics at k=2).
 dose_cal_rel_uncertainty: 0.15

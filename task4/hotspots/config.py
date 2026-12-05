@@ -37,6 +37,7 @@ class Config:
     live_time_s: float = 180
     isoline_levels_uSv_h: list[float] = field(default_factory=lambda: [1, 10, 100])
     smoothing_sigma_cells: float = 1.0
+    isoline_interpolation: str = "log"  # crossings placed linearly in log10(H10) or in H10
     fwhm_rel_662: float = 0.07
     fwhm_power: float = 0.5
     window_k: float = 1.25
@@ -74,6 +75,10 @@ def validate_config(cfg: Config) -> None:
     if not levels or any(lvl <= 0 for lvl in levels):
         raise ValueError(
             f"isoline_levels_uSv_h must contain positive numbers, got {levels!r}"
+        )
+    if cfg.isoline_interpolation not in ("log", "linear"):
+        raise ValueError(
+            f"isoline_interpolation must be 'log' or 'linear', got {cfg.isoline_interpolation!r}"
         )
     if cfg.off_limits_uSv_h <= 0:
         raise ValueError(

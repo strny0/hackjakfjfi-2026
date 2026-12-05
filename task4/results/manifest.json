@@ -15,9 +15,9 @@
     ],
     "center_wgs84": [
       14.415266819083167,
-      50.09658827616429
+      50.09658827616428
     ],
-    "convergence_deg": -0.4485710464993168,
+    "convergence_deg": -0.44857104650180446,
     "corners_wgs84": [
       [
         14.414566327461776,
@@ -29,7 +29,7 @@
       ],
       [
         14.415967324051158,
-        50.09704599825919
+        50.0970459982592
       ],
       [
         14.414555258876675,
@@ -79,7 +79,7 @@
     },
     {
       "id": "isolines",
-      "title": "Isolines",
+      "title": "Isolines (log interp.)",
       "kind": "lines",
       "file": "isolines_total.geojson",
       "property": "level_uSv_h",
@@ -89,6 +89,19 @@
         "100": "#d7191c"
       },
       "visible": true
+    },
+    {
+      "id": "isolines-linear",
+      "title": "Isolines (linear interp.)",
+      "kind": "lines",
+      "file": "isolines_linear.geojson",
+      "property": "level_uSv_h",
+      "colors": {
+        "1": "#ffd400",
+        "10": "#ff7f00",
+        "100": "#d7191c"
+      },
+      "visible": false
     },
     {
       "id": "offlimits-band",
@@ -178,16 +191,16 @@
       "unit": "L_D cps",
       "present": true,
       "legend": {
-        "min": 0.6844304291076521,
-        "max": 1.031528314120279,
+        "min": 0.684430429107652,
+        "max": 1.0315283141202787,
         "scale": "linear",
         "stops": [
           [
-            0.6844304291076521,
+            0.684430429107652,
             "#b8b8b8"
           ],
           [
-            1.031528314120279,
+            1.0315283141202787,
             "#484848"
           ]
         ],
@@ -239,7 +252,7 @@
       "present": true,
       "legend": {
         "min": 0.9003260213203506,
-        "max": 1.8486327308483197,
+        "max": 1.8486327308483201,
         "scale": "linear",
         "stops": [
           [
@@ -247,7 +260,7 @@
             "#b8b8b8"
           ],
           [
-            1.8486327308483197,
+            1.8486327308483201,
             "#484848"
           ]
         ],
@@ -296,7 +309,7 @@
   "off_limits_uSv_h": 10.0,
   "sites": {
     "original": {
-      "center_lat": 50.09658827616429,
+      "center_lat": 50.09658827616428,
       "center_lon": 14.415266819083167,
       "rotation_deg": 0
     },
@@ -363,5 +376,5 @@
   },
   "default_site": "original",
   "eye_height_m": 1.6,
-  "generated": "2026-12-05T05:18:23Z"
+  "generated": "2026-12-05T10:03:28Z"
 }
