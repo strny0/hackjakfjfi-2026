@@ -1,4 +1,4 @@
-/* Sandbox test markers panel (js/sandbox.js), in the AR views. Tokens come from app.css. */
+/* Sandbox test markers panel (js/ar/sandbox.js), in the AR views. Tokens come from app.css. */
 .sbx {
   position: absolute; left: calc(12px + var(--sl, 0px)); top: calc(var(--st, 0px) + 72px); z-index: 16; width: min(260px, calc(100% - 24px));
   display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: var(--r-l, 18px); pointer-events: auto;

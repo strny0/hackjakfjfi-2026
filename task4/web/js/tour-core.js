@@ -1,9 +1,8 @@
 // First-launch tour of the start page: the step list and the "offer it now?" decision. DOM-free (node tests).
 // The step model (start / next / back / skip / done) and the target lookup are the Site management tutorial's.
-export { tutorialStep as tourStep, findTarget } from './manage-tutorial.js';
+export { tutorialStep as tourStep, findTarget } from './manage/manage-tutorial.js';
 
 export const TOUR_KEY = 'hotspots.tour.seen';
-export const TOUR_RESTART = 'Tour';
 
 export const TOUR_STEPS = [
   { id: 'what', target: '', title: 'What this app does',

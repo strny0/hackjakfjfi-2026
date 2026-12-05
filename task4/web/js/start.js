@@ -1,19 +1,19 @@
 import { loadResults, loadResultsZip, resultsUrlFromLocation } from './data.js';
-import { chooseArMode, requestArSession } from './xr-math.js';
-import { initLogToken, uploadPendingLogs } from './recorder.js';
-import { hereSite, hereYaml, bestFix } from './here.js';
-import { roomSite } from './room.js';
-import { storageKey } from './calib-ui.js';
-import { fetchSession, sessionIdFromSearch } from './session.js';
+import { chooseArMode, requestArSession } from './ar/xr-math.js';
+import { initLogToken, uploadPendingLogs } from './ar/recorder.js';
+import { hereSite, hereYaml, bestFix } from './ar/here.js';
+import { roomSite } from './ar/room.js';
+import { storageKey } from './ar/calib-ui.js';
+import { fetchSession, sessionIdFromSearch } from './share/session.js';
 import { fmtBuild, loadedBuild, watchBuild } from './app-version.js';
 import { el, haptic, icon } from './glass.js';
-import { allSettled, permissionStates, showPermissionGuide } from './permissions.js';
-import { roleFromSearch } from './identity.js';
+import { allSettled, permissionStates, showPermissionGuide } from './ar/permissions.js';
+import { roleFromSearch } from './share/identity.js';
 import { arModeText, noDataResults, presetMeta, presetSite, presetTitle, searchWithoutSession, sessionSite, siteTitle, uploadedSiteId } from './site-picker.js';
-import { track } from './analytics.js';
-import { site3dHref } from './site3d-core.js';
-import { appClipHref, clipPageUrl, isAppleMobile } from './ios-xr.js';
-import { t, tn } from './i18n.js';
+import { track } from './manage/analytics.js';
+import { site3dHref } from './sim/site3d-core.js';
+import { appClipHref, clipPageUrl, isAppleMobile } from './ar/ios-xr.js';
+import { t, tn } from './i18n/i18n.js';
 
 /** Ask for location now (from a tap), so the permission prompt cannot appear inside the AR session. */
 function primeLocation() {
@@ -33,7 +33,7 @@ const params = new URLSearchParams(location.search);
 const sessionId = sessionIdFromSearch(location.search);
 let digSession = null;
 // What Start loads (js/site-picker.js): the default site, the sandbox (AR at the GPS fix without data, test
-// markers: js/sandbox.js) or the indoor room test; a ?session= link loads its session.
+// markers: js/ar/sandbox.js) or the indoor room test; a ?session= link loads its session.
 let pick = sessionId ? { kind: 'session', id: sessionId } : { kind: 'preset' };
 let siteOverride = null, siteParam = null; // ?site=<id> (automation, old links): wins over the pick's site
 // Role (identity.js): ?session=ID[&role=operator] is the crew (read-only plan); ?session=ID&edit=KEY is the
@@ -140,7 +140,7 @@ $('here-copy').onclick = () => (navigator.clipboard?.writeText($('here-line').te
 const gpsRetry = el('button', { type: 'button', className: 'start-link gps-retry', textContent: t('Retry GPS'), hidden: true, onclick: () => fixGps() });
 $('start-msg').after(gpsRetry);
 
-// --- Where to go: three cards (or a ?session= link's card) ----------------------------------------------
+// Where to go: three cards (or a ?session= link's card)
 const sessCard = el('section', { className: 'sess-card glass' });
 let noneExtra = null; // the sandbox card's GPS line (drawNone)
 let pickMsg = ''; // a ?session= link that did not load
@@ -260,7 +260,7 @@ $('gkey').onchange = () => store('googleKey', $('gkey').value.trim() || null);
 let arChoice = { mode: 'basic', reason: 'camera AR (still checking WebXR support)' };
 let forceBasic = false; // set after a WebXR start failed
 const isIosUa = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-// iOS Safari (no WebXR): a button to Needle's App Clip, which has it (js/ios-xr.js). ?fakeios=1 shows it on a desktop (dev).
+// iOS Safari (no WebXR): a button to Needle's App Clip, which has it (js/ar/ios-xr.js). ?fakeios=1 shows it on a desktop (dev).
 function syncClip() {
   const btn = $('clip');
   if (!btn) return;
@@ -374,7 +374,7 @@ async function startApp() {
   let mod;
   try {
     // AR: WebXR (ar-webxr.js, also ?xrsim=1) or camera + GPS/compass (ar-basic.js).
-    mod = await import(mode === 'sim' ? './simulator.js' : ar === 'basic' ? './ar-basic.js' : './ar-webxr.js');
+    mod = await import(mode === 'sim' ? './sim/simulator.js' : ar === 'basic' ? './ar/ar-basic.js' : './ar/ar-webxr.js');
   } catch (e) {
     // Only a missing/unloadable module means "not available"; runtime errors are reported as such below.
     overlayRoot?.remove();
@@ -405,7 +405,7 @@ async function startApp() {
 }
 $('start-btn').onclick = startApp;
 
-// --- Back to the start page + "new version deployed" --------------------------------------------------
+// Back to the start page + "new version deployed"
 // Leaving reloads the page: the start screen comes back with the same ?site= and the newest build.
 let newerBuild = null;
 const exitButtons = new Set();

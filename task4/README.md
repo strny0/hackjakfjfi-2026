@@ -13,9 +13,43 @@ dose-vs-spectrum check and depth, detection coverage per nuclide). The pipeline 
 
 ![Simulator tabletop view with isolines and hotspots](docs/img/sim-real-tabletop.png)
 
-Contents: [Quick start](#quick-start) | [Hidden dataset](#running-on-a-new-dataset) | [Outputs](#outputs) |
+Contents: [Layout](#layout) | [Quick start](#quick-start) | [Hidden dataset](#running-on-a-new-dataset) | [Outputs](#outputs) |
 [Viewer](#viewing-the-results) | [AR](#ar-on-site) | [Relocation](#relocating-the-site) | [Methods](#methods-per-level) |
-[Limits](#known-limits) | [Tests](#tests) | [Layout](#repository-layout) | [Licences](#licences-credits-and-ai-use)
+[Limits](#known-limits) | [Tests](#tests) | [File tree](#repository-layout) | [Licences](#licences-credits-and-ai-use)
+
+## Layout
+
+| Part | Where | What |
+|---|---|---|
+| Business logic | [`hotspots/analysis/`](hotspots/analysis/), [`hotspots/io/`](hotspots/io/), [`hotspots/report/`](hotspots/report/) | the analysis levels, the input and output formats, the report and the deliverables zip; pure Python, no web framework |
+| Backend | [`hotspots/server/`](hotspots/server/) | the FastAPI server (`python -m hotspots serve`); it depends on the business logic only, never the other way round (checked by `tests/test_layering.py`) |
+| Frontend | [`web/`](web/) | the browser app, no build step; `web/js/core/` is pure (no DOM, no three.js) and runs under node (checked by `web/js/test/core-purity.test.mjs`) |
+| Notebooks | [`notebooks/`](notebooks/) | `pipeline.ipynb` runs the pipeline step by step on the public API; `manual_levels1-3.ipynb` recomputes Levels 0 to 3 by hand as an independent check |
+| Examples | [`examples/`](examples/) | one small script per action: full run, isolines, nuclide verdicts, deliverables zip, the HTTP API, the `web/js/core` maths under node |
+
+The public API is listed in the docstring of each package's `__init__.py`. `hotspots/config.py` loads `config.yaml`,
+`hotspots/pipeline.py` chains the levels, and `hotspots/__main__.py` is the command line.
+
+Other directories:
+
+- `tests/`: the pytest suite.
+- `tools/`: node scripts that replay a session log and record the tabletop video.
+- `deploy/`: files for the public server.
+- `docs/`: dev loop, field test, REALMAP, design spec and the figures of this README.
+- `data/`: not in git; a run extracts the dataset zip here, and `python -m hotspots synth` writes synthetic surveys here.
+- `results/`: the pipeline's output for the provided dataset (see [Outputs](#outputs)).
+- `realmap/`: the optional splat pipeline for the photo-realistic walkthrough (not needed to run).
+- `demo/`: the link to the Level 5 video.
+
+Run a notebook headless in a clean clone, from `task4/` (on Windows use `.venv\Scripts\python`):
+
+```sh
+python -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt -r notebooks/requirements.txt
+.venv/bin/python notebooks/run_notebook.py notebooks/pipeline.ipynb   # saves the outputs into the notebook
+```
+
+The notebooks put `task4/` on the import path themselves, so `pip install -e .` is not needed (it also works).
 
 ## Quick start
 
@@ -297,7 +331,7 @@ excavator crew as a QR code. The crew's phones mark hotspots done or skipped and
 shows the live status. See `docs/handover.md`.
 
 **iPhone and iPad: Needle App Clip or camera AR.** Safari has no WebXR. **Start AR** first offers the free Needle Go App Clip
-(no install), which opens the same page with WebXR over ARKit (`web/js/ios-xr.js`). Otherwise, and on older Android, the
+(no install), which opens the same page with WebXR over ARKit (`web/js/ar/ios-xr.js`). Otherwise, and on older Android, the
 `ar-basic` fallback (camera AR in Safari) shows the overlay over
 the live camera using GPS and the device compass only, with a manual **Align** (drag to shift and rotate). It is less
 stable while walking. Force it on any device with `?mode=basic`.
@@ -351,13 +385,13 @@ each within 0.5 m of its point):
 
 Full text with all statistics: `results/isolines.md` (L1) and `results/nuclides.md` (L2). The code is in `hotspots/`.
 
-### L0. Rough overview (`l0_overview.py`)
+### L0. Rough overview (`analysis/dose.py`)
 
 The CSV is gridded and drawn as a log-scale H\*(10) raster over the Esri World Imagery basemap in Web Mercator
 (`results/rough.png`, top of this page). The grid spacing is the median step of the coordinates. The source data
 are EPSG:3045 easting and northing, transformed with `pyproj` (`always_xy=True`).
 
-### L1. Isolines (`l1_isolines.py`)
+### L1. Isolines (`analysis/isolines.py`)
 
 Levels 1, 10 and 100 µSv/h (config). The polygons are the regions at or above the level on the **raw** grid
 (`scikit-image` contours, then WGS 84). Each crossing sits on the edge between two neighbouring grid points and the
@@ -370,7 +404,7 @@ maximum of this dataset from 49.6 to 28.8 µSv/h and moves the 10 µSv/h contour
 every cell is an independent measurement and the jury compares polygons against the true field. The 1 and 10 µSv/h
 levels are reached, **100 µSv/h is not reached** (maximum 49.6 µSv/h). See `results/isolines.md`.
 
-### L2. Which nuclides are present (`l2_nuclides.py`, `spectra.py`)
+### L2. Which nuclides are present (`analysis/nuclides.py`, `analysis/spectra.py`)
 
 1. All spectra are summed into the summary spectrum (`summary_spectrum.png`). Natural K-40, U and Th lines dominate it.
 2. A weak source hides in that sum, so presence is tested on **hot minus cold** mean spectra (hot: H\*(10) at or above the 90th
@@ -399,7 +433,7 @@ levels are reached, **100 µSv/h is not reached** (maximum 49.6 µSv/h). See `re
 
 ![Summary spectrum](results/summary_spectrum.png)
 
-### L3. Net count-rate maps (`l3_unmix.py`)
+### L3. Net count-rate maps (`analysis/unmix.py`)
 
 For every candidate, at every grid point: net photopeak area (Gaussian fit on a quadratic continuum over ± 2.5 FWHM,
 a fixed linear filter), then **stripping** of leaks from other present nuclides (non-negative least squares on templates
@@ -425,7 +459,7 @@ the orbiting overview shown at the top. The recording is [`results/tabletop.mp4`
 ### L5. AR on the real site
 
 WebXR (ARCore) tracking fused with GPS and compass: the compass gives a first heading, walking refines it, marked landmarks give the
-final fit with an error estimate. The dose map is drawn on the ground (`web/js/overlay.js`), with contours, per-nuclide
+final fit with an error estimate. The dose map is drawn on the ground (`web/js/ar/overlay.js`), with contours, per-nuclide
 layers and dig pits at the hotspots. Method and planned field-test protocol: `docs/specs/2026-12-04-hotspots-ar-design.md`,
 and `docs/field-test.md` (field measurements pending; AR errors are assumed, see REPORT uncertainty budget). Video: `demo/README.md`.
 
@@ -460,7 +494,7 @@ Cesium ion token restricted to your domain.
    | `DISCORD_WEBHOOK` (your local `.env`, deploy only) | no | no deploy notice |
 
 5. Check that `https://<domain>/web/` loads and `/api/config` lists the keys you set, then open the AR start page on a phone.
-6. Splat scenes come from `SPLATS_PUBLIC` in `web/js/splat-source.js` (a Hugging Face dataset). Mirror it and change
+6. Splat scenes come from `SPLATS_PUBLIC` in `web/js/sim/splat-source.js` (a Hugging Face dataset). Mirror it and change
    the URL if you need control over it.
 
 ## Privacy: what the server receives
@@ -503,17 +537,35 @@ node --test web/js/test/*.test.mjs       # optional: viewer logic tests, need No
 task4/
   config.yaml, config.ntk.yaml, config.dejvice.yaml   dataset-specific settings (input, levels, nuclides, sites)
   requirements.txt, pyproject.toml
-  hotspots/                      pipeline and server: io, l0_overview, l1_isolines, l2_nuclides, l3_unmix,
-                                 hotspot_detect, export_app, synth (synthetic datasets), server, sites (uploaded
-                                 sites), certs, __main__ (CLI)
-  web/                           the viewer: index.html, css/, js/ (simulator, ar-webxr, ar-basic, calib, overlay, ...), sw.js
+  CREDITS.md                     third-party software and data
+  hotspots/                      the Python package
+    analysis/                    dose (L0), isolines (L1), spectra and nuclides (L2), unmix (L3), hotspots, depth,
+                                 synth (synthetic datasets)
+    io/                          survey (CSV, zip), raster (GeoTIFF), n42, readings, site_import
+    report/                      report (REPORT.md), export_app (manifest.json), deliverables (zip)
+    server/                      FastAPI app, sites (uploaded sites), sessions, readings, deliverables, analytics, certs
+    config.py, geo.py            config loading, EPSG:3045 <-> WGS84
+    pipeline.py, __main__.py     the end-to-end run, the CLI (run, synth, serve, pack)
+    l1_isolines.py, ...          old module paths, kept as aliases of the modules above
+  web/                           the browser app: index.html and the other pages, css/, sw.js
+    js/core/                     pure logic (geo, fusion, calib, alara, ...), runs under node
+    js/ar/                       AR views (WebXR, basic camera), overlay, guidance, sensors, skyline
+    js/sim/                      3D simulator, Cesium globe, minimap, splat walkthrough
+    js/manage/                   site management, admin and ops pages
+    js/share/                    sessions, open links, share QR
+    js/i18n/                     EN and CS strings
+    js/test/                     node tests
+    js/*.js                      start page and shared UI; the other top-level files re-export their old paths
+  notebooks/                     pipeline.ipynb, manual_levels1-3.ipynb, run_notebook.py
+  examples/                      one script per action (see examples/README.md)
   results/                       outputs for the provided dataset (see Outputs)
   tests/                         pytest suite
+  tools/                         log replay, tabletop recording (node)
   demo/                          link to the L5 video
   docs/                          dev-loop, field-test, REALMAP, design spec, img/ (figures for this README)
-  deploy/, tools/                public-server deployment files, log replay tool
+  deploy/                        public-server deployment files
   realmap/                       optional splat pipeline (not needed to run)
-CREDITS.md                       third-party software and data
+  data/                          extracted and synthetic datasets (not in git)
 ```
 
 The repository root also holds other material (see `../README.md`).

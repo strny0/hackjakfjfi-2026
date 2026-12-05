@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFramePerf } from '../perf.js';
+import { createFramePerf } from '../core/perf.js';
 
 test('perf: sections, percentiles, dropped frames and the periodic summary', () => {
   let clock = 0;

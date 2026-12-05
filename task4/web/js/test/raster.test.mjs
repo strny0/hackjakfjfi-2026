@@ -3,7 +3,7 @@
 //   and the PNG is grid-aligned with row 0 = north edge (NW..NE), column 0 = west edge (NW..SW).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { siteMapper, llToEnu, enuToLl, rasterPlacement } from '../geo.js';
+import { siteMapper, llToEnu, enuToLl, rasterPlacement } from '../core/geo.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg ?? ''} ${a} vs ${b} (tol ${tol})`);
 

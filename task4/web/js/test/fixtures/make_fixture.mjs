@@ -1,7 +1,7 @@
 // Regenerates the hand-written fixture results folder. Run: node make_fixture.mjs
 import fs from 'node:fs';
 import zlib from 'node:zlib';
-import { enuToLl } from '../../geo.js';
+import { enuToLl } from '../../core/geo.js';
 
 const dir = new URL('./results/', import.meta.url).pathname;
 const C = { lon: 14.41527, lat: 50.09659 }, conv = -0.45, H = 50.5;

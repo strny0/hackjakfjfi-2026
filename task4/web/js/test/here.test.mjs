@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hereSite, hereYaml, bestFix } from '../here.js';
-import { siteMapper } from '../geo.js';
+import { hereSite, hereYaml, bestFix } from '../ar/here.js';
+import { siteMapper } from '../core/geo.js';
 
 test('hereSite is a manifest site centred on the fix', () => {
   assert.deepEqual(hereSite(50.1, 14.4), { center_lat: 50.1, center_lon: 14.4, rotation_deg: 0 });

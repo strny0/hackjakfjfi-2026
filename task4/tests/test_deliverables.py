@@ -8,9 +8,10 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from hotspots import deliverables, sites
 from hotspots.config import Config
-from hotspots.server import create_app
+from hotspots.report import deliverables
+from hotspots.server import sites
+from hotspots.server.app import create_app
 
 ISO = {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"level_uSv_h": 1},
        "geometry": {"type": "Polygon", "coordinates": [[[14.41, 50.09], [14.42, 50.09], [14.42, 50.1], [14.41, 50.09]]]}}]}

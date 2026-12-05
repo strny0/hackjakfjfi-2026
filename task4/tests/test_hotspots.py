@@ -1,11 +1,11 @@
 import numpy as np
 
 from hotspots.config import Config
-from hotspots.hotspot_detect import (ANOMALY_LABEL, append_consistency_reports,
+from hotspots.analysis.hotspots import (ANOMALY_LABEL, append_consistency_reports,
                                      find_hotspots, fit_dose_cps_relation)
-from hotspots.io import Grid, Survey
-from hotspots.l3_unmix import run_l3
-from hotspots.spectra import fwhm_kev
+from hotspots.io.survey import Grid, Survey
+from hotspots.analysis.unmix import run_l3
+from hotspots.analysis.spectra import fwhm_kev
 
 E = 3.0 * np.arange(1024) + 1.5
 

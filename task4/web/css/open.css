@@ -1,4 +1,4 @@
-/* Share QR landing page (open.html, js/open.js): the start screen's look (app.css, site-picker.css), three choices. */
+/* Share QR landing page (open.html, js/share/open.js): the start screen's look (app.css, site-picker.css), three choices. */
 .open { gap: 22px; padding-top: calc(var(--st) + 6vh); }
 .open .app-mark { width: 64px; height: 64px; margin-bottom: 12px; }
 .open-kicker { margin: 0 0 6px; color: var(--fg3); font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }

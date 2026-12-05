@@ -9,8 +9,8 @@ import rasterio
 from pyproj import Transformer
 from rasterio.transform import from_origin
 
-from hotspots.readings import parse_readings
-from hotspots.site_import import feature_level, find_nuclide, fix_crs, plan_site, unit_factor
+from hotspots.io.readings import parse_readings
+from hotspots.io.site_import import feature_level, find_nuclide, fix_crs, plan_site, unit_factor
 
 KROVAK = "EPSG:5514"
 

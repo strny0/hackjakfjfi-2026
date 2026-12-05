@@ -6,8 +6,8 @@ import pytest
 from shapely.geometry import MultiPolygon, Point, Polygon
 
 from hotspots.config import Config, load_config, validate_config
-from hotspots.io import Grid, Survey
-from hotspots.l1_isolines import (
+from hotspots.io.survey import Grid, Survey
+from hotspots.analysis.isolines import (
     CELL_BELOW,
     CELL_CERTAINLY_ABOVE,
     CELL_INVALID,
@@ -18,7 +18,7 @@ from hotspots.l1_isolines import (
     crossing_fraction,
     run_l1,
 )
-from hotspots.rasterio_io import write_geotiff
+from hotspots.io.raster import write_geotiff
 
 X0, Y0 = 458128.0, 5549483.0
 
@@ -118,7 +118,7 @@ def test_geotiff_north_up(tmp_path):
 
 
 def test_render_rough_without_basemap(tmp_path):
-    from hotspots.l0_overview import render_rough
+    from hotspots.analysis.dose import render_rough
     out = tmp_path / "rough.png"
     render_rough(make_survey(gauss() + 0.1, make_grid()), out, basemap=False)
     assert out.stat().st_size > 1000
@@ -260,8 +260,6 @@ def test_off_limits_band_config_validation(tmp_path):
     repo_cfg = Path(__file__).resolve().parents[1] / "config.yaml"
     assert load_config(repo_cfg).dose_cal_rel_uncertainty == pytest.approx(0.15)
 
-
-# --- logarithmic interpolation -------------------------------------------------
 
 def _ramp(n_rows=5, west=0.5, east=1.5):
     g = Grid(xs=X0 + np.arange(2, dtype=float), ys=Y0 + np.arange(n_rows, dtype=float), dx=1.0, dy=1.0)

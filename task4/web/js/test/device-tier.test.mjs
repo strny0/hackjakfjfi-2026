@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LOW_GPU, deviceTier, frameReasons, nextStored, readStored, storeLow } from '../device-tier.js';
+import { LOW_GPU, deviceTier, frameReasons, nextStored, readStored, storeLow } from '../core/device-tier.js';
 
 test('device-tier: GPU strings', () => {
   const low = ['Mali-G52 MC2', 'ANGLE (ARM, Mali-G72 MP3, OpenGL ES 3.2)', 'Mali-G76', 'Mali-T880', 'Mali-450 MP',

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { alaraRoute, bufferSegments, dilateMask, fmtRoute, isoSegments, maskDistance, segmentPolylines } from '../alara.js';
+import { alaraRoute, bufferSegments, dilateMask, fmtRoute, isoSegments, maskDistance, segmentPolylines } from '../core/alara.js';
 
 // n x n grid, 1 m cells, SW corner at ENU (0, 0); h(i, j) = uSv/h of the cell.
 function makeGrid(n, h) {

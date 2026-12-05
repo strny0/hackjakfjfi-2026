@@ -1,7 +1,7 @@
 // The first-launch tour: an offer ("Take a 1 minute tour?" Start / Skip), then one card per step that
 // highlights the real element. Back / Next / Skip, step counter, Done. Esc skips, arrows step, Tab stays inside.
 import { TOUR_STEPS, SKIP_NOTE, DONE_NOTE, tourStep, findTarget, tourDecision, markTourSeen } from './tour-core.js';
-import { t } from './i18n.js';
+import { t } from './i18n/i18n.js';
 
 export function createTour({ steps = TOUR_STEPS, doc = document } = {}) {
   let st = { i: 0, open: false }, target = null, prevFocus = null, mode = 'steps';

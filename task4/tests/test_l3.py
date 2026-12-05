@@ -5,9 +5,9 @@ import pytest
 import rasterio
 
 from hotspots.config import Config
-from hotspots.io import Grid, Survey
-from hotspots.l3_unmix import STRIP_MAX, count_quantum, map_lines, run_l3
-from hotspots.spectra import fwhm_kev
+from hotspots.io.survey import Grid, Survey
+from hotspots.analysis.unmix import STRIP_MAX, count_quantum, map_lines, run_l3
+from hotspots.analysis.spectra import fwhm_kev
 
 E = 3.0 * np.arange(1024) + 1.5
 N = 12
@@ -239,7 +239,7 @@ def test_l3_high_dynamic_range_adds_low_contours(tmp_path):
 def test_low_energy_excess_map_and_cs137_correlation(tmp_path):
     """100-150 keV excess correlates strongly with Cs-137 when only Cs-137 scatter is
     present, and drops sharply when a separate Co-57 source is placed elsewhere."""
-    from hotspots.l3_unmix import append_low_energy_report, map_low_energy_excess
+    from hotspots.analysis.unmix import append_low_energy_report, map_low_energy_excess
 
     def _run_case(sub, with_co57: bool):
         cfg = Config(name="t", input=tmp_path / "in.csv", out_dir=tmp_path / sub)
@@ -283,7 +283,7 @@ def test_low_energy_excess_map_and_cs137_correlation(tmp_path):
 def test_cold_median_offset_error_added_to_err_map(tmp_path):
     """The subtracted cold-area median is a common offset: its variance adds to every cell's
     smoothed variance (in quadrature on err), not per cell before smoothing."""
-    from hotspots.l3_unmix import _write_maps
+    from hotspots.analysis.unmix import _write_maps
     n = 12
     grid = Grid(xs=np.arange(n, dtype=float), ys=np.arange(n, dtype=float), dx=1.0, dy=1.0)
     cfg = Config(name="t", input=tmp_path / "in.csv", out_dir=tmp_path / "out")

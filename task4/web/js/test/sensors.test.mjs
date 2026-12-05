@@ -7,7 +7,7 @@ Object.defineProperty(globalThis, 'performance', { value: { now: () => now }, co
 globalThis.window = Object.assign(new EventTarget(), { ondeviceorientationabsolute: null });
 globalThis.DeviceOrientationEvent = function DeviceOrientationEvent() {};
 
-const { startSensors } = await import('../sensors.js');
+const { startSensors } = await import('../ar/sensors.js');
 
 function fire(type, fields) {
   const ev = new Event(type);

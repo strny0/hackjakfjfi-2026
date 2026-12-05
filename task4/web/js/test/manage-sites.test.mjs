@@ -5,8 +5,8 @@ import {
   parseNuclides, validateWizard, firstInvalidStep, wizardFields, jobView, siteViewLinks, siteViewReason, planReport, makeFrame, framedMap, manifestSite,
   siteShareUrl, PLACEMENT_PRESETS, presetPlacement, centroid, siteFootprint, inRing, siteAt, sitesBounds, sceneNear,
   deliverablesZipUrl, deliverablesView, filterSites, evictedNotice, startSiteRows,
-} from '../manage-sites.js';
-import { siteMapper } from '../geo.js';
+} from '../manage/manage-sites.js';
+import { siteMapper } from '../core/geo.js';
 
 const manifest = {
   default_site: 'ntk',

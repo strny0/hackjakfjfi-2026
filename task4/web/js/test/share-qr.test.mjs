@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mailtoHref, qrFilename, shareMessage, shareSupport, withWhiteBackground } from '../share-qr.js';
+import { mailtoHref, qrFilename, shareMessage, shareSupport, withWhiteBackground } from '../share/share-qr.js';
 
 test('qrFilename: slug of the name, accents folded', () => {
   assert.equal(qrFilename('Dlouhá 3, Praha'), 'hotspots-dlouha-3-praha-qr.png');

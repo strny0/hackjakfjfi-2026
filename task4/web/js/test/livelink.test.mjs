@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { startLiveLink } from '../recorder.js';
+import { startLiveLink } from '../ar/recorder.js';
 
 function fakeRec() {
   let t = 1000;

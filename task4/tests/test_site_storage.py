@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from hotspots import sites
+from hotspots.server import sites
 from hotspots.config import Config
 from test_sites import ADMIN, TOKEN, env, post, wait  # noqa: F401 (env is a fixture)
 
@@ -198,8 +198,8 @@ def test_make_room_keeps_the_current_worker_site(tmp_path, monkeypatch):
         assert st.make_room(0, keep="a-x") == ([], True)
 
 
-def test_session_files_count(tmp_path, monkeypatch):
-    from hotspots.sessions import SessionStore
+def test_session_files_count(tmp_path):
+    from hotspots.server.sessions import SessionStore
     st = store_with(tmp_path, {"a-x": {"created": "2020-01-01T00:00:00Z", "state": "done"}})
     st.sessions = SessionStore(tmp_path / "sessions")
     before = st.used_bytes()
@@ -209,7 +209,7 @@ def test_session_files_count(tmp_path, monkeypatch):
 
 def test_sessions_do_not_evict_sites(tmp_path, monkeypatch):
     """Anyone may create a session: session files must not push uploaded sites out (they have their own caps)."""
-    from hotspots.sessions import SessionStore
+    from hotspots.server.sessions import SessionStore
     st = store_with(tmp_path, {"a-x": {"created": "2020-01-01T00:00:00Z", "state": "done"}})
     st.sessions = SessionStore(tmp_path / "sessions")
     st.sessions.create({"title": "t", "measurements": [{"lat": 50, "lon": 14}] * 500}, owner=A)
@@ -250,8 +250,6 @@ def test_concurrent_listing_while_evicting(tmp_path, monkeypatch):
         t.join()
     assert fits and evicted == [f"s{i}-x" for i in range(6)] and not errors
 
-
-# ---- share keys
 
 def H(uid=None, **kw):
     return {**({"X-Hotspots-User": uid} if uid else {}), **kw}

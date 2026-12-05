@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { llToEnu, enuToLl, bearingDeg, distanceM, siteMapper } from '../geo.js';
+import { llToEnu, enuToLl, bearingDeg, distanceM, siteMapper } from '../core/geo.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg ?? ''} ${a} vs ${b} (tol ${tol})`);
 const origin = { lat: 50.1, lon: 14.4 };

@@ -27,14 +27,14 @@ Entry points: `task4/hotspots/__main__.py` (CLI `run | serve | synth | pack`) an
 
 ## Level 0: rough overview (`results/rough.png`)
 
-- `hotspots/io.py` finds the CSV in the zip, a directory or a plain file. It reads the grid spacing (median coordinate
+- `hotspots/io/survey.py` finds the CSV in the zip, a directory or a plain file. It reads the grid spacing (median coordinate
   step), extent and orientation from the data.
-- `hotspots/l0_overview.py` draws a log-scale H\*(10) raster over Esri World Imagery in Web Mercator. Offline, it
+- `hotspots/analysis/dose.py` draws a log-scale H\*(10) raster over Esri World Imagery in Web Mercator. Offline, it
   writes the plot without the basemap and the run continues.
 
 ## Level 1: isolines (`results/isolines_total.geojson`, `isolines.md`)
 
-- `hotspots/l1_isolines.py` contours the **raw** grid at 1, 10 and 100 µSv/h (config `isoline_levels_uSv_h`). Each
+- `hotspots/analysis/isolines.py` contours the **raw** grid at 1, 10 and 100 µSv/h (config `isoline_levels_uSv_h`). Each
   crossing is interpolated linearly in log10(H\*(10)), because the dose falls off roughly exponentially around a
   source. `isolines_linear.geojson` is the same with linear interpolation, for comparison.
 - Smoothing is only reported for comparison. It lowers the maximum from 49.6 to 28.8 µSv/h, and the jury compares
@@ -45,7 +45,7 @@ Entry points: `task4/hotspots/__main__.py` (CLI `run | serve | synth | pack`) an
 
 ## Level 2: which nuclides (`results/summary_spectrum.png`, `nuclides.md`, `nuclides.json`)
 
-- `hotspots/l2_nuclides.py` and `hotspots/spectra.py`. The summary spectrum is dominated by natural K-40, U and Th.
+- `hotspots/analysis/nuclides.py` and `hotspots/analysis/spectra.py`. The summary spectrum is dominated by natural K-40, U and Th.
   Presence is therefore tested on hot-minus-cold mean spectra, where the natural lines cancel. A second test uses a
   local hot set around each nuclide's own significance maximum.
 - Each test is a Gaussian peak fit with a fitted FWHM(E) on a quadratic continuum, plus a centroid check, a width test
@@ -59,32 +59,32 @@ Entry points: `task4/hotspots/__main__.py` (CLI `run | serve | synth | pack`) an
 
 ## Level 3: count-rate maps (`results/maps/<nuclide>_cps.tif` and `.geojson`)
 
-- `hotspots/l3_unmix.py`, in four steps for each cell:
+- `hotspots/analysis/unmix.py`, in four steps for each cell:
   1. net photopeak area (fixed-width Gaussian fit on a quadratic continuum);
   2. NNLS stripping of leaks from the other present nuclides, using templates from their hot sets;
   3. subtraction of the natural background (median of the cold area);
   4. 1-cell Gaussian smoothing.
 - Contours at 10, 25, 50 and 75 % of the maximum are drawn only for present nuclides, through cells significant at
   5 σ. Absent nuclides still get rasters and error maps (`_err.tif`), so the residual can be inspected.
-- `hotspots/hotspot_detect.py` finds local maxima of at least 1 µSv/h, at least 5 m apart, and tags each with the
+- `hotspots/analysis/hotspots.py` finds local maxima of at least 1 µSv/h, at least 5 m apart, and tags each with the
   dominant nuclide. It checks the dose against the spectrum: hotspot #1 is 116 times the site's H\*(10) per count,
-  and the report notes that photon energy explains only part of that. `hotspots/depth.py` estimates the burial depth
+  and the report notes that photon energy explains only part of that. `hotspots/analysis/depth.py` estimates the burial depth
   of compact sources ([task4/docs/depth-estimation.md](../task4/docs/depth-estimation.md)).
-- `hotspots/export_app.py` writes the PNG layers and `manifest.json`. `hotspots/report.py` writes `REPORT.md`.
+- `hotspots/report/export_app.py` writes the PNG layers and `manifest.json`. `hotspots/report/report.py` writes `REPORT.md`.
 
-**Sanity check.** The notebook in [task4-manual-levels1-3/](../task4-manual-levels1-3/) recomputes Levels 0 to 3
+**Sanity check.** The notebook in [task4/notebooks/manual_levels1-3.ipynb](../task4/notebooks/manual_levels1-3.ipynb) recomputes Levels 0 to 3
 independently with simpler methods and writes its files to [deliverables/](../deliverables/). It is a cross-check of the pipeline's numbers. The graded files come from the
 pipeline.
 
 ## Level 4: tabletop 3D (`results/tabletop.mp4`)
 
-- `web/js/simulator.js` and `web/js/cesium-scene.js` (CesiumJS) put the layers on a 3D globe:
+- `web/js/sim/simulator.js` and `web/js/sim/cesium-scene.js` (CesiumJS) put the layers on a 3D globe:
   - over the ČÚZK orthophoto, OSM, or Google Photorealistic 3D Tiles when `GOOGLE_MAPS_API_KEY` is set;
   - `T` toggles the orbiting tabletop view;
   - WASD walks a person through the site, with the same guidance as in AR.
 - `tools/record-tabletop.mjs` recorded the 40 s video from the public site.
 - `open.html` offers a "Tabletop" choice. It opens a splat table in AR when the site has a photo scan, otherwise the
-  indoor room test or the simulator's tabletop view (`web/js/open-core.js`).
+  indoor room test or the simulator's tabletop view (`web/js/share/open-core.js`).
 
 ## Level 5: AR on the real site
 
@@ -94,10 +94,10 @@ One PWA (`web/index.html`, `web/js/start.js`) picks the AR mode for the device:
 
 | Device | Mode | Code |
 |---|---|---|
-| Android, Chrome | WebXR immersive-ar on ARCore: world tracking, hit tests | `web/js/ar-webxr.js`, `xr-math.js`, `xr-hud.js` |
-| iPhone, iPad | **Start AR** offers the free Needle Go App Clip, which opens the same page with WebXR over ARKit; or camera AR in Safari | `web/js/ios-xr.js`, `ar-basic.js` |
-| anything else, or `?mode=basic` | camera AR: `<video>` plus DeviceOrientation, overlay drawn with three.js | `web/js/ar-basic.js` |
-| desktop | simulator and `?xrsim=1` for XR logic without a phone | `web/js/simulator.js` |
+| Android, Chrome | WebXR immersive-ar on ARCore: world tracking, hit tests | `web/js/ar/ar-webxr.js`, `ar/xr-math.js`, `ar/xr-hud.js` |
+| iPhone, iPad | **Start AR** offers the free Needle Go App Clip, which opens the same page with WebXR over ARKit; or camera AR in Safari | `web/js/ar/ios-xr.js`, `ar/ar-basic.js` |
+| anything else, or `?mode=basic` | camera AR: `<video>` plus DeviceOrientation, overlay drawn with three.js | `web/js/ar/ar-basic.js` |
+| desktop | simulator and `?xrsim=1` for XR logic without a phone | `web/js/sim/simulator.js` |
 
 The service worker (`web/sw.js`) precaches the app shell, so a weak signal on site does not break it.
 
@@ -106,56 +106,56 @@ The service worker (`web/sw.js`) precaches the app shell, so a weak signal on si
 The overlay is only as good as the transform from phone coordinates to the site, so several sources are combined.
 Each one only tightens the estimate:
 
-1. **GPS, compass and camera fusion.** `web/js/fusion.js` runs a Kalman filter on GPS fixes with adaptive process
+1. **GPS, compass and camera fusion.** `web/js/core/fusion.js` runs a Kalman filter on GPS fixes with adaptive process
    noise. It averages while you stand still and reacts when you start, stop or turn. A complementary filter combines
-   compass and gyro for heading, corrected for magnetic declination. In WebXR, `web/js/calib.js` (`Calibrator`)
+   compass and gyro for heading, corrected for magnetic declination. In WebXR, `web/js/core/calib.js` (`Calibrator`)
    fits a rigid transform (rotation and shift, no scale) between the ARCore track and the GPS fixes as you walk. The
    compass is the rotation prior. The accuracy pill shows `± m` and the source (`compass`, `walk`, `landmarks`).
-2. **Anchor at the site's known points.** Camera AR (`web/js/ar-basic.js`): **Align**, then "I'm standing at" a
+2. **Anchor at the site's known points.** Camera AR (`web/js/ar/ar-basic.js`): **Align**, then "I'm standing at" a
    calibration point snaps the position to it; aiming the cross at the second point fixes the heading. On the FJFI
    site, hotspot #1 is placed exactly on the statue, and the alternative anchor is the second point. In WebXR,
    **Mark point** walks you through the same known points, and two of them lock position and heading.
-3. **Two-marker landmarks.** `web/js/calib-ui.js`: **Mark point**, aim the cross at a ground feature, then tap it on
+3. **Two-marker landmarks.** `web/js/ar/calib-ui.js`: **Mark point**, aim the cross at a ground feature, then tap it on
    the map or pick a listed point (`calibration_points` of the site in `config.yaml`, such as the statue and the
    alternative anchor at FJFI, or eight points at NTK). Two landmarks at least 5 m apart (`lockSpanM`) lock the
    transform, and GPS is then only monitored. The calibration sheet shows the residuals. The indoor test
-   (`?site=room`, `web/js/room.js`) shrinks the site to 3 m and uses two tape marks.
-4. **Skyline lock.** `web/js/skyline.js`, `skyline-core.js`, `skyline-model.js` and `skyline-worker.js` compute the
+   (`?site=room`, `web/js/ar/room.js`) shrinks the site to 3 m and uses two tape marks.
+4. **Skyline lock.** `web/js/ar/skyline.js`, `core/skyline-core.js`, `ar/skyline-model.js` and `ar/skyline-worker.js` compute the
    skyline that the 3D model (Google tiles or Cesium buildings) predicts around you. The camera's sky segmentation is
    matched against it while you look around, which gives a heading that is independent of the magnetic compass. You
    can also align it by hand and lock it.
 
-Guidance (`web/js/guidance.js`, `alara.js`, `voice.js`, `sonify.js`) leads to the next hotspot. It shows "Dig here"
+Guidance (`web/js/ar/guidance.js`, `core/alara.js`, `ar/voice.js`, `ar/sonify.js`) leads to the next hotspot. It shows "Dig here"
 only when the position error fits inside the pit, and it warns (and vibrates on Android) inside the off-limits zone
 and its GPS-error buffer. Field-test protocol: [task4/docs/field-test.md](../task4/docs/field-test.md).
 
 ### Sync and sharing
 
-- **Dig sessions** (`hotspots/sessions.py`, `web/plan.html`, `web/ops.html`, `web/js/session*.js`): whoever plans the
+- **Dig sessions** (`hotspots/server/sessions.py`, `web/plan.html`, `web/ops.html`, `web/js/share/session*.js`): whoever plans the
   dig makes an ordered list of hotspots and hands it to the excavator crew as a QR code. The crew's phones mark
   hotspots done or skipped and log readings. A supervisor watches the live status over Server-Sent Events. The
   session id is a capability: whoever has it can read the session and post status. Only the creator's secret edit key
   can change or delete the session. Hand-over guide: [task4/docs/handover.md](../task4/docs/handover.md).
-- **Live link** (`web/js/live-link-ui.js`, `/api/live`): streams an AR run's sensor log to the server, so the team can
+- **Live link** (`web/js/ar/live-link-ui.js`, `/api/live`): streams an AR run's sensor log to the server, so the team can
   follow a field test as it happens. `HOTSPOTS_LIVE` sets it to `off` (default), `optin` or `auto`.
-- **Share chooser** (`web/open.html`, `web/js/open.js`, `open-core.js`): a scanned QR code opens a short preview with
+- **Share chooser** (`web/open.html`, `web/js/share/open.js`, `share/open-core.js`): a scanned QR code opens a short preview with
   the choices AR on site, Tabletop and Cancel. A link carrying a site's share key also adds the device to the site's
   editors.
-- **Per-device ownership** (`hotspots/sites.py`): there is no login. Each device has an anonymous random id
-  (`X-Hotspots-User` header or cookie, `web/js/identity.js`). The device that uploads a site owns it. The owner
+- **Per-device ownership** (`hotspots/server/sites.py`): there is no login. Each device has an anonymous random id
+  (`X-Hotspots-User` header or cookie, `web/js/share/identity.js`). The device that uploads a site owns it. The owner
   can read or rotate the site's share key (an HMAC; only its hash is stored), and devices that join with it can
   edit. `GET /api/me` lists a device's sites and sessions. Listings show only the built-in site, your own sites and
   the ones you joined.
 - **Upload limit**: uploads and sessions count against `HOTSPOTS_UPLOAD_LIMIT_GB` (10 GB by default). An upload that
   would go over the limit first evicts the oldest uploaded sites, and the reply lists what was evicted.
-- **Site management** (`web/manage.html`, `web/js/manage*.js`, `hotspots/site_import.py`): upload a survey (the full
+- **Site management** (`web/manage.html`, `web/js/manage*.js`, `hotspots/io/site_import.py`): upload a survey (the full
   pipeline runs) or finished maps (GeoJSON, KML/KMZ, GeoTIFF, converted). Place the data anywhere (presets, three
   points, my location), then share it. **Export deliverables** downloads the assignment's files as a zip
-  (`hotspots/deliverables.py`), still in the original coordinates.
+  (`hotspots/report/deliverables.py`), still in the original coordinates.
 
 ### Czech and English
 
-`web/js/i18n.js` and `i18n-cs.js` translate the UI. The keys are the English strings. `?lang=cs|en` overrides the
+`web/js/i18n/i18n.js` and `i18n/i18n-cs.js` translate the UI. The keys are the English strings. `?lang=cs|en` overrides the
 browser language.
 
 ## Re-runability and tests

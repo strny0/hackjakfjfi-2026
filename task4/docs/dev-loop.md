@@ -20,7 +20,7 @@ The app is at `/web/`.
 - `?site=my-location` (or that button) centres the NTK data on one GPS fix (best fix within 10 s, stops early
   at 15 m or better), grid north = true north (rotation is always 0). The fix is kept for this page only;
   **Retry GPS** under Start takes a new one. Under `?dev=1`, **Copy here: line** gives the matching
-  `config.yaml` line (`here: {lat, lon, rotation_deg: 0}`, lat/lon = data-area centre). Logic in `web/js/here.js`.
+  `config.yaml` line (`here: {lat, lon, rotation_deg: 0}`, lat/lon = data-area centre). Logic in `web/js/ar/here.js`.
 - Below Start: big cards for **Site management** (`manage.html`) and **Explore the site in 3D** (`site3d.html`, hidden for
   the indoor test and zipped results). In the simulator, zooming in past the closest tabletop range (two more wheel notches
   or a further pinch) stands you there in first person, zooming out goes back; `?at=lat,lon,heading` starts the simulator or the 3D
@@ -46,7 +46,7 @@ Needs HTTPS (the default) for WebXR. If serving from WSL, pass `--public-host <W
 ## Indoor room test
 
 Debugs WebXR AR and the landmark calibration in a room at night, without GPS or daylight. Site
-`Room test (indoor)` (or `?site=room`) is built in the browser (`web/js/room.js`): the whole data area
+`Room test (indoor)` (or `?site=room`) is built in the browser (`web/js/ar/room.js`): the whole data area
 is shrunk to 3 m (`?roomsize=<m>`), markers and line widths shrink with it (not below 1/10), and GPS
 and compass never feed the pose (GPS only centres a plain minimap; hidden without a fix in 15 s). Nothing
 shows until both marks are set. WebXR only: camera AR refuses this site.
@@ -78,9 +78,9 @@ Set `HOTSPOTS_LOG_TOKEN=<secret>` before starting the server to require the head
 
 ## Uploaded sites
 
-`/api/sites` (`hotspots/sites.py`, API in the README under "Uploaded sites") builds a site from uploaded files,
+`/api/sites` (`hotspots/server/sites.py`, API in the README under "Uploaded sites") builds a site from uploaded files,
 one job at a time, with `.venv` python in a subprocess: the pipeline for a dataset with spectra, otherwise
-`hotspots/site_import.py` (dose-only datasets, results sites, and the reprojection of pipeline output when the
+`hotspots/io/site_import.py` (dose-only datasets, results sites, and the reprojection of pipeline output when the
 data is not in EPSG:3045). Creating and deleting need `HOTSPOTS_ADMIN_TOKEN=<secret>` on the server (403 when
 unset) and the header `X-Hotspots-Admin: <secret>`. `--no-run` does not affect it. Data goes to `--sites DIR`
 (default `sites/` next to the sessions dir; `task4/sites/` locally, gitignored); a job's output is in
@@ -91,9 +91,10 @@ run again.
     curl -k -H "X-Hotspots-Admin: $A" -F "files[]=@iso.kmz" -F "files[]=@Cs-137.tif" -F kind=results          -F name=Theirs https://localhost:8443/api/sites
 
 The import step alone, on a site folder (`input/`, `site.json`, `config.yaml`):
-`.venv/Scripts/python -m hotspots.site_import sites/<id>`.
+`.venv/Scripts/python -m hotspots.io.site_import sites/<id>`.
 
-A site's assignment deliverables as one zip (`hotspots/deliverables.py`, Site management's **Export deliverables**):
+A site's assignment deliverables as one zip (`hotspots/report/deliverables.py`, routes in
+`hotspots/server/deliverables.py`, Site management's **Export deliverables**):
 
     curl -o ntk.zip http://localhost:8800/api/sites/ntk/deliverables.zip
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pyproj import Proj, Transformer
 
-from .io import Grid
+from .io.survey import Grid
 
 _TO = Transformer.from_crs("EPSG:3045", "EPSG:4326", always_xy=True)
 _FROM = Transformer.from_crs("EPSG:4326", "EPSG:3045", always_xy=True)

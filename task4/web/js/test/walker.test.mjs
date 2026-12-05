@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { stepWalk, routeProject, clampToCorridor, makeGpsSimulator, WALK_MPS } from '../walker.js';
+import { stepWalk, routeProject, clampToCorridor, makeGpsSimulator, WALK_MPS } from '../ar/walker.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg ?? ''} ${a} vs ${b} (tol ${tol})`);
 // L-shaped route: 10 m north (ground 0 -> 1 m), then 10 m east (ground 1 -> 1 m).

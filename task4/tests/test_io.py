@@ -4,8 +4,8 @@ import pandas as pd
 import pytest
 
 from hotspots.config import Config
-from hotspots.io import cross_check_geotiff, detect_grid, load_survey, validate_live_time
-from hotspots.rasterio_io import write_geotiff
+from hotspots.io.survey import cross_check_geotiff, detect_grid, load_survey, validate_live_time
+from hotspots.io.raster import write_geotiff
 
 
 def test_detect_grid_spacing(tiny_csv):

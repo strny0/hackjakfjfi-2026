@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Calibrator, DEFAULTS } from '../calib.js';
-import { synthWalk } from '../synth-walk.js';
-import { replayLog } from '../replay.js';
-import { Recorder, initLogToken, listPendingLogs, uploadPendingLogs } from '../recorder.js';
+import { Calibrator, DEFAULTS } from '../core/calib.js';
+import { synthWalk } from '../sim/synth-walk.js';
+import { replayLog } from '../ar/replay.js';
+import { Recorder, initLogToken, listPendingLogs, uploadPendingLogs } from '../ar/recorder.js';
 
 const truthT = { theta: 0.9, te: 12, tn: -7 };
 const L_PATH = [[10, 5], [40, 5], [40, 35]]; // 60 m L
@@ -225,7 +225,7 @@ test('recorder.save: POSTs with token; falls back to download on failure', async
 });
 
 test('deadband: once settled (after 30 s), the drawn transform turns far less than without it and moves no more', async () => {
-  const { R2D } = await import('../calib.js');
+  const { R2D } = await import('../core/calib.js');
   const off = { holdMinM: 0, holdMaxM: 0, holdMinDeg: 0, holdMaxDeg: 0 };
   class NoDeadband extends Calibrator { constructor(o = {}) { super({ ...o, ...off }); } }
   const swim = (r) => {

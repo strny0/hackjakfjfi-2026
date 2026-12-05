@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createLiveLinkUi, liveStartMode, liveStreamName } from '../live-link-ui.js';
+import { createLiveLinkUi, liveStartMode, liveStreamName } from '../ar/live-link-ui.js';
 
 test('liveStartMode: server off hides it; otherwise ?live= wins, then the server setting; no config stays opt-in', () => {
   assert.equal(liveStartMode('1', 'off'), 'hide');

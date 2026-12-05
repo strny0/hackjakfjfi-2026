@@ -156,6 +156,27 @@ about phones and sessions is listed in [Privacy](task4/README.md#privacy-what-th
 
 ## Repository structure
 
+Task 4 is split into five parts. The dependencies point one way: the business logic knows nothing about the web.
+
+| Part | Where | What it is |
+|---|---|---|
+| Business logic | `task4/hotspots/analysis`, `io`, `report` (+ `config.py`, `geo.py`, `pipeline.py`) | the pipeline as plain functions, no web framework; usable without the server |
+| Backend | `task4/hotspots/server` | FastAPI app: `/web`, `/results`, `/api/*`, sites, sessions, readings, deliverables. Depends on the business logic, never the other way round (`tests/test_layering.py` checks it) |
+| Frontend | `task4/web` | the PWA: HTML pages, `css/`, `js/{core,ar,sim,manage,share,i18n}`. `js/core` is pure (no DOM, no three.js) and tested under node (`web/js/test/core-purity.test.mjs` checks it) |
+| Analysis | `task4/notebooks` | an independent recomputation of Levels 0 to 3 that writes `deliverables/`, with a cross-check against the pipeline, and a notebook that only calls the public API |
+| Examples | `task4/examples` | small runnable scripts, one per action (table below) |
+
+```mermaid
+flowchart LR
+  data[(assignments/4/Dataset.zip)] --> logic["hotspots.analysis + io + report<br/>(business logic)"]
+  logic --> results[(task4/results/)]
+  results --> server["hotspots.server<br/>(FastAPI backend)"]
+  server --> web["task4/web<br/>(PWA frontend)"]
+  notebooks[task4/notebooks] -. public API .-> logic
+  examples[task4/examples] -. public API .-> logic
+  examples -. HTTP .-> server
+```
+
 ```text
 README.md, LICENSE (MIT), LICENSE-docs-results.md (CC BY-SA 4.0), THIRD_PARTY.md, AI_USE.md,
 Dockerfile, docker-compose.yml, .dockerignore
@@ -166,11 +187,22 @@ task4/
   config.yaml                 dataset settings: input, levels, nuclides, AR sites (fjfi, ntk, ...)
   config.ntk.yaml, config.dejvice.yaml   synthetic test datasets placed near NTK
   requirements.txt, pyproject.toml, package.json (node test script only)
-  hotspots/                   Python package: pipeline, server, CLI (python -m hotspots run|serve|synth|pack)
-  web/                        the PWA: index.html (start, AR, simulator), open.html (QR share chooser),
-                              manage.html (site management), plan.html / ops.html (dig sessions), admin.html,
-                              site3d.html, splat.html, realmap.html, sw.js, js/, css/
-  web/js/test/                node unit tests of the viewer logic
+  hotspots/                   Python package, CLI: python -m hotspots run|serve|synth|pack
+    analysis/                 L0 dose map, L1 isolines, L2 nuclides and spectra, L3 unmixing, hotspots, depth, synthetic data
+    io/                       survey CSV, GeoTIFF, N42 export, field readings, site import
+    report/                   REPORT.md, viewer layers and manifest, deliverables zip
+    server/                   FastAPI app, sites, sessions, readings and deliverables routes, analytics, certificates
+    config.py, geo.py, pipeline.py   config, coordinates, the step order
+  web/                        index.html (start, AR, simulator), open.html (QR share chooser), manage.html (site
+                              management), plan.html / ops.html (dig sessions), admin.html, site3d.html, splat.html,
+                              realmap.html, sw.js, css/
+    js/core/                  pure maths: geo, fusion, calibration, skyline matching, ALARA, device tier
+    js/ar/, js/sim/           AR modes (WebXR, camera AR, overlay, guidance, skyline) and the simulator and 3D views
+    js/manage/, js/share/     site management and dig-session admin; sessions, QR sharing, open.html
+    js/i18n/                  Czech and English
+    js/test/                  node unit tests
+  notebooks/                  Jupyter notebooks (see Analysis above)
+  examples/                   runnable examples (see below)
   results/                    pipeline output for the provided dataset (the graded files, REPORT.md, tabletop.mp4)
   tests/                      pytest suite
   demo/                       link to the Level 5 on-site video
@@ -179,52 +211,84 @@ task4/
   tools/                      tabletop recorder, AR log replay
   realmap/                    optional splat pipeline scripts (no data)
   CREDITS.md                  third-party notices
-task4-manual-levels1-3/       notebook that recomputes Levels 0 to 3 by hand, a sanity check of the pipeline
-deliverables/                 the notebook's output: rough.png, isolines, nuclide verdicts and maps
+deliverables/                 the analysis notebook's output: rough.png, isolines, nuclide verdicts and maps
 ```
+
+### Examples
+
+Run from `task4/` with the venv from [Install and run the pipeline](#install-and-run-the-pipeline). Each script
+starts with a one-line purpose.
+
+| Script | Action | Command |
+|---|---|---|
+| `examples/run_pipeline.py` | the full pipeline | `python examples/run_pipeline.py --out /tmp/run` |
+| `examples/isolines_only.py` | the L1 isolines only | `python examples/isolines_only.py --out /tmp/l1` |
+| `examples/nuclide_verdicts.py` | print the L2 verdict per nuclide | `python examples/nuclide_verdicts.py` |
+| `examples/export_deliverables.py` | the deliverables zip of a results dir | `python examples/export_deliverables.py --results results --out /tmp/deliverables.zip` |
+| `examples/api_client.py` | `/api/config`, `/api/sites`, `/results/manifest.json` of a running server | `python examples/api_client.py --base http://127.0.0.1:8000` |
+| `examples/api_curl.sh` | the same calls with curl | `sh examples/api_curl.sh http://127.0.0.1:8000` |
+| `examples/core_geo.mjs` | `web/js/core` under node: lat/lon to local metres, GPS and compass fusion | `node examples/core_geo.mjs` |
+
+For the API examples, start a server first: `python -m hotspots serve --config config.yaml --http --port 8000`.
+
+### Notebooks from a clean clone
+
+```sh
+cd task4
+python -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt -r notebooks/requirements.txt
+.venv/bin/python notebooks/run_notebook.py notebooks/pipeline.ipynb            # the public-API notebook
+.venv/bin/python notebooks/run_notebook.py notebooks/manual_levels1-3.ipynb    # the independent recomputation
+```
+
+On Windows use `.venv\Scripts\python`. `run_notebook.py` runs the notebook headless with this venv as the kernel and
+saves the outputs into it; the manual notebook fetches basemap tiles, so it needs network access.
 
 ## How the code works
 
 **Pipeline** (`task4/hotspots/pipeline.py`, one module per step, the files are the interface):
 
-| Step | Module | Method in one line |
+| Step | Module (`task4/hotspots/`) | Method in one line |
 |---|---|---|
-| read | `io.py` | CSV from a zip, directory or file. The grid, spacing and orientation come from the data. EPSG:3045. |
-| L0 | `l0_overview.py` | log-scale H\*(10) raster over Esri World Imagery (offline: no basemap) |
-| L1 | `l1_isolines.py` | contours on the raw grid with crossings interpolated in log10(H\*(10)); a linear comparison file; off-limits band at k = 2 |
-| L2 | `l2_nuclides.py`, `spectra.py` | hot minus cold mean spectra; a Gaussian peak fit with a fitted FWHM(E) on a quadratic continuum; a threshold calibrated on peak-free energies and null-injected scans; second-line and width checks; Currie detection limits |
-| L3 | `l3_unmix.py` | per-cell net photopeak area, stripping of leaks from the other present nuclides (NNLS on templates), subtraction of the natural background, 1-cell smoothing, contours through cells significant at 5 σ |
-| hotspots | `hotspot_detect.py`, `depth.py` | local maxima of at least 1 µSv/h, at least 5 m apart, tagged with the dominant nuclide; dose-vs-spectrum check; burial depth from the photopeak profile |
-| export | `export_app.py`, `report.py`, `n42_export.py` | PNG layers and `manifest.json` for the viewer, `REPORT.md`, N42 spectra for InterSpec |
+| read | `io/survey.py` | CSV from a zip, directory or file. The grid, spacing and orientation come from the data. EPSG:3045. |
+| L0 | `analysis/dose.py` | log-scale H\*(10) raster over Esri World Imagery (offline: no basemap) |
+| L1 | `analysis/isolines.py` | contours on the raw grid with crossings interpolated in log10(H\*(10)); a linear comparison file; off-limits band at k = 2 |
+| L2 | `analysis/nuclides.py`, `analysis/spectra.py` | hot minus cold mean spectra; a Gaussian peak fit with a fitted FWHM(E) on a quadratic continuum; a threshold calibrated on peak-free energies and null-injected scans; second-line and width checks; Currie detection limits |
+| L3 | `analysis/unmix.py` | per-cell net photopeak area, stripping of leaks from the other present nuclides (NNLS on templates), subtraction of the natural background, 1-cell smoothing, contours through cells significant at 5 σ |
+| hotspots | `analysis/hotspots.py`, `analysis/depth.py` | local maxima of at least 1 µSv/h, at least 5 m apart, tagged with the dominant nuclide; dose-vs-spectrum check; burial depth from the photopeak profile |
+| export | `report/export_app.py`, `report/report.py`, `io/n42.py` | PNG layers and `manifest.json` for the viewer, `REPORT.md`, N42 spectra for InterSpec |
 
 Results always stay in the original coordinates: GeoJSON in WGS 84, GeoTIFF in EPSG:3045. AR placement on another
-site is a rigid shift and rotation applied in the viewer (`sites:` in the config, `manifest.json`).
+site is a rigid shift and rotation applied in the viewer (`sites:` in the config, `manifest.json`). The old flat
+module paths (`hotspots.l1_isolines`, `hotspots.server`, ...) still import, as aliases of the new modules.
 
-**Server** (`task4/hotspots/server.py`, FastAPI): it serves `/web`, `/results` and `/api/config` (which keys are
-set). The other routes are split by topic:
+**Server** (`task4/hotspots/server/app.py`, FastAPI): it serves `/web`, `/results` and `/api/config` (which keys are
+set). The other routes are split by topic in `task4/hotspots/server/`:
 
-- `sites.py` + `site_import.py`: uploaded sites. Each upload becomes a pipeline or conversion job with per-device
+- `sites.py` (+ `io/site_import.py`): uploaded sites. Each upload becomes a pipeline or conversion job with per-device
   ownership, a share key and the upload limit.
-- `deliverables.py`: the assignment's files as a zip.
+- `deliverables.py`: the assignment's files as a zip (built by `report/deliverables.py`).
 - `sessions.py`: dig sessions with live status over Server-Sent Events.
-- `readings.py`: import of field readings.
+- `readings.py`: import of field readings (parsed by `io/readings.py`).
 - `analytics.py`: usage counters.
 
-**Viewer** (`task4/web/js/`, ES modules, pure logic tested in node):
+**Viewer** (`task4/web/js/`, ES modules; `core/` is pure logic tested in node):
 
-- `start.js`, `site-picker.js`: the start screen and site choice.
+- `start.js`, `start-sites.js`, `site-picker.js`, `lang-toggle.js`: the start screen, site choice and EN | CS switch.
 - `data.js`: loads `manifest.json` or a zip.
-- `geo.js`, `overlay-math.js`, `overlay.js`: the layer geometry.
-- `ar-webxr.js`: WebXR AR. `ar-basic.js`: camera AR. `ios-xr.js`: the App Clip hand-off.
-- `fusion.js`: GPS, compass and walk fusion.
-- `calib.js`, `calib-ui.js`: anchors and landmarks.
-- `skyline*.js`: skyline heading lock.
-- `guidance.js`, `alara.js`, `voice.js`, `sonify.js`: guidance to the hotspots.
-- `simulator.js`, `cesium-scene.js`: Level 4.
-- `manage*.js`: site management.
-- `session*.js`, `open.js`, `share-qr.js`: sharing.
-- `i18n.js`, `i18n-cs.js`: Czech and English.
-- `sw.js`: offline cache.
+- `core/geo.js`, `ar/overlay-math.js`, `ar/overlay.js`: the layer geometry.
+- `ar/ar-webxr.js`: WebXR AR. `ar/ar-basic.js`: camera AR. `ar/ios-xr.js`: the App Clip hand-off.
+- `core/fusion.js`: GPS, compass and walk fusion.
+- `core/calib.js`, `ar/calib-ui.js`: anchors and landmarks.
+- `core/skyline-core.js`, `ar/skyline*.js`: skyline heading lock.
+- `ar/guidance.js`, `core/alara.js`, `ar/voice.js`, `ar/sonify.js`: guidance to the hotspots.
+- `sim/simulator.js`, `sim/cesium-scene.js`: Level 4.
+- `manage/manage*.js`: site management.
+- `share/session*.js`, `share/open.js`, `share/share-qr.js`: sharing.
+- `i18n/i18n.js`, `i18n/i18n-cs.js`: Czech and English.
+- `../sw.js`: offline cache.
+
+The old flat paths (`js/geo.js`, ...) are one-line re-exports for phones with a cached old shell.
 
 Details: [docs/task4-solution.md](docs/task4-solution.md).
 

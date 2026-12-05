@@ -12,15 +12,15 @@ from fastapi.testclient import TestClient
 from pyproj import Transformer
 from rasterio.transform import from_origin
 
-from hotspots import sites
+from hotspots.server import sites
 from hotspots.config import Config, load_config
-from hotspots.server import create_app
+from hotspots.server.app import create_app
 
 TOKEN = "t0ken"
 ADMIN = {"X-Hotspots-Admin": TOKEN}
 
 # Stand-in for `python -m hotspots run --config <file>`: reads the generated config like the CLI does and
-# writes a manifest with the placement; FAKE_MODE in the config name selects a failure.
+# writes a manifest with the placement; a `mode` file beside the config ("fail" or "sleep") selects a failure.
 FAKE = r'''
 import json, sys, time
 from pathlib import Path
@@ -307,7 +307,7 @@ def test_restart_fails_interrupted_runs_and_resumes_queued(env, tiny_csv, monkey
     assert not (tmp / "sites" / ".upload-dead").exists()
 
 
-# ---- real imports (site_import in a subprocess; only the spectra pipeline is faked)
+# Real imports: site_import runs in a subprocess; only the spectra pipeline is faked.
 
 KROVAK = "EPSG:5514"  # S-JTSK / Krovak East North, Prague is about (-743000, -1043000)
 
@@ -504,7 +504,7 @@ def test_results_geotiffs_not_wgs84(admin):
                    units="uSv/h")
     t = Transformer.from_crs(KROVAK, "EPSG:32633", always_xy=True)
     x0, y0 = t.transform(-743000, -1043000)
-    co = geotiff(bump(40, peak=200, bg=0) , crs="EPSG:32633", transform=from_origin(x0, y0, 1, 1))
+    co = geotiff(bump(40, peak=200, bg=0), crs="EPSG:32633", transform=from_origin(x0, y0, 1, 1))
     r, get, _ = run_site(admin, [("dose.tif", dose), ("Co-60_cps.tif", co)])
     assert (r["kind"], r["crs"]) == ("results", KROVAK)
     assert [f["roles"] for f in r["files"]] == [[f"nuclide:Co-60"], ["dose"]]

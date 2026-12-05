@@ -1,4 +1,4 @@
-"""Session manager API: public session list, reading-file parsing, exports and re-import, caps."""
+"""Session manager API: the admin session list, reading-file parsing, exports and re-import, caps."""
 import csv
 import io
 import json
@@ -8,10 +8,11 @@ import pytest
 from fastapi.testclient import TestClient
 from pyproj import Transformer
 
-import hotspots.readings as hr
-import hotspots.sessions as hs
+import hotspots.server.readings as hr
+import hotspots.server.sessions as hs
 from hotspots.config import Config
-from hotspots.server import TASK_DIR, create_app
+from hotspots.io.readings import FORMULA_START
+from hotspots.server.app import TASK_DIR, create_app
 
 REAL_CSV = TASK_DIR / "data" / "Dataset-5971587-1796407686403265900" / "Hackathon_data.csv"
 # first row of the hackathon CSV and its WGS84 position (pyproj EPSG:3045 -> EPSG:4326)
@@ -289,9 +290,8 @@ def test_full_grid_fits_one_session(c, tmp_path, monkeypatch):
                                                                 json={"device": "phone"},
                                                                 headers={"X-Edit-Key": key}))
     timer.start()
-    text = c.get(f"/api/sessions/{sid}/events?split=1").text
+    blocks = sse(c, f"/api/sessions/{sid}/events?split=1")
     timer.join()
-    blocks = [dict(ln.split(": ", 1) for ln in b.split("\n")) for b in text.split("\n\n") if b.startswith("id: ")]
     assert [b["event"] for b in blocks] == ["session", "status"]
     assert len(json.loads(blocks[0]["data"])["measurements"]) == 20000
     st = json.loads(blocks[1]["data"])
@@ -327,7 +327,7 @@ def test_readings_csv_guards_formulas(c):
     sid, _ = create(c, {"title": "Risky", "measurements": ms})
     text = c.get(f"/api/sessions/{sid}/export?what=readings&format=csv").text
     rows = list(csv.reader(io.StringIO(text)))
-    assert not [x for row in rows[1:] for x in row if x.startswith(hr.FORMULA_START)]
+    assert not [x for row in rows[1:] for x in row if x.startswith(FORMULA_START)]
     notes = {r[0]: r[5] for r in rows[1:]}
     assert notes["M0"] == "'=HYPERLINK(\"http://x\")" and notes["M3"] == "'@SUM(A1)"
     assert {r[0]: r[6] for r in rows[1:]}["M9"] == "'=cmd" and "'-1" in [r[0] for r in rows[1:]]

@@ -2,8 +2,8 @@
 // Usage: node tools/replay.mjs <log.json> [--json]
 // Replays a session log (Recorder / synth-walk format) through the calibrator and prints metrics.
 import fs from 'node:fs';
-import { Calibrator } from '../web/js/calib.js';
-import { replayLog } from '../web/js/replay.js';
+import { Calibrator } from '../web/js/core/calib.js';
+import { replayLog } from '../web/js/ar/replay.js';
 
 const args = process.argv.slice(2);
 const file = args.find((a) => !a.startsWith('--'));

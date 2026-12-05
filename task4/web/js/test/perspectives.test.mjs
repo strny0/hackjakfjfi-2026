@@ -4,13 +4,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   getUid, getName, setName, apiHeaders, mySessions, rememberSession, forgetSession, editKeyFor, roleFromSearch, UID_RE,
-} from '../identity.js';
-import { analyticsEvent, track, EVENT_TYPES } from '../analytics.js';
+} from '../share/identity.js';
+import { analyticsEvent, track, EVENT_TYPES } from '../manage/analytics.js';
 import {
   newItemId, makeSpot, makeMeasurement, applyLocal, operatorLink, managerLink, fieldLink, summarize, duplicateBody,
   createSession, patchSession, deleteSession,
-} from '../session-edit.js';
-import { digIds, spotHotspots, sessionHotspots, initState, watchSession } from '../session.js';
+} from '../share/session-edit.js';
+import { digIds, spotHotspots, sessionHotspots, initState, watchSession } from '../share/session.js';
 
 const memStorage = () => {
   const m = new Map();

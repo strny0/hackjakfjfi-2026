@@ -4,8 +4,8 @@ import {
   doseDomain, doseColor, doseColorExpr, decadeTicks, importBase, importMeasurements, thinEvery, chunkItems, boundsOf,
   doseRange, mergeSessionRows, filterSessions, filterItems, readingsCsv, csvCell, validItems, withoutIds, readingsGeoJSON, sessionFile, parseSessionFile,
   metersPerPixel, rangeForZoom, zoomForRange, toCesiumPitch, fromCesiumPitch, DEFAULT_DOMAIN, sameItems,
-} from '../manage-core.js';
-import { DOSE_RAMP } from '../overlay-math.js';
+} from '../manage/manage-core.js';
+import { DOSE_RAMP } from '../ar/overlay-math.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg ?? ''} ${a} vs ${b} (tol ${tol})`);
 

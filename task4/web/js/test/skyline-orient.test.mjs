@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {
   NBINS, BIN_DEG, emptyProfile, perspective, quatMul, headingPitchQuat, synthFrame, segmentSky, frameSamples, frameUsable,
   ProfileAcc, matchProfiles, uprightFrame, uprightTurns, rotateFrameCW, rayDir, yawEl, screenAxes, coverFovDeg, imageUp,
-} from '../skyline-core.js';
+} from '../core/skyline-core.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg ?? ''} ${a} vs ${b} (tol ${tol})`);
 const angDiff = (a, b) => ((a - b + 540) % 360) - 180;

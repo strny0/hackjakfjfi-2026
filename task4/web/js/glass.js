@@ -96,16 +96,6 @@ export function pressable(target, { onTap, onHold, ms = HOLD_MS, ring = true, ca
   };
 }
 
-/** Glass button with an optional icon; tap/hold handlers through pressable(). */
-export function glassBtn({ text = '', iconName = null, cls = '', label = null, onTap, onHold }) {
-  const b = el('button', { type: 'button', className: `g-btn ${cls}`.trim() });
-  if (iconName) b.append(icon(iconName));
-  if (text) b.append(el('span', { className: 'g-btn-text', textContent: text }));
-  if (label) b.setAttribute('aria-label', label);
-  pressable(b, { onTap, onHold });
-  return b;
-}
-
 /**
  * Bottom sheet with a drag handle: drag (or swipe) down to close, tap the handle to toggle.
  * Returns {el, body, open(), close(), toggle(), isOpen(), onChange(fn)}.
