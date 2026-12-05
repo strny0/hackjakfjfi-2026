@@ -9,6 +9,13 @@
 import { createViewer, addDataLayers, groundHeight } from './cesium-scene.js';
 import { HOLD_MS, haptic } from './glass.js';
 import { bufferSegments, segmentPolylines } from './alara.js';
+
+// The minimap draws at the device pixel ratio (<= 2x) and Cesium scales labels by it: a 14 px glyph drawn 2x is
+// smeared. Rasterise the glyphs and outline at the device size and scale them back, so the text stays sharp.
+function crispText(weight, px) {
+  const r = Math.min(2, Math.max(1, globalThis.devicePixelRatio || 1));
+  return { font: `${weight} ${Math.round(px * r)}px system-ui, sans-serif`, outlineWidth: Math.round(3 * r), scale: 1 / r };
+}
 import { enuToLl } from './geo.js';
 
 const ALT_M = 120;          // camera height above the user
@@ -126,7 +133,7 @@ export async function createMinimap(container, results, mapper, opts = {}) {
       position: Cs.Cartesian3.fromDegrees(p.lon, p.lat, gnd() + 0.5),
       point: { pixelSize: 12, color: p.kind === 'landmark' ? Cs.Color.LIME : Cs.Color.CYAN, outlineColor: Cs.Color.BLACK, outlineWidth: 2, disableDepthTestDistance: Number.POSITIVE_INFINITY },
       label: {
-        text: p.label || '', font: '600 13px system-ui, sans-serif', fillColor: Cs.Color.WHITE, outlineColor: Cs.Color.BLACK, outlineWidth: 3,
+        text: p.label || '', ...crispText(600, 13), fillColor: Cs.Color.WHITE, outlineColor: Cs.Color.BLACK,
         style: Cs.LabelStyle.FILL_AND_OUTLINE, pixelOffset: new Cs.Cartesian2(0, -16), disableDepthTestDistance: Number.POSITIVE_INFINITY,
       },
     }));
@@ -279,7 +286,7 @@ export async function createMinimap(container, results, mapper, opts = {}) {
         position: Cs.Cartesian3.fromDegrees(mapper.origin.lon, mapper.origin.lat, 0),
         point: { pixelSize: 16, color: Cs.Color.YELLOW, outlineColor: Cs.Color.BLACK, outlineWidth: 3, disableDepthTestDistance: Number.POSITIVE_INFINITY },
         label: {
-          text: '', font: '700 14px system-ui, sans-serif', fillColor: Cs.Color.YELLOW, outlineColor: Cs.Color.BLACK, outlineWidth: 3,
+          text: '', ...crispText(700, 14), fillColor: Cs.Color.YELLOW, outlineColor: Cs.Color.BLACK,
           style: Cs.LabelStyle.FILL_AND_OUTLINE, pixelOffset: new Cs.Cartesian2(0, -18), disableDepthTestDistance: Number.POSITIVE_INFINITY,
         },
       });

@@ -64,10 +64,10 @@ async function useOpenData(viewer, info) {
   info.notes.push('Terrain: flat (ellipsoid), no 3D buildings');
 }
 
-/** createViewer(container, {googleKey, minimal, ionToken}) -> Promise<Cesium.Viewer>.
+/** createViewer(container, {googleKey, minimal, ionToken, msaa}) -> Promise<Cesium.Viewer>.
  *  viewer.hsInfo = {mode: 'google'|'ion'|'open', notes: string[], tileset, onChange,
  *                   stats: {loaded, failed, lastErr, imgFailed, ctxLost, ctxRestored}} (diagnostics). */
-export async function createViewer(container, { googleKey = null, minimal = false, ionToken = null } = {}) {
+export async function createViewer(container, { googleKey = null, minimal = false, ionToken = null, msaa = null } = {}) {
   const Cs = C();
   if (ionToken) Cs.Ion.defaultAccessToken = ionToken;
   const viewer = new Cs.Viewer(container, {
@@ -75,7 +75,7 @@ export async function createViewer(container, { googleKey = null, minimal = fals
     navigationHelpButton: false, animation: false, timeline: false, fullscreenButton: false, infoBox: false,
     selectionIndicator: false, vrButton: false, scene3DOnly: true,
     terrainProvider: new Cs.EllipsoidTerrainProvider(),
-    msaaSamples: minimal ? 1 : 4,
+    msaaSamples: msaa ?? (minimal ? 1 : 4),
     // Minimap: render at the device's pixel ratio (capped at 2x), not CSS pixels, so the small map stays sharp.
     useBrowserRecommendedResolution: !minimal,
     // Minimal viewers (minimap, skyline model) handle render errors themselves: no full-size "Rendering has
@@ -148,7 +148,10 @@ export async function groundHeight(viewer, lat, lon, exclude = []) {
   const carto = Cs.Cartographic.fromDegrees(lon, lat);
   if (info.mode === 'google' && info.tileset) {
     if (!viewer.scene.sampleHeightSupported) return null;
-    const [r] = await viewer.scene.sampleHeightMostDetailed([carto], exclude, 0.2);
+    // never stand on the simulator's 3D photo scan (sim-splat.js): only the map mesh counts as ground
+    const scan = globalThis.simSplat?.state?.scan;
+    const ex = [...exclude, scan?.ts, scan?.haze].filter((o) => o && typeof o === 'object');
+    const [r] = await viewer.scene.sampleHeightMostDetailed([carto], ex, 0.2);
     return Number.isFinite(r?.height) ? r.height : null;
   }
   if (info.mode === 'ion') {

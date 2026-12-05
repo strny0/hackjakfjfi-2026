@@ -2,13 +2,15 @@
 // hotspot guidance, 3D minimap, tabletop orbit view (T).
 import { siteMapper, enuToLl, llToEnu } from './geo.js';
 import { guidance, nearestFirst, bufferRadiusM, offLimitsProximity, featuresToSite, hotspotsFromGeojson } from './guidance.js';
-import { createViewer, addDataLayers, addSessionMarks, groundHeight } from './cesium-scene.js';
+import { createViewer, addSessionMarks, groundHeight } from './cesium-scene.js';
+import { addSimLayers, labelsLayer, simLegendResults } from './sim-layers.js';
 import { sessionHotspots } from './session.js';
 import { followSession } from './manager-bar.js';
 import { createMinimap } from './minimap.js';
 import { createHud } from './ui.js';
 import { DRAG_DEG_PER_PX, GPS_SIGMA_M, WALK_KEYS, makeGpsSimulator, stepWalk } from './walker.js';
-import { parseAt, simBackHref, site3dHref, wheelPx, zoomPast } from './site3d-core.js';
+import { atParam, parseAt, simBackHref, site3dHref, wheelPx, zoomPast } from './site3d-core.js';
+import { initSimSplat } from './sim-splat.js';
 
 const ORBIT_DPS = 6;     // tabletop auto-orbit
 const MIN_RANGE = 15, MAX_RANGE = 2000;   // tabletop orbit range (m)
@@ -21,6 +23,7 @@ const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeo
 /** Entry point used by start.js. */
 export async function start({ results, siteId, googleKey = null, root = null, view = null, ionToken = null, digSession = null, editKey = null }) {
   if (root) root.hidden = true;
+  if (new URLSearchParams(location.search).get('google') === '0') googleKey = null; // open data (tests, no tile quota)
   return startSimulator(document.body, results, siteId, { googleKey, view, ionToken, digSession, editKey });
 }
 
@@ -45,7 +48,7 @@ export async function startSimulator(root, results, siteId, opts = {}) {
   let layers = null, mini = null, target = null, hotspots = [];
   let hud;
   try {
-    hud = createHud(app, results, {
+    hud = createHud(app, simLegendResults(results), {   // dose legend in the AR colours the ground shows
       onLayerToggle: (id, on) => { layers?.setVisible(id, on); mini?.setVisible(id, on); },
       onTargetSelect: (hs) => { target = hs; mini?.setTarget(hs); listDirty = true; },
     });
@@ -71,22 +74,28 @@ export async function startSimulator(root, results, siteId, opts = {}) {
     }
     const offLevel = Number(m.off_limits_uSv_h);
 
-    const viewer = await createViewer(viewEl, { googleKey: opts.googleKey, ionToken: opts.ionToken });
+    const viewer = await createViewer(viewEl, { googleKey: opts.googleKey, ionToken: opts.ionToken, msaa: 2 });
     const info = viewer.hsInfo;
     const scene = viewer.scene;
     scene.screenSpaceCameraController.enableInputs = false;
+    // Draw only when something changed (camera moves, tiles arrive, layers toggled): standing still costs nothing.
+    scene.requestRenderMode = true;
+    scene.maximumRenderTimeChange = Infinity;
     // Put the camera above the site at once so tiles start streaming while we set up.
     viewer.camera.setView({ destination: Cs.Cartesian3.fromDegrees(mapper.origin.lon, mapper.origin.lat, 600) });
 
-    layers = await addDataLayers(viewer, results, mapper, { hotspots, lineWidth: 4 });
+    // Data on a sampled ground mesh (not draped over trees / walls), hotspot labels as HTML over the canvas.
+    const labelsEl = labelsLayer(viewEl);
+    layers = await addSimLayers(viewer, results, mapper, { hotspots, lineWidth: 3, labelsEl });
     errors.push(...layers.errors);
+    scene.postRender.addEventListener(() => layers.labels.update());
     // Dig session: the list is the plan (pipeline hotspots in order, then custom pits / sources); its spots and
     // measurements are drawn as extra marks and follow the manager's live edits.
     const allHs = hotspots;
     let marks = null;
     if (opts.digSession) {
       hotspots = sessionHotspots(allHs, opts.digSession, mapper);
-      try { marks = await addSessionMarks(viewer, mapper); marks.update(opts.digSession); } catch (e) { errors.push(`session marks: ${e.message}`); }
+      try { marks = await addSessionMarks(viewer, mapper); marks.update(opts.digSession); scene.requestRender(); } catch (e) { errors.push(`session marks: ${e.message}`); }
     }
     target = hotspots[0] || null;
 
@@ -99,12 +108,14 @@ export async function startSimulator(root, results, siteId, opts = {}) {
     const s = { e: 0, n: minN - 6, headingDeg: 0, pitchDeg: -12, groundM: 0, groundTarget: 0, centerGroundM: 0 };
     // ?at=lat,lon[,heading] (WGS84, heading in degrees from true north) starts the walker there, e.g. from
     // site3d.html's "Open in simulator". Read here because start.js passes no start position.
-    const at = parseAt(new URLSearchParams(location.search).get('at'));
+    // A stale ?at= of another site (the start page keeps the query) is ignored: ?at= counts with its own ?site=.
+    const q = new URLSearchParams(location.search);
+    const at = !q.get('site') || q.get('site') === siteId ? parseAt(q.get('at')) : null;
     if (at) {
       const p = llToEnu(at.lat, at.lon, mapper.origin);
       if (Math.hypot(p.e, p.n) < AT_MAX_M) Object.assign(s, { e: p.e, n: p.n, headingDeg: at.headingDeg });
     }
-    const exclude = () => [...layers.sources.values(), ...(marks ? [marks.source] : [])].flatMap((ds) => ds.entities.values).concat(person);
+    const exclude = () => [...(marks ? marks.source.entities.values : []), person, ...layers.exclude];
 
     const person = viewer.entities.add({
       show: false,
@@ -123,15 +134,19 @@ export async function startSimulator(root, results, siteId, opts = {}) {
 
     // Google -> open-data fallback can fire at any time (also during the initial sampling below):
     // the globe is then flat at 0 m, so drop any tile heights. The frame loop picks up s.modeChanged.
-    const flatGround = () => { s.groundM = s.groundTarget = s.centerGroundM = 0; s.modeChanged = true; };
+    const flatGround = () => {
+      s.groundM = s.groundTarget = s.centerGroundM = 0; s.modeChanged = true;
+      layers.rebuild();
+      if (globalThis.hotspotsSim) globalThis.hotspotsSim.tiles = null;
+    };
     info.onChange = flatGround;
     const startLl = enuToLl(s.e, s.n, mapper.origin);
     if (info.mode !== 'open') {
       status({ message: 'Sampling ground height…' });
-      const [g0, gc] = await Promise.all([
-        withTimeout(sampleGround(startLl.lat, startLl.lon), 15000).catch(() => null),
-        withTimeout(sampleGround(mapper.origin.lat, mapper.origin.lon), 15000).catch(() => null),
-      ]);
+      // The layers' ground lattice covers the grid and its surroundings; a point off it is picked on its own.
+      await withTimeout(layers.ready, 20000).catch(() => null);
+      const lat0 = (e, n, ll) => layers.groundAt(e, n) ?? withTimeout(sampleGround(ll.lat, ll.lon), 15000).catch(() => null);
+      const [g0, gc] = await Promise.all([lat0(s.e, s.n, startLl), lat0(0, 0, mapper.origin)]);
       if (info.mode === 'open') flatGround(); // fell back while sampling: tile heights are stale
       else {
         if (Number.isFinite(g0)) s.groundM = s.groundTarget = g0; else errors.push('ground height unknown at start (using 0 m)');
@@ -143,6 +158,10 @@ export async function startSimulator(root, results, siteId, opts = {}) {
     const keys = new Set();
     let tabletop = false, noiseOn = false;
     const orbit = { headingDeg: 0, pitchDeg: -35, range: Math.max(60, 2.4 * radius), userUntil: 0 };
+    // Tabletop orbit centre (site ENU): where the walker was when the tabletop came on (the site centre for a
+    // tabletop start without ?at=), so switching views keeps the place; zooming in stands you there.
+    const orbitC = { e: 0, n: 0 };
+    const groundOr = (e, n, dflt) => layers.groundAt(e, n) ?? dflt;
     const isField = (t) => t && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) && t.type !== 'checkbox';
     window.addEventListener('keydown', (e) => {
       if (isField(e.target)) return;
@@ -196,8 +215,8 @@ export async function startSimulator(root, results, siteId, opts = {}) {
     // limit (zoomPast) or PINCH_PAST_PX of pinch, so the notch or pinch that reaches the limit does not switch.
     const past = { sum: 0, t: 0 };
     function standAtTarget() {
-      Object.assign(s, { e: 0, n: 0, headingDeg: ((orbit.headingDeg % 360) + 360) % 360, pitchDeg: -12 });
-      s.groundM = s.groundTarget = s.centerGroundM;
+      Object.assign(s, { e: orbitC.e, n: orbitC.n, headingDeg: ((orbit.headingDeg % 360) + 360) % 360, pitchDeg: -12 });
+      s.groundM = s.groundTarget = groundOr(s.e, s.n, orbitC.e || orbitC.n ? s.groundM : s.centerGroundM);
       lastSample.t = 0;   // sample the ground here on the next frame
       setTabletop(false);
     }
@@ -229,11 +248,12 @@ export async function startSimulator(root, results, siteId, opts = {}) {
       pinch.d = pinch.edge = d;
     }
 
-    function setTabletop(on) {
+    function setTabletop(on, centre = s) {
       tabletop = !!on;
       person.show = tabletop;
       if (!tabletop) viewer.camera.lookAtTransform(Cs.Matrix4.IDENTITY);
-      else orbit.headingDeg = s.headingDeg;
+      else { orbit.headingDeg = s.headingDeg; orbitC.e = centre.e; orbitC.n = centre.n; }
+      scene.requestRender();
       ttBtn.textContent = tabletop ? 'First-person view (T)' : 'Tabletop view (T)';
       statusDirty = true;
     }
@@ -254,7 +274,7 @@ export async function startSimulator(root, results, siteId, opts = {}) {
     });
     walk3d.addEventListener('click', () => {
       const resultsHref = results.base.href;
-      const here = { ...enuToLl(s.e, s.n, mapper.origin), headingDeg: s.headingDeg };   // site3d starts walking here
+      const here = herePose();   // site3d starts walking here
       location.href = site3dHref({ resultsHref, siteId, place: m.sites?.[siteId], at: here,
         back: simBackHref(location.href, { resultsHref, siteId, at: here }) });
     });
@@ -264,10 +284,29 @@ export async function startSimulator(root, results, siteId, opts = {}) {
     });
     hud.controls.append(noiseLbl, ttBtn, walk3d, help);
 
+    // Where the view is (walker, or the tabletop's orbit centre) as {lat, lon, headingDeg}: links and ?at=.
+    function herePose() {
+      const p = tabletop ? orbitC : s;
+      return { ...enuToLl(p.e, p.n, mapper.origin), headingDeg: tabletop ? ((orbit.headingDeg % 360) + 360) % 360 : s.headingDeg };
+    }
+    // Keep ?site=&at= in the address (about 1 Hz) so a reload, a shared link or Back come to the same place.
+    let lastUrlAt = '';
+    function syncUrl() {
+      const a = atParam(herePose());
+      if (!a || a === lastUrlAt) return;
+      lastUrlAt = a;
+      try {
+        const u = new URL(location.href);
+        u.searchParams.set('site', siteId);
+        u.searchParams.set('at', a);
+        history.replaceState(history.state, '', u.href);
+      } catch { /* sandboxed / file: */ }
+    }
+
     // --- Frame loop ------------------------------------------------------------------------------------
     const gps = makeGpsSimulator();
     const listeners = new Set();
-    let last = performance.now(), lastSlow = 0, statusDirty = true, sampling = false, lastSample = { t: 0, e: s.e, n: s.n };
+    let last = performance.now(), lastSlow = 0, lastUrl = 0, statusDirty = true, sampling = false, lastSample = { t: 0, e: s.e, n: s.n };
     let pose = null;
 
     scene.preUpdate.addEventListener(() => {
@@ -280,8 +319,10 @@ export async function startSimulator(root, results, siteId, opts = {}) {
 
       const ll = enuToLl(s.e, s.n, mapper.origin);
 
-      // Ground height (async, smoothed)
-      if (!sampling && info.mode !== 'open' && (Math.hypot(s.e - lastSample.e, s.n - lastSample.n) > 0.7 || now - lastSample.t > 2000)) {
+      // Ground height (smoothed): the layers' lattice on the site, else picked (async, sparse: it is not free).
+      const gHere = info.mode === 'open' ? null : layers.groundAt(s.e, s.n);
+      if (gHere != null) s.groundTarget = gHere;
+      else if (!sampling && info.mode !== 'open' && (Math.hypot(s.e - lastSample.e, s.n - lastSample.n) > 1.5 || now - lastSample.t > 3000)) {
         sampling = true;
         lastSample = { t: now, e: s.e, n: s.n };
         withTimeout(sampleGround(ll.lat, ll.lon), 5000)
@@ -295,10 +336,16 @@ export async function startSimulator(root, results, siteId, opts = {}) {
       const eye = Number(m.eye_height_m) || 1.6;
       if (tabletop) {
         if (now > orbit.userUntil) orbit.headingDeg += ORBIT_DPS * dt;
-        const center = Cs.Cartesian3.fromDegrees(mapper.origin.lon, mapper.origin.lat, s.centerGroundM);
+        const cll = enuToLl(orbitC.e, orbitC.n, mapper.origin);
+        const center = Cs.Cartesian3.fromDegrees(cll.lon, cll.lat, groundOr(orbitC.e, orbitC.n, orbitC.e || orbitC.n ? s.groundM : s.centerGroundM));
         viewer.camera.lookAt(center, new Cs.HeadingPitchRange(orbit.headingDeg * D2R, orbit.pitchDeg * D2R, orbit.range));
-        person.position = Cs.Cartesian3.fromDegrees(ll.lon, ll.lat, s.groundM + 0.85);
+        layers.setLift(Math.min(3, Math.max(0.1, orbit.range / 150)));
+        const walker = Cs.Cartesian3.fromDegrees(ll.lon, ll.lat, s.groundM + 0.85);
+        person.position = walker;
+        layers.labels.setFrom(walker); // distances from the walker, as in the list, not from the camera
       } else {
+        layers.labels.setFrom(null);
+        layers.setLift(0.1);
         viewer.camera.setView({
           destination: Cs.Cartesian3.fromDegrees(ll.lon, ll.lat, s.groundM + eye),
           orientation: { heading: s.headingDeg * D2R, pitch: s.pitchDeg * D2R, roll: 0 },
@@ -312,6 +359,7 @@ export async function startSimulator(root, results, siteId, opts = {}) {
 
       // HUD (guidance every frame, list/status at 4 Hz)
       hud.setGuidance(target ? { ...guidance(pose, target), target } : null);
+      if (now - lastUrl > 1000) { lastUrl = now; syncUrl(); }
       if (now - lastSlow > 250 || listDirty || statusDirty) {
         lastSlow = now;
         hud.setHotspots(nearestFirst(hotspots, pose), target?.id ?? null);
@@ -340,13 +388,14 @@ export async function startSimulator(root, results, siteId, opts = {}) {
     };
     globalThis.hsSim = api; // automation hook (video recording, debugging)
 
-    if (opts.view === 'tabletop') setTabletop(true);
+    if (opts.view === 'tabletop') setTabletop(true, at ? s : { e: 0, n: 0 });
 
     if (opts.digSession) {
       api.session = followSession({
         session: opts.digSession, editKey: opts.editKey, manifest: m, siteId, getPose: () => pose, parent: app, via: 'sim',
         onSession: (sess) => {
           marks?.update(sess);
+          scene.requestRender();
           hotspots = sessionHotspots(allHs, sess, mapper);
           const keep = target && hotspots.find((h) => h.id === target.id);
           if (keep !== target) { target = keep || hotspots[0] || null; mini?.setTarget(target); }
@@ -367,6 +416,15 @@ export async function startSimulator(root, results, siteId, opts = {}) {
         api.onPose((p) => mm.update(p));
       })
       .catch((e) => { miniEl.hidden = true; errors.push(`minimap: ${e.message || e}`); statusDirty = true; console.error(e); });
+
+    // Hook for add-ons (the photo-scan layer): the viewer, the site and where its results live.
+    let resultsBase = null;
+    try { resultsBase = new URL('./', results.base).href; } catch { /* zip: */ }
+    globalThis.hotspotsSim = {
+      Cs, viewer, tiles: info.tileset || null, siteId, manifest: m, resultsBase,
+      layersEl: app.querySelector('.hud-layers'), requestRender: () => viewer.scene.requestRender(),
+    };
+    initSimSplat(globalThis.hotspotsSim).catch((e) => console.warn('3D photo scan', e));
 
     return api;
   } catch (e) {

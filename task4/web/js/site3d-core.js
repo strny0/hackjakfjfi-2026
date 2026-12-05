@@ -6,6 +6,8 @@ import { presetSite } from './site-picker.js';
 export const NEAR_SCENE_M = 1000;   // a scan counts for a site when its capture lies within this of the site centre
 export const MAX_SCENES = 4;        // splat tilesets loaded at once
 export const SAME_PLACE_M = 30;     // captures this close are variants of one scan (e.g. with / without Difix)
+export const SAVE_NEAR_M = 300;     // a splat editor save further than this from the site was made elsewhere (ignored)
+export const SCAN_NEAR_DATA_M = 60; // the simulator offers a scan whose capture lies this close to the data area
 
 /** Site to show: the wanted one when the manifest has it, else the default site, ntk, the first one. */
 export function pickSiteId(manifest, wanted) {
@@ -28,9 +30,16 @@ export function savedFor(stored, resultsHref, siteId) {
 /** Data placement {lat, lon, rot, from}: the splat editor's save for the same results and site, else an explicit
  *  place (a site the manifest lacks, e.g. the simulator's GPS site), else the site's placement, else the grid. */
 export function placementFor({ manifest, siteId, resultsHref = null, stored = null, place = null }) {
+  const own = sitePlacement(manifest, siteId, place);
   if (stored && Number.isFinite(stored.lat) && Number.isFinite(stored.lon) && savedFor(stored, resultsHref, siteId)) {
-    return { lat: stored.lat, lon: stored.lon, rot: Number(stored.rot) || 0, from: 'splat editor' };
+    const d = llToEnu(stored.lat, stored.lon, own);
+    if (Math.hypot(d.e, d.n) <= SAVE_NEAR_M) return { lat: stored.lat, lon: stored.lon, rot: Number(stored.rot) || 0, from: 'splat editor' };
   }
+  return own;
+}
+
+/** The site's own placement (no editor save): an explicit place, else the manifest site, else the grid centre. */
+function sitePlacement(manifest, siteId, place) {
   if (place) return { ...place, from: `site ${siteId}` };
   const s = manifest?.sites?.[siteId];
   if (s && Number.isFinite(s.center_lat) && Number.isFinite(s.center_lon)) {
@@ -58,6 +67,46 @@ export function pickScenes(index, centre, { maxM = NEAR_SCENE_M, max = MAX_SCENE
     if (picked.length >= max) break;
   }
   return picked;
+}
+
+/** The scan for the simulator's "3D photo scan" layer: the first index entry (preferred variant first) with 3D
+ *  Tiles whose capture origin lies within maxM of the data area (polygon of {lat, lon} corners; 0 inside;
+ *  radius_m, when given, counts toward it). Returns the entry with lat, lon, distM, or null. */
+export function scanNearSite(index, corners, maxM = SCAN_NEAR_DATA_M) {
+  const list = Array.isArray(index) ? index : Array.isArray(index?.scenes) ? index.scenes : [];
+  if (!corners?.length) return null;
+  for (const s of list) {
+    const lat = Number(s?.origin?.lat ?? s?.lat), lon = Number(s?.origin?.lon ?? s?.lon);
+    if (!s || typeof s.id !== 'string' || s.tiles === false || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    const poly = corners.map((c) => llToEnu(c.lat, c.lon, { lat, lon }));   // the scan origin at (0, 0)
+    const distM = Math.max(0, polyDist(poly) - (Number(s.radius_m) || 0));
+    if (distM <= maxM) return { ...s, lat, lon, distM };
+  }
+  return null;
+}
+
+/** Distance from (0, 0) to a polygon [{e, n}] (0 inside). */
+function polyDist(poly) {
+  let inside = false, best = Infinity;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[j], b = poly[i];
+    if ((a.n > 0) !== (b.n > 0) && a.e - a.n * (b.e - a.e) / (b.n - a.n) > 0) inside = !inside;
+    const de = b.e - a.e, dn = b.n - a.n, L = de * de + dn * dn;
+    const t = L ? Math.max(0, Math.min(1, -(a.e * de + a.n * dn) / L)) : 0;
+    best = Math.min(best, Math.hypot(a.e + t * de, a.n + t * dn));
+  }
+  return inside ? 0 : best;
+}
+
+/** CesiumJS version (e.g. "1.148.1") at least min (e.g. "1.135")? */
+export function cesiumAtLeast(version, min) {
+  const a = String(version ?? '').split('.').map(Number), b = String(min).split('.').map(Number);
+  if (!Number.isFinite(a[0])) return false;
+  for (let i = 0; i < b.length; i++) {
+    const x = a[i] || 0, y = b[i] || 0;
+    if (x !== y) return x > y;
+  }
+  return true;
 }
 
 /** Where "Back" goes: the ?back= URL when it is on this server, else the fallback (both absolute). */

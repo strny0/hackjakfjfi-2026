@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  atParam, backHref, parseAt, parsePlace, pickScenes, pickSiteId, placementFor, savedFor, simBackHref, site3dHref, wheelPx, zoomPast,
+  atParam, backHref, cesiumAtLeast, parseAt, parsePlace, pickScenes, pickSiteId, placementFor, savedFor, scanNearSite, simBackHref, site3dHref, wheelPx, zoomPast,
 } from '../site3d-core.js';
 import { enuToLl } from '../geo.js';
 
@@ -35,7 +35,7 @@ test('placementFor: the site placement, else the place, else the grid centre', (
 });
 
 test('placementFor: the splat editor save only counts for the same results and site', () => {
-  const saved = { lat: 50.2, lon: 14.5, rot: 10, results: R, site: 'ntk' };
+  const saved = { lat: NTK.lat + 0.0005, lon: NTK.lon, rot: 10, results: R, site: 'ntk' };
   assert.equal(placementFor({ manifest, siteId: 'ntk', resultsHref: R, stored: saved }).from, 'splat editor');
   assert.equal(placementFor({ manifest, siteId: 'original', resultsHref: R, stored: saved }).from, 'site original');
   assert.equal(placementFor({ manifest, siteId: 'ntk', resultsHref: 'http://h/results/sites/a/manifest.json', stored: saved }).from, 'site ntk');
@@ -131,4 +131,39 @@ test('zoomPast: two wheel notches past the limit within the gap, not one, not sl
   assert.equal(zoomPast(fresh, 60, 20), true);
   assert.equal(wheelPx({ deltaY: 3, deltaMode: 1 }), 100);
   assert.equal(wheelPx({ deltaY: -120, deltaMode: 0 }), -120);
+});
+
+test('placementFor: an editor save far from the site (e.g. made at another place) is ignored', () => {
+  const far = { lat: 50.0966, lon: 14.4152, rot: 0, results: R, site: 'ntk' };   // Letna, ~2 km away
+  assert.equal(placementFor({ manifest, siteId: 'ntk', resultsHref: R, stored: far }).from, 'site ntk');
+  const legacyFar = { lat: 50.0966, lon: 14.4152, rot: 0 };
+  assert.equal(placementFor({ manifest, siteId: 'ntk', resultsHref: R, stored: legacyFar }).from, 'site ntk');
+  const legacyNear = { lat: NTK.lat, lon: NTK.lon + 0.001, rot: 5 };
+  assert.equal(placementFor({ manifest, siteId: 'ntk', resultsHref: R, stored: legacyNear }).from, 'splat editor');
+});
+
+test('scanNearSite: first 3D-tiles scan within 60 m of the data area (0 inside), else null', () => {
+  const sq = [[-50, -50], [50, -50], [50, 50], [-50, 50]].map(([e, n]) => enuToLl(e, n, NTK));
+  const at = (e, n) => enuToLl(e, n, NTK);
+  const idx = [
+    { id: 'notiles', origin: at(0, 0), tiles: false },
+    { id: 'far', origin: at(200, 0) },
+    { id: 'edge', origin: at(100, 0) },
+    { id: 'inside', origin: at(10, 10) },
+  ];
+  assert.equal(scanNearSite(idx, sq).id, 'edge');
+  assert.ok(Math.abs(scanNearSite(idx, sq).distM - 50) < 0.5);
+  assert.equal(scanNearSite(idx.slice(3), sq).distM, 0);
+  assert.equal(scanNearSite([{ id: 'far', origin: at(200, 0) }], sq), null);
+  assert.equal(scanNearSite({ scenes: [{ id: 'r', origin: at(150, 0), radius_m: 50 }] }, sq).id, 'r');
+  assert.equal(scanNearSite(idx, []), null);
+  assert.equal(scanNearSite(null, sq), null);
+});
+
+test('cesiumAtLeast: dotted versions', () => {
+  assert.equal(cesiumAtLeast('1.148.1', '1.148'), true);
+  assert.equal(cesiumAtLeast('1.123', '1.135'), false);
+  assert.equal(cesiumAtLeast('1.135', '1.135'), true);
+  assert.equal(cesiumAtLeast('2.0', '1.135'), true);
+  assert.equal(cesiumAtLeast(undefined, '1.135'), false);
 });

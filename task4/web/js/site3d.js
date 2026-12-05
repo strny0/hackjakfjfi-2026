@@ -15,10 +15,11 @@
 
 import { createViewer, addDataLayers, groundHeight } from './cesium-scene.js';
 import { loadResults, resultsUrlFromLocation } from './data.js';
-import { listScenes, sceneBase } from './splat-source.js';
+import { listScenes } from './splat-source.js';
 import { llToEnu, siteMapper } from './geo.js';
 import { hotspotsFromGeojson } from './guidance.js';
-import { DOSE_ALPHA_MAX, decodeDoseGrid, doseAlpha, doseT, makeDoseSampler, rampColor, fmtDose } from './overlay-math.js';
+import { fmtDose } from './overlay-math.js';
+import { clipMap, doseShader, doseTexture, loadScan, mapTilesets } from './splat-tiles.js';
 import { backHref, parseAt, parsePlace, pickScenes, pickSiteId, placementFor, simBackHref } from './site3d-core.js';
 
 const Cs = globalThis.Cesium;
@@ -78,76 +79,27 @@ if (m.hotspots) hotspots = hotspotsFromGeojson(await results.json(m.hotspots), m
 const layers = await addDataLayers(viewer, results, mapper, { hotspots, lineWidth: 3 });
 const rasterIds = m.layers.filter((l) => l.kind === 'raster').map((l) => l.id);
 
-// ------------------------------------------------------------------ dose texture (grid ENU) for the shader
-const doseL = m.layers.find((l) => l.id === 'dose' && l.kind === 'raster');
-let doseAt = () => null;
-if (doseL?.data?.file) doseAt = makeDoseSampler(decodeDoseGrid(await results.json(doseL.data.file)), cornersG.map((p) => [p.e, p.n]));
-const ext = {
-  e0: Math.min(...cornersG.map((p) => p.e)), e1: Math.max(...cornersG.map((p) => p.e)),
-  n0: Math.min(...cornersG.map((p) => p.n)), n1: Math.max(...cornersG.map((p) => p.n)),
-};
-const TW = 512, TH = Math.max(16, Math.round(TW * (ext.n1 - ext.n0) / (ext.e1 - ext.e0)));
-const tex = new Uint8Array(TW * TH * 4);
-for (let j = 0; j < TH; j++) {
-  for (let i = 0; i < TW; i++) {
-    const v = doseAt(ext.e0 + (i + 0.5) / TW * (ext.e1 - ext.e0), ext.n0 + (j + 0.5) / TH * (ext.n1 - ext.n0));
-    if (v == null) continue;
-    const t = doseT(v, doseL.legend?.min ?? 0.1, doseL.legend?.max ?? 100);
-    const [r, g, b] = rampColor(t), a = doseAlpha(t) / DOSE_ALPHA_MAX, k = 4 * (j * TW + i);
-    tex[k] = r * 255; tex[k + 1] = g * 255; tex[k + 2] = b * 255; tex[k + 3] = a * 255;
-  }
-}
-
-// ENU frame at the placement (ground height filled in later); the shader goes WC -> placement ENU -> grid ENU.
-let wcToPlace = Cs.Matrix4.inverseTransformation(Cs.Transforms.eastNorthUpToFixedFrame(Cs.Cartesian3.fromDegrees(placement.lon, placement.lat, 0)), new Cs.Matrix4());
+// ------------------------------------------------------------------ dose paint (splat-tiles.js)
+const dose = await doseTexture(results, cornersG);
+const doseAt = dose.doseAt;
 const paint = { strength: 0.85, height: 2.0 };
-const shader = new Cs.CustomShader({
-  uniforms: {
-    u_dose: { type: Cs.UniformType.SAMPLER_2D, value: new Cs.TextureUniform({ typedArray: tex, width: TW, height: TH, minificationFilter: Cs.TextureMinificationFilter.LINEAR, magnificationFilter: Cs.TextureMagnificationFilter.LINEAR }) },
-    u_wcToPlace: { type: Cs.UniformType.MAT4, value: wcToPlace },
-    u_ext: { type: Cs.UniformType.VEC4, value: new Cs.Cartesian4(ext.e0, ext.n0, ext.e1 - ext.e0, ext.n1 - ext.n0) },
-    u_rot: { type: Cs.UniformType.VEC2, value: new Cs.Cartesian2(Math.cos(placement.rot * D2R), Math.sin(placement.rot * D2R)) },
-    u_paint: { type: Cs.UniformType.VEC2, value: new Cs.Cartesian2(paint.strength, paint.height) },
-    u_fade: { type: Cs.UniformType.FLOAT, value: 0 },
-  },
-  fragmentShaderText: `
-    void fragmentMain(FragmentInput fsInput, inout czm_modelMaterial material) {
-      vec3 p = (u_wcToPlace * vec4(fsInput.attributes.positionWC, 1.0)).xyz;   // placement ENU, z = up
-      vec2 g = vec2(p.x * u_rot.x - p.y * u_rot.y, p.x * u_rot.y + p.y * u_rot.x); // -> grid ENU
-      vec2 uv = (g - u_ext.xy) / u_ext.zw;
-      if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)))) {
-        vec4 d = texture(u_dose, uv);
-        float h = clamp(1.0 - (p.z - 0.5) / max(u_paint.y - 0.5, 0.01), 0.0, 1.0);   // paint the ground, not the trees
-        material.diffuse = mix(material.diffuse, d.rgb, d.a * u_paint.x * h);
-      }
-      material.alpha *= u_fade;
-    }`,
-});
+const painter = doseShader(Cs, dose, paint);
+const shader = painter.shader;
+painter.setPlacement(placement, 0);
 
 // ------------------------------------------------------------------ scenes (pins + splat tilesets)
 const scenes = [];
 for (const id of sceneIds) {
   try {
-    const base = new URL(await sceneBase(id));
-    const sc = await fetch(new URL('scene.json', base)).then((r) => { if (!r.ok) throw new Error(`no scene (HTTP ${r.status})`); return r.json(); });
-    const ts = await Cs.Cesium3DTileset.fromUrl(new URL('tiles/tileset.json', base).href, { maximumScreenSpaceError: 16 });
-    ts.customShader = shader;
-    ts.show = false;
-    viewer.scene.primitives.add(ts);
-    // Optional "haze" tileset: big faint gap-filling splats, split off by the exporter (toggle in the panel).
-    let haze = null;
-    try {
-      haze = await Cs.Cesium3DTileset.fromUrl(new URL('tiles/haze.json', base).href);
-      haze.customShader = shader; haze.show = false;
-      viewer.scene.primitives.add(haze);
-    } catch { /* older export without haze.json */ }
+    // Splat tileset and its optional "haze" tileset (big faint gap-filling splats, toggle in the panel).
+    const { sc, ts, haze, hull } = await loadScan(Cs, viewer, id, shader);
     const o = sc.origin;
     const pin = viewer.entities.add({
       position: Cs.Cartesian3.fromDegrees(o.lon, o.lat, 0),
       billboard: { image: pinSvg(), verticalOrigin: Cs.VerticalOrigin.BOTTOM, distanceDisplayCondition: new Cs.DistanceDisplayCondition(FAR * 0.6, 2e7), heightReference: Cs.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY, scale: 0.9 },
       label: { text: sc.name, font: '600 14px system-ui, sans-serif', pixelOffset: new Cs.Cartesian2(0, -48), fillColor: Cs.Color.WHITE, outlineColor: Cs.Color.BLACK, outlineWidth: 3, style: Cs.LabelStyle.FILL_AND_OUTLINE, heightReference: Cs.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY, distanceDisplayCondition: new Cs.DistanceDisplayCondition(FAR * 0.6, 2e6) },
     });
-    const s = { id, sc, ts, haze, pin, ground: 0, centre: Cs.Cartesian3.fromDegrees(o.lon, o.lat, 0), hull: hullOf(sc) };
+    const s = { id, sc, ts, haze, pin, ground: 0, centre: Cs.Cartesian3.fromDegrees(o.lon, o.lat, 0), hull, area: scanArea(sc) || hull };
     pin.sceneRef = s;
     scenes.push(s);
     const b = Object.assign(document.createElement('button'), { textContent: `📍 ${sc.name}` });
@@ -170,18 +122,12 @@ function pinSvg() {
     '<path d="M11 21l4-7h6l4 7z M13 22h10v5H13z" fill="white"/></svg>');
 }
 
-/** Convex hull (ENU metres) of the capture route, padded: where the splat replaces the Google mesh. */
-function hullOf(sc) {
-  const pts = (sc.route || []).map(([e, n]) => [e, n]);
-  if (pts.length < 3) return null;
-  pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-  const lo = [], up = [];
-  for (const p of pts) { while (lo.length >= 2 && cross(lo.at(-2), lo.at(-1), p) <= 0) lo.pop(); lo.push(p); }
-  for (const p of pts.reverse()) { while (up.length >= 2 && cross(up.at(-2), up.at(-1), p) <= 0) up.pop(); up.push(p); }
-  const h = lo.slice(0, -1).concat(up.slice(0, -1));
-  const cx = h.reduce((s, p) => s + p[0], 0) / h.length, cy = h.reduce((s, p) => s + p[1], 0) / h.length;
-  return h.map(([e, n]) => { const d = Math.hypot(e - cx, n - cy) || 1, k = (d + 6) / d; return [cx + (e - cx) * k, cy + (n - cy) * k]; });
+/** The scan's crop box (scene.json bounds_enu, scene ENU metres) as a polygon: where the splat replaces the map. */
+function scanArea(sc) {
+  const b = sc?.bounds_enu;
+  if (!Array.isArray(b?.min) || !Array.isArray(b?.max)) return null;
+  const [e0, n0] = b.min, [e1, n1] = b.max;
+  return [e0, n0, e1, n1].every(Number.isFinite) ? [[e0, n0], [e1, n0], [e1, n1], [e0, n1]] : null;
 }
 
 // ------------------------------------------------------------------ ground heights (Google mode: splat at 0 m otherwise)
@@ -203,9 +149,7 @@ async function settleHeights() {
     if (s.haze) s.haze.modelMatrix = s.ts.modelMatrix;
     s.centre = Cs.Cartesian3.fromDegrees(o.lon, o.lat, s.ground);
   }
-  const g = scenes[0]?.ground || 0;
-  wcToPlace = Cs.Matrix4.inverseTransformation(Cs.Transforms.eastNorthUpToFixedFrame(Cs.Cartesian3.fromDegrees(placement.lon, placement.lat, g)), new Cs.Matrix4());
-  shader.setUniform('u_wcToPlace', wcToPlace);
+  painter.setPlacement(placement, scenes[0]?.ground || 0);
   $('heightInfo').textContent = (scenes.length ? scenes : [siteSpot]).map((s) => `${s.sc.name}: ground ${s.ground.toFixed(1)} m${s.groundSrc ? ` (${s.groundSrc})` : ' (not sampled yet)'}`).join(' · ');
   return missing;
 }
@@ -228,21 +172,27 @@ function updateFade() {
     if (s.haze) s.haze.show = s.ts.show && document.getElementById('showHaze')?.checked === true;
     if (f > fadeBest) { fadeBest = f; best = s; }
   }
-  shader.setUniform('u_fade', fadeBest);
+  painter.setFade(fadeBest);
   // Close in: the painted splat carries the dose, so the draped raster steps back (it would double up).
   for (const id of rasterIds) {
     const ds = layers.sources.get(id);
     // ...unless the splat is switched off, then the map keeps it
     if (ds && $(`lyr-${id}`)?.checked !== false) ds.show = on('showData') && (fadeBest < 0.6 || !on('showSplat'));
   }
-  // Google mode: cut the photogrammetry mesh out under the splat so the two don't fight.
-  const g = viewer.hsInfo?.tileset;
-  const want = g && best && fadeBest > 0.3 && best.hull && on('showSplat') ? best : null;
-  if (g && want !== clipped) {
+  // Close to a scan the map's own 3D tiles step back: OSM buildings (globe shown) are hidden, the Google mesh
+  // (no globe under it) is cut out under the scan, so they don't fight the splat.
+  const want = best && fadeBest > 0.3 && on('showSplat') ? best : null;
+  if (want !== clipped) {
+    const ours = scenes.flatMap((x) => [x.ts, x.haze]).filter(Boolean);
+    const map = mapTilesets(Cs, viewer, ours);
+    if (viewer.scene.globe.show) {
+      for (const t of map) t.show = !want;
+      clipMap(Cs, map, null, null);
+    } else {
+      if (on('showMap')) for (const t of map) t.show = true;
+      clipMap(Cs, map, want && Cs.Transforms.eastNorthUpToFixedFrame(want.centre), want?.area);
+    }
     clipped = want;
-    g.clippingPolygons = want ? new Cs.ClippingPolygonCollection({
-      polygons: [new Cs.ClippingPolygon({ positions: want.hull.map(([e, n]) => Cs.Matrix4.multiplyByPoint(Cs.Transforms.eastNorthUpToFixedFrame(want.centre), new Cs.Cartesian3(e, n, 0), new Cs.Cartesian3())) })],
-    }) : undefined;
   }
   const w = globalThis.__walk;   // declared further down (renders start while the module is still loading)
   if (w && (w.on || w.flying)) { $('mode').textContent = `🚶 walking · ${w.scene.sc.name}`; return; }
@@ -316,7 +266,7 @@ function enterWalk(s, { from = 'auto', at = null } = {}) {
   viewer.camera.flyTo({
     destination: toWC(s, p.e, p.n, EYE),
     orientation: { heading, pitch: Cs.Math.toRadians(-6), roll: 0 },
-    duration: from === 'auto' ? 2.2 : 3.2,
+    duration: from === 'at' ? 0 : from === 'auto' ? 2.2 : 3.2,
     easingFunction: Cs.EasingFunction.QUADRATIC_IN_OUT,
     complete: () => { ssc.enableInputs = false; walk.flying = false; walk.on = true; walk.heading = heading; walk.pitch = Cs.Math.toRadians(-6); walk.last = performance.now(); $('walkBtn').textContent = '⬆ Leave walk mode (Esc)'; $('walkHelp').hidden = false; },
     cancel: () => { walk.flying = false; ssc.enableInputs = true; },
@@ -421,9 +371,18 @@ $('walkBtn').onclick = () => (walk.on || walk.flying ? exitWalk() : enterWalk(sc
 // simulator (and Back, when it goes to the simulator) starts the simulator's walker at the current walk position.
 const atStart = parseAt(params.get('at'));
 const backIsSim = (() => { try { return new URL($('backLink').href).searchParams.get('mode') === 'sim'; } catch { return false; } })();
+/** Where the simulator should start: walking, the walker; else the ground in the middle of the view (the
+ *  camera's own spot when that misses), so switching keeps the place. */
 function walkAt() {
-  if (!walk.on) return null;
-  const c = Cs.Cartographic.fromCartesian(viewer.camera.positionWC);
+  let p = viewer.camera.positionWC;
+  if (!walk.on && !walk.flying) {
+    const c = viewer.scene.canvas, mid = new Cs.Cartesian2(c.clientWidth / 2, c.clientHeight / 2);
+    let q = null;
+    try { q = viewer.scene.pickPositionSupported ? viewer.scene.pickPosition(mid) : null; } catch { /* no depth */ }
+    if (!q && viewer.scene.globe.show) q = viewer.scene.globe.pick(viewer.camera.getPickRay(mid), viewer.scene);
+    if (q && Cs.Cartesian3.distance(q, p) < 3000) p = q;
+  }
+  const c = Cs.Cartographic.fromCartesian(p);
   return { lat: Cs.Math.toDegrees(c.latitude), lon: Cs.Math.toDegrees(c.longitude), headingDeg: Cs.Math.toDegrees(viewer.camera.heading) };
 }
 function simHref() {
@@ -495,6 +454,8 @@ $('panelToggle').onclick = () => $('panel').classList.toggle('collapsed');
 // ------------------------------------------------------------------ start
 say([`Site ${siteId}${m.name ? ` (${m.name})` : ''}`, siteNote, ...viewer.hsInfo.notes,
   scenes.length ? `${scenes.length} 3D scan${scenes.length === 1 ? '' : 's'}` : 'No 3D scan of this site yet'].filter(Boolean).join(' · '));
+// Above the site (or the simulator's spot) at once: tiles stream there while the ground heights settle.
+{ const t = atStart || placement; viewer.camera.setView({ destination: Cs.Cartesian3.fromDegrees(t.lon, t.lat, 700), orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 } }); }
 await settleHeights();
 if (viewer.hsInfo.mode !== 'open') settleUntilKnown();
 // Google tiles can also fail over to open data later: re-sample then.
@@ -502,12 +463,12 @@ const prevOnChange = viewer.hsInfo.onChange;
 viewer.hsInfo.onChange = (info) => { prevOnChange?.(info); settleHeights(); };
 $('dz').oninput = (e) => { dz = Number(e.target.value); $('dzV').textContent = dz.toFixed(1); settleHeights(); };
 $('dz').value = dz; $('dzV').textContent = dz.toFixed(1);
-if (params.get('start') === 'scene' && scenes[0]) flyToScene(scenes[0], 0); else flyToMap(0);
-// ?at= (from the simulator): walk from there, on the scan it lies in, else on the map.
+// ?at= (from the simulator): walk from there at once, on the scan it lies in, else on the map.
 const atScene = atStart && [...(on('showSplat') ? scenes : []), siteSpot].find((s) => {
   const p = toENU(s, Cs.Cartesian3.fromDegrees(atStart.lon, atStart.lat, 0));
-  return Math.hypot(p.x, p.y) < (s === siteSpot ? 5000 : 45);
+  return Math.hypot(p.x, p.y) < (s === siteSpot ? 5000 : 60);
 });
 if (atScene) enterWalk(atScene, { from: 'at', at: atStart });
-else if (params.get('start') !== 'scene' && params.get('tour') !== '0' && scenes[0]) setTimeout(() => flyToScene(scenes[0], 5), 1800);
+else if (params.get('start') === 'scene' && scenes[0]) flyToScene(scenes[0], 0); else flyToMap(0);
+if (!atScene && params.get('start') !== 'scene' && params.get('tour') !== '0' && scenes[0]) setTimeout(() => flyToScene(scenes[0], 5), 1800);
 globalThis.site3d = { viewer, scenes, shader, placement, flyToScene, flyToMap, settleHeights, hotspots, layers, walk, enterWalk, exitWalk, simHref };
