@@ -6,7 +6,7 @@ import { enuToLl } from './geo.js';
 import { orientationQuaternion, poseQuaternion, quatHeadingDeg, quatPitchDeg } from './fusion.js';
 
 export const XR_REQUIRED = ['local-floor'];
-export const XR_OPTIONAL = ['hit-test', 'dom-overlay'];
+export const XR_OPTIONAL = ['hit-test', 'dom-overlay', 'camera-access']; // camera-access: skyline auto align (skyline.js)
 
 /** Must be called synchronously inside a user gesture (click): immersive sessions need transient activation. */
 export function requestArSession(overlayRoot) {

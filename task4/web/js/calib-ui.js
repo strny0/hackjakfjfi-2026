@@ -111,7 +111,7 @@ function armedBtn(text, armedText, action, cls = '') {
 }
 
 const QUALITY_TEXT = { rough: 'Rough', good: 'Good', precise: 'Precise' };
-const SOURCE_TEXT = { compass: 'Compass', walk: 'Walk', landmarks: 'Landmarks' };
+const SOURCE_TEXT = { compass: 'Compass', walk: 'Walk', landmarks: 'Landmarks', skyline: 'Skyline lock' };
 
 /**
  * createCalibUi(app, opts) -> {update(est, cal), setTracking(state), setHit(hit|null), setPins(pins),
@@ -360,6 +360,7 @@ export function createCalibUi(app, opts) {
       ...row('Source', `${e.source}${e.locked ? ' — locked by landmarks' : ''}`),
       ...row('Fit', `GPS pairs ${e.nGps}, landmarks ${e.nLandmarks}, RMS ${fmtM(e.rms)} m`),
       ...row('Compass', e.compass ? `${e.compass.n} samples, spread ${fmtDeg(e.compass.spreadDeg)}°${e.compassIgnored ? ' (ignored)' : ''}` : 'no data'),
+      ...(e.skyline ? row('Skyline', `locked by skyline ± ${fmtDeg(e.skyline.sigmaDeg)}°${e.skyline.ignored ? ` — ignored, ${fmtDeg(Math.abs(e.skyline.conflictDeg))}° off the fit` : ''}`) : []),
       ...(e.monitor?.offsetM != null ? row('GPS vs lock', `${fmtM(e.monitor.offsetM)} m${e.monitor.suspicious ? ' — suspicious, re-mark?' : ''}`) : []),
     ] : []));
     const lms = cal ? [...cal.landmarks] : [];

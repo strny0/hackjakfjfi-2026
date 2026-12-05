@@ -236,6 +236,7 @@ export const DEFAULTS = {
   monitorWindowS: 30,
   rateM: 0.5,           // max shown-transform movement per second at the user, m/s
   rateDeg: 2,           // ... and in rotation, deg/s
+  headingObsDriftDegPerMin: 0.5, // a heading observation's sigma grows by this per minute (XR yaw drift)
 };
 
 /**
@@ -245,6 +246,8 @@ export const DEFAULTS = {
  *
  * Sources and how they combine (each only tightens the estimate):
  *   compass   -> rotation prior (Calibrator.compass), always present once a heading arrived
+ *   skyline   -> direct heading observation (addHeadingObservation), a rotation prior combined with the
+ *                compass; kept when landmarks lock the fit; dropped when a confident fit disagrees
  *   walk      -> (XR position, GPS) pairs, weight 1 / (acc^2 * gpsInflate)
  *   landmarks -> (XR hit point, map point) pairs, weight 1 / sigma^2 (sigma ~ 0.3 m)
  *   lock      -> landmarks spanning >= lockSpanM: GPS is left out of the fit and only monitored
@@ -261,6 +264,7 @@ export class Calibrator {
     this.headings = [];   // {t, yawXrDeg, headingDeg (true)}
     this.landmarks = new Map(); // id -> {p: uv, y: XR height of the marked point, q: [e, n], sigma, label}
     this.compassIgnored = false; // last estimate() dropped the compass as conflicting
+    this.headingObs = null; // latest direct heading observation {theta (rad), sigmaDeg, source, t}
     this.shown = null;    // smoothed transform currently drawn
     this.last = null;     // last estimate()
   }
@@ -279,6 +283,18 @@ export class Calibrator {
     this.headings.push({ t, headingDeg: headingDeg + this.o.declinationDeg, yawXrDeg });
     if (this.headings.length > this.o.compassWindow) this.headings.shift();
   }
+
+  /**
+   * Direct observation of the rotation (e.g. skyline match): deg = theta in degrees, i.e. XR yaw minus
+   * true heading. Replaces the previous one. t (ms, XR clock) dates it; its sigma grows with age.
+   */
+  addHeadingObservation({ deg, sigmaDeg, source = 'skyline', t } = {}) {
+    if (!Number.isFinite(deg) || !(sigmaDeg > 0)) return false;
+    const tt = Number.isFinite(t) ? t : this.poses[this.poses.length - 1]?.t ?? 0;
+    this.headingObs = { theta: wrapPi(deg * D2R), sigmaDeg, source, t: tt };
+    return true;
+  }
+  clearHeadingObservation() { this.headingObs = null; }
 
   /**
    * GPS fix in site ENU with accuracy (m). Returns true when kept as a pair. Rejected (false) when the
@@ -313,7 +329,7 @@ export class Calibrator {
   /** Forget everything except the XR pose history (the "Recalibrate" button). */
   reset() {
     this.gps = []; this.latestGps = null; this.headings = []; this.landmarks.clear();
-    this.compassIgnored = false; this.shown = null; this.last = null;
+    this.compassIgnored = false; this.shown = null; this.last = null; this.headingObs = null;
   }
 
   /**
@@ -343,7 +359,7 @@ export class Calibrator {
   /**
    * Current best transform.
    * @returns {null | {T, sigmaThetaDeg, sigmaPosM, source, locked, quality, rms, nGps, nLandmarks,
-   *   compass, compassConflictDeg}}
+   *   compass, compassConflictDeg, skyline}}
    */
   estimate(t) {
     const o = this.o;
@@ -356,30 +372,58 @@ export class Calibrator {
     // Compass prior: unused once landmarks lock the fit, dropped when it conflicts with a confident
     // compass-free fit. Re-evaluated on every call; not ignored when the check cannot be made.
     // With a compass, fewer than 2 pairs always keep the prior, so the free fit is not needed.
-    const free = pairs.length >= (comp ? 2 : 1) ? solveRobust(pairs, null) : null;
+    // Heading observation (skyline): sigma grown with age; dropped when a confident free fit disagrees.
+    const ho = this.headingObs;
+    const obs = ho ? { ...ho, ageS: Number.isFinite(t) ? Math.max(0, (t - ho.t) / 1000) : 0 } : null;
+    if (obs) {
+      obs.sigmaDeg = Math.hypot(ho.sigmaDeg, (o.headingObsDriftDegPerMin * obs.ageS) / 60);
+      obs.w = 1 / (obs.sigmaDeg * D2R) ** 2;
+    }
+    const free = pairs.length >= (comp || obs ? 2 : 1) ? solveRobust(pairs, null) : null;
+    const confident = free && pairs.length >= 2 && free.sigmaTheta < o.conflictGateDeg * D2R;
+    let obsConflictDeg = null, obsIgnored = false;
+    if (obs && confident) {
+      obsConflictDeg = wrapPi(obs.theta - free.theta) * R2D;
+      obsIgnored = Math.abs(obsConflictDeg) > 3 * Math.hypot(obs.sigmaDeg, free.sigmaTheta * R2D);
+    }
+    const obsUsed = obs && !obsIgnored;
     let compassConflictDeg = null;
     this.compassIgnored = false;
-    if (comp && free && pairs.length >= 2 && free.sigmaTheta < o.conflictGateDeg * D2R) {
+    if (comp && confident) {
       compassConflictDeg = wrapPi(comp.theta - free.theta) * R2D;
       const sig = Math.hypot(comp.sigmaDeg, free.sigmaTheta * R2D);
       this.compassIgnored = Math.abs(compassConflictDeg) > 3 * sig;
     }
-    const prior = comp && !locked && !this.compassIgnored ? { theta: comp.theta, w: comp.w } : null;
+    if (comp && obsUsed && !this.compassIgnored) {
+      // The compass must also agree with the heading observation.
+      const d = wrapPi(comp.theta - obs.theta) * R2D;
+      if (Math.abs(d) > 3 * Math.hypot(comp.sigmaDeg, obs.sigmaDeg)) {
+        this.compassIgnored = true;
+        compassConflictDeg ??= d;
+      }
+    }
+    // Rotation prior: compass and/or heading observation, combined as a product of Gaussians.
+    let prior = comp && !locked && !this.compassIgnored ? { theta: comp.theta, w: comp.w } : null;
+    if (obsUsed) {
+      prior = prior
+        ? { theta: wrapPi(obs.theta + (wrapPi(prior.theta - obs.theta) * prior.w) / (prior.w + obs.w)), w: prior.w + obs.w }
+        : { theta: obs.theta, w: obs.w };
+    }
     let sol = prior ? (pairs.length ? solveRobust(pairs, prior) : null) : free;
-    if (!sol && comp && this.latestGps && this.poses.length) {
-      // Instant start: compass rotation, translation from the latest fix. (compassIgnored is false
-      // here: it needs a compass-free fit, which would have been used instead.)
-      const T = { theta: comp.theta, te: 0, tn: 0 };
+    if (!sol && prior && this.latestGps && this.poses.length) {
+      // Instant start: prior rotation (compass / heading observation), translation from the latest fix.
+      // (compassIgnored by a free fit cannot happen here: that fit would have been used instead.)
+      const T = { theta: prior.theta, te: 0, tn: 0 };
       const en = applyT(T, this.latestGps.p);
       T.te = this.latestGps.q[0] - en[0]; T.tn = this.latestGps.q[1] - en[1];
-      sol = { ...T, sigmaTheta: comp.sigmaDeg * D2R, sumW: 1 / this.latestGps.acc ** 2,
+      sol = { ...T, sigmaTheta: 1 / Math.sqrt(prior.w), sumW: 1 / this.latestGps.acc ** 2,
               centroidUv: this.latestGps.p, rms: 0, n: 1 };
     }
     if (!sol) return (this.last = null);
     const user = this.poses.length ? xrToUv(this.poses[this.poses.length - 1].p) : sol.centroidUv;
     const sigmaPosM = positionSigmaAt(sol, user);
     const sigmaThetaDeg = sol.sigmaTheta * R2D;
-    const source = lms.length ? 'landmarks' : this.gps.length >= 2 ? 'walk' : 'compass';
+    const source = lms.length ? 'landmarks' : obsUsed ? obs.source : this.gps.length >= 2 ? 'walk' : 'compass';
     const quality = sigmaPosM < 0.5 && sigmaThetaDeg < 1.5 ? 'precise'
       : sigmaPosM < 2.5 && sigmaThetaDeg < 5 ? 'good' : 'rough';
     const est = {
@@ -387,6 +431,8 @@ export class Calibrator {
       sigmaThetaDeg, sigmaPosM, source, locked, quality, rms: sol.rms,
       nGps: this.gps.length, nLandmarks: lms.length,
       compass: comp, compassIgnored: this.compassIgnored, compassConflictDeg,
+      skyline: obs ? { deg: obs.theta * R2D, sigmaDeg: obs.sigmaDeg, ageS: obs.ageS, source: obs.source,
+                       ignored: obsIgnored, conflictDeg: obsConflictDeg } : null,
       monitor: locked ? this.monitor(sol, t) : null,
       // Fit terms for positionSigmaAt at other points (estimateSigmaAt: sigma at a target hotspot).
       fit: { sumW: sol.sumW, centroidUv: sol.centroidUv, sigmaTheta: sol.sigmaTheta },
