@@ -90,7 +90,7 @@ export function median(xs) {
  * Columns with no geometry, or geometry touching the top row (skyline above the image), give no sample.
  * @returns {{yaw, el}[]}
  */
-export function modelColumns(rgba, w, h, P, q, key = [255, 0, 255], tol = 60) {
+export function modelColumns(rgba, w, h, P, q, key = [255, 0, 255], tol = 60, stats = null) {
   const out = [];
   for (let x = 0; x < w; x++) {
     let r = -1;
@@ -98,6 +98,7 @@ export function modelColumns(rgba, w, h, P, q, key = [255, 0, 255], tol = 60) {
       const i = 4 * (y * w + x);
       if (Math.abs(rgba[i] - key[0]) + Math.abs(rgba[i + 1] - key[1]) + Math.abs(rgba[i + 2] - key[2]) > tol) { r = y; break; }
     }
+    if (stats) stats[r < 0 ? 'sky' : r === 0 ? 'blocked' : 'found']++;
     if (r <= 0) continue;
     out.push(yawEl(rayDir(P, q, ((x + 0.5) / w) * 2 - 1, 1 - (2 * r) / h)));
   }

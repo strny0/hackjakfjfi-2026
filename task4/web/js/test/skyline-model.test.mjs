@@ -2,7 +2,7 @@
 // sparse models rejected, freeze, dispose; fakeProfile shape.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSkylineModel, fakeProfile } from '../skyline-model.js';
+import { createSkylineModel, fakeProfile, groundCandidates } from '../skyline-model.js';
 import { coverageDeg, emptyProfile } from '../skyline-core.js';
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -83,4 +83,13 @@ test('model manager: frozen ignores updates; dispose drops a pending result', as
   resolve(fakeProfile(1));
   await tick();
   assert.equal(m.state.profile, null);
+});
+
+test('groundCandidates: median first, then higher distinct samples, at most 3', () => {
+  // field site: rough mesh within 3 m; the lowest sample (256.9) put the eye under the surface
+  assert.deepEqual(groundCandidates([266.6, 270.5, 256.9, 268.5, 274.1]), [268.5, 270.5, 274.1]);
+  assert.deepEqual(groundCandidates([283.6, 283.6, 283.6, 283.6, 283.6]), [283.6]);
+  assert.deepEqual(groundCandidates([10, 10.5, 11, 30, NaN]), [10.5, 30]);
+  assert.deepEqual(groundCandidates([]), []);
+  assert.deepEqual(groundCandidates([5]), [5]);
 });

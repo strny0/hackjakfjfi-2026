@@ -14,24 +14,39 @@ const KEY = [255, 0, 255];
 const HEADING_TIMEOUT_MS = 6000;
 const TOTAL_TIMEOUT_MS = 40000;
 const GROUND_TIMEOUT_MS = 15000;
+const HEADING_ORDER = [0, 4, 2, 6, 1, 5, 3, 7]; // opposite pairs first (inside-the-mesh check after two)
+const INSIDE_BLOCKED = 0.8; // share of blocked columns in the first two headings that means the eye is inside
 const RECOMPUTE_M = 3;
 const RECOMPUTE_MIN_MS = 15000;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)); // not rAF: window rAF is paused in immersive XR
 
-/** Lowest ground under the eye: centre + 4 samples 3 m away (a roof or tree crown under a bad fix must not lift the eye). */
+/** Ground samples under the eye: centre + 4 points 3 m away (ellipsoid heights, metres). */
 async function groundUnder(Cs, viewer, lat, lon) {
   const dLat = 3 / 111320, dLon = 3 / (111320 * Math.cos((lat * Math.PI) / 180));
   const pts = [[0, 0], [dLat, 0], [-dLat, 0], [0, dLon], [0, -dLon]].map(([a, b]) => Cs.Cartographic.fromDegrees(lon + b, lat + a));
   if (viewer.hsInfo?.mode === 'google') {
-    if (!viewer.scene.sampleHeightSupported) return null;
+    if (!viewer.scene.sampleHeightSupported) return [];
     const r = await viewer.scene.sampleHeightMostDetailed(pts, [], 0.2);
-    const hs = r.map((c) => c?.height).filter(Number.isFinite);
-    return hs.length ? Math.min(...hs) : null;
+    return r.map((c) => c?.height).filter(Number.isFinite);
   }
   const r = await Cs.sampleTerrainMostDetailed(viewer.terrainProvider, pts);
   const hs = r.map((c) => c?.height).filter(Number.isFinite);
-  return hs.length ? Math.min(...hs) : 0;
+  return hs.length ? hs : [0];
+}
+
+/**
+ * Ground heights to try, in order: the median sample, then higher samples (each > 1 m above the previous), at most 3.
+ * The mesh is rough under trees, slopes and pits (field site: 256.9 .. 274.1 m within 3 m): the lowest sample can
+ * put the eye under the surface, where every column is blocked; the median ignores one stray low and high sample,
+ * and a higher candidate is tried when the eye turns out to be inside the mesh.
+ */
+export function groundCandidates(hs) {
+  const s = hs.filter(Number.isFinite).sort((x, y) => x - y);
+  if (!s.length) return [];
+  const out = [s[(s.length - 1) >> 1]];
+  for (const h of s) if (h > out.at(-1) + 1 && out.length < 3) out.push(h);
+  return out;
 }
 
 const tilesLoaded = (scene) => {
@@ -83,44 +98,63 @@ export async function cesiumSkyline({ lat, lon }, { googleKey = null, ionToken =
     let pumping = true;
     const pump = () => { if (!pumping) return; try { sc.render(); } catch { /* next tick */ } setTimeout(pump, 60); };
     pump();
-    let g;
+    let hs;
     try {
-      g = await Promise.race([
+      hs = await Promise.race([
         groundUnder(Cs, viewer, lat, lon),
         new Promise((_, rej) => setTimeout(() => rej(new Error('ground height timed out')), GROUND_TIMEOUT_MS)),
         new Promise((_, rej) => { const c = () => { if (!pumping) return; if (isCancelled()) rej(new Error('cancelled')); else setTimeout(c, 200); }; c(); }),
       ]);
     } finally { pumping = false; }
-    if (g == null) throw new Error('no ground height under the position');
-    onProgress(0, 'loading 3D tiles');
-    const dest = Cs.Cartesian3.fromDegrees(lon, lat, g + eyeHeightM);
-    const t0 = performance.now();
-    const acc = new ProfileAcc(8);
+    const cands = groundCandidates(hs);
+    if (!cands.length) throw new Error('no ground height under the position');
     const cv = document.createElement('canvas');
     const ctx = cv.getContext('2d', { willReadFrequently: true });
-    for (let k = 0; k < HEADINGS; k++) {
-      const hd = (k * 360) / HEADINGS;
-      viewer.camera.setView({ destination: dest, orientation: { heading: Cs.Math.toRadians(hd), pitch: Cs.Math.toRadians(PITCH_DEG), roll: 0 } });
-      const tk = performance.now();
-      let stable = 0;
-      while (stable < 2 && performance.now() - tk < HEADING_TIMEOUT_MS && performance.now() - t0 < TOTAL_TIMEOUT_MS) {
-        if (isCancelled()) throw new Error('cancelled');
-        sc.render();
-        stable = tilesLoaded(sc) ? stable + 1 : 0;
-        onProgress((k + Math.min(0.9, (performance.now() - tk) / HEADING_TIMEOUT_MS)) / HEADINGS, `loading 3D tiles ${k + 1}/${HEADINGS}`);
-        await sleep(60);
-      }
-      if (viewer.hsInfo.mode === 'open') throw new Error('no 3D tiles (Google tiles failed)');
-      // Read the drawing buffer in the same task as the render (no preserveDrawingBuffer needed).
-      sc.render();
-      const w = viewer.canvas.width, h = viewer.canvas.height;
-      cv.width = w; cv.height = h;
-      ctx.drawImage(viewer.canvas, 0, 0);
-      const px = ctx.getImageData(0, 0, w, h).data;
-      acc.addAll(modelColumns(px, w, h, perspective(FOV_DEG, w / h), headingPitchQuat(hd, PITCH_DEG), KEY));
-      onProgress((k + 1) / HEADINGS, `rendered ${k + 1}/${HEADINGS}`);
+    const samples = hs.map((h) => Math.round(h * 10) / 10);
+    for (let ci = 0; ci < cands.length; ci++) {
+      const profile = await renderAt(cands[ci], ci === cands.length - 1, ci);
+      if (profile) { profile.stats.samples = samples; return profile; }
     }
-    return acc.profile();
+    throw new Error('no ground height under the position');
+
+    // One pass at ground g. Opposite headings first: when both are almost fully blocked the eye is inside the
+    // mesh (under a roof, in a tree crown or below a slope), and unless this is the last candidate the pass stops
+    // (null) so a higher ground is tried.
+    async function renderAt(g, last, attempt) {
+      onProgress(0, attempt ? 'loading 3D tiles (eye raised)' : 'loading 3D tiles');
+      const dest = Cs.Cartesian3.fromDegrees(lon, lat, g + eyeHeightM);
+      const t0 = performance.now();
+      const acc = new ProfileAcc(8);
+      const stats = { sky: 0, blocked: 0, found: 0, timedOut: 0, ground: g, attempt, mode: viewer.hsInfo.mode };
+      for (let i = 0; i < HEADINGS; i++) {
+        const k = HEADING_ORDER[i];
+        const hd = (k * 360) / HEADINGS;
+        viewer.camera.setView({ destination: dest, orientation: { heading: Cs.Math.toRadians(hd), pitch: Cs.Math.toRadians(PITCH_DEG), roll: 0 } });
+        const tk = performance.now();
+        let stable = 0;
+        while (stable < 2 && performance.now() - tk < HEADING_TIMEOUT_MS && performance.now() - t0 < TOTAL_TIMEOUT_MS) {
+          if (isCancelled()) throw new Error('cancelled');
+          sc.render();
+          stable = tilesLoaded(sc) ? stable + 1 : 0;
+          onProgress((i + Math.min(0.9, (performance.now() - tk) / HEADING_TIMEOUT_MS)) / HEADINGS, `loading 3D tiles ${i + 1}/${HEADINGS}`);
+          await sleep(60);
+        }
+        if (viewer.hsInfo.mode === 'open') throw new Error('no 3D tiles (Google tiles failed)');
+        if (stable < 2) stats.timedOut++;
+        // Read the drawing buffer in the same task as the render (no preserveDrawingBuffer needed).
+        sc.render();
+        const w = viewer.canvas.width, h = viewer.canvas.height;
+        cv.width = w; cv.height = h;
+        ctx.drawImage(viewer.canvas, 0, 0);
+        const px = ctx.getImageData(0, 0, w, h).data;
+        acc.addAll(modelColumns(px, w, h, perspective(FOV_DEG, w / h), headingPitchQuat(hd, PITCH_DEG), KEY, 60, stats));
+        onProgress((i + 1) / HEADINGS, `rendered ${i + 1}/${HEADINGS}`);
+        if (i === 1 && !last && stats.blocked > INSIDE_BLOCKED * (stats.sky + stats.blocked + stats.found)) return null;
+      }
+      const profile = acc.profile();
+      profile.stats = stats;
+      return profile;
+    }
   } finally {
     try { viewer?.destroy(); } catch { /* already gone */ }
     box.remove();
@@ -150,7 +184,14 @@ export function createSkylineModel({ googleKey = null, ionToken = null, eyeHeigh
       });
       if (id !== runId || disposed) return;
       const cov = coverageDeg(profile);
-      if (cov < 90) throw new Error(`3D model too sparse here (${Math.round(cov)}° of skyline)`);
+      if (cov < 90) {
+        // Why: 'sky' columns = no geometry at all (tiles not loaded), 'blocked' = geometry up to the frame top
+        // (eye inside the mesh or under a canopy), timedOut = headings rendered before their tiles settled.
+        const st = profile.stats, n = st ? st.sky + st.blocked + st.found : 0;
+        const why = n ? `; empty ${Math.round((100 * st.sky) / n)}%, blocked ${Math.round((100 * st.blocked) / n)}%, tiles unsettled ${st.timedOut}/${HEADINGS}` : '';
+        console.warn('skyline model sparse', st);
+        throw new Error(`3D model too sparse here (${Math.round(cov)}° of skyline${why})`);
+      }
       set({ status: 'ready', progress: 1, text: '', profile, at: { e: pos.e, n: pos.n }, coverageDeg: cov, pending: false });
     } catch (e) {
       if (id !== runId || disposed) return;
