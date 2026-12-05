@@ -782,7 +782,7 @@ export const CS = {
   'Shared site': 'Sdílená lokalita',
   'Opens in the App Clip.': 'Otevře se v App Clip.',
   'Hotspots AR · Shared site': 'Hotspots AR · Sdílená lokalita',
-  'Shared with you · Hotspots AR': 'Sdíleno s vámi · Hotspots AR',
+  'Open in AR · Hotspots AR': 'Otevřít v AR · Hotspots AR',
   'How to open it': 'Jak ji otevřít',
   'On this device, in AR': 'Na tomto zařízení, v AR',
   '‹ Back to the AR choices': '‹ Zpět na volbu AR',
