@@ -1,0 +1,65 @@
+name: hackathon
+input: ../assignments/4/Dataset.zip
+out_dir: results
+# L1 isolines: where a level crosses between two grid points - 'log' (linear in log10 H*(10), default)
+# or 'linear'. The other method is also written to results/isolines_<other>.geojson for comparison.
+isoline_interpolation: log
+# 1-sigma relative calibration + energy/angular response uncertainty for H*(10) survey meters
+# (conservative field assumption per IEC 60846-1, combined in quadrature with Poisson statistics at k=2).
+dose_cal_rel_uncertainty: 0.15
+# Candidate nuclides tested by Level 2 / mapped by Level 3 (defaults from hotspots/config.py _default_nuclides).
+# Uncomment and edit to override (first line = main line; any new line needs an entry in line_intensities).
+# nuclides:
+#   Co-57: [122.1, 136.5]
+#   Co-60: [1173.2, 1332.5]
+#   Cs-137: [661.7]
+#   Ir-192: [316.5, 468.1, 296.0, 308.5]  # first = main line
+sites:
+  original: {}
+  field:
+    lat: 50.070041
+    lon: 14.449862
+    rotation_deg: 0
+  ntk:
+    # Rigid best fit (shift + rotation, no scaling) putting the Letná hotspot peaks on three
+    # chosen points in Dejvice: Cs-137 #3 -> 50.1037778, 14.3891944 (50°06'13.6"N 14°23'21.1"E);
+    # Co-60 #1 -> 50.1038882, 14.3889575; Cs-137 #2 -> 50.1039780, 14.3892070.
+    # Residuals 1.7 / 2.4 / 2.1 m (the Letná triangle is ~13 % larger than the target one).
+    # Exact placement on these points: synthetic dataset config.dejvice.yaml.
+    lat: 50.1038874
+    lon: 14.3889236
+    rotation_deg: -90.9
+    # Landmarks picked on the ČÚZK orthophoto (Ortofoto © ČÚZK, CC BY 4.0), zoom 20, ~0.3 m.
+    # Map with numbered points: docs/img/ntk-landmarks.png
+    calibration_points:
+      - {lat: 50.1038468, lon: 14.3895160, label: "1 lawn corner (W)",
+         note: "East (sharp) corner of the rectangular lawn with the wooden structure, west of the forecourt across the path"}
+      - {lat: 50.1037278, lon: 14.3895038, label: "2 path cover (W)",
+         note: "Centre of the round cover in the asphalt path, 13 m south of point 1"}
+      - {lat: 50.1036957, lon: 14.3900864, label: "3 forecourt cover",
+         note: "Centre of the round cover in the forecourt paving south-west of the building, south-east of the café seating"}
+      - {lat: 50.1035892, lon: 14.3902708, label: "4 forecourt cover (S)",
+         note: "Centre of the next round cover in the forecourt paving, 18 m south-east of point 3"}
+      - {lat: 50.1034410, lon: 14.3903726, label: "5 bench end (S)",
+         note: "North-west end of the bench by the tree row on the south edge of the forecourt, 18 m south of point 4"}
+      - {lat: 50.1034852, lon: 14.3908179, label: "6 cover by zigzag (SE)",
+         note: "Centre of the round cover at the south-east corner of the forecourt, 4 m south-east of the tip of the yellow zigzag marking"}
+      - {lat: 50.1036574, lon: 14.3910035, label: "7 pavement cover (E)",
+         note: "Centre of the round cover (~0.6 m) on the pavement between the building and the parking lane on the east side"}
+      - {lat: 50.1044734, lon: 14.3905944, label: "8 zebra stripe end (N)",
+         note: "South-east end of the zebra stripe nearest NTK on the pedestrian crossing at the north corner of the building"}
+  fjfi:
+    # Organizer's demo site near FJFI: the survey point with the maximum H*(10)
+    # (hotspot #1, Co-60, 49.6 uSv/h) is the grid centre, so lat/lon = the statue puts it there exactly.
+    # Statue: 14°24'10.524"E, 50°6'10.332"N.
+    lat: 50.1028700
+    lon: 14.4029233
+    rotation_deg: 0
+    calibration_points:
+      - {lat: 50.1028700, lon: 14.4029233, label: "1 statue (recommended anchor)",
+         note: "The statue, easier to target; hotspot #1 (max H*(10)) is placed here"}
+      - {lat: 50.1028922, lon: 14.4028053, label: "2 alternative anchor",
+         note: "Organizer's alternative anchor, 8.8 m west-north-west of the statue (14°24'10.099\"E, 50°6'10.412\"N)"}
+  # REALMAP splat street (28. října): segment centre, grid axes along the street (bearing ~41°)
+  realmap: {lat: 50.0837589, lon: 14.4228519, rotation_deg: 41}
+default_site: fjfi
