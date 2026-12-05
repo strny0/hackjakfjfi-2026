@@ -91,6 +91,18 @@
       "visible": true
     },
     {
+      "id": "offlimits-band",
+      "title": "Off-limits uncertainty band",
+      "kind": "lines",
+      "file": "offlimits_band.geojson",
+      "property": "band",
+      "colors": {
+        "inner": "#d7191c",
+        "outer": "#ffae42"
+      },
+      "visible": false
+    },
+    {
       "id": "Co-57",
       "title": "Co-57 net count rate",
       "kind": "raster",
@@ -351,5 +363,5 @@
   },
   "default_site": "original",
   "eye_height_m": 1.6,
-  "generated": "2026-12-05T04:32:46Z"
+  "generated": "2026-12-05T05:18:23Z"
 }

@@ -116,6 +116,7 @@ Everything is written to `out_dir` (`results/` by default). `results/manifest.js
 | `rough.png` | PNG | Web Mercator axes | L0: H\*(10) raster over an aerial basemap |
 | `dose_smoothed.tif` | GeoTIFF, float32 | EPSG:3045 | smoothed H\*(10) rate in Sv/h (same unit as the input) |
 | `isolines_total.geojson` | GeoJSON polygons, property `level_uSv_h` | WGS 84 lon/lat (RFC 7946) | L1: area at or above each reached level, from the raw grid |
+| `offlimits_band.geojson` | GeoJSON polygons, property `band` (`inner`/`outer`) | WGS 84 | L1: off-limits line uncertainty at k = 2 (counting statistics + calibration): certainly / possibly at or above the off-limits level |
 | `isolines.md` | Markdown | | L1: levels reached and not reached, raw versus smoothed areas, smoothing justification |
 | `summary_spectrum.png` | PNG | | L2: summary spectrum, hot minus cold spectrum, labelled peaks |
 | `nuclides.md`, `nuclides.json` | Markdown, JSON | | L2: verdict per nuclide, windows, statistics, method |

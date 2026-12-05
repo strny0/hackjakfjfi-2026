@@ -9,6 +9,16 @@
 - **Peak H*(10):** 49.59 uSv/h (raw), 28.75 uSv/h (smoothed)
 - **Isoline levels reached:** 1, 10 uSv/h | **Not reached:** 100 uSv/h
 
+## Off-limits boundary uncertainty
+
+| Band | Definition | Area [m2] | Cells |
+|---|---|---|---|
+| Inner (certainly off-limits) | Lower 2-sigma bound > 10 uSv/h (eroded by 1 cell) | 3.5 | 4 |
+| Nominal | Raw 10 uSv/h contour | 23.9 | - |
+| Outer (possibly off-limits) | Upper 2-sigma bound >= 10 uSv/h (dilated by 1 cell) | 153.4 | 154 (150 straddling) |
+
+Assumptions: per-cell Poisson counting uncertainty from total spectrum counts (median 0.90% at count quantum q=6) combined in quadrature with 15% (1-sigma) dosimeter calibration/response uncertainty (IEC 60846-1 field H*(10) assumption) at k = 2, plus 1-cell (1 m) positional erosion/dilation. **Recommendation:** use the **outer** (possibly off-limits) boundary for the operational site safety plan so hotspots near the threshold are conservatively enclosed.
+
 ## Hotspots
 
 | ID | Lat, Lon (WGS84) | Peak H*(10) [uSv/h] | Off-limits area [m2] | Nuclide (net cps, L2 sig.) | Dose-vs-spectrum | Depth |
@@ -19,13 +29,15 @@
 
 ## Decay projection
 
+Site natural background floor: **0.197 uSv/h** (median H*(10) of 5101 cold cells, bottom 50% H*(10)); only the net excess (peak - floor) decays.
+
 | Hotspot | Nuclide | Half-life | Now [uSv/h] | +1 y [uSv/h] | +5 y [uSv/h] | +30 y [uSv/h] | Below 10 uSv/h |
 |---|---|---|---|---|---|---|---|
 | #1 | Co-60 | 5.271 y | 49.59 | - | - | - | not projected: nuclide not confirmed by spectrum |
-| #2 | Cs-137 | 30.08 y | 9.50 | 9.29 | 8.47 | 4.76 | already below |
-| #3 | Cs-137 | 30.08 y | 9.94 | 9.72 | 8.86 | 4.98 | already below |
+| #2 | Cs-137 | 30.08 y | 9.50 | 9.29 | 8.49 | 4.86 | already below |
+| #3 | Cs-137 | 30.08 y | 9.94 | 9.72 | 8.88 | 5.08 | already below |
 
-Caveat: pure physical radioactive decay of peak H*(10) only; does not account for natural background floor, weathering, environmental migration, or source removal.
+Caveat: pure physical radioactive decay of net peak H*(10) above the constant natural background floor only; ignores weathering, migration, shielding changes, or source removal.
 
 ## Nuclides and detection coverage
 
@@ -42,6 +54,7 @@ Caveat: pure physical radioactive decay of peak H*(10) only; does not account fo
 
 - [nuclides.md](nuclides.md) / [nuclides.json](nuclides.json) - nuclide identification, Currie limits, null calibration, low-energy excess
 - [isolines.md](isolines.md) / [isolines_total.geojson](isolines_total.geojson) - total H*(10) isolines and smoothing check
+- [offlimits_band.geojson](offlimits_band.geojson) - inner (certainly off-limits) and outer (possibly off-limits) uncertainty polygons
 - [hotspots.geojson](hotspots.geojson) - hotspot locations, consistency flags, and burial-depth estimates
 - [rough.png](rough.png) / [summary_spectrum.png](summary_spectrum.png) - survey overview and hot-minus-cold spectrum
 - [maps/](maps/) - per-nuclide GeoTIFFs (`*_cps.tif`, `*_err.tif`) and contours
