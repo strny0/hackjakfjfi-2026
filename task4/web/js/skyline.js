@@ -51,6 +51,11 @@ const CSS = `
   border-radius: 16px; background: var(--glass-strong, rgba(28, 30, 34, .78)); color: #fff; font-size: 14px; pointer-events: none; }
 .skyline-btn svg, .skyline-ico svg { width: 22px; height: 22px; }
 .skyline-status { font-size: 13px; color: rgba(255, 255, 255, .72); margin: 2px 0 8px; }
+/* Phone landscape: the panel moves to the bottom right so the horizon across the middle stays visible. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .skyline-panel { left: auto; right: calc(12px + var(--sr, 0px)); bottom: calc(var(--sb, 0px) + 12px); transform: none; width: min(40vw, 380px);
+    max-height: calc(100% - var(--st, 0px) - var(--sb, 0px) - 76px); overflow-y: auto; gap: 8px; padding: 12px 14px; }
+}
 `;
 const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">'
   + '<path d="M2 20h20M3.5 20v-6h4v6M7.5 20V8.5h5V20M12.5 20v-4h3v4M15.5 20V5h5v15"/></svg>';

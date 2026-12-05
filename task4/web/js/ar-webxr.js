@@ -327,6 +327,7 @@ export async function startXrAr(app, results, siteId, opts) {
   }
   resize();
   addEventListener('resize', resize);
+  screen.orientation?.addEventListener?.('change', resize); // as in ar-basic.js: a rotation can come without a resize
 
   // --- Guidance data ---
   if (m.hotspots) {
@@ -660,6 +661,7 @@ export async function startXrAr(app, results, siteId, opts) {
         ended = true;
         stopSensors?.();
         removeEventListener('resize', resize);
+        screen.orientation?.removeEventListener?.('change', resize);
         stopAutosave();
         hud?.destroy();
         sess?.destroy();
@@ -694,7 +696,7 @@ export async function startXrAr(app, results, siteId, opts) {
     session: () => sess,
     getPose: () => pose,
     setTarget: selectTarget,
-    stop() { provider.stop(); stopSensors?.(); stopAutosave(); dimmer.dispose(); skyline?.dispose(); hud?.destroy(); sess?.follow?.stop(); sess?.destroy(); removeEventListener('resize', resize); },
+    stop() { provider.stop(); stopSensors?.(); stopAutosave(); dimmer.dispose(); skyline?.dispose(); hud?.destroy(); sess?.follow?.stop(); sess?.destroy(); removeEventListener('resize', resize); screen.orientation?.removeEventListener?.('change', resize); },
   };
   globalThis.hsAr = api; // automation / debugging
   return api;

@@ -523,3 +523,56 @@ button.primary:active { transform: scale(.97); }
 /* Google key field: a text input masked with CSS, not type=password. A filled password field made password
    managers (Bitwarden) offer to save a login on every Start tap. */
 input.masked { -webkit-text-security: disc; text-security: disc; }
+
+/* ---- Phone landscape (S24: about 844x390 CSS px) ----
+   Height is the scarce axis: stacks move to the sides, sheets become a right-hand column, the FAB sits bottom right
+   under the thumb and the middle of the camera view stays clear. The camera notch and gesture bar sit left/right. */
+@media (orientation: landscape) and (max-height: 500px) {
+  /* Start screen: brand on the left, controls in a scrolling column on the right. */
+  .start { max-width: none; justify-content: center; gap: 16px;
+    padding: calc(var(--st) + 16px) calc(20px + var(--sr)) calc(var(--sb) + 16px) calc(42% + 12px); }
+  .start > .hero { position: fixed; top: 0; bottom: 0; left: var(--sl); width: 42%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 16px; }
+  .start > :not(.hero) { width: 100%; max-width: 440px; margin-left: auto; margin-right: auto; }
+  .app-mark { width: 64px; height: 64px; margin-bottom: 10px; }
+  h1 { font-size: 28px; }
+  .tagline { font-size: 15px; }
+
+  /* Permission walkthrough: the three steps side by side. */
+  .perm-backdrop { padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+  .perm-guide { width: min(820px, 100%); padding: 14px 16px 12px; }
+  .perm-guide h2 { font-size: 18px; }
+  .perm-steps { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); margin: 10px 0; }
+
+  /* Bottom sheet -> right-hand column under the top bar, scrolls inside. */
+  .sheet { top: calc(var(--st) + 64px); bottom: 0; left: auto; right: 0; margin: 0; width: min(45vw, 420px); max-height: none;
+    border-radius: 24px 0 0 0; padding-right: var(--sr); transform: translateX(100%); }
+  .sheet.open { transform: none; }
+  .popover { max-height: calc(100dvh - var(--st) - var(--sb) - 92px); overflow-y: auto; }
+  .minimap.expanded { left: calc(12px + var(--sl)); right: calc(12px + var(--sr)); }
+
+  /* WebXR HUD (calib-ui.js) */
+  .xr-top-right { flex-direction: row; align-items: flex-start; }
+  .app.xr .minimap:not(.expanded) { top: calc(var(--st) + 66px); bottom: auto; width: 118px; height: 118px; }
+  .app.xr .minimap.expanded { top: calc(var(--st) + 66px); bottom: calc(var(--sb) + 88px); }
+  .app.xr.sheet-open .minimap:not(.expanded) { opacity: 0; pointer-events: none; }
+  .fab-row { left: auto; right: calc(16px + var(--sr)); bottom: calc(var(--sb) + 16px); transform: none; }
+  .hs-card { left: calc(12px + var(--sl)); bottom: calc(var(--sb) + 16px); transform: none; width: min(40vw, 340px); }
+  .calib-banner { left: calc(12px + var(--sl)); bottom: calc(var(--sb) + 16px); transform: none; width: min(44vw, 400px); max-height: calc(100% - var(--st) - var(--sb) - 84px); overflow: auto; }
+  /* Mark point: the map on the left, the instructions and pin buttons in a column on the right. */
+  .app.xr.marking .calib-banner { left: auto; right: calc(12px + var(--sr)); top: calc(var(--st) + 66px); bottom: auto; max-height: calc(100% - var(--st) - var(--sb) - 78px); }
+  .app.xr.aiming .calib-banner { max-height: calc(100% - var(--st) - var(--sb) - 160px); }
+  .app.xr.marking .minimap.expanded { top: calc(var(--st) + 66px); bottom: calc(var(--sb) + 12px); right: calc(min(44vw, 400px) + 24px + var(--sr)); }
+  .app.xr .touch-stick { left: calc(50% - 52px); bottom: calc(var(--sb) + 12px); }
+
+  /* Simulator / camera AR HUD (ui.js): panel on the left, status + guide in a bottom column in the middle,
+     map thumbnail and manager bar on the right. */
+  .hud-panel, .app.touch .hud-panel { width: min(280px, 34vw); max-height: calc(100% - var(--st) - var(--sb) - 20px); }
+  .app.touch .hud-panel { max-height: calc(100% - var(--st) - var(--sb) - 184px); }
+  .hud-bottom { display: flex; flex-direction: column; align-items: center; gap: 8px; position: absolute; pointer-events: none;
+    left: calc(min(280px, 34vw) + 22px + var(--sl)); right: calc(196px + var(--sr)); bottom: calc(var(--sb) + 12px); }
+  .hud-bottom > * { pointer-events: auto; }
+  .hud-bottom > .hud-status, .hud-bottom > .hud-guide { position: static; transform: none; max-width: 100%; }
+  .hud-status { font-size: 11.5px; padding: 5px 12px; }
+  .app:not(.xr) .minimap:not(.expanded) { top: calc(var(--st) + 66px); bottom: auto; width: min(36vh, 150px); height: min(36vh, 150px); }
+  .app:not(.xr) .minimap.expanded { top: calc(var(--st) + 64px); left: calc(min(280px, 34vw) + 22px + var(--sl)); }
+}
