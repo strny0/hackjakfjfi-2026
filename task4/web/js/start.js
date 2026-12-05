@@ -11,7 +11,6 @@ import { allSettled, permissionStates, showPermissionGuide } from './ar/permissi
 import { roleFromSearch } from './share/identity.js';
 import { arModeText, noDataResults, presetSite, presetTitle, searchWithoutSession, sessionSite, siteMeta, siteName, siteTitle, uploadedSiteId } from './site-picker.js';
 import { track } from './manage/analytics.js';
-import { site3dHref } from './sim/site3d-core.js';
 import { appClipHref, clipPageUrl, isAppleMobile } from './ar/ios-xr.js';
 import { t, tn } from './i18n/i18n.js';
 
@@ -104,14 +103,20 @@ function syncSummary() {
   if (siteId === HERE && gpsFix) { $('here-line').textContent = hereYaml(hereSite(gpsFix.lat, gpsFix.lon)); $('here-copy').hidden = false; }
   $('start-btn').disabled = !results || !pick.kind || (pick.kind === 'session' && !digSession)
     || ((pick.kind === 'none' || siteId === HERE) && !!gpsFixing) || (siteId === HERE && !gpsFix);
-  // 3D site (map that turns into the photo scan, dose painted on): the loaded results and the picked site.
-  const link3d = $('site3d-link');
-  if (link3d) {
+  // Tabletop 3D (the simulator's tabletop view, js/sim/simulator.js): the results where they were measured (the
+  // manifest's `original` site, Level 4: "in the right place"), else the picked site. Its bar switches to the
+  // sites with a 3D photo scan and offers the AR table.
+  const tt = $('tabletop-link');
+  if (tt) {
     const base = results?.base;
-    link3d.hidden = !base || base.protocol === 'zip:' || pick.kind === 'room';
-    if (!link3d.hidden) {
-      const s3 = siteId && siteId !== 'room' && results.manifest.sites?.[siteId] ? siteId : null;
-      link3d.href = site3dHref({ resultsHref: new URL('./', base).href, siteId: s3, back: location.href });
+    tt.hidden = !results || base?.protocol === 'zip:';
+    if (!tt.hidden) {
+      const ms = results.manifest.sites || {};
+      const site = ms.original ? 'original' : siteId && ms[siteId] ? siteId : presetSite(results.manifest);
+      const q = new URLSearchParams({ mode: 'sim', site, view: 'tabletop' });
+      const r = new URLSearchParams(location.search).get('results');
+      if (r) q.set('results', r);
+      tt.href = `?${q}`;
     }
   }
 }

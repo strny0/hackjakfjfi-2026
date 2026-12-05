@@ -626,3 +626,17 @@ input.masked { -webkit-text-security: disc; text-security: disc; }
 .lang-tog button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .lang-tog.lang-fixed { position: fixed; top: calc(10px + var(--st, 0px)); right: calc(12px + var(--sr, 0px)); z-index: 20; padding: 4px; background: var(--glass); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--shadow), inset 0 0 0 1px var(--hair); }
 .lang-tog.lang-fixed button { min-height: 36px; }
+
+/* Simulator tabletop bar (js/sim/simulator.js): places of the results, hint, AR table. Top centre, below the status. */
+.tt-bar { position: absolute; top: calc(var(--st, 0px) + 52px); left: 50%; transform: translateX(-50%); z-index: 11;
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 18px;
+  max-width: calc(100% - 32px); }
+.tt-bar[hidden] { display: none; }
+.tt-places { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.tt-places[hidden] { display: none; }
+.tt-places .btn.on { background: var(--accent-fill, var(--accent)); color: #fff; }
+.tt-hint { color: var(--fg2); font-size: 12px; text-align: center; }
+.tt-ar[hidden] { display: none; }
+.tt-bar.tt-inline { position: static; transform: none; padding: 0 0 8px; background: none; box-shadow: none; border: 0;
+  backdrop-filter: none; -webkit-backdrop-filter: none; max-width: none; }
+.tt-bar.tt-inline .tt-hint { display: none; }

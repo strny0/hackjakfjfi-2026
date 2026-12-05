@@ -6,16 +6,20 @@
 // the site's data area (site3d-core.js scanNearSite). The splat sits where it was captured, lifted onto the map
 // ground; when the splat editor saved a placement for these results and this site (site3d-core.js placementFor)
 // the splat is moved so that the data sit on it as saved. While on, the map's own 3D tiles (OSM buildings) are
-// hidden, or in Google mode (no globe underneath) the Google mesh is cut out under the scan.
+// hidden, or in Google mode (no globe underneath) the Google mesh is cut out under the walked route and an
+// orthophoto ground plate fills the cut-out where the splat has no ground (as on site3d.html). The haze tileset
+// (big faint gap-filling splats, already dropped from the street by the exporter) is drawn with the scan, so
+// buildings and trees are solid from the tabletop too.
 //
 // sim = globalThis.hotspotsSim = { Cs, viewer, tiles, siteId, manifest, resultsBase, layersEl, requestRender,
-//   results? }; ?splat=1 turns the layer on at start.
+//   results? }. The layer is on at start wherever the site has a scan (one tabletop for map and scan);
+//   ?splat=0 starts it off.
 
 import { groundHeight } from './cesium-scene.js';
 import { llToEnu, siteMapper } from '../core/geo.js';
 import { listScenes } from './splat-source.js';
 import { cesiumAtLeast, placementFor, scanNearSite } from './site3d-core.js';
-import { clipMap, doseShader, doseTexture, loadScan, mapTilesets } from './splat-tiles.js';
+import { clipMap, doseShader, doseTexture, loadScan, mapTilesets, orthoPlate } from './splat-tiles.js';
 import { t } from '../i18n/i18n.js';
 
 const D2R = Math.PI / 180;
@@ -61,7 +65,7 @@ export async function initSimSplat(sim) {
   };
   const sitePlace = { lat: mapper.origin.lat, lon: mapper.origin.lon, rot: Number(site.rotation_deg) || 0, scale: mapper.scale };
 
-  const st = { entry, scan: null, paint: null, ground: null, on: false, loading: null, error: null, depth0: null, clipped: [] };
+  const st = { entry, scan: null, paint: null, ground: null, on: false, loading: null, error: null, depth0: null, clipped: [], plate: null };
 
   async function load() {
     let paint = null;
@@ -73,14 +77,37 @@ export async function initSimSplat(sim) {
         paint.setFade(1);
       } catch (e) { console.warn('splat dose paint', e); paint = null; }
     }
-    const scan = await loadScan(Cs, viewer, entry.id, paint?.shader, { haze: false });
+    const scan = await loadScan(Cs, viewer, entry.id, paint?.shader, { haze: true });
     // Ground under the capture origin, sampled before the map is clipped there (the splat's ground is ~0 m).
     const o = scan.sc.origin || entry;
-    let g = await groundHeight(viewer, o.lat, o.lon, [scan.ts]).catch(() => null);
+    let g = await groundHeight(viewer, o.lat, o.lon, [scan.ts, scan.haze].filter(Boolean)).catch(() => null);
     if (!Number.isFinite(g)) g = 0;
     place(scan, paint, g);
     st.scan = scan; st.paint = paint; st.ground = g;
+    // Orthophoto plate under the route cut-out (Google mode): without it the sky showed through as a dark /
+    // white disc where neither the clipped Google mesh nor the splat has ground.
+    if (scan.hull) orthoPlate(Cs, scan.sc, scan.hull).then((o) => { if (o) { st.ortho = o; syncPlate(); } }).catch(() => {});
     syncPaint();
+  }
+
+  /** The ground plate: the orthophoto of the hull, 8 cm under the splat's ground, in the splat's frame. */
+  function syncPlate() {
+    const want = st.on && !!st.scan && !!st.ortho && !viewer.scene.globe.show;
+    if (st.plate && (!want || st.plateFor !== st.scan.ts.modelMatrix)) { viewer.scene.primitives.remove(st.plate); st.plate = null; }
+    if (!want || st.plate) { render(); return; }
+    // The orthophoto rectangle is in lat/lon at the capture spot; a saved placement moves the splat, and the
+    // plate (a ground texture of the same spot) moves with it via the primitive's model matrix.
+    const o = st.scan.sc.origin || entry;
+    const lift = Cs.Matrix4.fromTranslation(Cs.Cartesian3.multiplyByScalar(
+      Cs.Ellipsoid.WGS84.geodeticSurfaceNormal(Cs.Cartesian3.fromDegrees(o.lon, o.lat, 0), new Cs.Cartesian3()), -0.08, new Cs.Cartesian3()));
+    st.plate = viewer.scene.primitives.add(new Cs.Primitive({
+      geometryInstances: new Cs.GeometryInstance({ geometry: new Cs.RectangleGeometry({ rectangle: st.ortho.rect, height: 0 }) }),
+      appearance: new Cs.MaterialAppearance({ flat: true, translucent: true, material: Cs.Material.fromType('Image', { image: st.ortho.canvas }) }),
+      modelMatrix: Cs.Matrix4.multiply(st.scan.ts.modelMatrix, lift, new Cs.Matrix4()),
+      asynchronous: false,
+    }));
+    st.plateFor = st.scan.ts.modelMatrix;
+    render();
   }
 
   /** Splat model matrix: lift by the ground; with a saved placement also move it so the data sit as saved. */
@@ -102,6 +129,7 @@ export async function initSimSplat(sim) {
       st.moved = saved;
     }
     scan.ts.modelMatrix = M;
+    if (scan.haze) scan.haze.modelMatrix = M;
     scan.frame = Cs.Matrix4.multiply(M, Cs.Transforms.eastNorthUpToFixedFrame(Cs.Cartesian3.fromDegrees(o.lon, o.lat, 0)), new Cs.Matrix4());
     paint?.setPlacement(sitePlace, g);
   }
@@ -127,7 +155,7 @@ export async function initSimSplat(sim) {
       // The map's 3D tiles fight the splat (OSM boxes through the scanned trees, the Google mesh doubling it).
       // With the globe on (orthophoto + terrain) they are hidden; Google mode has no globe, so its mesh stays
       // around the scan and is only cut out under it.
-      const map = mapTilesets(Cs, viewer, [st.scan.ts]);
+      const map = mapTilesets(Cs, viewer, [st.scan.ts, st.scan.haze].filter(Boolean));
       if (sc.globe.show) {
         st.hidden = map.filter((t) => t.show);
         for (const t of st.hidden) t.show = false;
@@ -141,6 +169,8 @@ export async function initSimSplat(sim) {
       for (const t of st.hidden || []) if (!t.isDestroyed?.()) t.show = true;
       st.clipped = []; st.hidden = [];
     }
+    syncPlate();
+    syncHaze();
     render();
   }
   cb.addEventListener('change', () => { setOn(cb.checked); });
@@ -151,9 +181,14 @@ export async function initSimSplat(sim) {
   const syncPaint = () => { st.paint?.setPaint(!doseCb || doseCb.checked ? 0.85 : 0, 2.0); render(); };
   doseCb?.addEventListener('change', syncPaint);
 
-  const api = { state: st, setOn: (v) => { cb.checked = !!v; return setOn(!!v); } };
+  // Haze (big faint gap-filling splats) fills buildings and trees at eye level but floats as white fog over the
+  // scan from above: drawn in first person only.
+  let tabletopView = !!sim.isTabletop?.();
+  const syncHaze = () => { if (st.scan?.haze) { st.scan.haze.show = st.on && !tabletopView; render(); } };
+  const api = { state: st, setOn: (v) => { cb.checked = !!v; return setOn(!!v); }, setView: (tt) => { tabletopView = !!tt; syncHaze(); } };
   globalThis.simSplat = api;
-  if (new URLSearchParams(location.search).get('splat') === '1') await api.setOn(true);
+  sim.onScan?.(entry);   // the simulator offers the AR table for this scan
+  if (new URLSearchParams(location.search).get('splat') !== '0') await api.setOn(true);
   return api;
 }
 
