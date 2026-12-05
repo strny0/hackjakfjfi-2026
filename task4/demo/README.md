@@ -16,6 +16,10 @@ Procedure and the anchoring-error measurement: [../docs/field-test.md](../docs/f
 
 The recording is [`../results/tabletop.mp4`](../results/tabletop.mp4) ([watch](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/tabletop.mp4)) (90 s, 1280x720, 7.4 MB): the survey in 3D on Google Photorealistic 3D Tiles at the original site, the layers per nuclide, our Gaussian-splat scan of the NTK forecourt with the dose on the ground, and that scan as an AR miniature on a real floor, recorded on a phone. An app walkthrough is in [`../../media/videos/app-demo.mp4`](../../media/videos/app-demo.mp4) ([watch](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/app-demo.mp4)).
 
+## Judges' walkthrough
+
+[Watch](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/judges-walkthrough.mp4) (3:32, 720p, 9.2 MB; in the repo as [`../../media/videos/judges-walkthrough.mp4`](../../media/videos/judges-walkthrough.mp4)): every step a judge needs, with captions: run the pipeline, the Level 0-3 files, import a dataset, layers, export deliverables, share to a phone, AR, tabletop.
+
 ## Live app
 
 https://kam-bagr.jastr.dev/web/ (results of the provided dataset, nothing to install).
