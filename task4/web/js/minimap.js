@@ -46,6 +46,19 @@ export async function createMinimap(container, results, mapper, opts = {}) {
   let last = null, shown = null, shownAt = 0;
   let pick = null; // {cb, alt, framed}
   let pins = [];
+  // Ellipsoid height of the ground under the user, sampled from the 3D tiles. Callers pass groundM = 0, but with
+  // Google tiles the globe is hidden and Prague's ground is ~250 m above the ellipsoid: a camera at 120 m would sit
+  // under the mesh and render nothing.
+  let groundH = 0, groundAt = null, sampling = false;
+  const gnd = () => (Number.isFinite(last?.groundM) ? last.groundM : 0) + groundH;
+  function sampleGround(lat, lon) {
+    if (sampling || !viewer.hsInfo?.tileset || !viewer.scene.sampleHeightSupported) return;
+    if (groundAt && Math.abs(lat - groundAt.lat) * 111e3 < 30 && Math.abs(lon - groundAt.lon) * 71e3 < 30) return;
+    sampling = true;
+    viewer.scene.sampleHeightMostDetailed([Cs.Cartographic.fromDegrees(lon, lat)]).then(([c]) => {
+      if (Number.isFinite(c?.height)) { groundH = c.height; groundAt = { lat, lon }; if (last) api.update(last, true); }
+    }, () => {}).finally(() => { sampling = false; });
+  }
 
   function pickAt(x, y) {
     const c2 = new Cs.Cartesian2(x, y);
@@ -74,7 +87,8 @@ export async function createMinimap(container, results, mapper, opts = {}) {
         || dh > 1 || pose.groundM !== shown.groundM;
       if (!force && (!moved || now - shownAt < (expanded ? 66 : 125))) return;
       shown = pose; shownAt = now;
-      const ground = Number.isFinite(pose.groundM) ? pose.groundM : 0;
+      sampleGround(pose.lat, pose.lon);
+      const ground = (Number.isFinite(pose.groundM) ? pose.groundM : 0) + groundH;
       const pos = Cs.Cartesian3.fromDegrees(pose.lon, pose.lat, ground + 1);
       user.position = pos;
       if (pick) {
@@ -98,7 +112,7 @@ export async function createMinimap(container, results, mapper, opts = {}) {
     setTarget(hs) {
       target.show = !!hs;
       if (!hs) { viewer.scene.requestRender(); return; }
-      target.position = Cs.Cartesian3.fromDegrees(hs.lon, hs.lat, (last?.groundM ?? 0) + 1);
+      target.position = Cs.Cartesian3.fromDegrees(hs.lon, hs.lat, gnd() + 1);
       target.label.text = `#${hs.id}`;
       viewer.scene.requestRender();
     },
@@ -121,7 +135,7 @@ export async function createMinimap(container, results, mapper, opts = {}) {
     setPins(list) {
       for (const p of pins) viewer.entities.remove(p);
       pins = (list || []).map((p) => viewer.entities.add({
-        position: Cs.Cartesian3.fromDegrees(p.lon, p.lat, (last?.groundM ?? 0) + 0.5),
+        position: Cs.Cartesian3.fromDegrees(p.lon, p.lat, gnd() + 0.5),
         point: { pixelSize: 12, color: p.kind === 'landmark' ? Cs.Color.LIME : Cs.Color.CYAN, outlineColor: Cs.Color.BLACK, outlineWidth: 2, disableDepthTestDistance: Number.POSITIVE_INFINITY },
         label: {
           text: p.label || '', font: '600 13px system-ui, sans-serif', fillColor: Cs.Color.WHITE, outlineColor: Cs.Color.BLACK, outlineWidth: 3,
