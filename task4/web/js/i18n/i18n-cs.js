@@ -1081,6 +1081,8 @@ export const CS = {
   "The forecourt of the National Technical Library, Dejvice, with the NTK site's placement and landmarks.": 'Předprostor Národní technické knihovny v Dejvicích, s umístěním a orientačními body lokality NTK.',
   'Language': 'Jazyk',
   // home.html (js/home)
+  "3D scan": "3D sken",
+  "This zone has a 3D photo scan (Gaussian splat): “3D scan” shows it with the dose painted on.": "Tato zóna má 3D fotosken (Gaussian splat): „3D sken“ ho ukáže s vykresleným dávkovým příkonem.",
   "Import a dataset": "Nahrát dataset",
   "Upload": "Nahrání",
   "1 · Data": "1 · Data",

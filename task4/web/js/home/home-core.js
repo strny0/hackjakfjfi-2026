@@ -53,13 +53,14 @@ export function zoneRows(sites) {
  *   open:  the landing page a phone gets from the QR code (open.html): AR on site on a phone with AR, otherwise the
  *          3D tabletop, so "Open in AR" does the right thing on any device
  *   ar:    straight into AR on site (the start page's launch screen, ?mode=ar), for a device that has WebXR AR
- *   view3d: the simulator's tabletop on this computer (new tab)
+ *   view3d: the simulator's tabletop on this computer (new tab), with the site's 3D photo scan when it has one
  *   share: the plain link (the dialog asks the server for the one carrying the share key)
  */
-export function zoneLinks(site, pageHref) {
+export function zoneLinks(site, pageHref, { scan = false } = {}) {
   const share = siteShareUrl(site, pageHref);
   const v = new URL(siteViewLinks(site, pageHref).view);
   v.searchParams.set('view', 'tabletop');
+  if (scan) v.searchParams.set('splat', '1'); // the site's Gaussian-splat photo scan on, with the dose painted on it
   const open = chooserUrl(share, pageHref);
   return { open, ar: new URL(arHref(new URL(open).search), new URL('./', pageHref)).href, view3d: v.href, share: open };
 }

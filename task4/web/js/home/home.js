@@ -10,7 +10,8 @@ import { el } from '../glass.js';
 import { t } from '../i18n/i18n.js';
 import { apiHeaders } from '../share/identity.js';
 import { loadResults, resultsUrlFromLocation } from '../data.js';
-import { shapeSites, makeFrame, sitesBounds, siteFootprint, MAX_UPLOAD_BYTES } from '../manage/manage-sites.js';
+import { shapeSites, makeFrame, sitesBounds, siteFootprint, siteScan, MAX_UPLOAD_BYTES } from '../manage/manage-sites.js';
+import { listScenes } from '../sim/splat-source.js';
 import { loadMapLibre } from '../manage/manage-map.js';
 import { copyLink } from '../share/share-qr.js';
 import {
@@ -24,6 +25,12 @@ const BUILTIN_URL = resultsUrlFromLocation(location);
 const params = new URLSearchParams(location.search);
 
 let sites = [], builtinM = null, picked = params.get('zone'), sharedOnce = false;
+let scenes = null; // the splat index (sim/splat-source.js), loaded once
+const scanOf = async (s) => {
+  scenes ??= listScenes();
+  const z = await loadZone(s.resultsUrl);
+  return siteScan(s, z ? siteFootprint(z.m, placementOf(s, z.m)) : null, await scenes);
+};
 const zoneData = new Map(); // results URL -> Promise<{m, hotspots: GeoJSON, summary} | null>
 
 // ---------------------------------------------------------------- data
@@ -85,6 +92,7 @@ function drawList() {
       loadZone(s.resultsUrl).then((z) => {
         const small = li.querySelector('small');
         if (z && small) small.textContent = `${r.status} · ${summaryText(z.summary)}`;
+        scanOf(s).then((sc) => { if (sc && small) small.textContent += ` · ${t('3D scan')}`; });
       });
     }
   }
@@ -117,10 +125,11 @@ async function pick(id, { fly = true } = {}) {
     return;
   }
   const L = zoneLinks(s, location.href);
+  const scanLine = el('p', { className: 'hm-scan', hidden: true });
   const sum = el('p', { className: 'hm-sum', textContent: t('Loading…') });
   const hsList = el('ul', { className: 'hm-hs' });
   box.replaceChildren(back,
-    el('h2', { textContent: s.name }), badge, sum, hsList,
+    el('h2', { textContent: s.name }), badge, sum, hsList, scanLine,
     el('div', { className: 'hm-acts' },
       el('a', { className: 'btn btn-primary hm-big', href: L.open, 'data-tour': 'open' },
         el('strong', { textContent: t('Open in AR') }), el('small', { textContent: t('Phone: on site. Computer: 3D tabletop.') })),
@@ -131,6 +140,13 @@ async function pick(id, { fly = true } = {}) {
   // A phone with WebXR AR goes straight to the launch screen (one tap on Start AR); elsewhere the chooser offers AR or
   // the 3D tabletop.
   navigator.xr?.isSessionSupported?.('immersive-ar').then((ok) => { if (ok) box.querySelector('[data-tour="open"]')?.setAttribute('href', L.ar); }).catch(() => {});
+  scanOf(s).then((sc) => {
+    if (!sc || picked !== id) return;
+    const a = box.querySelector('[data-tour="view3d"]');
+    if (a) { a.href = zoneLinks(s, location.href, { scan: true }).view3d; a.textContent = t('3D scan'); }
+    scanLine.textContent = t('This zone has a 3D photo scan (Gaussian splat): “3D scan” shows it with the dose painted on.');
+    scanLine.hidden = false;
+  });
   const z = await loadZone(s.resultsUrl);
   if (picked !== id) return;
   sum.textContent = z ? summaryText(z.summary) : t('The results could not be loaded.');

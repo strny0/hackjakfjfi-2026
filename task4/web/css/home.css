@@ -121,3 +121,4 @@ body.hm-body { display: flex; flex-direction: column; background: var(--bg); col
   .hm-side { width: auto; flex: 1; border-right: 0; border-top: 1px solid var(--hair); padding: 14px 14px calc(20px + var(--sb)); }
   .hm-more nav { min-width: 240px; }
 }
+.hm-scan { margin: 0 0 14px; padding: 9px 12px; border-radius: var(--r-s); background: rgba(10, 132, 255, .12); font-size: 13.5px; }
