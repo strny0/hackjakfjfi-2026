@@ -68,3 +68,15 @@
 .mgr-h { font-weight: 600; font-size: 14px; }
 .mgr-toast { padding: 8px 14px; border-radius: 16px; font-size: 13px; }
 .mgr-toast.err { color: var(--red); }
+
+/* Phone landscape: the chip goes to the top centre; the manager bar sits bottom right under the map thumbnail and
+   opens its form to the left. In WebXR the FAB owns the bottom right, so the bar moves to the left side. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .sess-chip { top: calc(var(--st) + 12px); bottom: auto; max-width: min(360px, 30vw); }
+  .mgr-wrap { bottom: calc(var(--sb) + 12px); width: auto; max-width: calc(100% - var(--sl) - var(--sr) - 20px); flex-direction: row-reverse; align-items: flex-end; }
+  .mgr-bar { gap: 4px; padding: 5px; }
+  .mgr-bar .chip-btn { min-height: 32px; }
+  .mgr-form { width: min(300px, 36vw); max-height: calc(100dvh - var(--st) - var(--sb) - 24px); overflow-y: auto; }
+  .app.xr .mgr-wrap { right: auto; left: calc(var(--sl) + 12px); top: calc(var(--st) + 108px); bottom: auto; flex-direction: row; align-items: flex-start; }
+  .app.xr .mgr-form { max-height: calc(100dvh - var(--st) - var(--sb) - 200px); }
+}

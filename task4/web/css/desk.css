@@ -62,3 +62,7 @@ body.desk { margin: 0; display: grid; grid-template-columns: minmax(340px, 420px
 .sess-pick li { padding: 8px 10px; border-radius: 10px; background: rgba(255, 255, 255, .04); cursor: pointer; font-size: 14px; }
 .sess-pick li.sel { background: rgba(10, 132, 255, .2); }
 @media (max-width: 760px) { body.desk { grid-template-columns: 1fr; grid-template-rows: auto auto 60vh; overflow: auto; height: auto; } .desk-side { border-right: 0; } }
+/* Phone landscape (viewport-fit=cover): keep the header and sidebar clear of the camera cut-out and gesture bar. */
+@media (orientation: landscape) and (max-height: 500px) {
+  body.desk { box-sizing: border-box; padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+}
