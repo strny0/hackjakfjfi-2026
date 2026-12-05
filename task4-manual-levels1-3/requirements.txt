@@ -1,0 +1,15 @@
+# task4_analysis.ipynb (tested with Python 3.12; needs Python >= 3.11, numpy 2.5 / pandas 3.1 have no 3.10 wheels)
+# python3.12 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt
+numpy==2.5.5
+pandas==3.1.2
+scipy==1.18.1
+rasterio==1.5.2
+affine==3.0.1
+pyproj==3.8.0
+shapely==2.2.0
+matplotlib==3.11.2
+contextily==1.7.1
+# Jupyter kernel, so the venv can be selected as kernel in VS Code / Jupyter
+ipykernel==7.4.0
+# headless run: jupyter execute --inplace task4_analysis.ipynb
+nbclient==0.11.0
