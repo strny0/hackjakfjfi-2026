@@ -1029,6 +1029,8 @@ export const CS = {
   'Terrain + OSM buildings: Cesium ion': 'Terén + budovy OSM: Cesium ion',
   'ion failed ({err}); flat terrain': 'ion selhal ({err}); rovinný terén',
   'Terrain: flat (ellipsoid), no 3D buildings': 'Terén: rovinný (elipsoid), bez 3D budov',
+  'Terrain: flat (ellipsoid); 3D buildings: OpenStreetMap (loading)': 'Terén: rovinný (elipsoid); 3D budovy: OpenStreetMap (načítá se)',
+  'Terrain: flat (ellipsoid); 3D buildings: OpenStreetMap': 'Terén: rovinný (elipsoid); 3D budovy: OpenStreetMap',
   'Google tiles failed ({err})': 'Dlaždice Google selhaly ({err})',
   'Hold to drop the point': 'Podržením umístíte bod',
   'Simulated GPS noise (σ {m} m)': 'Simulovaný šum GPS (σ {m} m)',

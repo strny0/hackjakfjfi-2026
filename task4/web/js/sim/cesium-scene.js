@@ -4,6 +4,7 @@
 import { rasterPlacement } from '../core/geo.js';
 import { doseT, hotspotName, rampColor } from '../ar/overlay-math.js';
 import { t } from '../i18n/i18n.js';
+import { watchOpenBuildings } from './open-buildings.js';
 
 const C = () => {
   const c = globalThis.Cesium;
@@ -68,7 +69,13 @@ async function useOpenData(viewer, info) {
   await imagery;
   viewer.terrainProvider = new Cs.EllipsoidTerrainProvider();
   info.mode = 'open';
-  info.notes.push(t('Terrain: flat (ellipsoid), no 3D buildings'));
+  // No key at all: OpenStreetMap buildings (Overpass footprints, extruded) around where the camera looks.
+  const idx = info.notes.push(t('Terrain: flat (ellipsoid); 3D buildings: OpenStreetMap (loading)')) - 1;
+  info.buildings = watchOpenBuildings(viewer, { Cs, onNote: (r) => {
+    info.notes[idx] = r === 'ok' ? t('Terrain: flat (ellipsoid); 3D buildings: OpenStreetMap') : t('Terrain: flat (ellipsoid), no 3D buildings');
+    if (r !== 'ok') info.stats.lastErr = `buildings: ${r}`.slice(0, 160);
+    info.onChange?.(info);
+  } });
 }
 
 /** createViewer(container, {googleKey, minimal, ionToken, msaa}) -> Promise<Cesium.Viewer>.
