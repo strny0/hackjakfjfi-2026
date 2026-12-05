@@ -67,8 +67,12 @@ export function createWebXrProvider(session) {
       session.addEventListener('end', () => { ended = true; renderer.setAnimationLoop(null); onEnd?.(); });
       await renderer.xr.setSession(session);
       const refSpace = renderer.xr.getReferenceSpace();
-      // The UA re-centred the space (tracking recovered elsewhere): the XR frame jumped.
-      refSpace.addEventListener('reset', () => { pendingReset = true; });
+      // The UA re-centred the space (tracking recovered elsewhere): the XR frame jumped. iOS WebXR wrappers (XR Browser,
+      // the Needle App Clip) give reference spaces without addEventListener: no reset event there.
+      try {
+        if (typeof refSpace?.addEventListener === 'function') refSpace.addEventListener('reset', () => { pendingReset = true; });
+        else if (refSpace && 'onreset' in refSpace) refSpace.onreset = () => { pendingReset = true; };
+      } catch (e) { console.warn('reference space reset event unavailable', e); }
       try {
         const viewer = await session.requestReferenceSpace('viewer');
         hitSrc = await session.requestHitTestSource({ space: viewer });
@@ -80,7 +84,8 @@ export function createWebXrProvider(session) {
         const pose = vp ? { p: vec(vp.transform.position), q: quat(vp.transform.orientation), emulated: !!vp.emulatedPosition } : null;
         let hit = null;
         if (hitSrc && vp) {
-          const hp = frame.getHitTestResults(hitSrc)[0]?.getPose(refSpace);
+          let hp = null;
+          try { hp = frame.getHitTestResults(hitSrc)[0]?.getPose(refSpace); } catch { /* wrapper without hit results this frame */ }
           if (hp) hit = { p: vec(hp.transform.position), q: quat(hp.transform.orientation) };
         }
         const reset = pendingReset;
