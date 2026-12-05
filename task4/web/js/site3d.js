@@ -102,6 +102,7 @@ for (const id of sceneIds) {
     });
     const s = { id, sc, ts, haze, pin, ground: 0, centre: Cs.Cartesian3.fromDegrees(o.lon, o.lat, 0), hull, area: hull || scanArea(sc) };
     pin.sceneRef = s;
+    if (hull) s.plate = viewer.entities.add({ show: false, polygon: { hierarchy: [], material: Cs.Color.fromCssColorString(sc.ground_color || '#6f6e66') } });
     scenes.push(s);
     const b = Object.assign(document.createElement('button'), { textContent: `📍 ${sc.name}` });
     b.onclick = () => enterWalk(s, { from: 'button' });
@@ -149,10 +150,18 @@ async function settleHeights() {
     if (s.ts) s.ts.modelMatrix = Cs.Matrix4.fromTranslation(Cs.Cartesian3.multiplyByScalar(up, s.ground + dz, up));
     if (s.haze) s.haze.modelMatrix = s.ts.modelMatrix;
     s.centre = Cs.Cartesian3.fromDegrees(o.lon, o.lat, s.ground);
+    if (s.plate) placePlate(s);
   }
   painter.setPlacement(placement, scenes[0]?.ground || 0);
   $('heightInfo').textContent = (scenes.length ? scenes : [siteSpot]).map((s) => `${t('{name}: ground {h} m', { name: s.sc.name, h: s.ground.toFixed(1) })}${s.groundSrc ? ` (${s.groundSrc})` : ` (${t('not sampled yet')})`}`).join(' · ');
   return missing;
+}
+/** Ground plate under the cut-out (route hull), 8 cm below the splat's ground so real ground splats stay on top. */
+function placePlate(s) {
+  const z = s.ground + dz - 0.08;
+  const f = Cs.Transforms.eastNorthUpToFixedFrame(Cs.Cartesian3.fromDegrees(s.sc.origin.lon, s.sc.origin.lat, z));
+  s.plate.polygon.hierarchy = new Cs.PolygonHierarchy(s.hull.map(([e, n]) => Cs.Matrix4.multiplyByPoint(f, new Cs.Cartesian3(e, n, 0), new Cs.Cartesian3())));
+  s.plate.polygon.height = z;
 }
 async function settleUntilKnown(tries = 30) {
   for (let i = 0; i < tries; i++) {
@@ -195,6 +204,9 @@ function updateFade() {
     }
     clipped = want;
   }
+  // The cut-out leaves no ground where the splat has none (under the capture start, between splats): without a
+  // globe, Cesium's sky atmosphere showed through there as a big white disc. A flat ground plate fills it.
+  for (const s of scenes) if (s.plate) s.plate.show = s === clipped && !viewer.scene.globe.show && on('showMap');
   const w = globalThis.__walk;   // declared further down (renders start while the module is still loading)
   if (w && (w.on || w.flying)) { $('mode').textContent = `🚶 ${t('walking')} · ${w.scene.sc.name}`; return; }
   $('mode').textContent = fadeBest > 0.95 ? `${t('3D scene')} · ${best.sc.name}` : fadeBest > 0.01 ? t('transition {p} %', { p: (fadeBest * 100).toFixed(0) }) : t('map');
