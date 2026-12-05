@@ -61,3 +61,23 @@ Open it with `web/splat.html?scene=<id>`.
   hotspots sit at the hazy edge of the capture. Use *Centre on scene* to experiment, or film the west side.
 - **Licence:** our own captures, so CC BY-SA like the other results. Never commit the REALMAP splat
   (CC BY-NC).
+
+## 3D site (map → splat): `web/site3d.html`
+
+Start page → mode **3D site**, or `site3d.html?results=…&scenes=ntk-walk-difix[,other]`.
+
+- Far: Cesium map (ČÚZK orthophoto/OSM, or Google 3D tiles when a key is stored / served by `/api/config`), the
+  usual draped layers + hotspots, and a pin per captured scene.
+- Closer than ~260 m to a scene its splat fades in (fully at ~90 m); the dose raster is painted onto the splats
+  by a custom shader (ground only, height slider) and the draped raster steps back. In Google mode the
+  photogrammetry is clipped out under the capture route so the splat replaces it.
+- Data placement is read from the splat editor (`splat.html`, same localStorage key) or the `ntk` site.
+- Needs CesiumJS **1.148.1** (custom shaders on splat tilesets); the page loads it itself, the rest of the app
+  stays on 1.123. Reuses `cesium-scene.js` (`createViewer`, `addDataLayers`, `groundHeight`), `geo.js`, `guidance.js`.
+- Scene data: `data/realmap/<id>/tiles/{tileset.json,splats.glb}` from
+  `python realmap/scripts/splat_to_3dtiles.py data/realmap/<id> [max_splats]` (after `export_splatlab.py`).
+  Cesium only renders splats as `KHR_gaussian_splatting` + `KHR_gaussian_splatting_compression_spz_2` and
+  only when `tileset.json` declares them under `3DTILES_content_gltf`; COLOR_0 must be a normalized
+  UNSIGNED_BYTE accessor (float makes the texture worker crash with "unreachable").
+- URL: `google=0` forces open data, `start=scene` starts inside the splat, `tour=0` stays on the map,
+  `dz=` lifts the splat (m) if the ground height is off.
