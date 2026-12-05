@@ -15,7 +15,7 @@ import { siteMapper, llToEnu, enuToLl } from '../core/geo.js';
 import { basicSigmaAt, bufferRadiusM, digSigmaEff, digSpotControlled, guidance, nearestFirst, offLimitsProximity, featuresToSite, hotspotsFromGeojson } from './guidance.js';
 import { createXrHud } from './xr-hud.js';
 import { t as tr } from '../i18n/i18n.js';
-import { haptic, idleDimmer, section } from '../glass.js';
+import { haptic, icon, idleDimmer, section } from '../glass.js';
 import { createMinimap } from '../sim/minimap.js';
 import { quatHeadingDeg } from '../core/fusion.js';
 import { startSensors } from './sensors.js';
@@ -35,8 +35,9 @@ import { attachSession } from '../share/session-ui.js';
 import { createSkyline } from './skyline.js';
 import { createFramePerf } from '../core/perf.js';
 import { createSandbox } from './sandbox.js';
-import { faceFromQuat, gridFrame, roomSteps, tableLayout } from './room.js';
-import { addTableMap } from './table-map.js';
+import { clampZoom, faceFromQuat, gridFrame, roomSteps, tableLayout, tableZoom, zoomStep } from './room.js';
+import { addTableBuildings, addTableMap } from './table-map.js';
+import { loadOsmBuildings } from './osm-buildings.js';
 import { isAppleMobile } from './ios-xr.js';
 
 // Frame-time profile of the AR loop (sections: xr, pose, overlay, hud, slow, skyline, render, skylineXr); a summary
@@ -410,11 +411,26 @@ export async function startXrAr(app, results, siteId, opts) {
   // Tabletop: the data grid's frame (fit and base map), the base map under the data, the view direction at each mark.
   const tableGrid = table ? gridFrame(cornersEnu) : null;
   const tableFaces = new Map(), tableScale = new THREE.Matrix4();
-  let tableFit = null, tableKey = '', tableMapSrc = null;
+  // tableBase: the fit between the corners; tableFit: that fit zoomed by tableZoomK (room.js tableZoom), as drawn.
+  let tableBase = null, tableFit = null, tableKey = '', tableMapSrc = null, tableZoomK = 1, tableBld = null;
+  const bldAbort = typeof AbortController === 'function' ? new AbortController() : null;
   if (table && overlay) {
     addTableMap(overlay, { grid: tableGrid, origin: mapper.origin, scale: mapper.scale, px: lowTier ? 1024 : 2048 })
       .then((src) => { tableMapSrc = src; statusDirty = true; rec.push({ k: 'event', name: 'table-map', src }); })
       .catch((e) => { console.error(e); note('table-map', `base map: ${e.message || e}`, false); });
+    // 3D buildings (osm-buildings.js): Cesium OSM Buildings with an ion token, else none (no notice). ?buildings=0: off.
+    if (params.get('buildings') !== '0') {
+      loadOsmBuildings({ ionToken: opts.ionToken, grid: tableGrid, origin: mapper.origin, scale: mapper.scale, signal: bldAbort?.signal })
+        .then((b) => {
+          rec.push({ k: 'event', name: 'table-buildings', n: b?.buildings ?? 0, tiles: b?.tiles ?? 0, bytes: b?.bytes ?? 0 });
+          if (!b || ended) return;
+          tableBld = addTableBuildings(overlay, b);
+          bldBtn.hidden = false;
+          bldBtn.classList.add('on');
+          statusDirty = true;
+        })
+        .catch((e) => { if (e?.name !== 'AbortError') { console.warn('table buildings', e); rec.push({ k: 'event', name: 'table-buildings', error: String(e?.message || e) }); } });
+    }
   }
   framePerf.reset();
   // Frame check on the first perf window that starts after the warm-up (warmedAt; the start-up frames include shader
@@ -657,17 +673,80 @@ export async function startXrAr(app, results, siteId, opts) {
   function tableFitNow() {
     const ids = calibPoints.slice(0, 2).map((p) => p.id);
     const ls = ids.map((id) => cal.landmarks.get(id));
-    if (ls.length < 2 || ls.some((l) => !l)) { if (tableFit) statusDirty = true; tableFit = null; tableKey = ''; return null; }
+    if (ls.length < 2 || ls.some((l) => !l)) {
+      if (tableFit) statusDirty = true;
+      tableBase = tableFit = null; tableKey = '';
+      if (zoomBtns) zoomBtns.hidden = true;
+      return null;
+    }
     const key = ls.map((l) => l.p.join()).join(';');
     if (key === tableKey) return tableFit;
     const face = ids.map((id) => tableFaces.get(id) || [0, 0])
       .reduce((a, v) => { const L = Math.hypot(v[0], v[1]) || 1; return [a[0] + v[0] / L, a[1] + v[1] / L]; }, [0, 0]);
     tableKey = key;
-    tableFit = tableLayout(ls[0].p, ls[1].p, face, tableGrid);
-    rec.push({ k: 'event', name: 'table-fit', f: tableFit.f, rect: tableFit.rect, size: tableFit.size, phiDeg: tableFit.phi * R2D });
+    tableBase = tableLayout(ls[0].p, ls[1].p, face, tableGrid);
+    tableFit = tableZoom(tableBase, tableGrid, tableZoomK);
+    rec.push({ k: 'event', name: 'table-fit', f: tableBase.f, zoom: tableZoomK, rect: tableBase.rect, size: tableBase.size, phiDeg: tableBase.phi * R2D });
+    if (zoomBtns) zoomBtns.hidden = false;
     ui.toast(tableText());
     statusDirty = true;
     return tableFit;
+  }
+  // Tabletop zoom: − / + (√2 steps), back to the fit, a two-finger pinch on the free screen; the map grows or
+  // shrinks about the table centre (and runs past the table when zoomed in). Buildings on / off when there are some.
+  function setTableZoom(k, toast = true) {
+    tableZoomK = clampZoom(k);
+    if (tableBase) tableFit = tableZoom(tableBase, tableGrid, tableZoomK);
+    zoomLabel.textContent = `${tableZoomK < 1 ? tableZoomK.toFixed(2).replace(/0$/, '') : Number(tableZoomK.toFixed(1))}×`;
+    statusDirty = true;
+    if (!toast) return;
+    rec.push({ k: 'event', name: 'table-zoom', zoom: tableZoomK, how: 'button' });
+    if (tableFit) ui.toast(tableText());
+  }
+  const zoomLabel = el('span', { className: 'table-zoom-k' });
+  const roundBtn = (label, ico, fn) => {
+    const b = el('button', { type: 'button', className: 'round-btn', 'aria-label': label, title: label }, typeof ico === 'string' ? icon(ico) : ico);
+    b.addEventListener('click', () => { haptic(8); fn(); });
+    return b;
+  };
+  const bldBtn = table ? roundBtn(tr('3D buildings on / off'), 'home', () => {
+    if (!tableBld) return;
+    tableBld.visible = !tableBld.visible;
+    bldBtn.classList.toggle('on', tableBld.visible);
+    rec.push({ k: 'event', name: 'table-buildings-shown', on: tableBld.visible });
+  }) : null;
+  const zoomBtns = table ? el('div', { className: 'table-zoom', hidden: true },
+    roundBtn(tr('Zoom in'), 'plus', () => setTableZoom(zoomStep(tableZoomK, 1))),
+    roundBtn(tr('Zoom out'), 'minus', () => setTableZoom(zoomStep(tableZoomK, -1))),
+    roundBtn(tr('Fit to the table'), zoomLabel, () => setTableZoom(1)),
+    bldBtn) : null;
+  if (zoomBtns) {
+    bldBtn.hidden = true;
+    ui.topRight.append(zoomBtns);
+    setTableZoom(1, false);
+    // Pinch: two fingers on the camera view (not on a control or a sheet) scale the zoom by their spread.
+    // touch-action none on the full-screen view: the browser must not take the two-finger gesture (pointercancel).
+    view.style.touchAction = 'none';
+    const touches = new Map();
+    let pinch0 = null;
+    const free = (e) => !e.target.closest?.('button, input, select, textarea, a, .sheet, .glass, [role=dialog]');
+    const spread = () => { const [a, b] = [...touches.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+    app.addEventListener('pointerdown', (e) => {
+      if (!tableBase || !free(e)) return;
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.size === 2) pinch0 = { d: Math.max(1, spread()), k: tableZoomK };
+    });
+    app.addEventListener('pointermove', (e) => {
+      if (!touches.has(e.pointerId)) return;
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch0 && touches.size === 2) setTableZoom(pinch0.k * (spread() / pinch0.d), false);
+    });
+    const lift = (e) => {
+      if (!touches.delete(e.pointerId)) return;
+      if (pinch0 && touches.size < 2) { pinch0 = null; rec.push({ k: 'event', name: 'table-zoom', zoom: tableZoomK, how: 'pinch' }); if (tableFit) ui.toast(tableText()); }
+    };
+    app.addEventListener('pointerup', lift);
+    app.addEventListener('pointercancel', lift);
   }
 
   // Sensors
@@ -886,6 +965,7 @@ export async function startXrAr(app, results, siteId, opts) {
       notices: [...msgs, ...(stale ? [{ text: stale, error: false }] : [])],
       lines: [tracking, table ? tableText() : null,
         tableMapSrc === 'cuzk' ? tr('Imagery: ČÚZK orthophoto') : tableMapSrc === 'osm' ? tr('Imagery: © OpenStreetMap contributors') : null,
+        tableBld ? tr('3D buildings: Cesium OSM Buildings, © OpenStreetMap contributors') : null,
         gps, simErr].filter(Boolean),
     });
     statusDirty = false;
@@ -907,6 +987,7 @@ export async function startXrAr(app, results, siteId, opts) {
         skyline?.dispose();
         sandbox?.dispose();
         disposeMini();
+        bldAbort?.abort();
         rec.push({ k: 'event', name: 'final', T: cal.shown });
         liveUi.stop();
         // Upload; when that fails keep it as a pending log (no file download after the session).
@@ -982,7 +1063,7 @@ export async function startXrAr(app, results, siteId, opts) {
     session: () => sess,
     getPose: () => pose,
     setTarget: selectTarget,
-    stop() { framePerf.onSummary = null; provider.stop(); stopSensors?.(); stopAutosave(); dimmer.dispose(); skyline?.dispose(); sandbox?.dispose(); disposeMini(); hud?.destroy(); sess?.follow?.stop(); sess?.destroy(); removeEventListener('resize', resize); screen.orientation?.removeEventListener?.('change', resize); },
+    stop() { framePerf.onSummary = null; provider.stop(); stopSensors?.(); stopAutosave(); dimmer.dispose(); skyline?.dispose(); sandbox?.dispose(); disposeMini(); bldAbort?.abort(); hud?.destroy(); sess?.follow?.stop(); sess?.destroy(); removeEventListener('resize', resize); screen.orientation?.removeEventListener?.('change', resize); },
   };
   globalThis.hsAr = api; // automation / debugging
   return api;

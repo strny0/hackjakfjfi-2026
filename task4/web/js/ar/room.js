@@ -7,7 +7,7 @@
 //
 // Tabletop (?table=<site id>, tableSite): the same two-mark flow, but the marks are two opposite corners of a table
 // and the site's map (base map, dose, isolines, hotspots) is scaled to fit that rectangle and centred in it
-// (tableLayout). No minimap.
+// (tableLayout), then zoomed about its centre with the on-screen controls (tableZoom). No minimap.
 import { enuToLl, llToEnu } from '../core/geo.js';
 import { t } from '../i18n/i18n.js';
 
@@ -117,4 +117,17 @@ export function tableLayout(a, b, face, grid, margin = 0.95) {
   const cp = Math.cos(phi), sp = Math.sin(phi);
   const T = { theta: -phi, te: f * grid.c[0] - (cp * c[0] + sp * c[1]), tn: f * grid.c[1] - (-sp * c[0] + cp * c[1]) };
   return { T, f, phi, rect: { c, w, d }, size: [mw * f, md * f] };
+}
+
+/** Tabletop zoom: a factor on the fitted scale, 0.25x to 8x, in steps of √2 (buttons) or free (pinch). */
+export const TABLE_ZOOM = { min: 0.25, max: 8 };
+export const clampZoom = (k) => Math.min(TABLE_ZOOM.max, Math.max(TABLE_ZOOM.min, Number(k) > 0 ? Number(k) : 1));
+/** The next √2 step from zoom k: dir +1 in, -1 out (snapped to the √2 ladder, clamped). */
+export const zoomStep = (k, dir) => clampZoom(2 ** ((Math.round(Math.log2(clampZoom(k)) * 2) + Math.sign(dir)) / 2));
+
+/** A tableLayout fit zoomed by k (clampZoom) about the grid centre, which stays on the rectangle's centre: same
+ *  {T, f, phi, rect, size} shape with f and size times k, plus zoom. Zoomed in, the map runs past the rectangle. */
+export function tableZoom(fit, grid, k) {
+  const zoom = clampZoom(k), f = fit.f * zoom, d = f - fit.f;
+  return { ...fit, f, zoom, T: { ...fit.T, te: fit.T.te + d * grid.c[0], tn: fit.T.tn + d * grid.c[1] }, size: fit.size.map((s) => s * zoom) };
 }

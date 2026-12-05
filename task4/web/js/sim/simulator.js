@@ -297,6 +297,7 @@ export async function startSimulator(root, results, siteId, opts = {}) {
       else { orbit.headingDeg = s.headingDeg; orbitC.e = centre.e; orbitC.n = centre.n; }
       scene.requestRender();
       ttBtn.textContent = tabletop ? t('First-person view (T)') : t('Tabletop view (T)');
+      zoomRow.hidden = !tabletop;
       statusDirty = true;
     }
 
@@ -308,6 +309,19 @@ export async function startSimulator(root, results, siteId, opts = {}) {
     noiseLbl.append(noiseCb, ` ${t('Simulated GPS noise (σ {m} m)', { m: GPS_SIGMA_M })}`);
     const ttBtn = Object.assign(document.createElement('button'), { type: 'button', textContent: t('Tabletop view (T)') });
     ttBtn.addEventListener('click', () => { setTabletop(!tabletop); ttBtn.blur(); });
+    // Tabletop zoom buttons (wheel and pinch do the same): the orbit range in steps of 1.5x, within its limits.
+    const zoomBtn = (label, k) => {
+      const b = Object.assign(document.createElement('button'), { type: 'button', textContent: label, title: t(label === '+' ? 'Zoom in' : 'Zoom out') });
+      b.setAttribute('aria-label', b.title);
+      b.addEventListener('click', () => {
+        orbit.range = Math.max(MIN_RANGE, Math.min(MAX_RANGE, orbit.range * k));
+        orbit.userUntil = performance.now() + 4000;
+        scene.requestRender();
+      });
+      return b;
+    };
+    const zoomRow = Object.assign(document.createElement('div'), { className: 'hud-zoom', hidden: true });
+    zoomRow.append(zoomBtn('−', 1.5), zoomBtn('+', 1 / 1.5));
     // Walk in 3D: the same results and site on site3d.html (map -> photo scan), Back returns here.
     const zip = results.base?.protocol === 'zip:';
     const walk3d = Object.assign(document.createElement('button'), {
@@ -324,7 +338,7 @@ export async function startSimulator(root, results, siteId, opts = {}) {
       className: 'help',
       textContent: t('W A S D walk · Shift ×3 · drag or arrow keys look · T tabletop · zoom in or out to switch · M / click minimap to enlarge'),
     });
-    hud.controls.append(noiseLbl, ttBtn, walk3d, help);
+    hud.controls.append(noiseLbl, ttBtn, zoomRow, walk3d, help);
 
     // Where the view is (walker, or the tabletop's orbit centre) as {lat, lon, headingDeg}: links and ?at=.
     function herePose() {

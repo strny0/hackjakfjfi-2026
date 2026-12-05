@@ -1,6 +1,6 @@
 // Tabletop base map (ar-webxr.js, table mode): the imagery of the site under the data grid, laid in the grid's own
 // frame just below the dose layers. ČÚZK orthophoto tiles (the simulator's open-data imagery), OpenStreetMap for a
-// tile ČÚZK does not serve; a tile neither serves stays blank.
+// tile ČÚZK does not serve; a tile neither serves stays blank. Also the 3D buildings mesh (osm-buildings.js).
 import * as THREE from 'three';
 import { enuToLl, llToEnu } from '../core/geo.js';
 import { CUZK_URL, OSM_URL } from '../sim/cesium-scene.js';
@@ -86,4 +86,16 @@ export async function addTableMap(overlay, { grid, origin, scale, px = 2048, sig
   }
   await Promise.all(jobs);
   return used.has('cuzk') ? 'cuzk' : used.has('osm') ? 'osm' : null;
+}
+
+/** Adds the 3D buildings (osm-buildings.js loadOsmBuildings result) to the overlay group: flat-shaded vertex
+ *  colours, no lights. Returns the mesh (hide it with .visible). */
+export function addTableBuildings(overlay, { positions, colors }) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+  mesh.name = 'table-buildings';
+  overlay.add(mesh);
+  return mesh;
 }
