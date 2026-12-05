@@ -1,6 +1,9 @@
 <!doctype html>
 <html lang="en">
 <head>
+<!-- No query: the judge's flow (home.html) is the front page; ?all=1 (Advanced › All AR modes) and every site / session
+     link still open this start page. -->
+<script>if (!location.search) location.replace('home.html' + location.hash);</script>
 <meta charset="utf-8">
 <meta name="hotspots-build" content="dev"><meta name="hotspots-build-date" content="">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">

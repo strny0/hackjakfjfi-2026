@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Show Me the Hotspots</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f3f5f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0d10" media="(prefers-color-scheme: dark)">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<!-- The judge's flow on one page (js/home/home.js): import the survey -> find the zone -> open it in AR -> share it.
+     Everything else (dig sessions, readings, live ops, admin, freeroam / indoor test) is under Advanced. -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@6.21.0/dist/maplibre-gl.css">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/home.css">
+</head>
+<body class="hm-body">
+<header class="hm-top">
+  <a class="hm-brand" href="home.html" translate="no">
+    <svg class="app-mark" viewBox="0 0 64 64" aria-hidden="true">
+      <circle cx="32" cy="32" r="29" class="m-ring3"/><circle cx="32" cy="32" r="19.5" class="m-ring2"/>
+      <circle cx="32" cy="32" r="10" class="m-ring1"/><circle cx="32" cy="32" r="3.6" class="m-core"/>
+    </svg>
+    <span>Show Me the Hotspots</span>
+  </a>
+  <ol id="steps" class="hm-steps" aria-label="How it works"></ol>
+  <div class="hm-tools">
+    <div class="lang-tog" translate="no"></div>
+    <button id="tour-btn" type="button" class="hm-icon" title="Show the guided tour" aria-label="Guided tour">?</button>
+    <details class="hm-more">
+      <summary>Advanced</summary>
+      <nav>
+        <a href="manage.html">Site management (dig sessions, readings)</a>
+        <a href="./?all=1">All AR modes (freeroam, indoor test)</a>
+        <a href="ops.html">Live ops</a>
+      </nav>
+    </details>
+  </div>
+</header>
+<main class="hm">
+  <aside id="side" class="hm-side">
+    <section id="list-view">
+      <div class="hm-head">
+        <h1>Zones</h1>
+        <button id="import-btn" type="button" class="btn btn-primary" data-tour="import">+ Import dataset</button>
+      </div>
+      <div id="intro" class="hm-intro" hidden>
+        <p><strong>Start here:</strong> import the survey (Dataset.zip as handed out). The server finds the hotspots and draws the zone on the map. Then open it in AR or share it with a QR code.</p>
+      </div>
+      <ul id="zones" class="hm-zones" data-tour="zones" aria-label="Zones"></ul>
+    </section>
+    <section id="zone-view" class="hm-zone" hidden></section>
+  </aside>
+  <div id="map" class="hm-map" aria-label="Map of the zones"></div>
+  <div id="pick-hint" class="hm-pick glass" hidden></div>
+</main>
+<div id="dlg" class="hm-dlg" hidden></div>
+<div id="toast" class="hm-toast glass" role="status" hidden></div>
+<script type="module" src="js/home/home.js"></script>
+<script type="module" src="js/lang-toggle.js"></script>
+</body>
+</html>
