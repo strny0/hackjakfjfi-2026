@@ -2,9 +2,14 @@
 
 ## On-site video
 
-**[TODO: add video link after field test]**
+**[../../media/videos/ar-on-site.mp4](../../media/videos/ar-on-site.mp4)** (40 s, 1280x720, 9.1 MB). Full quality
+(1080p) and the two raw phone screen recordings: <https://cloud.jastr.dev/s/hackjakfjfi-upload>.
 
-What the video shows: **[TODO: describe after recording]** (phone screen, plus a second camera showing where the operator stands, if available).
+What the video shows: the phone screen next to a second camera that shows where the user stands, with the hackathon
+survey data placed on a test site. In order: the app opens in the phone's browser, the whole survey on one map,
+anchoring to the real site, walking to the nearest hotspot with live distance and direction, the H\*(10) rate drawn
+on the ground with nuclide labels, the layer panel (dose rate, contours, dig pits, low-dose route), and the red
+off-limits zone.
 Procedure and the anchoring-error measurement: [../docs/field-test.md](../docs/field-test.md).
 
 ## Tabletop (Level 4)

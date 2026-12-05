@@ -17,9 +17,10 @@ survey, and a browser app shows the results in AR on site.
 
 *20 s preview, plays inline. Click it for the full 1:53 video.*
 
-**Videos:** [app walkthrough](media/videos/app-demo.mp4) (1:53, 6.5 MB) |
-[Level 4 tabletop](task4/results/tabletop.mp4) (1:10, 7.9 MB) |
-Level 5 on site: **TODO: record the walk-through and link it in [task4/demo/README.md](task4/demo/README.md)**.
+**Videos:** [Level 5 AR on site](media/videos/ar-on-site.mp4) (0:40, 9.1 MB) |
+[app walkthrough](media/videos/app-demo.mp4) (1:53, 6.5 MB) |
+[Level 4 tabletop](task4/results/tabletop.mp4) (1:10, 7.9 MB). Full-quality originals and the raw phone screen
+recordings: <https://cloud.jastr.dev/s/hackjakfjfi-upload>.
 
 ## Quickstart
 
@@ -54,7 +55,7 @@ and the method in short. All files in `task4/results/` come from one command,
 | L2 Nuclides | [`summary_spectrum.png`](task4/results/summary_spectrum.png), [`nuclides.md`](task4/results/nuclides.md) | Cs-137 and Co-60 present; Co-57 and Ir-192 absent |
 | L3 Un-mixing | [`maps/<nuclide>_cps.tif` and `.geojson`](task4/results/maps/) | one Co-60 hotspot, two Cs-137 hotspots |
 | L4 Tabletop 3D | [`tabletop.mp4`](task4/results/tabletop.mp4) | layers over Google Photorealistic 3D Tiles at the original site |
-| L5 AR on site | web app, [task4/demo/](task4/demo/README.md) | <https://kam-bagr.jastr.dev/web/>; on-site video TODO |
+| L5 AR on site | web app, [on-site video](media/videos/ar-on-site.mp4), [task4/demo/](task4/demo/README.md) | <https://kam-bagr.jastr.dev/web/>, walked on a test site with the data relocated |
 
 ### Level 0: rough overview
 
@@ -125,6 +126,11 @@ Live: <https://kam-bagr.jastr.dev/web/?mode=sim&site=original&view=tabletop> and
 
 ### Level 5: AR on the real site
 
+[![AR on site (20 s preview, click for the full 0:40 video): phone screen next to a second camera; anchor to the site, walk to the nearest hotspot, dose rate on the ground, layers, red means off limits](media/videos/ar-on-site-preview.webp)](media/videos/ar-on-site.mp4)
+
+*20 s preview, plays inline. Click it for the full 0:40 video: the phone screen next to a second camera that shows
+where the user stands, with the survey data placed on a test site.*
+
 <img src="media/screenshots/start-screen.jpg" width="260" alt="Start screen: pick a site, Start AR">
 
 One web app, no install. Android uses WebXR (ARCore); iPhone and iPad use camera AR in Safari or WebXR through the
@@ -132,8 +138,8 @@ Needle App Clip. Placement is locked to GPS and compass (Kalman filter on the fi
 heading) and tightened with the site's known points, two landmarks or the skyline. All layers can be switched on
 site: the H\*(10) raster, the isolines, the per-nuclide maps and contours. The app guides you to each hotspot, warns
 at the off-limits line, and hands a dig plan to the excavator crew as a QR code. The data can be moved to any site by
-a rigid shift and rotation (`sites:` in `config.yaml`); the results stay in the original coordinates. On-site video:
-[task4/demo/README.md](task4/demo/README.md).
+a rigid shift and rotation (`sites:` in `config.yaml`); the results stay in the original coordinates. Video and
+how to reproduce the demo: [task4/demo/README.md](task4/demo/README.md).
 
 ### Re-runability: your own data
 

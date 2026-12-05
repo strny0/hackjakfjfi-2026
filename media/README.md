@@ -19,7 +19,8 @@ Screenshots and videos that the root `README.md` shows. JPEG, 1600 px wide, unde
 |---|---|
 | `app-demo-preview.webp`, `tabletop-preview.webp` | animated 20 s and 15 s previews (720 px, 10 fps, about 4 MB each) that play inline in the README and link to the MP4s. GitHub strips `<video>` tags pointing at repo files; only videos uploaded as GitHub attachments play inline |
 | `app-demo.mp4` | app walkthrough (1:53, 720p): upload a survey, zones on the map, zoom into the 3D scan, walk it, share a session with the crew |
-| `ar-on-site.mp4` | **TODO:** Level 5 walk-through on site (or a link in `task4/demo/README.md` if it is too large for git) |
+| `ar-on-site.mp4` | Level 5 on site (0:40, 720p, 9.1 MB): phone screen next to a second camera; anchoring, walk to a hotspot, dose on the ground, layers, off limits. Originals: https://cloud.jastr.dev/s/hackjakfjfi-upload |
+| `ar-on-site-preview.webp` | its 20 s animated preview for the README |
 
 The Level 4 tabletop recording is `task4/results/tabletop.mp4` (1:10, 720p, 7.9 MB).
 Keep the "Google" and "© OpenStreetMap contributors" attributions visible in screenshots that show those layers.
