@@ -917,7 +917,7 @@ export const CS = {
 
   // --- Manage tutorial (js/manage-tutorial.js) ---
   '1 · Pick a site': '1 · Vyberte lokalitu',
-  "A site is one dataset's results and where they are shown. The built-in site (FJFI statue) is always there; sites you upload appear below it. Click a site to centre the map on it.": 'Lokalita jsou výsledky jedné datové sady a místo, kde se zobrazují. Vestavěná lokalita (socha u FJFI) je tu vždy; nahrané lokality se objeví pod ní. Kliknutím na lokalitu na ni vycentrujete mapu.',
+  "A site is one dataset's results and where they are shown. Sites you upload appear in the list. Click a site to centre the map on it.": 'Lokalita jsou výsledky jedné datové sady a místo, kde se zobrazují. Nahrané lokality se objeví v seznamu. Kliknutím na lokalitu na ni vycentrujete mapu.',
   '2 · View a site, then walk it in 3D': '2 · Prohlédněte si lokalitu a projděte ji ve 3D',
   '“View” opens the site in the simulator (a new tab): the hotspots and dose map as the phones show them. “Walk in 3D” flies to the site’s 3D scan and lets you walk it; its Back link returns here. Both work once the site is processed.': '„Zobrazit“ otevře lokalitu v simulátoru (nová karta): hotspoty a mapu dávky tak, jak je ukazují telefony. „Procházet ve 3D“ přeletí k 3D skenu lokality a umožní ho projít; odkaz Zpět vede sem. Obojí funguje, jakmile je lokalita zpracovaná.',
   '3 · Open a session': '3 · Otevřete relaci',

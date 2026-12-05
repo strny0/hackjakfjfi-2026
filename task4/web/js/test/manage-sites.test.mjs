@@ -382,8 +382,8 @@ test('shapeSites: mine / shared flags of uploaded sites; filterSites by them', (
   assert.deepEqual(s.map((x) => [x.id, x.mine, x.shared]), [['ntk', false, false], ['a', true, false], ['b', false, true], ['c', false, false]]);
   assert.deepEqual(filterSites(s, 'mine').map((x) => x.id), ['a']);
   assert.deepEqual(filterSites(s, 'shared').map((x) => x.id), ['b']);
-  assert.equal(filterSites(s, 'all').length, 4);
-  assert.equal(filterSites(s).length, 4);
+  assert.deepEqual(filterSites(s, 'all').map((x) => x.id), ['a', 'b', 'c']); // the built-in site is not listed
+  assert.equal(filterSites(s).length, 3);
 });
 
 test('evictedNotice: names from the list before the upload, else ids; the limit in GB; empty when none', () => {

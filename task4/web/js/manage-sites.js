@@ -74,11 +74,12 @@ export function shapeSites(api, manifest, builtinUrl = '../results/') {
   return [builtin, ...placed, ...others];
 }
 
-/** Site list filter: 'mine' (this device's uploads), 'shared' (joined with a share key), else every site. */
+/** Site list filter: 'mine' (this device's uploads), 'shared' (joined with a share key), else every site but the
+ *  built-in one (not listed: its sessions and results stay, the named placements and uploads are the list). */
 export function filterSites(sites, filter = 'all') {
   if (filter === 'mine') return sites.filter((x) => x.mine);
   if (filter === 'shared') return sites.filter((x) => x.shared);
-  return sites;
+  return sites.filter((x) => !x.builtin || x.placement);
 }
 
 /** The notice after an upload that evicted the oldest uploads (POST /api/sites `evicted`): names from the site list

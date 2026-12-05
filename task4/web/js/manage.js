@@ -87,7 +87,7 @@ let builtinM = null; // the built-in results manifest (the wizard's NTK preset)
 let overviewOn = false; // the overview code below has run (map events can come during the start-up awaits)
 const urlSite = new URLSearchParams(location.search).get('site');
 let siteSel = urlSite || prefs.site || BUILTIN_ID;
-const curSite = () => sites.find((x) => x.id === siteSel) || sites[0];
+const curSite = () => { const l = filterSites(sites); return l.find((x) => x.id === siteSel) || l[0] || sites[0]; }; // the built-in site is not listed
 const uploadedSite = (s) => sites.find((x) => !x.builtin && x.id === s?.site) || null;
 
 const siteCache = new Map(); // results URL -> Promise<analysis | null>
@@ -279,7 +279,7 @@ async function showList() {
     const first = !overviewFitted; // only the page's first list shows every site; a picked site is fitted after that
     overviewFitted = true;
     if (fittedSite !== site.id) fittedSite = site.id; else return loadFootprints().then(() => token === viewToken && drawOverview());
-    if (first && !urlSite && sites.length > 1) { // no site asked for: every site at once
+    if (first && !urlSite && filterSites(sites).length > 1) { // no site asked for: every site at once
       await loadFootprints();
       if (token !== viewToken) return;
       drawOverview();
@@ -333,13 +333,13 @@ async function loadFootprints() {
 }
 const ringMid = (r) => { const n = r.length - 1; return { lat: r.slice(0, n).reduce((a, p) => a + p[1], 0) / n, lon: r.slice(0, n).reduce((a, p) => a + p[0], 0) / n }; };
 function drawOverview() {
-  const list = sites.map((x) => ({ id: x.id, name: x.name, footprint: footprints[x.id] || null, on: x.id === siteSel,
+  const list = filterSites(sites).map((x) => ({ id: x.id, name: x.name, footprint: footprints[x.id] || null, on: x.id === siteSel,
     center: footprints[x.id] ? ringMid(footprints[x.id]) : x.center })).filter((x) => x.center);
   if (pendingPlace) list.push({ id: '__new', name: t('New site'), center: pendingPlace, footprint: null, pending: true, points: pendingPlace.landmarks || [] });
   rawMap?.setSites?.(list, (id) => { fittedSite = null; selectSite(id); });
 }
 function fitAll() {
-  const b = sitesBounds(sites, footprints);
+  const b = sitesBounds(filterSites(sites), footprints);
   if (b) rawMap.fitBounds?.(b, { duration: 0, maxZoom: 18 });
 }
 
@@ -394,7 +394,7 @@ function onMapView() {
   const at = mapAt();
   drawOffer(at);
   if (!at || cur || is3d || at.zoom < 16 || !dialog.hidden) return;
-  const s = siteAt(at, sites, footprints, siteSel);
+  const s = siteAt(at, filterSites(sites), footprints, siteSel);
   if (s && s.id !== siteSel) { fittedSite = s.id; selectSite(s.id); } // the camera stays
 }
 
