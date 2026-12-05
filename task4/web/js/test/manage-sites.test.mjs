@@ -22,7 +22,7 @@ test('shapeSites: no API (404 / offline) gives the built-in site from the manife
   const s = shapeSites(null, manifest, '../results/');
   assert.equal(s.length, 1);
   assert.equal(s[0].id, BUILTIN_ID);
-  assert.equal(s[0].name, 'Built-in site (FJFI statue)');
+  assert.equal(s[0].name, 'NTK site');
   assert.deepEqual(s[0].center, { lat: 50.1038874, lon: 14.3889236 });
   assert.equal(s[0].rotationDeg, -90.9);
   assert.equal(s[0].ready, true);
@@ -43,7 +43,7 @@ test('shapeSites: API sites after the built-in one, newest first, states normali
   assert.deepEqual(s.map((x) => x.id), ['ntk', 'new', 'old', 'odd']);
   assert.equal(s[0].builtin, true);
   assert.deepEqual(s[0].center, { lat: 50.1038874, lon: 14.3889236 }, 'the manifest placement wins for the built-in site');
-  assert.equal(s[0].name, 'Built-in site (FJFI statue)', 'the display name is the client one (translated), not the API one');
+  assert.equal(s[0].name, 'NTK site', 'the display name is the client one (translated), not the API one');
   const nw = s[1];
   assert.equal(nw.ready, false);
   assert.equal(nw.state, 'running');
@@ -402,8 +402,8 @@ test('shapeSites: mine / shared flags of uploaded sites; filterSites by them', (
   assert.deepEqual(s.map((x) => [x.id, x.mine, x.shared]), [['ntk', false, false], ['a', true, false], ['b', false, true], ['c', false, false]]);
   assert.deepEqual(filterSites(s, 'mine').map((x) => x.id), ['a']);
   assert.deepEqual(filterSites(s, 'shared').map((x) => x.id), ['b']);
-  assert.deepEqual(filterSites(s, 'all').map((x) => x.id), ['a', 'b', 'c']); // the built-in site is not listed
-  assert.equal(filterSites(s).length, 3);
+  assert.deepEqual(filterSites(s, 'all').map((x) => x.id), ['ntk', 'a', 'b', 'c']); // the built-in NTK site is listed
+  assert.equal(filterSites(s).length, 4);
 });
 
 test('evictedNotice: names from the list before the upload, else ids; the limit in GB; empty when none', () => {

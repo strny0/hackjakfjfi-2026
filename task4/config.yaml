@@ -48,12 +48,6 @@ sites:
          note: "Centre of the round cover (~0.6 m) on the pavement between the building and the parking lane on the east side"}
       - {lat: 50.1044734, lon: 14.3905944, label: "8 zebra stripe end (N)",
          note: "South-east end of the zebra stripe nearest NTK on the pedestrian crossing at the north corner of the building"}
-  # The NTK placement above (the default site before the FJFI statue) listed in site management as a site of its
-  # own: same placement and landmarks (YAML merge of &ntk). It needs its own id, since 'ntk' is the id of the
-  # built-in site, which is shown at default_site.
-  ntk_site:
-    <<: *ntk
-    name: NTK site
   fjfi:
     # Organizer's demo site near FJFI: the survey point with the maximum H*(10)
     # (hotspot #1, Co-60, 49.6 uSv/h) is the grid centre, so lat/lon = the statue puts it there exactly.
@@ -80,4 +74,4 @@ sites:
       - {lat: 50.10289, lon: 14.40281, label: "Point 1 (Co-60 #1)"}
       - {lat: 50.10296759071703, lon: 14.40305029104932, label: "Point 2 (Cs-137 #3)"}
       - {lat: 50.10308281093881, lon: 14.402756662687136, label: "Point 3 (Cs-137 #2)"}
-default_site: fjfi
+default_site: ntk

@@ -7,7 +7,7 @@ export const TUTORIAL_KEY = 'hotspots.manage.tutorialSeen';
 
 export const TUTORIAL_STEPS = [
   { id: 'site', target: '[data-tut="sites"]', title: t('1 · Pick a site'),
-    text: t('A site is one dataset\'s results and where they are shown. Sites you upload appear in the list. Click a site to centre the map on it.') },
+    text: t('A site is one dataset\'s results and where they are shown. The NTK site is always there; sites you upload appear below it. Click a site to centre the map on it.') },
   { id: 'view', target: '[data-tut="site-view"], [data-tut="sites"]', title: t('2 · View a site, then walk it in 3D'),
     text: t('“View” opens the site in the simulator (a new tab): the hotspots and dose map as the phones show them. “Walk in 3D” flies to the site’s 3D scan and lets you walk it; its Back link returns here. Both work once the site is processed.') },
   { id: 'session', target: '[data-tut="sessions"]', title: t('3 · Open a session'),

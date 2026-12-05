@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { arModeText, noDataResults, presetSite, presetTitle, searchWithoutSession, sessionSite, siteMeta, siteName, siteTitle, uploadedResultsUrl, uploadedSiteId } from '../site-picker.js';
+import { arModeText, isDesktop, noDataResults, presetSite, presetTitle, searchWithoutSession, sessionSite, siteMeta, siteName, siteTitle, uploadedResultsUrl, uploadedSiteId } from '../site-picker.js';
 
 /** fetch stand-in: /api/sites answers {sites}; manifests listed in `have` exist. */
 const fakeFetch = (sites, have = []) => async (url) => {
@@ -78,7 +78,7 @@ test('siteTitle / presetTitle / siteMeta: known sites by id, else the generic su
   assert.equal(presetTitle(manifest), 'NTK site');
   assert.equal(presetTitle({ sites: { placed: {} }, default_site: 'placed' }), 'Survey site');
   assert.match(siteMeta('fjfi'), /statue/);
-  assert.match(siteMeta('ntk_site'), /National Technical Library/);
+  assert.match(siteMeta('ntk'), /National Technical Library/);
   assert.match(siteMeta('placed'), /survey dataset/);
 });
 
@@ -98,4 +98,15 @@ test('arModeText: plain words, the technical reason only with dev', () => {
   assert.equal(arModeText(basic), 'Uses the camera view on this device');
   assert.equal(arModeText({ mode: 'webxr', reason: 'WebXR AR (ARCore tracking)' }), 'Uses full AR tracking (WebXR)');
   assert.equal(arModeText(basic, true), 'Uses the camera view on this device (camera AR: this browser has no WebXR)');
+});
+
+test('isDesktop: a PC by user agent and pointer; phones, tablets and iPadOS are not', () => {
+  const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
+  assert.equal(isDesktop({ ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0 Safari/537.36' }), true);
+  assert.equal(isDesktop({ ua: mac }), true);
+  assert.equal(isDesktop({ ua: mac, touch: 5 }), false, 'iPadOS asks for the desktop site');
+  assert.equal(isDesktop({ ua: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) Chrome/140.0 Mobile Safari/537.36' }), false);
+  assert.equal(isDesktop({ ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' }), false);
+  assert.equal(isDesktop({ ua: 'Mozilla/5.0 (X11; Linux x86_64)', coarse: true }), false, 'a finger as the primary pointer');
+  assert.equal(isDesktop(), true);
 });

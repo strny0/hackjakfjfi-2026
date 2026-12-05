@@ -118,11 +118,9 @@ def test_isoline_interpolation_default_and_validation(tmp_path):
             load_config(c)
 
 
-def test_repo_config_lists_the_ntk_placement_as_a_named_site():
-    """config.yaml: the built-in site is shown at default_site (fjfi); the NTK placement stays listed in site
-    management as ntk_site, a YAML merge of the ntk placement plus a name."""
+def test_repo_config_default_site_is_ntk():
+    """config.yaml: the built-in site is shown at default_site, the NTK placement; no ntk_site alias (it would list
+    NTK twice in site management)."""
     from pathlib import Path
     cfg = load_config(Path(__file__).resolve().parents[1] / "config.yaml")
-    ntk, alias = cfg.sites["ntk"], cfg.sites["ntk_site"]
-    assert alias["name"] == "NTK site" and "name" not in ntk
-    assert {k: v for k, v in alias.items() if k != "name"} == ntk
+    assert cfg.default_site == "ntk" and "ntk_site" not in cfg.sites
