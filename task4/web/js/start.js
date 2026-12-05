@@ -7,6 +7,7 @@ import { storageKey } from './calib-ui.js';
 import { fetchSession, sessionIdFromSearch } from './session.js';
 import { fmtBuild, loadedBuild, watchBuild } from './app-version.js';
 import { el, haptic, icon } from './glass.js';
+import { allSettled, permissionStates, showPermissionGuide } from './permissions.js';
 
 /** Ask for location now (from a tap), so the permission prompt cannot appear inside the AR session. */
 function primeLocation() {
@@ -157,6 +158,13 @@ function showArMode() {
   $('ar-mode').textContent = `AR mode: ${forceBasic ? 'camera AR (WebXR failed to start)' : arChoice.reason}`;
 }
 
+// Permission states, refreshed on load and whenever the page comes back (from the settings app): startApp
+// must decide synchronously, an await there would spend the click's user activation.
+let perms = null, permsWalked = false;
+const refreshPerms = () => permissionStates().then((s) => { perms = s; }, () => {});
+refreshPerms();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshPerms(); });
+
 async function startApp() {
   const mode = modeNow();
   if (mode === 'realmap') {
@@ -166,6 +174,13 @@ async function startApp() {
       return;
     }
     location.href = `realmap.html?${new URLSearchParams({ results: results.base.href, site: 'realmap' })}`;
+    return;
+  }
+  // Permissions first, each from its own tap (permissions.js): a prompt raised by this click would end up
+  // under the WebXR session. The guide's last button calls startApp again with a fresh gesture.
+  if (mode === 'ar' && !permsWalked && (forceBasic || arChoice.mode !== 'xrsim') && params.get('perm') !== 'skip'
+      && !allSettled(perms ?? {})) {
+    showPermissionGuide({ states: perms ?? {}, onStart: () => { permsWalked = true; startApp(); } });
     return;
   }
   // iOS: DeviceOrientationEvent.requestPermission() only works synchronously inside the click handler,
