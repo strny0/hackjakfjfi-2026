@@ -255,8 +255,20 @@ def peak_amplitude(spec: np.ndarray, e_kev: float, cfg: Config,
     return np.asarray(spec, dtype=float)[..., sl] @ np.linalg.pinv(X)[0]
 
 
-def joint_line_weights(targets, cfg: Config, nuisance=(),
-                       ecal: tuple[float, float] = (0.0, 1.0)) -> np.ndarray:
+def observed_energy(e_kev, ecal=()):
+    """Peak position of table energy `e_kev` under energy calibration `ecal`.
+
+    `ecal` = ((energy, shift_keV), ...) measured on strong peaks; the shift is
+    interpolated linearly between them and held at the nearest one outside their
+    range (no extrapolation of a non-linear detector response). Empty: identity.
+    """
+    if not ecal:
+        return float(e_kev)
+    es, ds = zip(*sorted(ecal))
+    return float(e_kev) + float(np.interp(float(e_kev), es, ds))
+
+
+def joint_line_weights(targets, cfg: Config, nuisance=(), ecal=()) -> np.ndarray:
     """Per-channel weights of the summed area of `targets`, fitted jointly; length N_CH.
 
     One fit region spans all target lines (min - 2.5 FWHM ... max + 2.5 FWHM), so lines
@@ -265,18 +277,17 @@ def joint_line_weights(targets, cfg: Config, nuisance=(),
     the region and more than 1 FWHM from every target get a free Gaussian too, so a
     spatially varying natural line is not read as signal; closer ones cannot be
     separated by NaI and are left to the continuum and the cold-median offset.
-    Continuum: quadratic. `ecal` = (offset_keV, gain) maps a table energy to the
-    observed peak position. A fixed linear filter, mapped over every grid point.
+    Continuum: quadratic. `ecal` maps a table energy to the observed peak position
+    (`observed_energy`). A fixed linear filter, mapped over every grid point.
     """
-    off, gain = ecal
     f = lambda e: fwhm_kev(e, cfg.fwhm_rel_662, cfg.fwhm_power)  # noqa: E731
-    obs = [off + gain * float(e) for e in targets]
+    obs = [observed_energy(e, ecal) for e in targets]
     lo, hi = min(obs) - FIT_HALF_FWHM * f(min(obs)), max(obs) + FIT_HALF_FWHM * f(max(obs))
     sl = channel_slice(Window(lo, hi))
     e = E_MID[sl]
     cols = [_gauss_col(e, t, f(t)) for t in obs]
     for n in nuisance:
-        no = off + gain * float(n)
+        no = observed_energy(n, ecal)
         if lo < no < hi and all(abs(no - t) > f(t) for t in obs):
             cols.append(_gauss_col(e, no, f(no)))
     x = (e - (lo + hi) / 2) / ((hi - lo) / 2)

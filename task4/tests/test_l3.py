@@ -320,7 +320,7 @@ def test_energy_calibration_moves_the_filter():
     from hotspots.l3_unmix import line_net
     cfg = Config(name="t", input="in.csv", out_dir="o", fwhm_rel_662=0.068)
     peak = _gauss(667.0, 1.0, rel=0.068)
-    assert line_net(peak, "Cs-137", cfg, (5.3, 1.0)) == pytest.approx(1.0, rel=0.01)
+    assert line_net(peak, "Cs-137", cfg, ((661.7, 5.3),)) == pytest.approx(1.0, rel=0.01)
     assert line_net(peak, "Cs-137", cfg) < 0.99
 
 

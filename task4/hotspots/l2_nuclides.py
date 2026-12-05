@@ -46,8 +46,6 @@ NATURAL_CHECK = {"K-40 1461": 1460.8, "Tl-208 2614": 2614.5}
 CONTROL_EXCLUDE_FWHM = 1.5  # controls keep this far from any known line or feature
 CONTROL_MIN_KEV = 20.0      # below this the spectrum has its electronic threshold
 ECAL_MIN_Z = 10.0               # peaks used for the energy calibration
-ECAL_MIN_SPAN_KEV = 300.0       # fit a gain only when the peaks span this much
-ECAL_GAIN_BOUNDS = (0.95, 1.05)
 L3_SUM_LINE_FRACTION = 0.9  # mirrors l3_unmix.SUM_LINE_FRACTION (avoid circular import)
 # Approximate field 2" NaI(Tl) photopeak-to-total fraction vs gamma energy [keV]
 # (empirically anchored to ~0.25 at 662 keV on unshielded Cs-137 hotspots).
@@ -1005,12 +1003,14 @@ def _global_sets(survey: Survey, cfg: Config) -> dict:
             "cfg_cal": replace(cfg, fwhm_rel_662=cal_rel, fwhm_power=cal_pow)}
 
 
-def calibrate_energy(diff: np.ndarray, var: np.ndarray, lines, cfg: Config) -> tuple[float, float]:
-    """(offset_keV, gain) of the observed peak positions, e_obs = offset + gain * e.
+def calibrate_energy(diff: np.ndarray, var: np.ndarray, lines, cfg: Config
+                     ) -> tuple[tuple[float, float], ...]:
+    """Measured peak shifts ((energy, observed - table keV), ...) for `spectra.observed_energy`.
 
     From the centroids of strong (z >= ECAL_MIN_Z), well-centred, single photopeaks
-    of `lines` in the hot-minus-cold spectrum; a straight line when the peaks span
-    more than ECAL_MIN_SPAN_KEV, a constant offset otherwise; identity without any.
+    of `lines` in the hot-minus-cold spectrum; empty (identity) without any. On the
+    provided data: Cs-137 +5, Co-60 -3 / -5 keV, i.e. not a straight line through 0,
+    so the shift is interpolated between the peaks and held outside them.
     """
     lines = sorted({float(e) for e in lines})
     pts = []
@@ -1022,18 +1022,11 @@ def calibrate_energy(diff: np.ndarray, var: np.ndarray, lines, cfg: Config) -> t
         if pf.z >= ECAL_MIN_Z and abs(pf.centroid_kev - e) <= 0.5 * fwhm_kev(e, cfg.fwhm_rel_662,
                                                                               cfg.fwhm_power):
             pts.append((e, pf.centroid_kev))
-    if not pts:
-        return 0.0, 1.0
-    es, cs = np.array(pts).T
-    if np.ptp(es) > ECAL_MIN_SPAN_KEV:
-        gain, off = np.polyfit(es, cs, 1)
-        gain = float(np.clip(gain, *ECAL_GAIN_BOUNDS))
-        return float(np.mean(cs - gain * es)), gain
-    return float(np.mean(cs - es)), 1.0
+    return tuple((float(e), float(c - e)) for e, c in pts)
 
 
 def response_calibration(survey: Survey, cfg: Config, verdicts: dict
-                         ) -> tuple[Config, tuple[float, float]]:
+                         ) -> tuple[Config, tuple[tuple[float, float], ...]]:
     """Config with the calibrated FWHM and the energy calibration from present nuclides' lines.
 
     Level 3 builds its map filters from these, so both levels use the same detector response.
