@@ -33,7 +33,7 @@ Site natural background floor: **0.197 uSv/h** (median H*(10) of 5101 cold cells
 
 | Hotspot | Nuclide | Half-life | Now [uSv/h] | +1 y [uSv/h] | +5 y [uSv/h] | +30 y [uSv/h] | Below 10 uSv/h |
 |---|---|---|---|---|---|---|---|
-| #1 | Co-60 | 5.271 y | 49.59 | - | - | - | not projected: nuclide not confirmed by spectrum |
+| #1 | Co-60? (unconfirmed) | 5.271 y | 49.59 | - | - | - | not projected: nuclide not confirmed by spectrum |
 | #2 | Cs-137 | 30.08 y | 9.50 | 9.29 | 8.49 | 4.86 | already below |
 | #3 | Cs-137 | 30.08 y | 9.94 | 9.72 | 8.88 | 5.08 | already below |
 
@@ -49,6 +49,18 @@ Caveat: pure physical radioactive decay of net peak H*(10) above the constant na
 | Ir-192 | no | 0.7 sigma | 5.0 sigma | n/a (absent) | 0/100 (0.0%) / 0/100 (0.0%) |
 
 *Not proven clean (MDL)* is the percentage of surveyed cells where the L3 net count rate is below the cell Currie detection limit L_D (k = 1.645, alpha = beta = 0.05). *Null-cal FP (nom / cal)* is the empirical false-positive rate across local-hot null-calibration trials at the nominal vs calibrated threshold.
+
+## Detection power (injection-recovery)
+
+Synthetic point sources (candidate photopeak lines with NNDC branching ratios, Lorentzian profile `h^2 / (r^2 + h^2)` at detector height `h = 1.05 m`) injected at random surveyed cells and tested with the full L2 local detection decision at each candidate's calibrated threshold (30 Poisson spatial-scan trials per amplitude). Power is in net main-line photopeak cps in the cell above the source.
+
+| Absent nuclide | Main line [keV] | Threshold | 50% power [net cps] | 95% power [net cps] | 95% power H*(10) at 1 m [uSv/h] | Dose conv. |
+|---|---|---|---|---|---|---|
+| Co-57 | 122.1 | 5.1 sigma | 8.04 | 14.27 | - | no |
+| Ir-192 | 316.5 | 5.0 sigma | 3.03 | 7.93 | ~0.023 | approximate |
+
+- **Co-57 absent means:** a point source giving >= 14.3 net main-line peak cps in the cell above it (H*(10) conversion omitted: not defensible at 122.1 keV) would have been found with 95% probability.
+- **Ir-192 absent means:** a point source giving >= 7.9 net main-line peak cps in the cell above it (~0.023 uSv/h at 1 m, approx.) would have been found with 95% probability.
 
 ## Result files
 

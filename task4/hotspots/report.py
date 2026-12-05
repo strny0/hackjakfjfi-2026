@@ -351,7 +351,7 @@ def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dic
                 p1 = p5 = p30 = "-"
             lines.append(
                 f"| #{hs['id']} "
-                f"| {dp['nuclide']} "
+                f"| {dp['nuclide'] if dp['projected'] or hs.get('spectrum_consistent', True) else dp['nuclide'] + '? (unconfirmed)'} "
                 f"| {_fmt_half_life(dp['half_life_y'])} "
                 f"| {now_s} "
                 f"| {p1} "
@@ -434,10 +434,10 @@ def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dic
             f"Lorentzian profile `h^2 / (r^2 + h^2)` at detector height `h = {_fmt_num(h_det)} m`) "
             f"injected at random surveyed cells and tested with the full L2 local detection "
             f"decision at each candidate's calibrated threshold ({nt_inj} Poisson spatial-scan "
-            "trials per amplitude).",
+            "trials per amplitude). Power is in net main-line photopeak cps in the cell above the source.",
             "",
-            "| Absent nuclide | Main line [keV] | Threshold | 50% power [cps] "
-            "| 95% power [cps] | 95% power H*(10) at 1 m [uSv/h] | Dose conv. |",
+            "| Absent nuclide | Main line [keV] | Threshold | 50% power [net cps] "
+            "| 95% power [net cps] | 95% power H*(10) at 1 m [uSv/h] | Dose conv. |",
             "|---|---|---|---|---|---|---|",
         ]
         summary_bullets: list[str] = []
@@ -469,7 +469,7 @@ def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dic
                 else:
                     dose_part = f" (H*(10) conversion omitted: not defensible at {_fmt_num(e_main)} keV)"
                 summary_bullets.append(
-                    f"- **{nm} absent means:** a point source producing >= {float(s95):.1f} cps"
+                    f"- **{nm} absent means:** a point source giving >= {float(s95):.1f} net main-line peak cps in the cell above it"
                     f"{dose_part} would have been found with 95% probability."
                 )
         if summary_bullets:

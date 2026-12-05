@@ -142,7 +142,7 @@ def test_anomaly_hotspot_is_not_projected_and_report_renders_table():
 
     assert "## Decay projection" in md
     assert "Site natural background floor: **0.200 uSv/h**" in md
-    assert "| #1 | Co-60 | 5.271 y | 49.59 | - | - | - | not projected: nuclide not confirmed by spectrum |" in md
+    assert "| #1 | Co-60? (unconfirmed) | 5.271 y | 49.59 | - | - | - | not projected: nuclide not confirmed by spectrum |" in md
     # Net decay above 0.200 uSv/h floor:
     # 20.0 -> 0.2 + 19.8 * 2^(-t/30.08): +1y=19.55, +5y=17.85, +30y=10.12, below 10 -> +30.5 y
     assert "| #2 | Cs-137 | 30.08 y | 20.00 | 19.55 | 17.85 | 10.12 | +30.5 y |" in md
