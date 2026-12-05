@@ -363,6 +363,14 @@ def test_report_md_contents_and_determinism(tmp_path, tiny_csv, monkeypatch):
     if any((nuc_json.get(n) or {}).get("null_calibration") for n in nuc_json):
         assert "Null-cal FP" in rep1
 
+    # (5b) Injection-recovery detection power for absent candidates
+    assert "## Detection power (injection-recovery)" in rep1
+    assert "**Ir-192 absent means:**" in rep1
+    assert "would have been found with 95% probability." in rep1
+    inj_sec = rep1[rep1.index("## Detection power (injection-recovery)"):rep1.index("## Result files")]
+    assert "| Ir-192 |" in inj_sec and "| Co-57 |" in inj_sec
+    assert "| Cs-137 |" not in inj_sec
+
     # (6) Links to other result files and decay projection section
     assert "## Decay projection" in rep1
     assert "| #1 | Cs-137 | 30.08 y | 15.00 |" in rep1

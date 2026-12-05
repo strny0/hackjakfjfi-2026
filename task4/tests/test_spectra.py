@@ -598,3 +598,43 @@ def test_run_l2_currie_detection_limits_and_quantum_invariance(tmp_path):
             assert c6["mda_h10_uSv_h_currie_95"] == pytest.approx(c1["mda_h10_uSv_h_currie_95"], rel=1e-5)
             assert c6["mda_h10_uSv_h_pipeline_95"] == pytest.approx(c1["mda_h10_uSv_h_pipeline_95"], rel=1e-5)
             assert c6["mda_h10_uSv_h_pipeline_sym"] == pytest.approx(c1["mda_h10_uSv_h_pipeline_sym"], rel=1e-5)
+
+
+def test_injection_recovery_strong_detected_zero_matches_null_fp(tmp_path):
+    """Strong point-source injection is always detected; zero amplitude matches the null FP rate."""
+    from hotspots.l2_nuclides import estimate_injection_recovery
+
+    cfg = _cfg(tmp_path)
+    survey = _survey({(7, 7): (_cs137(), 50.0), (7, 8): (_cs137(20000), 25.0)})
+    res = run_l2(survey, cfg)
+    assert res["Cs-137"]["present"] is True
+    assert res["Co-57"]["present"] is False and res["Ir-192"]["present"] is False
+
+    # (a) Explicit 0 cps vs strong 200 cps check
+    check = estimate_injection_recovery(
+        survey, res, cfg, n_trials=20,
+        amplitudes_by_nuclide={"Co-57": [0.0, 200.0], "Ir-192": [0.0, 200.0]},
+        nuclides=["Co-57", "Ir-192"],
+    )
+    for name in ("Co-57", "Ir-192"):
+        c = check[name]
+        curve = {pt["s_cps"]: pt["p_det"] for pt in c["curve"]}
+        assert curve[200.0] == pytest.approx(1.0)
+        null_fp = res[name]["null_calibration"]["fp_rate_calibrated"]
+        assert abs(curve[0.0] - null_fp) <= 0.05
+        assert c["zero_amp_fp_rate"] == pytest.approx(curve[0.0])
+
+    # (b) Default adaptive sweep on absent candidates only, plus determinism
+    p1 = estimate_injection_recovery(survey, res, cfg, n_trials=15)
+    p2 = estimate_injection_recovery(survey, res, cfg, n_trials=15)
+    assert p1 == p2
+    assert "Cs-137" not in p1
+    assert {"Co-57", "Ir-192"} <= set(p1)
+    for name in ("Co-57", "Ir-192"):
+        r = p1[name]
+        assert r["s50_cps"] is not None and r["s95_cps"] is not None
+        assert 0.0 < r["s50_cps"] <= r["s95_cps"]
+    assert p1["Co-57"]["dose_conversion_defensible"] == "no"
+    assert p1["Co-57"]["s95_h10_uSv_h"] is None
+    assert p1["Ir-192"]["dose_conversion_defensible"] == "approximate"
+    assert p1["Ir-192"]["s95_h10_uSv_h"] is not None and p1["Ir-192"]["s95_h10_uSv_h"] > 0.0

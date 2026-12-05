@@ -13,7 +13,7 @@ from .hotspot_detect import append_consistency_reports, find_hotspots, write_hot
 from .io import cross_check_geotiff, load_survey, resolve_input, validate_live_time
 from .l0_overview import render_rough
 from .l1_isolines import run_l1
-from .l2_nuclides import run_l2
+from .l2_nuclides import estimate_injection_recovery, run_l2
 from .l3_unmix import append_low_energy_report, map_low_energy_excess, run_l3
 from .n42_export import export_n42_spectra
 from .report import write_report
@@ -48,7 +48,9 @@ def run(cfg: Config) -> Path:
     export_n42_spectra(out / "spectra", survey, hotspots, cfg)
     manifest_path = write_manifest(cfg, survey, l1, l2, l3, hotspots)
     manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
-    write_report(out, csv.name, cfg, survey, l1, l2, hotspots, manifest_data)
+    inj_power = estimate_injection_recovery(survey, l2, cfg)
+    write_report(out, csv.name, cfg, survey, l1, l2, hotspots, manifest_data,
+                 injection_power=inj_power)
 
     log.info("verdicts: %s", ", ".join(
         f"{n}={'present' if r['present'] else 'absent'} ({r['significance']:.1f} sigma)"

@@ -234,7 +234,8 @@ def _fmt_null_cal(nc: dict | None) -> str:
 
 
 def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dict,
-                 hotspots: list[dict], manifest: dict) -> str:
+                 hotspots: list[dict], manifest: dict,
+                 injection_power: dict[str, dict] | None = None) -> str:
     """Build deterministic plain-Markdown summary strictly from existing pipeline outputs."""
     g = survey.grid
     fname = Path(input_name).name
@@ -419,6 +420,62 @@ def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dic
     lines += [
         "",
         footnote,
+    ]
+
+    if injection_power:
+        sample = next(iter(injection_power.values()))
+        h_det = float(sample.get("detector_height_m", cfg.detector_height_m or 1.0))
+        nt_inj = int(sample.get("n_trials", 0))
+        lines += [
+            "",
+            "## Detection power (injection-recovery)",
+            "",
+            f"Synthetic point sources (candidate photopeak lines with NNDC branching ratios, "
+            f"Lorentzian profile `h^2 / (r^2 + h^2)` at detector height `h = {_fmt_num(h_det)} m`) "
+            f"injected at random surveyed cells and tested with the full L2 local detection "
+            f"decision at each candidate's calibrated threshold ({nt_inj} Poisson spatial-scan "
+            "trials per amplitude).",
+            "",
+            "| Absent nuclide | Main line [keV] | Threshold | 50% power [cps] "
+            "| 95% power [cps] | 95% power H*(10) at 1 m [uSv/h] | Dose conv. |",
+            "|---|---|---|---|---|---|---|",
+        ]
+        summary_bullets: list[str] = []
+        for nm, ip in injection_power.items():
+            e_main = float(ip["main_line_kev"])
+            thr_s = f"{float(ip['threshold_sigma']):.1f} sigma"
+            s50 = ip.get("s50_cps")
+            s95 = ip.get("s95_cps")
+            s50_s = f"{float(s50):.2f}" if (s50 is not None and math.isfinite(float(s50))) else "n/a"
+            if s95 is not None and math.isfinite(float(s95)):
+                s95_s = f"{float(s95):.2f}"
+            else:
+                curve = ip.get("curve") or []
+                max_s = max((float(pt["s_cps"]) for pt in curve), default=0.0)
+                s95_s = f">{max_s:.2f}" if max_s > 0.0 else "n/a"
+            h10_95 = ip.get("s95_h10_uSv_h")
+            ddef = str(ip.get("dose_conversion_defensible", "no"))
+            if h10_95 is not None and math.isfinite(float(h10_95)):
+                h10_s = f"~{float(h10_95):.3f}"
+            else:
+                h10_s = "-"
+            lines.append(
+                f"| {nm} | {_fmt_num(e_main)} | {thr_s} | {s50_s} | {s95_s} | {h10_s} | {ddef} |"
+            )
+            if s95 is not None and math.isfinite(float(s95)):
+                if h10_95 is not None and math.isfinite(float(h10_95)):
+                    qual = "approx." if ddef == "approximate" else "unshielded 1 m"
+                    dose_part = f" (~{float(h10_95):.3f} uSv/h at 1 m, {qual})"
+                else:
+                    dose_part = f" (H*(10) conversion omitted: not defensible at {_fmt_num(e_main)} keV)"
+                summary_bullets.append(
+                    f"- **{nm} absent means:** a point source producing >= {float(s95):.1f} cps"
+                    f"{dose_part} would have been found with 95% probability."
+                )
+        if summary_bullets:
+            lines += ["", *summary_bullets]
+
+    lines += [
         "",
         "## Result files",
         "",
@@ -443,9 +500,11 @@ def build_report(input_name: str, cfg: Config, survey: Survey, l1: dict, l2: dic
 
 
 def write_report(out: Path, input_name: str, cfg: Config, survey: Survey,
-                 l1: dict, l2: dict, hotspots: list[dict], manifest: dict) -> Path:
+                 l1: dict, l2: dict, hotspots: list[dict], manifest: dict,
+                 injection_power: dict[str, dict] | None = None) -> Path:
     """Write `<out>/REPORT.md` and return its path."""
     path = Path(out) / "REPORT.md"
-    text = build_report(input_name, cfg, survey, l1, l2, hotspots, manifest)
+    text = build_report(input_name, cfg, survey, l1, l2, hotspots, manifest,
+                        injection_power=injection_power)
     path.write_text(text, encoding="utf-8", newline="\n")
     return path

@@ -29,6 +29,9 @@ log = logging.getLogger(__name__)
 LINE_INTENSITY: dict[float, float] = DEFAULT_LINE_INTENSITY
 NULL_CALIBRATION_TRIALS = 100  # Null-injected spatial scans per candidate energy (>= 100)
 NULL_SEED_OFFSET = 20261204
+INJECTION_TRIALS = 30          # Trials per amplitude for absent-candidate injection-recovery
+INJECTION_SEED_OFFSET = 777
+INJECTION_GRID_FACTORS = (0.0, 0.35, 0.6, 0.9, 1.3, 1.9, 2.8, 4.2)
 # Largest accepted apparent width of a photopeak, x expected FWHM. Measured on
 # the provided data: Cs-137 0.97, Co-60 1.02-1.06; blends (Ir-192 296/308/316,
 # Co-57 122/136) are ~1.1-1.2. A scattered hump or edge fits as >= 2. Only
@@ -251,31 +254,17 @@ def _strip_diff(l_diff: np.ndarray, l_var: np.ndarray, src: list[str],
     return sd, sv
 
 
-def _null_candidate_stats(spec: np.ndarray, cold: np.ndarray, valid: np.ndarray, grid,
-                          sigma_cells: tuple[float, float], radius_m: float, quantum: float,
-                          t_e: float, t_others: tuple[float, ...],
-                          t_mult: tuple[tuple[float, float], ...], src: list[str],
-                          k_strip: np.ndarray, templates: dict, amp_maps: dict,
-                          var_maps: dict, meds: dict, cfg: Config,
-                          n_trials: int = NULL_CALIBRATION_TRIALS) -> dict:
-    """Calibrate local spatial-scan look-elsewhere null distribution at candidate energy `t_e`.
+def _build_null_slice(spec: np.ndarray, sl: slice, t_e: float,
+                      t_others: tuple[float, ...], src: list[str], templates: dict,
+                      amp_maps: dict, meds: dict, cold: np.ndarray, valid: np.ndarray,
+                      cfg: Config) -> tuple[np.ndarray, np.ndarray | None]:
+    """Expected null-hypothesis spectrum on channel slice `sl` (zero candidate photopeak).
 
-    Runs `n_trials` (>= 100) null-injected spatial scans whose expected spectrum preserves
-    each cell's cold baseline (with natural lines), smooth linear continuum excess estimated
-    from side channels outside ±1.25 FWHM (slope-bounded so no zero-clip kink is introduced),
-    and the exact non-quadratic leak templates of `src` — with zero candidate photopeak.
-
-    To keep >= 100 trials fast (< 1 s per nuclide on a 101x101 grid) while preserving the
-    exact channel covariance and look-elsewhere selection correlation, each trial draws the
-    grid-wide matched-filter amplitude map with exact mean/variance (`mu_a`, `var_a`), finds
-    the spatial peak disk `loc_n`, and draws the spectrum on `loc_n` conditionally on the
-    selected amplitudes `da[loc_n]` via the exact Sigma-orthogonal projection, plus an exact
-    Poisson draw for the cold sum `lc_n`.
+    Preserves each cell's cold baseline (with natural lines), slope-bounded linear continuum
+    excess estimated from side channels outside ±1.25 FWHM, and the exact leak templates of `src`.
     """
-    sl, X0 = _fit_design(t_e, t_e, cfg, 1.0, t_others, t_mult)
     e_sl = E_MID[sl]
     f = fwhm_kev(t_e, cfg.fwhm_rel_662, cfg.fwhm_power)
-    w_filt = np.linalg.pinv(X0)[0]
     obs_sl = spec[..., sl].astype(float)
     cold_mean_sl = obs_sl[cold].mean(0)
     leak_sl = np.zeros_like(obs_sl)
@@ -311,6 +300,34 @@ def _null_candidate_stats(spec: np.ndarray, cold: np.ndarray, valid: np.ndarray,
         lin_excess_sl = np.zeros_like(obs_sl)
     lam_sl = np.maximum(cold_mean_sl + lin_excess_sl + leak_sl, 0.0)
     lam_sl[~valid] = 0.0
+    return lam_sl, M_s
+
+
+def _null_candidate_stats(spec: np.ndarray, cold: np.ndarray, valid: np.ndarray, grid,
+                          sigma_cells: tuple[float, float], radius_m: float, quantum: float,
+                          t_e: float, t_others: tuple[float, ...],
+                          t_mult: tuple[tuple[float, float], ...], src: list[str],
+                          k_strip: np.ndarray, templates: dict, amp_maps: dict,
+                          var_maps: dict, meds: dict, cfg: Config,
+                          n_trials: int = NULL_CALIBRATION_TRIALS) -> dict:
+    """Calibrate local spatial-scan look-elsewhere null distribution at candidate energy `t_e`.
+
+    Runs `n_trials` (>= 100) null-injected spatial scans whose expected spectrum preserves
+    each cell's cold baseline (with natural lines), smooth linear continuum excess estimated
+    from side channels outside ±1.25 FWHM (slope-bounded so no zero-clip kink is introduced),
+    and the exact non-quadratic leak templates of `src` — with zero candidate photopeak.
+
+    To keep >= 100 trials fast (< 1 s per nuclide on a 101x101 grid) while preserving the
+    exact channel covariance and look-elsewhere selection correlation, each trial draws the
+    grid-wide matched-filter amplitude map with exact mean/variance (`mu_a`, `var_a`), finds
+    the spatial peak disk `loc_n`, and draws the spectrum on `loc_n` conditionally on the
+    selected amplitudes `da[loc_n]` via the exact Sigma-orthogonal projection, plus an exact
+    Poisson draw for the cold sum `lc_n`.
+    """
+    sl, X0 = _fit_design(t_e, t_e, cfg, 1.0, t_others, t_mult)
+    w_filt = np.linalg.pinv(X0)[0]
+    lam_sl, M_s = _build_null_slice(spec, sl, t_e, t_others, src, templates,
+                                    amp_maps, meds, cold, valid, cfg)
 
     # Precompute spatial map moments, stripping offsets, and Gaussian smoothing weights once.
     mu_a = lam_sl @ w_filt
@@ -391,6 +408,347 @@ def _null_candidate_stats(spec: np.ndarray, cold: np.ndarray, valid: np.ndarray,
         "fp_rate_nominal": float(fp_nom / arr.size),
         "zs": arr,
     }
+
+
+def _pava_nondecreasing(ys: np.ndarray) -> np.ndarray:
+    """Pool Adjacent Violators isotonic non-decreasing regression (uniform weights)."""
+    blocks: list[list[float]] = []  # [sum, count]
+    for y in ys:
+        blocks.append([float(y), 1.0])
+        while len(blocks) >= 2 and (blocks[-2][0] / blocks[-2][1]) > (blocks[-1][0] / blocks[-1][1]):
+            b = blocks.pop()
+            blocks[-1][0] += b[0]
+            blocks[-1][1] += b[1]
+    out = np.empty(len(ys), dtype=float)
+    idx = 0
+    for s_val, cnt in blocks:
+        c = int(cnt)
+        out[idx:idx + c] = s_val / cnt
+        idx += c
+    return out
+
+
+def _interpolate_power_amplitude(s_vals: np.ndarray, p_vals: np.ndarray,
+                                 target: float) -> float | None:
+    """Return amplitude `S` where monotonised detection probability crosses `target`."""
+    if s_vals.size == 0 or p_vals.size == 0:
+        return None
+    order = np.argsort(s_vals)
+    sv = s_vals[order]
+    pm = _pava_nondecreasing(p_vals[order])
+    if pm[0] >= target:
+        return float(sv[0])
+    if pm[-1] < target:
+        return None
+    hi = int(np.searchsorted(pm, target, side="left"))
+    lo = max(hi - 1, 0)
+    if pm[hi] <= pm[lo]:
+        return float(sv[hi])
+    frac = float((target - pm[lo]) / (pm[hi] - pm[lo]))
+    if sv[lo] > 0.0 and sv[hi] > 0.0:
+        return float(np.exp(np.log(sv[lo]) + frac * (np.log(sv[hi]) - np.log(sv[lo]))))
+    return float(sv[lo] + frac * (sv[hi] - sv[lo]))
+
+
+def estimate_injection_recovery(
+    survey: Survey,
+    l2_results: dict[str, dict],
+    cfg: Config,
+    *,
+    n_trials: int = INJECTION_TRIALS,
+    amplitudes_by_nuclide: dict[str, list[float]] | None = None,
+    nuclides: list[str] | None = None,
+) -> dict[str, dict]:
+    """Injection-recovery detection power for absent candidate nuclides.
+
+    Reuses the L2 null-calibration background model and conditional-Poisson spatial scan:
+    injects a synthetic point source of the candidate's photopeak lines (NNDC branching ratios,
+    Lorentzian spatial profile `h^2 / (r^2 + h^2)` with `h = detector height`) at random
+    surveyed cells across an amplitude grid `S` (net main-line peak cps at the source cell),
+    and evaluates the full L2 local detection decision at each candidate's calibrated threshold.
+    """
+    targets = (list(nuclides) if nuclides is not None
+               else [nm for nm in cfg.nuclides if not (l2_results.get(nm) or {}).get("present", False)])
+    if not targets or n_trials <= 0:
+        return {}
+
+    h10 = survey.h10
+    spec = survey.spectra
+    valid = np.isfinite(h10) & np.isfinite(spec).all(-1)
+    if int(valid.sum()) < 2:
+        return {}
+    hot = valid & (h10 >= np.nanpercentile(h10[valid], cfg.hot_percentile))
+    cold = valid & (h10 <= np.nanpercentile(h10[valid], cfg.cold_percentile)) & ~hot
+    if not hot.any() or not cold.any():
+        hot, cold = valid.copy(), valid.copy()
+    quantum = count_quantum(spec[valid])
+    g_diff, g_var = _diff(spec, hot, cold, quantum)
+    nc = int(cold.sum())
+    c_sum = spec[cold].sum(0, dtype=float)
+    c_spec = c_sum / nc
+    c_var = quantum * np.maximum(c_sum / nc**2, quantum / nc**2)
+    cal_rel, cal_pow = calibrate_fwhm(c_spec, c_var, g_diff, g_var, cfg)
+    cfg_cal = replace(cfg, fwhm_rel_662=cal_rel, fwhm_power=cal_pow)
+
+    g = survey.grid
+    sigma_cells = (cfg_cal.local_smoothing_m / g.dy, cfg_cal.local_smoothing_m / g.dx)
+    radius_m = max(2.0 * cfg_cal.local_smoothing_m, 1.5 * max(g.dx, g.dy))
+    h_raw = survey.detector_height_m if survey.detector_height_m else getattr(cfg_cal, "detector_height_m", None)
+    h_det = float(h_raw) if (h_raw is not None and np.isfinite(float(h_raw)) and float(h_raw) > 0.0) else 1.0
+    lt = float(cfg_cal.live_time_s)
+
+    amp_maps, var_maps, meds = {}, {}, {}
+    for name, lines in cfg_cal.nuclides.items():
+        others, mult = _neighbours(lines[0], lines, cfg_cal)
+        a, v = peak_amplitude_and_var(spec, lines[0], cfg_cal, quantum, others, mult)
+        amp_maps[name], var_maps[name], meds[name] = a, v, float(np.nanmedian(a[cold]))
+
+    g_present = [nm for nm, r in l2_results.items()
+                 if nm in cfg_cal.nuclides
+                 and bool(((r.get("by_hot_set") or {}).get("global") or {}).get("passes"))]
+    templates: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+    for p in g_present:
+        tmpl = _make_template(spec, amp_maps[p], var_maps[p], meds[p], valid, cold, sigma_cells, quantum)
+        if tmpl is not None:
+            templates[p] = tmpl
+
+    yy, xx = np.mgrid[:len(g.ys), :len(g.xs)]
+    X_grid, Y_grid = g.xs[xx], g.ys[yy]
+    valid_idx = np.argwhere(valid)
+    sy, sx = sigma_cells
+    r_k = max(int(4 * max(sy, sx)), 1)
+    delta = np.zeros((2 * r_k + 1, 2 * r_k + 1))
+    delta[r_k, r_k] = 1.0
+    sw2 = float((ndi.gaussian_filter(delta, (sy, sx), mode="constant") ** 2).sum())
+    rr2_k = ((np.arange(-r_k, r_k + 1) * g.dy)[:, None] ** 2
+             + (np.arange(-r_k, r_k + 1) * g.dx)[None, :] ** 2)
+    w_sm0 = float(ndi.gaussian_filter(h_det**2 / (rr2_k + h_det**2), (sy, sx), mode="constant")[r_k, r_k])
+
+    out: dict[str, dict] = {}
+    full_d = np.zeros(spec.shape[-1], dtype=float)
+    full_v = np.ones(spec.shape[-1], dtype=float)
+
+    for name in targets:
+        if name not in cfg_cal.nuclides:
+            continue
+        r_l2 = l2_results.get(name) or {}
+        lines = cfg_cal.nuclides[name]
+        t_e = float(lines[0])
+        others, mult = _neighbours(t_e, lines, cfg_cal)
+        src = _leaking_sources(name, t_e, others, mult, templates, cfg_cal)
+        _, _, k_strip = _strip_map(t_e, others, mult, amp_maps[name], var_maps[name], meds[name],
+                                   src, templates, amp_maps, var_maps, meds, cfg_cal)
+        sl, X0 = _fit_design(t_e, t_e, cfg_cal, 1.0, others, mult)
+        w_filt = np.linalg.pinv(X0)[0]
+        lam_sl, M_s = _build_null_slice(spec, sl, t_e, others, src, templates,
+                                        amp_maps, meds, cold, valid, cfg_cal)
+
+        second = _second_line(lines, cfg_cal.line_intensities)
+        sl2 = None
+        lam_sl2 = None
+        s_others: tuple[float, ...] = ()
+        s_mult: tuple[tuple[float, float], ...] = ()
+        need_sl2 = False
+        if second is not None:
+            s_others, s_mult = _neighbours(second, lines, cfg_cal)
+            sl2, _ = _fit_design(second, second, cfg_cal, 1.0, s_others, s_mult)
+            need_sl2 = (sl2.start < sl.start) or (sl2.stop > sl.stop)
+            if need_sl2:
+                lam_sl2, _ = _build_null_slice(spec, sl2, second, s_others, src, templates,
+                                               amp_maps, meds, cold, valid, cfg_cal)
+
+        # Unit-injection photopeak template [counts/ch per 1 cps of main line at r = 0]
+        i0 = float(cfg_cal.line_intensities.get(t_e, 100.0))
+        g_full = np.zeros(spec.shape[-1], dtype=float)
+        for ek in lines:
+            ef = float(ek)
+            ik = float(cfg_cal.line_intensities.get(ef, 100.0))
+            g_full += (ik / i0) * _gauss_col(E_MID, ef, fwhm_kev(ef, cfg_cal.fwhm_rel_662, cfg_cal.fwhm_power))
+        g_full *= lt
+        g_sl = g_full[sl]
+        a_unit = float(g_sl @ w_filt)
+        v_unit = float(quantum * (g_sl @ (w_filt**2)))
+
+        mu_a = lam_sl @ w_filt
+        var_a = quantum * (lam_sl @ (w_filt**2))
+        strip_a = np.zeros_like(mu_a)
+        strip_v = np.zeros_like(var_a)
+        for kp, p in zip(k_strip, src):
+            if kp > 0.0:
+                strip_a = strip_a + kp * (amp_maps[p] - meds[p])
+                strip_v = strip_v + (kp**2) * var_maps[p]
+        tot_v = var_a + strip_v
+        ok = valid & np.isfinite(mu_a) & np.isfinite(tot_v)
+        den = ndi.gaussian_filter(ok.astype(float), (sy, sx), mode="constant")
+        num_v_base = ndi.gaussian_filter(np.where(ok, tot_v, 0.0),
+                                         (sy / np.sqrt(2), sx / np.sqrt(2)), mode="constant") * sw2
+        lam_cold_sum = lam_sl[cold].sum(0)
+        lam_cold_sum2 = lam_sl2[cold].sum(0) if lam_sl2 is not None else None
+
+        loc_entry = (r_l2.get("by_hot_set") or {}).get("local") or {}
+        thr = float(loc_entry.get("threshold", r_l2.get("threshold", cfg_cal.significance_sigma)))
+        half_fwhm = 0.5 * fwhm_kev(t_e, cfg_cal.fwhm_rel_662, cfg_cal.fwhm_power)
+
+        # Adaptive amplitude grid anchored to typical smoothed noise (unless caller supplies one)
+        custom_grid = amplitudes_by_nuclide is not None and name in amplitudes_by_nuclide
+        if custom_grid:
+            s_list = [max(0.0, float(s)) for s in amplitudes_by_nuclide[name]]
+        else:
+            sm_err0 = np.sqrt(np.maximum(
+                np.divide(num_v_base, den**2, out=np.full(tot_v.shape, np.nan), where=den > 1e-9),
+                0.0,
+            ))
+            med_err = float(np.nanmedian(sm_err0[valid])) if np.isfinite(sm_err0[valid]).any() else 1.0
+            med_err_cps = med_err / max(a_unit, 1e-12)
+            s_est = max(thr * med_err_cps / max(w_sm0, 0.1), 1e-3)
+            s_list = [float(s_est * f) for f in INJECTION_GRID_FACTORS]
+
+        rng = np.random.default_rng(int(round(t_e * 100)) + NULL_SEED_OFFSET + INJECTION_SEED_OFFSET)
+        # Common random source locations across amplitudes for unbiased, low-variance power curves
+        loc_indices = rng.integers(0, len(valid_idx), size=n_trials)
+        w_profiles = [
+            (h_det * h_det) / ((X_grid - g.xs[int(valid_idx[idx, 1])])**2
+                               + (Y_grid - g.ys[int(valid_idx[idx, 0])])**2
+                               + h_det * h_det)
+            for idx in loc_indices
+        ]
+        w_v_smooth = [
+            ndi.gaussian_filter(np.where(ok, W, 0.0),
+                                (sy / np.sqrt(2), sx / np.sqrt(2)), mode="constant") * sw2
+            for W in w_profiles
+        ]
+
+        def _run_amplitude(S: float) -> float:
+            det = 0
+            for ti in range(n_trials):
+                if S > 0.0:
+                    W = w_profiles[ti]
+                    mu_cur = mu_a + (S * a_unit) * W
+                    var_cur = var_a + (S * v_unit) * W
+                    num_v_cur = num_v_base + (S * v_unit) * w_v_smooth[ti]
+                else:
+                    W = None
+                    mu_cur = mu_a
+                    var_cur = var_a
+                    num_v_cur = num_v_base
+                da = np.sqrt(np.maximum(var_cur, 0.0)) * rng.standard_normal(mu_cur.shape)
+                a_sim = mu_cur + da
+                net_n = (a_sim - float(np.nanmedian(a_sim[cold]))) - strip_a
+                num_a = ndi.gaussian_filter(np.where(ok, net_n, 0.0), (sy, sx), mode="constant")
+                sm_a = np.divide(num_a, den, out=np.full(net_n.shape, np.nan), where=den > 1e-9)
+                sm_v = np.divide(num_v_cur, den**2, out=np.full(tot_v.shape, np.nan), where=den > 1e-9)
+                sm_err = np.sqrt(np.maximum(sm_v, 0.0))
+                snr_n = np.where(ok & (sm_err > 0), sm_a / np.maximum(sm_err, 1e-30), -np.inf)
+                loc_n = _local_hot(snr_n, valid, g, radius_m)
+                lc_n = cold & ~loc_n
+                if not (loc_n.any() and lc_n.any()):
+                    continue
+                nh, nc_l = int(loc_n.sum()), int(lc_n.sum())
+                lam_h = lam_sl[loc_n] + ((S * W[loc_n])[:, None] * g_sl[None, :] if W is not None else 0.0)
+                e_ind = quantum * rng.poisson(lam_h / quantum).astype(float) - lam_h
+                corr = (da[loc_n] - (e_ind @ w_filt)) / np.maximum(var_cur[loc_n], 1e-30)
+                sig_w = quantum * lam_h * w_filt[None, :]
+                sim_h = np.maximum(lam_h + e_ind + corr[:, None] * sig_w, 0.0)
+                sh = sim_h.sum(0)
+                lam_c = np.maximum(
+                    lam_cold_sum - lam_sl[cold & loc_n].sum(0)
+                    + ((S * float(W[lc_n].sum())) * g_sl if W is not None else 0.0),
+                    0.0,
+                )
+                sc = quantum * rng.poisson(lam_c / quantum).astype(float)
+                ld_sl = sh / nh - sc / nc_l
+                lv_sl = quantum * np.maximum(
+                    sh / nh**2 + sc / nc_l**2, quantum * (1.0 / nh**2 + 1.0 / nc_l**2)
+                )
+                alpha_d = None
+                if src:
+                    b_d = np.array([float(amp_maps[p][loc_n].mean() - amp_maps[p][lc_n].mean()) for p in src])
+                    alpha_d = np.clip(nnls(M_s, b_d)[0], 0.0, 10.0)
+                    for ad, p in zip(alpha_d, src):
+                        if ad > 0.0:
+                            ld_sl = ld_sl - ad * templates[p][0][sl]
+                            lv_sl = lv_sl + (ad**2) * templates[p][1][sl]
+                full_d.fill(0.0)
+                full_v.fill(1.0)
+                full_d[sl], full_v[sl] = ld_sl, lv_sl
+                fit = fit_peak(full_d, full_v, t_e, cfg_cal, others, mult)
+                if fit.z < thr:
+                    continue
+                if abs(fit.centroid_kev - t_e) > half_fwhm:
+                    continue
+                if fit.width_ratio > WIDTH_MAX and fit.width_dchi2 > WIDTH_DCHI2:
+                    continue
+                sb_net, sb_sig = net_counts(full_d, t_e, cfg_cal, var=full_v)
+                if not (sb_sig > 0.0 and (sb_net / sb_sig) >= SIDEBAND_CONFIRM_SIGMA):
+                    continue
+                if second is not None:
+                    if need_sl2 and sl2 is not None and lam_sl2 is not None and lam_cold_sum2 is not None:
+                        lam_h2 = lam_sl2[loc_n] + ((S * W[loc_n])[:, None] * g_full[sl2][None, :]
+                                                   if W is not None else 0.0)
+                        sh2 = (quantum * rng.poisson(lam_h2 / quantum).astype(float)).sum(0)
+                        lam_c2 = np.maximum(
+                            lam_cold_sum2 - lam_sl2[cold & loc_n].sum(0)
+                            + ((S * float(W[lc_n].sum())) * g_full[sl2] if W is not None else 0.0),
+                            0.0,
+                        )
+                        sc2 = quantum * rng.poisson(lam_c2 / quantum).astype(float)
+                        ld2 = sh2 / nh - sc2 / nc_l
+                        lv2 = quantum * np.maximum(
+                            sh2 / nh**2 + sc2 / nc_l**2, quantum * (1.0 / nh**2 + 1.0 / nc_l**2)
+                        )
+                        if alpha_d is not None:
+                            for ad, p in zip(alpha_d, src):
+                                if ad > 0.0:
+                                    ld2 = ld2 - ad * templates[p][0][sl2]
+                                    lv2 = lv2 + (ad**2) * templates[p][1][sl2]
+                        idx2 = np.arange(sl2.start, sl2.stop)
+                        out_sl = (idx2 < sl.start) | (idx2 >= sl.stop)
+                        full_d[idx2[out_sl]] = ld2[out_sl]
+                        full_v[idx2[out_sl]] = lv2[out_sl]
+                    if fit_peak(full_d, full_v, second, cfg_cal, s_others, s_mult).amp <= 0.0:
+                        continue
+                det += 1
+            return det / n_trials
+
+        s_evaluated = list(s_list)
+        p_evaluated = [_run_amplitude(S) for S in s_evaluated]
+        # Expand upward at most twice if default grid did not yet reach 95 % detection power
+        if not custom_grid:
+            for _ in range(2):
+                if p_evaluated and p_evaluated[-1] < 0.95 and s_evaluated[-1] > 0.0:
+                    s_next = float(s_evaluated[-1] * 1.6)
+                    s_evaluated.append(s_next)
+                    p_evaluated.append(_run_amplitude(s_next))
+
+        s_arr = np.asarray(s_evaluated, dtype=float)
+        p_arr = np.asarray(p_evaluated, dtype=float)
+        s50 = _interpolate_power_amplitude(s_arr, p_arr, 0.50)
+        s95 = _interpolate_power_amplitude(s_arr, p_arr, 0.95)
+
+        dl = r_l2.get("detection_limits") or {}
+        dl_cell = dl.get("l3_single_cell") or {}
+        dose_def = str(dl_cell.get("dose_conversion_defensible", "no"))
+        r_site = dl.get("site_h10_per_total_cps_median")
+        s95_h10 = None
+        if (dose_def in ("yes", "approximate") and s95 is not None
+                and r_site is not None and np.isfinite(float(r_site)) and float(r_site) > 0.0):
+            f_peak_main = _nominal_peak_to_total(name, [t_e], cfg_cal)
+            s95_h10 = float(s95 * float(r_site) / f_peak_main)
+
+        out[name] = {
+            "nuclide": name,
+            "main_line_kev": t_e,
+            "threshold_sigma": thr,
+            "detector_height_m": h_det,
+            "n_trials": int(n_trials),
+            "s50_cps": s50,
+            "s95_cps": s95,
+            "s95_h10_uSv_h": s95_h10,
+            "dose_conversion_defensible": dose_def,
+            "zero_amp_fp_rate": float(p_arr[0]) if (s_arr.size and s_arr[0] == 0.0) else None,
+            "curve": [{"s_cps": float(s), "p_det": float(p)} for s, p in zip(s_arr, p_arr)],
+        }
+    return out
 
 
 def _make_template(spec: np.ndarray, amp: np.ndarray, var: np.ndarray, med: float,
