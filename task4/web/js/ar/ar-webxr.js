@@ -666,8 +666,8 @@ export async function startXrAr(app, results, siteId, opts) {
 
   // Tabletop fit: once both corners are marked (again after a redo), the map scaled into their rectangle.
   const tableText = () => (tableFit
-    ? tr('Map 1:{n}: the {w} × {h} m site is {mw} × {mh} m on the table', {
-      n: Math.round(1 / (mapper.scale * tableFit.f)), w: Math.round(tableGrid.w / mapper.scale), h: Math.round(tableGrid.h / mapper.scale),
+    ? tr('Map 1:{n} · {mw} × {mh} m on the table', {
+      n: Math.round(1 / (mapper.scale * tableFit.f)),
       mw: (tableGrid.w * tableFit.f).toFixed(2), mh: (tableGrid.h * tableFit.f).toFixed(2) })
     : tr('Mark two opposite corners of the table'));
   function tableFitNow() {

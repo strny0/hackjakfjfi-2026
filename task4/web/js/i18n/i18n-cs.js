@@ -410,7 +410,7 @@ export const CS = {
   'Corner 1': 'Roh 1',
   'Corner 2 (opposite)': 'Roh 2 (protilehlý)',
   'Mark two opposite corners of the table': 'Označte dva protilehlé rohy stolu',
-  'Map 1:{n}: the {w} × {h} m site is {mw} × {mh} m on the table': 'Mapa 1:{n}: lokalita {w} × {h} m má na stole {mw} × {mh} m',
+  'Map 1:{n} · {mw} × {mh} m on the table': 'Mapa 1:{n} · na stole {mw} × {mh} m',
   'Fit to the table': 'Přizpůsobit stolu',
   '3D buildings on / off': '3D budovy zapnout / vypnout',
   '3D buildings: Cesium OSM Buildings, © OpenStreetMap contributors': '3D budovy: Cesium OSM Buildings, © přispěvatelé OpenStreetMap',
