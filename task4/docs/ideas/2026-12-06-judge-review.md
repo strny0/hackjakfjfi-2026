@@ -38,7 +38,7 @@ Status column: what happened overnight. The morning report has the final state.
 6. **"Run it on our hidden set from the README."** venv → `pip install -r requirements.txt` → set `input:` (or `--input`) → `python -m hotspots run --config config.yaml`. The viewer reads results/manifest.json, so no rebuild is needed.
 7. **"Phone next to 20 t of steel?"**
    - In basic mode (iOS, and Android Chrome since 9e966e3, which uses the gyro-only relative orientation event as reference) the app detects compass disturbance: the compass-minus-gyro offset jumps away from its 20 s average. It then holds the last good heading and says "Compass disturbed (steel nearby?)".
-   - The thresholds are untuned, and Android basic mode is not covered yet.
+   - The thresholds are untuned, and the Android path has not been tried on a real phone yet.
    - In WebXR, ARCore tracking carries the heading. The compass only enters as a prior: the circular mean of compass − XR yaw over the last 60 samples (~12 s).
      - Its σ grows with the spread of those samples.
      - It is dropped when it disagrees with the heading from the GPS walking track by more than 3σ, and when landmarks lock the fit (`calib.js` `compassPrior`, `compassIgnored`).
