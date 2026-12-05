@@ -164,19 +164,35 @@ function hullOf(sc) {
 }
 
 // ------------------------------------------------------------------ ground heights (Google mode: splat at 0 m otherwise)
+// Google mode: the ground is the photogrammetry surface (~300 m ellipsoid height in Prague), sampled once its
+// tiles have loaded; until then (or if sampling fails) the splat would sit at 0 m, i.e. far underground.
+// Retries until it gets a height; the dz slider adds a manual offset on top.
+let dz = Number(params.get('dz') || 0);
 async function settleHeights() {
+  let missing = 0;
   for (const s of scenes) {
     const o = s.sc.origin;
-    const h = await groundHeight(viewer, o.lat, o.lon, scenes.map((x) => x.ts)).catch(() => null);
-    s.ground = Number.isFinite(h) ? h : 0;
+    const excl = scenes.flatMap((x) => [x.ts, x.haze]).filter(Boolean);
+    const h = await groundHeight(viewer, o.lat, o.lon, excl).catch(() => null);
+    if (!Number.isFinite(h)) missing++;
+    if (Number.isFinite(h)) s.groundSrc = viewer.hsInfo.mode;
+    s.ground = Number.isFinite(h) ? h : (s.ground || 0);
     const up = Cs.Ellipsoid.WGS84.geodeticSurfaceNormal(Cs.Cartesian3.fromDegrees(o.lon, o.lat, 0), new Cs.Cartesian3());
-    s.ts.modelMatrix = Cs.Matrix4.fromTranslation(Cs.Cartesian3.multiplyByScalar(up, s.ground + Number(params.get('dz') || 0), up));
+    s.ts.modelMatrix = Cs.Matrix4.fromTranslation(Cs.Cartesian3.multiplyByScalar(up, s.ground + dz, up));
     if (s.haze) s.haze.modelMatrix = s.ts.modelMatrix;
     s.centre = Cs.Cartesian3.fromDegrees(o.lon, o.lat, s.ground);
   }
   const g = scenes[0]?.ground || 0;
   wcToPlace = Cs.Matrix4.inverseTransformation(Cs.Transforms.eastNorthUpToFixedFrame(Cs.Cartesian3.fromDegrees(placement.lon, placement.lat, g)), new Cs.Matrix4());
   shader.setUniform('u_wcToPlace', wcToPlace);
+  $('heightInfo').textContent = scenes.map((s) => `${s.sc.name}: ground ${s.ground.toFixed(1)} m${s.groundSrc ? ` (${s.groundSrc})` : ' (not sampled yet)'}`).join(' · ');
+  return missing;
+}
+async function settleUntilKnown(tries = 30) {
+  for (let i = 0; i < tries; i++) {
+    if (!(await settleHeights()) ) return;
+    await new Promise((r) => setTimeout(r, 2000));
+  }
 }
 
 // ------------------------------------------------------------------ map <-> splat transition
@@ -434,6 +450,12 @@ $('panelToggle').onclick = () => $('panel').classList.toggle('collapsed');
 // ------------------------------------------------------------------ start
 say(`${viewer.hsInfo.notes.join(' · ')} · ${scenes.length} scene${scenes.length === 1 ? '' : 's'}`);
 await settleHeights();
+if (viewer.hsInfo.mode !== 'open') settleUntilKnown();
+// Google tiles can also fail over to open data later: re-sample then.
+const prevOnChange = viewer.hsInfo.onChange;
+viewer.hsInfo.onChange = (info) => { prevOnChange?.(info); settleHeights(); };
+$('dz').oninput = (e) => { dz = Number(e.target.value); $('dzV').textContent = dz.toFixed(1); settleHeights(); };
+$('dz').value = dz; $('dzV').textContent = dz.toFixed(1);
 if (params.get('start') === 'scene' && scenes[0]) flyToScene(scenes[0], 0); else flyToMap(0);
 if (params.get('start') !== 'scene' && params.get('tour') !== '0' && scenes[0]) setTimeout(() => flyToScene(scenes[0], 5), 1800);
 globalThis.site3d = { viewer, scenes, shader, placement, flyToScene, flyToMap, settleHeights, hotspots, layers, walk, enterWalk, exitWalk };

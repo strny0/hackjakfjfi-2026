@@ -67,12 +67,17 @@ a { color: #6cf; }
   <h3>Map layers</h3>
   <div id="layers"></div>
 
+  <h3>Splat height</h3>
+  <div class="mut" id="heightInfo"></div>
+  <div class="mut">Lift / lower <span id="dzV">0.0</span> m</div>
+  <input type="range" id="dz" min="-15" max="15" step="0.1" value="0">
+
   <h3>Data placement</h3>
   <div class="mut" id="placeInfo"></div>
   <a id="editLink" href="splat.html">Open the splat editor (move / rotate data, walk mode, AR table)</a>
 </div>
 <script type="module">
-import('./js/site3d.js?v=9').catch((e) => {
+import('./js/site3d.js?v=10').catch((e) => {
   document.getElementById('status').textContent = `error: ${e.message || e}`;
   document.getElementById('mode').textContent = 'error';
   console.error(e);
