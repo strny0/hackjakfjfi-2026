@@ -202,3 +202,35 @@ def test_colocated_templates_give_bounded_strip(tmp_path, co_at):
         for k in r["stripped"].values():
             assert np.isfinite(k) and 0 <= k <= STRIP_MAX
     assert _features(cfg.out_dir, "Ir-192") == []
+
+
+def test_l3_high_dynamic_range_adds_low_contours(tmp_path):
+    """A 300 uSv/h Cs-137 source (>20x stronger than a secondary Cs-137 source)
+    must still include the secondary hotspot in Cs-137_cps.geojson via added
+    low-fraction contour levels, while writing the propagated error raster."""
+    cfg = _cfg(tmp_path)
+    rng = np.random.default_rng(11)
+    n = 20
+    yy, xx = np.mgrid[:n, :n].astype(float)
+    lam = np.broadcast_to(_background(), (n, n, 1024)).copy()
+    h10 = np.full((n, n), 1e-7)
+    for (iy, ix), area in (((4, 4), 250_000), ((15, 15), 10_000)):
+        w = 1.2**2 / ((yy - iy) ** 2 + (xx - ix) ** 2 + 1.2**2)
+        lam += w[..., None] * _cs137(area)[None, None, :]
+        h10 += 1e-5 * w
+    grid = Grid(xs=458000.0 + np.arange(n, dtype=float),
+                ys=5549000.0 + np.arange(n, dtype=float), dx=1.0, dy=1.0)
+    survey = Survey(grid=grid, h10=h10, spectra=rng.poisson(lam).astype(np.float32),
+                    e_lo=3.0 * np.arange(1024))
+    res = run_l3(survey, cfg, VERDICTS)
+    levels = res["Cs-137"]["levels_cps"]
+    assert len(levels) > 4
+    assert min(levels) < 0.10 * res["Cs-137"]["max_cps"]
+    feats = _features(cfg.out_dir, "Cs-137")
+    assert any(f["geometry"]["type"] == "MultiPolygon" and len(f["geometry"]["coordinates"]) >= 2
+               for f in feats)
+    err_tif = cfg.out_dir / "maps" / "Cs-137_err.tif"
+    assert err_tif.exists()
+    with rasterio.open(err_tif) as ds:
+        err = ds.read(1)
+    assert np.all(np.isfinite(err)) and np.all(err > 0)

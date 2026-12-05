@@ -11,13 +11,15 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 from matplotlib.transforms import blended_transform_factory  # noqa: E402
 from scipy import ndimage as ndi  # noqa: E402
+from scipy.optimize import nnls  # noqa: E402
 
 from .config import Config  # noqa: E402
 from .io import Survey  # noqa: E402
 from .io import N_CH, CH_WIDTH_KEV  # noqa: E402
-from .spectra import (E_MID, FIT_HALF_FWHM, NATURAL_LINES, compton_features,  # noqa: E402
-                      count_quantum, fit_peak, fwhm_kev, net_counts, peak_amplitude, peak_window,
-                      resolved_neighbours, side_windows)
+from .spectra import (E_MID, FIT_HALF_FWHM, NATURAL_LINES, _fit_design, compton_features,  # noqa: E402
+                      count_quantum, fit_peak, fwhm_kev, net_counts, peak_amplitude,
+                      peak_amplitude_and_var, peak_window, resolved_neighbours, side_windows,
+                      unresolved_neighbours)
 
 log = logging.getLogger(__name__)
 
@@ -45,22 +47,24 @@ CONTROL_MIN_KEV = 20.0      # below this the spectrum has its electronic thresho
 def control_energies(cfg: Config) -> np.ndarray:
     """Energies where no peak is expected, used to calibrate the peak-fit test.
 
-    Excluded: every natural and candidate line, and the backscatter peak and
-    Compton edge of every candidate line (real, peak-like continuum features).
-    Steps of 0.5 FWHM from 60 keV to the top of the spectrum.
+    Excluded: every candidate line by `FIT_HALF_FWHM * f(e) + f(x)` (so a strong
+    candidate photopeak tail cannot enter the control's ±2.5 FWHM fit window),
+    and every natural line and candidate backscatter/Compton feature by
+    `CONTROL_EXCLUDE_FWHM * f(x)`. Steps of 0.5 FWHM from 60 keV to the top.
     """
     cand = [e for lines in cfg.nuclides.values() for e in lines]
-    features = list(NATURAL_LINES.values()) + cand
-    features += [x for e in cand for x in compton_features(e)]
+    other = list(NATURAL_LINES.values()) + [x for e in cand for x in compton_features(e)]
     top = N_CH * CH_WIDTH_KEV
     out, e = [], 60.0
     while True:
         f = fwhm_kev(e, cfg.fwhm_rel_662)
         if e + FIT_HALF_FWHM * f > top:
             break
-        far = all(abs(e - x) > CONTROL_EXCLUDE_FWHM * fwhm_kev(x, cfg.fwhm_rel_662)
-                  for x in features)
-        if far and e - FIT_HALF_FWHM * f > CONTROL_MIN_KEV:
+        far_cand = all(abs(e - x) > FIT_HALF_FWHM * f + fwhm_kev(x, cfg.fwhm_rel_662)
+                       for x in cand)
+        far_other = all(abs(e - x) > CONTROL_EXCLUDE_FWHM * fwhm_kev(x, cfg.fwhm_rel_662)
+                        for x in other)
+        if far_cand and far_other and e - FIT_HALF_FWHM * f > CONTROL_MIN_KEV:
             out.append(e)
         e += 0.5 * f
     return np.array(out)
@@ -95,20 +99,38 @@ def _second_line(lines: list[float]) -> float | None:
     return max(others, key=lambda e: LINE_INTENSITY.get(e, 100.0)) if others else None
 
 
+def _neighbours(e_kev: float, lines: list[float], cfg: Config
+                ) -> tuple[tuple[float, ...], tuple[tuple[float, float], ...]]:
+    """(resolved_neighbours, unresolved_neighbours) for `e_kev` among `lines`."""
+    rest = [o for o in lines if o != e_kev]
+    return (resolved_neighbours(e_kev, rest, cfg),
+            unresolved_neighbours(e_kev, rest, cfg, LINE_INTENSITY))
+
+
 def _evaluate(diff: np.ndarray, var: np.ndarray, lines: list[float], cfg: Config,
-              controls: np.ndarray) -> dict:
+              controls: np.ndarray,
+              spatial_control: tuple[float, float, float] | None = None) -> dict:
     """Apply the presence criteria to one difference spectrum."""
     threshold, ctrl_z, ctrl_e = _control_threshold(diff, var, controls, cfg)
+    if spatial_control is not None:
+        s_thr, s_z, s_e = spatial_control
+        if np.isfinite(s_z) and (not np.isfinite(ctrl_z) or s_z > ctrl_z):
+            threshold, ctrl_z, ctrl_e = max(threshold, s_thr), s_z, s_e
     main = lines[0]
+    others, mult = _neighbours(main, lines, cfg)
     out_lines = []
     for e in lines:
         net, sig = net_counts(diff, e, cfg, var=var)
         out_lines.append({"e": e, "net": float(net), "sigma": float(sig)})
-    fit = fit_peak(diff, var, main, cfg, resolved_neighbours(main, lines[1:], cfg))
+    fit = fit_peak(diff, var, main, cfg, others, mult)
     half_fwhm = 0.5 * fwhm_kev(main, cfg.fwhm_rel_662)
     sb_z = out_lines[0]["net"] / out_lines[0]["sigma"]
     second = _second_line(lines)
-    second_ok = second is None or next(ln for ln in out_lines if ln["e"] == second)["net"] > 0
+    if second is None:
+        second_ok = True
+    else:
+        s_others, s_mult = _neighbours(second, lines, cfg)
+        second_ok = fit_peak(diff, var, second, cfg, s_others, s_mult).amp > 0
     checks = {
         "sideband": bool(sb_z >= SIDEBAND_CONFIRM_SIGMA),
         "fit": bool(fit.z >= threshold),
@@ -124,15 +146,78 @@ def _evaluate(diff: np.ndarray, var: np.ndarray, lines: list[float], cfg: Config
             "control_max_kev": ctrl_e}
 
 
-def _local_hot(amp_map: np.ndarray, valid: np.ndarray, sigma_cells: tuple[float, float]
-               ) -> np.ndarray:
-    """Half-maximum region of the smoothed per-point peak-amplitude map."""
-    filled = np.where(valid, amp_map, 0.0)
-    sm = ndi.gaussian_filter(filled, sigma_cells, mode="nearest")
-    sm = np.where(valid, sm, -np.inf)
-    peak = sm.max()
-    hot = sm >= 0.5 * peak if peak > 0 else sm == peak
-    return hot & valid
+def _smooth_snr(amp: np.ndarray, var: np.ndarray, valid: np.ndarray,
+                sigma_cells: tuple[float, float]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """NaN-aware Gaussian smoothing of `amp` and exact propagated variance -> (sm_amp, sm_err, snr)."""
+    sy, sx = sigma_cells
+    ok = valid & np.isfinite(amp) & np.isfinite(var)
+    num_a = ndi.gaussian_filter(np.where(ok, amp, 0.0), (sy, sx), mode="constant")
+    den = ndi.gaussian_filter(ok.astype(float), (sy, sx), mode="constant")
+    sm_a = np.divide(num_a, den, out=np.full(amp.shape, np.nan), where=den > 1e-9)
+    sm_a[~ok] = np.nan
+    r = max(int(4 * max(sy, sx)), 1)
+    delta = np.zeros((2 * r + 1, 2 * r + 1))
+    delta[r, r] = 1.0
+    sw2 = float((ndi.gaussian_filter(delta, (sy, sx), mode="constant") ** 2).sum())
+    num_v = ndi.gaussian_filter(np.where(ok, var, 0.0),
+                                (sy / np.sqrt(2), sx / np.sqrt(2)), mode="constant") * sw2
+    sm_v = np.divide(num_v, den**2, out=np.full(var.shape, np.nan), where=den > 1e-9)
+    sm_v[~ok] = np.nan
+    err = np.sqrt(np.maximum(sm_v, 0.0))
+    snr = np.where(ok & (sm_v > 0), sm_a / np.sqrt(np.maximum(sm_v, 1e-30)), -np.inf)
+    return sm_a, err, snr
+
+
+def _local_hot(snr_map: np.ndarray, valid: np.ndarray, grid, radius_m: float) -> np.ndarray:
+    """Symmetric disk of radius `radius_m` centred on the peak of the smoothed SNR map."""
+    if not (valid & np.isfinite(snr_map)).any():
+        return np.zeros_like(valid, dtype=bool)
+    iy, ix = np.unravel_index(int(np.argmax(np.where(valid, snr_map, -np.inf))), snr_map.shape)
+    yy, xx = np.mgrid[:grid.ys.size, :grid.xs.size]
+    r_m = np.hypot((yy - iy) * grid.dy, (xx - ix) * grid.dx)
+    return valid & (r_m <= radius_m)
+
+
+def _strip_continuum(t_name: str | None, t_e: float, t_others: tuple[float, ...],
+                     t_mult: tuple[tuple[float, float], ...], t_amp: np.ndarray,
+                     t_var: np.ndarray, t_med: float, templates: dict,
+                     amp_maps: dict, var_maps: dict, meds: dict, cfg: Config
+                     ) -> tuple[np.ndarray, np.ndarray]:
+    """Strip positively leaking global-present nuclides P from target map `t_amp - t_med`."""
+    net = t_amp - t_med
+    nvar = t_var.copy()
+    if not templates:
+        return net, nvar
+    half = 0.5 * fwhm_kev(t_e, cfg.fwhm_rel_662)
+    src: list[str] = []
+    for p, (td, tv) in templates.items():
+        if p == t_name:
+            continue
+        own_line = any(abs(e - t_e) <= half for e in cfg.nuclides[p])
+        if t_name is not None and not own_line:
+            pf = fit_peak(td, tv, t_e, cfg, t_others, t_mult)
+            narrow = not (pf.width_ratio > WIDTH_MAX and pf.width_dchi2 > WIDTH_DCHI2)
+            if pf.z >= cfg.significance_sigma and narrow and abs(pf.centroid_kev - t_e) <= half:
+                continue  # co-located source of t_name on top of P; do not strip
+        sl, X = _fit_design(t_e, t_e, cfg, 1.0, t_others, t_mult)
+        w = np.linalg.pinv(X)[0]
+        if float(td[sl] @ w) > cfg.significance_sigma * float(np.sqrt(tv[sl] @ (w**2))):
+            src.append(p)
+    if not src:
+        return net, nvar
+
+    def _p_amp(d: np.ndarray, nm: str) -> float:
+        o, m = _neighbours(cfg.nuclides[nm][0], cfg.nuclides[nm], cfg)
+        return float(peak_amplitude(d, cfg.nuclides[nm][0], cfg, o, m))
+
+    M = np.array([[_p_amp(templates[p][0], q) for q in src] for p in src])
+    b = np.array([float(peak_amplitude(templates[p][0], t_e, cfg, t_others, t_mult)) for p in src])
+    k = np.clip(nnls(M, b)[0], 0.0, 1.0)
+    for kp, p in zip(k, src):
+        if kp > 0:
+            net = net - kp * np.maximum(amp_maps[p] - meds[p], 0.0)
+            nvar = nvar + (kp**2) * var_maps[p]
+    return net, nvar
 
 
 def run_l2(survey: Survey, cfg: Config) -> dict[str, dict]:
@@ -154,22 +239,72 @@ def run_l2(survey: Survey, cfg: Config) -> dict[str, dict]:
     controls = control_energies(cfg)
     g = survey.grid
     sigma_cells = (cfg.local_smoothing_m / g.dy, cfg.local_smoothing_m / g.dx)
+    radius_m = max(2.0 * cfg.local_smoothing_m, 1.5 * max(g.dx, g.dy))
 
-    # Split-sample (binomial thinning): half A selects per-nuclide hot points,
-    # the independent half B tests them, so selecting on noise cannot bias the test.
-    # Thin the events (counts / quantum), not the recorded counts.
-    events = np.where(valid[..., None], np.rint(np.nan_to_num(spec) / quantum), 0).astype(np.int64)
-    half_a = np.random.default_rng(SPLIT_SEED).binomial(events, 0.5)
-    half_a, half_b = quantum * half_a, quantum * (events - half_a)
+    # Pass 1: global H10 hot-vs-cold evaluation for every candidate nuclide.
+    global_eval = {name: _evaluate(g_diff, g_var, lines, cfg, controls)
+                   for name, lines in cfg.nuclides.items()}
+    g_present = [name for name, ev in global_eval.items() if ev["passes"]]
+
+    # Per-nuclide quadratic-continuum-subtracted amplitude & variance maps on the full survey.
+    amp_maps, var_maps, meds = {}, {}, {}
+    for name, lines in cfg.nuclides.items():
+        others, mult = _neighbours(lines[0], lines, cfg)
+        a, v = peak_amplitude_and_var(spec, lines[0], cfg, quantum, others, mult)
+        amp_maps[name] = a
+        var_maps[name] = v
+        meds[name] = float(np.nanmedian(a[cold]))
+
+    # Hot-minus-ring templates for global-present nuclides, used to strip their scatter leaks
+    # from weaker nuclides' spatial SNR maps before selecting per-nuclide local hot sets.
+    templates: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+    for p in g_present:
+        sm_a, _, _ = _smooth_snr(amp_maps[p] - meds[p], var_maps[p], valid, sigma_cells)
+        pk = float(np.nanmax(sm_a)) if np.isfinite(sm_a).any() else 0.0
+        ph = (valid & (sm_a >= 0.5 * pk)) if pk > 0 else np.zeros_like(valid)
+        ring = valid & ndi.binary_dilation(ph, iterations=2) & ~ndi.binary_dilation(ph)
+        bg = ring if ring.any() else (cold & ~ph)
+        if ph.any() and bg.any():
+            templates[p] = _diff(spec, ph, bg, quantum)
+
+    # Spatial-calibrated control threshold: run the exact same stripped-SNR spatial peak
+    # search + disk evaluation at every peak-free control energy so look-elsewhere bias from
+    # scanning the grid is calibrated directly on the same survey.
+    spatial_ctrl: tuple[float, float, float] | None = None
+    if controls.size > 0:
+        czs = []
+        for ec in controls:
+            ca, cv = peak_amplitude_and_var(spec, float(ec), cfg, quantum)
+            cm = float(np.nanmedian(ca[cold]))
+            cnet, cvar = _strip_continuum(None, float(ec), (), (), ca, cv, cm,
+                                          templates, amp_maps, var_maps, meds, cfg)
+            _, _, csnr = _smooth_snr(cnet, cvar, valid, sigma_cells)
+            cloc = _local_hot(csnr, valid, g, radius_m)
+            cloc_cold = cold & ~cloc
+            if cloc.any() and cloc_cold.any():
+                cd, cvr = _diff(spec, cloc, cloc_cold, quantum)
+                czs.append(fit_peak(cd, cvr, float(ec), cfg).z)
+            else:
+                czs.append(0.0)
+        ci = int(np.argmax(czs))
+        spatial_ctrl = (max(cfg.significance_sigma, float(czs[ci])),
+                        float(czs[ci]), float(controls[ci]))
 
     results: dict[str, dict] = {}
     for name, lines in cfg.nuclides.items():
-        sets = {"global": (_evaluate(g_diff, g_var, lines, cfg, controls), int(hot.sum()))}
-        loc = _local_hot(peak_amplitude(half_a, lines[0], cfg), valid, sigma_cells)
+        sets = {"global": (global_eval[name], int(hot.sum()))}
+        others, mult = _neighbours(lines[0], lines, cfg)
+        net, nvar = _strip_continuum(name, lines[0], others, mult,
+                                     amp_maps[name], var_maps[name], meds[name],
+                                     templates, amp_maps, var_maps, meds, cfg)
+        _, _, snr = _smooth_snr(net, nvar, valid, sigma_cells)
+        loc = _local_hot(snr, valid, g, radius_m)
         loc_cold = cold & ~loc
         if loc.any() and loc_cold.any():
-            b_diff, b_var = _diff(half_b, loc, loc_cold, quantum)
-            sets["local"] = (_evaluate(b_diff, b_var, lines, cfg, controls), int(loc.sum()))
+            l_diff, l_var = _diff(spec, loc, loc_cold, quantum)
+            sets["local"] = (_evaluate(l_diff, l_var, lines, cfg, controls,
+                                       spatial_control=spatial_ctrl),
+                             int(loc.sum()))
         passing = [k for k, (ev, _) in sets.items() if ev["passes"]]
         best = max(passing, key=lambda k: sets[k][0]["significance"]) if passing else "global"
         ev = sets[best][0]
@@ -326,13 +461,15 @@ def _markdown(results: dict, natural: dict, cfg: Config, n_hot: int, n_cold: int
         "Difference = mean hot spectrum − mean cold spectrum per point, which removes the "
         "natural background common to both.",
         "3. **Per-nuclide local hot set** (finds weak, localised sources that the H*(10) "
-        "selection dilutes). Each spectrum's counts are split at random into two independent "
-        "Poisson halves (binomial thinning, fixed seed). On half A the main-line peak "
-        "amplitude (below) is mapped at every point, smoothed with a Gaussian of "
-        f"σ = {cfg.local_smoothing_m:g} m, and the half-maximum region around its "
-        "maximum becomes that nuclide's hot set. The test is then done on half B (hot set "
-        "minus the cold set without those points). Because selection and test use independent "
-        "counts, picking the brightest noise fluctuation cannot create a false detection.",
+        "selection dilutes). For each nuclide, the quadratic-continuum-subtracted multiplet "
+        "peak amplitude and its Poisson variance are mapped at every point, cold-median "
+        "subtracted, and stripped of any positively leaking global-present nuclides via "
+        "hot-minus-ring templates (skipping co-located photopeaks). Both map and variance "
+        f"are smoothed with a Gaussian of σ = {cfg.local_smoothing_m:g} m to form the net "
+        "peak significance (SNR) map, and a symmetric disk around the SNR maximum becomes "
+        "that nuclide's local hot set. The exact same spatial scan and disk evaluation is "
+        "applied to every peak-free control energy so the local threshold directly "
+        "calibrates for the spatial look-elsewhere effect without thinning away counts.",
         f"4. **Windows.** FWHM(E) = {cfg.fwhm_rel_662:g}·662·√(E/662) keV (NaI). Peak window "
         f"= E ± {cfg.window_k:g}·FWHM; one-FWHM side windows on both sides; the continuum "
         "under the peak is the straight line through the side-window means. "

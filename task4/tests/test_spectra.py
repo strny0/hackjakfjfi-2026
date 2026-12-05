@@ -267,3 +267,80 @@ def test_force_overrides(tmp_path):
     assert res["Co-60"]["present"] is True and res["Co-60"]["forced"] is True
     assert res["Cs-137"]["present"] is False and res["Cs-137"]["forced"] is True
     assert res["Co-57"]["forced"] is False
+
+
+def test_very_weak_ir192_under_leaking_cs137_found(tmp_path):
+    """Weak localized Ir-192 next to a very strong Cs-137 source whose scatter
+    hump leaks into 316.5 keV and whose 477 keV Compton edge biases linear
+    side-band net_counts at 468.1 keV: stripping + net-SNR local selection +
+    quadratic-continuum second-line check must detect Ir-192 without false
+    positives when Ir-192 is absent."""
+    cfg = _cfg(tmp_path)
+    n = 22
+    yy, xx = np.mgrid[:n, :n].astype(float)
+    # Strong Cs-137 with a scatter hump under 316 keV that overwhelms raw amplitude
+    cs_spec = _cs137(300_000) + 1200 * np.exp(-0.5 * ((E - 330) / 25) ** 2)
+    cs_w = 1.5**2 / ((yy - 16) ** 2 + (xx - 16) ** 2 + 1.5**2)
+    # Weak localized Ir-192 far from Cs-137, plus slight Cs-137 Compton tail at the spot
+    ir_w = 1.2**2 / ((yy - 5) ** 2 + (xx - 5) ** 2 + 1.2**2)
+    ir_spec = _ir192(180)
+
+    def make(with_ir: bool):
+        rng = np.random.default_rng(42)
+        lam = np.broadcast_to(_background(), (n, n, 1024)).copy()
+        lam += cs_w[..., None] * cs_spec[None, None, :]
+        if with_ir:
+            lam += ir_w[..., None] * ir_spec[None, None, :]
+        h10 = 1e-7 * (1 + 50.0 * cs_w)
+        grid = Grid(xs=np.arange(n, dtype=float), ys=np.arange(n, dtype=float), dx=1.0, dy=1.0)
+        return Survey(grid=grid, h10=h10, spectra=rng.poisson(lam).astype(np.float32),
+                      e_lo=3.0 * np.arange(1024))
+
+    res_with = run_l2(make(True), _cfg(tmp_path / "with"))
+    assert res_with["Cs-137"]["present"] is True
+    assert res_with["Ir-192"]["present"] is True, res_with["Ir-192"]["by_hot_set"]
+    assert res_with["Ir-192"]["hot_set"] == "local"
+    assert res_with["Ir-192"]["by_hot_set"]["local"]["checks"]["second_line"] is True
+    assert res_with["Co-57"]["present"] is False and res_with["Co-60"]["present"] is False
+
+    res_without = run_l2(make(False), _cfg(tmp_path / "without"))
+    assert res_without["Cs-137"]["present"] is True
+    assert res_without["Ir-192"]["present"] is False, res_without["Ir-192"]["by_hot_set"]
+
+
+def test_narrow_high_stats_co57_doublet_passes_local_fit(tmp_path):
+    """High-statistics narrow Co-57 doublet (122.1 + 136.5 keV, FWHM ~0.4x nominal)
+    must pass the local hot-set fit rather than being crushed by fixed-FWHM
+    sqrt(chi2_red) inflation."""
+    cfg = _cfg(tmp_path)
+    # 8 keV FWHM at 122 keV (~0.4x nominal 19.9 keV), matching synthetic FWHM^2=a+bE
+    s122 = 8.0 / 2.355
+    s136 = 8.5 / 2.355
+    narrow_co57 = (80_000 * 3.0 * np.exp(-0.5 * ((E - 122.1) / s122) ** 2) / (s122 * np.sqrt(2 * np.pi))
+                   + 10_000 * 3.0 * np.exp(-0.5 * ((E - 136.5) / s136) ** 2) / (s136 * np.sqrt(2 * np.pi)))
+    extra = {(iy, ix): (narrow_co57, 1.5) for iy in (3, 4, 5) for ix in (3, 4, 5)}
+    extra.update({(14, 14): (_cs137(80_000), 50.0), (14, 15): (_cs137(80_000), 50.0)})
+    res = run_l2(_survey(extra, n=20, seed=5), cfg)
+    assert res["Co-57"]["present"] is True
+    loc = res["Co-57"]["by_hot_set"]["local"]
+    assert all(loc["checks"].values()), loc
+    assert loc["checks"]["fit"] is True
+    assert loc["significance"] >= loc["threshold"]
+    assert res["Ir-192"]["present"] is False and res["Co-60"]["present"] is False
+
+
+def test_control_energies_exclude_candidate_fit_windows(tmp_path):
+    """No control energy's fit window may overlap a candidate photopeak
+    (specifically 743.9 keV must not leak the Cs-137 661.7 keV peak tail)."""
+    from hotspots.l2_nuclides import control_energies
+    from hotspots.spectra import FIT_HALF_FWHM
+
+    cfg = _cfg(tmp_path)
+    controls = control_energies(cfg)
+    assert len(controls) >= 10
+    cand_lines = [e for ls in cfg.nuclides.values() for e in ls]
+    for c in controls:
+        fc = fwhm_kev(c, cfg.fwhm_rel_662)
+        for e in cand_lines:
+            fe = fwhm_kev(e, cfg.fwhm_rel_662)
+            assert abs(c - e) >= FIT_HALF_FWHM * fe + fc, (c, e)

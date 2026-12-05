@@ -42,7 +42,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
-from scipy.ndimage import binary_dilation, gaussian_filter  # noqa: E402
+from scipy.ndimage import binary_dilation, gaussian_filter, label, maximum_filter  # noqa: E402
 from scipy.optimize import nnls  # noqa: E402
 
 from .config import Config  # noqa: E402
@@ -53,6 +53,7 @@ from .rasterio_io import write_geotiff  # noqa: E402
 from .spectra import count_quantum, fit_peak, fwhm_kev, peak_amplitude  # noqa: E402
 
 CONTOUR_FRACTIONS = (0.10, 0.25, 0.50, 0.75)
+LOW_CONTOUR_FRACTIONS = (0.001, 0.003, 0.01, 0.03)  # added when strong secondary peaks sit < 10 % of max
 SUM_LINE_FRACTION = 0.9  # lines this strong relative to the main line are summed
 STRIP_MAX = 1.0  # cap on a stripping coefficient (leak per unit net of the source)
 
@@ -209,6 +210,42 @@ def _strip_coefficients(t: str, templates: dict, t_present: bool,
     return src, k
 
 
+def _contour_fractions(cont: np.ndarray, err: np.ndarray, significant: np.ndarray,
+                       max_sig: float, noise_cps: float, grid, cfg: Config) -> tuple[float, ...]:
+    """Standard contour fractions, extended downward if prominent secondary peaks sit below 10 %."""
+    if max_sig <= 0:
+        return ()
+    min_std = CONTOUR_FRACTIONS[0]
+    size = max(3, int(round(cfg.hotspot_min_separation_m / min(grid.dx, grid.dy))))
+    ok = np.isfinite(cont)
+    filled = np.where(ok, cont, -np.inf)
+    is_pk = (filled == maximum_filter(filled, size=size, mode="nearest")) \
+        & significant & (cont < min_std * max_sig)
+    if not is_pk.any():
+        return CONTOUR_FRACTIONS
+    lab, n = label(is_pk, structure=np.ones((3, 3)))
+    yy, xx = np.mgrid[:cont.shape[0], :cont.shape[1]]
+    low_fracs: list[float] = []
+    for k in range(1, n + 1):
+        iy, ix = (int(v) for v in np.argwhere(lab == k)[0])
+        r = np.hypot(yy - iy, xx - ix)
+        ring = ok & (r >= size) & (r <= 2 * size)
+        bg = float(np.median(cont[ring])) if ring.any() else 0.0
+        val = float(cont[iy, ix])
+        prom = val - bg
+        e_loc = float(err[iy, ix]) if np.isfinite(err[iy, ix]) else noise_cps
+        if prom >= 2.0 * cfg.significance_sigma * e_loc and prom >= 0.5 * val:
+            low_fracs.append(val / max_sig)
+    if not low_fracs:
+        return CONTOUR_FRACTIONS
+    target = 0.5 * min(low_fracs)
+    floor_frac = (cfg.significance_sigma * noise_cps / max_sig) if noise_cps > 0 else 0.0
+    below = [f for f in LOW_CONTOUR_FRACTIONS if f <= target]
+    lowest = max(below) if below else LOW_CONTOUR_FRACTIONS[0]
+    extra = tuple(f for f in LOW_CONTOUR_FRACTIONS if f >= lowest and f >= floor_frac)
+    return extra + CONTOUR_FRACTIONS
+
+
 def _write_maps(name: str, net: np.ndarray, var: np.ndarray, grid, cfg: Config,
                 out: Path, cold: np.ndarray, present: bool) -> dict:
     sigma = cfg.l3_smoothing_sigma_cells
@@ -223,11 +260,14 @@ def _write_maps(name: str, net: np.ndarray, var: np.ndarray, grid, cfg: Config,
 
     write_geotiff(out / f"{name}_cps.tif", sm, grid)
     write_geotiff(out / f"{name}_cps_raw.tif", raw, grid)
+    write_geotiff(out / f"{name}_err.tif", err, grid)
 
     max_cps = float(np.nanmax(sm)) if ok.any() else 0.0
     max_sig = float(np.nanmax(cont)) if ok.any() else 0.0
+    noise_cps = float(np.nanmedian(err[cold]))
+    fractions = _contour_fractions(cont, err, significant, max_sig, noise_cps, grid, cfg)
     features = []
-    for f in CONTOUR_FRACTIONS if max_sig > 0 else ():
+    for f in fractions:
         lvl = f * max_sig
         mp = contour_polygons(cont, grid, lvl)
         if not mp.is_empty:
@@ -241,7 +281,7 @@ def _write_maps(name: str, net: np.ndarray, var: np.ndarray, grid, cfg: Config,
     iy, ix = np.unravel_index(np.nanargmax(sm), sm.shape) if max_cps > 0 else (0, 0)
     _plot(name, sm, cont, levels, grid, present, max_cps, out / f"{name}_cps.png")
     return {"present": bool(present), "max_cps": max_cps, "levels_cps": levels,
-            "noise_cps": float(np.nanmedian(err[cold])),
+            "noise_cps": noise_cps,
             "max_index": [int(iy), int(ix)],
             "max_xy": [float(grid.xs[ix]), float(grid.ys[iy])]}
 

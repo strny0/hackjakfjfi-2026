@@ -113,7 +113,10 @@ FIT_HALF_FWHM = 2.5  # peak-fit region: e +- 2.5 FWHM
 # effect to ~3 nearly independent positions; controls use the same statistic.
 DECISION_TOL_FWHM = 0.15
 # Width factors scanned to measure the apparent peak width (x expected FWHM).
-WIDTH_SCAN = np.geomspace(0.5, 4.0, 31)
+WIDTH_SCAN = np.geomspace(0.35, 4.0, 35)
+# Valid photopeak width range allowed when refitting high-statistics peaks with FWHM mismatch.
+WIDTH_FIT_GRID = np.geomspace(0.35, 1.3, 12)
+WIDTH_REFIT_DCHI2 = 9.0
 ELECTRON_MASS_KEV = 511.0
 
 
@@ -145,17 +148,27 @@ def _gauss_col(e: np.ndarray, centre: float, fwhm: float) -> np.ndarray:
 
 
 def _fit_design(e_kev: float, centre_kev: float, cfg: Config, width: float = 1.0,
-                others: tuple[float, ...] = ()) -> tuple[slice, np.ndarray]:
-    """Fit region channels and design matrix [main gauss, other gausses, 1, x, x^2].
+                others: tuple[float, ...] = (),
+                multiplet: tuple[tuple[float, float], ...] = ()) -> tuple[slice, np.ndarray]:
+    """Fit region channels and design matrix [main gauss/multiplet, other gausses, 1, x, x^2].
 
-    `others` are further lines of the same nuclide inside the region, each a
-    Gaussian of nominal width at its nominal energy with its own amplitude.
+    `others` are resolved lines of the same nuclide inside the region (> 1 FWHM away),
+    each getting its own amplitude. `multiplet` are unresolved same-nuclide neighbours
+    as `(energy_kev, rel_intensity)` pairs (relative to the main line = 1.0) combined
+    into a single unit-area multi-Gaussian template shifted rigidly with `centre_kev`.
     """
     f = fwhm_kev(e_kev, cfg.fwhm_rel_662)
     sl = channel_slice(Window(e_kev - FIT_HALF_FWHM * f, e_kev + FIT_HALF_FWHM * f))
     e = E_MID[sl]
-    cols = [_gauss_col(e, centre_kev, width * f)]
-    cols += [_gauss_col(e, o, fwhm_kev(o, cfg.fwhm_rel_662)) for o in others]
+    shift = centre_kev - e_kev
+    tmpl = _gauss_col(e, centre_kev, width * f)
+    w_sum = 1.0
+    for o, rel in multiplet:
+        if rel > 0:
+            tmpl = tmpl + rel * _gauss_col(e, o + shift, width * fwhm_kev(o, cfg.fwhm_rel_662))
+            w_sum += rel
+    cols = [tmpl / w_sum]
+    cols += [_gauss_col(e, o, width * fwhm_kev(o, cfg.fwhm_rel_662)) for o in others]
     x = (e - e_kev) / f
     return sl, np.stack(cols + [np.ones_like(x), x, x**2], axis=1)
 
@@ -166,57 +179,105 @@ def resolved_neighbours(e_kev: float, lines, cfg: Config) -> tuple[float, ...]:
     return tuple(o for o in lines if f < abs(o - e_kev) < FIT_HALF_FWHM * f + fwhm_kev(o, cfg.fwhm_rel_662))
 
 
-def peak_amplitude(spec: np.ndarray, e_kev: float, cfg: Config) -> np.ndarray:
-    """Least-squares Gaussian area at e on a quadratic continuum; vectorised.
+def unresolved_neighbours(e_kev: float, lines, cfg: Config,
+                          intensities: dict[float, float]) -> tuple[tuple[float, float], ...]:
+    """Lines in `lines` within 1 FWHM of e_kev as `(energy, rel_intensity)` pairs."""
+    f = fwhm_kev(e_kev, cfg.fwhm_rel_662)
+    i0 = intensities.get(e_kev, 100.0)
+    if i0 <= 0:
+        return ()
+    return tuple((o, intensities[o] / i0) for o in lines
+                 if 0 < abs(o - e_kev) <= f and intensities.get(o, 0.0) > 0)
+
+
+def peak_amplitude(spec: np.ndarray, e_kev: float, cfg: Config,
+                   others: tuple[float, ...] = (),
+                   multiplet: tuple[tuple[float, float], ...] = ()) -> np.ndarray:
+    """Least-squares Gaussian (or multiplet) area at e on a quadratic continuum; vectorised.
 
     This is a fixed linear filter, blind to any continuum up to second order,
     so it is cheap enough to map over every grid point.
     """
-    sl, X = _fit_design(e_kev, e_kev, cfg)
+    sl, X = _fit_design(e_kev, e_kev, cfg, 1.0, others, multiplet)
     return np.asarray(spec, dtype=float)[..., sl] @ np.linalg.pinv(X)[0]
 
 
-def fit_peak(spec: np.ndarray, var: np.ndarray, e_kev: float, cfg: Config,
-             others: tuple[float, ...] = ()) -> PeakFit:
-    """Fit a fixed-width Gaussian on a quadratic continuum near e (1-D spectrum).
+def peak_amplitude_and_var(spec: np.ndarray, e_kev: float, cfg: Config, quantum: float = 1.0,
+                           others: tuple[float, ...] = (),
+                           multiplet: tuple[tuple[float, float], ...] = ()
+                           ) -> tuple[np.ndarray, np.ndarray]:
+    """Vectorised `peak_amplitude` and its propagated Poisson variance (`quantum * counts`)."""
+    sl, X = _fit_design(e_kev, e_kev, cfg, 1.0, others, multiplet)
+    w = np.linalg.pinv(X)[0]
+    s = np.asarray(spec, dtype=float)[..., sl]
+    return s @ w, quantum * (np.maximum(s, 0.0) @ (w**2))
 
-    The Gaussian position is scanned over e +- 1 FWHM (1 keV steps); the
-    position with the largest amplitude is returned as `centroid_kev` (the
-    caller checks it lies close to e). Amplitude and error, the decision
-    statistic, are taken at the best position within e +- DECISION_TOL_FWHM.
-    The error is scaled by sqrt(chi2_red) when > 1 so that continuum shapes the
-    model cannot describe (Compton edges, backscatter) inflate the uncertainty
-    instead of producing a fake peak; for a weak peak on a smooth continuum
-    chi2_red ~ 1 and nothing is inflated. `others`: see `_fit_design`.
+
+def _wls_solve(X: np.ndarray, y: np.ndarray, w_inv: np.ndarray
+               ) -> tuple[np.ndarray, np.ndarray, float, float]:
+    """Weighted least squares with per-channel inverse variance `w_inv`."""
+    xtw = X.T * w_inv
+    cov = np.linalg.pinv(xtw @ X)
+    coef = cov @ (xtw @ y)
+    chi2_raw = float(((y - X @ coef) ** 2 * w_inv).sum())
+    chi2_red = chi2_raw / max(len(y) - X.shape[1], 1)
+    return coef, cov, chi2_raw, chi2_red
+
+
+def fit_peak(spec: np.ndarray, var: np.ndarray, e_kev: float, cfg: Config,
+             others: tuple[float, ...] = (),
+             multiplet: tuple[tuple[float, float], ...] = ()) -> PeakFit:
+    """Weighted least-squares Gaussian/multiplet fit on a quadratic continuum near e (1-D).
+
+    The peak position is scanned over e +- 1 FWHM (1 keV steps); the position
+    with the largest amplitude is returned as `centroid_kev` (the caller checks
+    it lies close to e). Amplitude and error, the decision statistic, are taken
+    at the best position within e +- DECISION_TOL_FWHM. When a high-statistics
+    positive peak fits poorly at nominal FWHM (`chi2_red > 2`), the width is
+    allowed to adjust within the valid photopeak range `WIDTH_FIT_GRID` if that
+    improves chi2 by > WIDTH_REFIT_DCHI2, so a narrow detector FWHM mismatch
+    cannot crush a strong real peak via sqrt(chi2_red) inflation. The error is
+    scaled by sqrt(chi2_red) when > 1 so un-modelled continuum shapes inflate
+    uncertainty instead of faking a peak.
     """
     spec = np.asarray(spec, dtype=float)
     var = np.asarray(var, dtype=float)
     f = fwhm_kev(e_kev, cfg.fwhm_rel_662)
     centres = np.arange(e_kev - f, e_kev + f + 0.5, 1.0)
-    sl = _fit_design(e_kev, e_kev, cfg)[0]
+    sl = _fit_design(e_kev, e_kev, cfg, 1.0, others, multiplet)[0]
     y, v = spec[sl], var[sl]
-    designs = [_fit_design(e_kev, c, cfg, 1.0, others)[1] for c in centres]
-    pinvs = [np.linalg.pinv(X) for X in designs]
-    amps = np.array([p[0] @ y for p in pinvs])
+    w_inv = 1.0 / np.maximum(v, 1e-30)
+    fits = [_wls_solve(_fit_design(e_kev, c, cfg, 1.0, others, multiplet)[1], y, w_inv)
+            for c in centres]
+    amps = np.array([cf[0] for cf, _, _, _ in fits])
     inner = np.abs(centres - e_kev) <= DECISION_TOL_FWHM * f + 1e-9
     best = int(np.flatnonzero(inner)[np.argmax(amps[inner])])
-    pinv, X = pinvs[best], designs[best]
-    coef = pinv @ y
-    chi2 = float(((y - X @ coef) ** 2 / v).sum() / max(len(y) - X.shape[1], 1))
-    sigma = float(np.sqrt((pinv[0] ** 2 * v).sum() * max(chi2, 1.0)))
+    coef, cov, chi2_raw, chi2_red = fits[best]
+    c_best = float(centres[best])
+    if coef[0] > 0 and chi2_red > 2.0:
+        best_alt = None
+        for w in WIDTH_FIT_GRID:
+            _, Xw = _fit_design(e_kev, c_best, cfg, float(w), others, multiplet)
+            cf, cv, cr, cred = _wls_solve(Xw, y, w_inv)
+            if cf[0] > 0 and (best_alt is None or cr < best_alt[2]):
+                best_alt = (cf, cv, cr, cred)
+        if best_alt is not None and chi2_raw - best_alt[2] > WIDTH_REFIT_DCHI2:
+            coef, cov, chi2_raw, chi2_red = best_alt
+    sigma = float(np.sqrt(max(cov[0, 0], 0.0) * max(chi2_red, 1.0)))
     centroid = float(centres[int(np.argmax(amps))])
-    return PeakFit(float(coef[0]), sigma, chi2, centroid,
-                   *_best_width(y, v, e_kev, centroid, cfg, others))
+    return PeakFit(float(coef[0]), sigma, chi2_red, centroid,
+                   *_best_width(y, w_inv, e_kev, centroid, cfg, others, multiplet))
 
 
-def _best_width(y: np.ndarray, v: np.ndarray, e_kev: float, centre: float, cfg: Config,
-                others: tuple[float, ...]) -> tuple[float, float]:
+def _best_width(y: np.ndarray, w_inv: np.ndarray, e_kev: float, centre: float, cfg: Config,
+                others: tuple[float, ...],
+                multiplet: tuple[tuple[float, float], ...] = ()) -> tuple[float, float]:
     """(width factor with the lowest chi2 among positive-amplitude fits, chi2 gain vs width 1)."""
     def chi2(w: float) -> float:
-        X = _fit_design(e_kev, centre, cfg, w, others)[1]
-        coef = np.linalg.lstsq(X, y, rcond=None)[0]
-        return float(((y - X @ coef) ** 2 / v).sum()) if coef[0] > 0 else np.inf
-    chi = np.array([chi2(w) for w in WIDTH_SCAN])
+        X = _fit_design(e_kev, centre, cfg, w, others, multiplet)[1]
+        coef, _, cr, _ = _wls_solve(X, y, w_inv)
+        return cr if coef[0] > 0 else np.inf
+    chi = np.array([chi2(float(w)) for w in WIDTH_SCAN])
     if not np.isfinite(chi).any():
         return float("nan"), 0.0
     i = int(np.argmin(chi))
