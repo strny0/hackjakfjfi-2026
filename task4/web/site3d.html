@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hotspots · 3D site (map → splat)</title>
+<!-- CesiumJS 1.148 (not the app's 1.123): Gaussian-splat 3D Tiles with custom shaders need >= 1.148. -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.148.1/Build/Cesium/Widgets/widgets.css">
+<script>window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.148.1/Build/Cesium/';</script>
+<script src="https://cdn.jsdelivr.net/npm/cesium@1.148.1/Build/Cesium/Cesium.js"></script>
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font: 14px/1.35 system-ui, sans-serif; color: #eee; }
+#view { position: absolute; inset: 0; }
+#panel { position: absolute; top: 10px; left: 10px; width: 270px; max-height: calc(100% - 20px); overflow: auto; background: rgba(18,22,28,.88);
+  border-radius: 10px; padding: 10px 12px; box-shadow: 0 4px 18px #0007; z-index: 5; }
+#panel.collapsed > :not(#panelToggle) { display: none; }
+#panelToggle { float: right; background: none; border: 0; color: #aaa; font-size: 16px; cursor: pointer; }
+h2 { font-size: 15px; margin: 0 0 6px; } h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: #9ab; margin: 12px 0 4px; }
+button { display: block; width: 100%; text-align: left; margin: 3px 0; padding: 6px 8px; border: 0; border-radius: 6px; background: #2a3340; color: #eee; cursor: pointer; font: inherit; }
+button:hover { background: #36475c; }
+label { display: block; margin: 2px 0; }
+input[type=range] { width: 100%; }
+.mut { color: #9aa; font-size: 12px; }
+#mode { position: absolute; top: 10px; right: 10px; z-index: 5; background: rgba(18,22,28,.85); padding: 5px 10px; border-radius: 14px; font-weight: 600; }
+#readout { position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%); z-index: 5; background: rgba(18,22,28,.88); padding: 6px 12px; border-radius: 8px; text-align: center; }
+#readout:empty { display: none; }
+a { color: #6cf; }
+</style>
+</head>
+<body>
+<div id="view"></div>
+<div id="mode">loading…</div>
+<div id="readout"></div>
+<div id="panel">
+  <button id="panelToggle" title="collapse">☰</button>
+  <h2>3D site</h2>
+  <div class="mut" id="status">loading…</div>
+
+  <h3>Captured scenes</h3>
+  <div id="scenes"></div>
+  <button id="back">🗺 Back to the map</button>
+
+  <h3>Hotspots</h3>
+  <div id="hotspots"></div>
+
+  <h3>Dose on the 3D scene</h3>
+  <div class="mut">Strength</div>
+  <input type="range" id="strength" min="0" max="1" step="0.05" value="0.85">
+  <div class="mut">Paint up to <span id="heightV">2.0</span> m above ground</div>
+  <input type="range" id="height" min="0.6" max="6" step="0.1" value="2">
+
+  <h3>Map layers</h3>
+  <div id="layers"></div>
+
+  <h3>Data placement</h3>
+  <div class="mut" id="placeInfo"></div>
+  <a id="editLink" href="splat.html">Open the splat editor (move / rotate data, walk mode, AR table)</a>
+</div>
+<script type="module">
+import('./js/site3d.js').catch((e) => {
+  document.getElementById('status').textContent = `error: ${e.message || e}`;
+  document.getElementById('mode').textContent = 'error';
+  console.error(e);
+});
+</script>
+</body>
+</html>
