@@ -40,8 +40,9 @@ def run(cfg: Config) -> Path:
     l1 = run_l1(survey, cfg)
     l2 = run_l2(survey, cfg)
     cfg_l3, ecal = response_calibration(survey, cfg, l2)
-    log.info("L3 detector response: FWHM %.2f %% at 662 keV, peaks at %.2f + %.4f x E keV",
-             100 * cfg_l3.fwhm_rel_662, ecal[0], ecal[1])
+    log.info("L3 detector response: FWHM %.2f %% at 662 keV, peak shifts %s",
+             100 * cfg_l3.fwhm_rel_662,
+             ", ".join(f"{d:+.1f} keV at {e:g}" for e, d in ecal) or "none measured")
     l3 = run_l3(survey, cfg_l3, l2, ecal)
     low_e = map_low_energy_excess(survey, l3, cfg)
     append_low_energy_report(out, low_e)

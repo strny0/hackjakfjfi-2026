@@ -67,7 +67,7 @@ LOW_CONTOUR_FRACTIONS = (0.001, 0.003, 0.01, 0.03)  # added when strong secondar
 SUM_LINE_FRACTION = 0.9  # lines this strong relative to the main line are summed
 STRIP_MAX = 1.0  # cap on a stripping coefficient (leak per unit net of the source)
 STRIP_MASK_FRACTION = 0.1  # stripping ratios are fitted where a source is >= this x its maximum
-IDENTITY_ECAL = (0.0, 1.0)
+IDENTITY_ECAL: tuple = ()  # no measured peak shifts: table energies
 
 
 def map_lines(name: str, cfg: Config) -> list[float]:
@@ -81,14 +81,14 @@ def map_lines(name: str, cfg: Config) -> list[float]:
 
 
 def _weights(name: str, cfg: Config, n_ch: int,
-             ecal: tuple[float, float] = IDENTITY_ECAL) -> np.ndarray:
+             ecal: tuple = IDENTITY_ECAL) -> np.ndarray:
     """Per-channel weights of the (linear) `line_net` filter."""
     nuisance = tuple(NATURAL_LINES.values()) + tuple(cfg.nuclides[name])
     return joint_line_weights(map_lines(name, cfg), cfg, nuisance, ecal)[:n_ch]
 
 
 def line_net(spec: np.ndarray, name: str, cfg: Config,
-             ecal: tuple[float, float] = IDENTITY_ECAL) -> np.ndarray:
+             ecal: tuple = IDENTITY_ECAL) -> np.ndarray:
     """Summed jointly fitted Gaussian areas of `map_lines`; vectorised over leading axes."""
     spec = np.asarray(spec, dtype=float)
     return spec @ _weights(name, cfg, spec.shape[-1], ecal)
@@ -115,7 +115,7 @@ def _line_in_template(diff: np.ndarray, var: np.ndarray, e: float, cfg: Config) 
 
 
 def _net_var(spec: np.ndarray, name: str, cfg: Config, quantum: float,
-             ecal: tuple[float, float] = IDENTITY_ECAL) -> np.ndarray:
+             ecal: tuple = IDENTITY_ECAL) -> np.ndarray:
     """Variance of `line_net` for independent channels of variance quantum*counts."""
     w = _weights(name, cfg, spec.shape[-1], ecal)
     return quantum * (np.maximum(spec, 0.0) @ (w**2))
@@ -146,7 +146,7 @@ def _smooth(a: np.ndarray, sigma: float) -> np.ndarray:
 
 
 def run_l3(survey: Survey, cfg: Config, verdicts: dict,
-           ecal: tuple[float, float] = IDENTITY_ECAL) -> dict[str, dict]:
+           ecal: tuple = IDENTITY_ECAL) -> dict[str, dict]:
     """Write maps/<nuclide>_cps{.tif,_raw.tif,.geojson,.png} for every candidate.
 
     `cfg` should carry Level 2's calibrated FWHM and `ecal` its energy calibration
@@ -197,7 +197,7 @@ def run_l3(survey: Survey, cfg: Config, verdicts: dict,
         results[t].update({"cold_median_cps": med, "lines_kev": map_lines(t, cfg),
                            "stripped": {p: float(kp) for p, kp in zip(src, k)},
                            "count_quantum": quantum,
-                           "fwhm_rel_662": cfg.fwhm_rel_662, "energy_calibration": list(ecal)})
+                           "fwhm_rel_662": cfg.fwhm_rel_662, "energy_calibration": [list(p) for p in ecal]})
     return results
 
 

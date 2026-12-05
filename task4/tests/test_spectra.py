@@ -659,3 +659,13 @@ def test_net_counts_excludes_same_nuclide_line_from_side_bands(tmp_path):
         assert biased < 0.85 * inside        # the old bands read 26-32 % low on the data
         assert net == pytest.approx(inside, rel=0.02)
         assert sigma > 0
+
+
+def test_observed_energy_interpolates_and_holds_measured_shifts():
+    from hotspots.spectra import observed_energy
+    ecal = ((661.7, 5.0), (1173.2, -3.0), (1332.5, -5.0))
+    assert observed_energy(661.7, ecal) == pytest.approx(666.7)
+    assert observed_energy(917.45, ecal) == pytest.approx(918.45)  # halfway: +1 keV
+    assert observed_energy(122.1, ecal) == pytest.approx(127.1)    # held, not extrapolated
+    assert observed_energy(2614.5, ecal) == pytest.approx(2609.5)
+    assert observed_energy(500.0) == 500.0
