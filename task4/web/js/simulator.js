@@ -64,17 +64,18 @@ export async function startSimulator(root, results, siteId, opts = {}) {
     const m = results.manifest;
     const mapper = siteMapper(m, siteId);
 
-    if (m.hotspots) {
-      try { hotspots = hotspotsFromGeojson(await results.json(m.hotspots), mapper); } catch (e) { errors.push(`hotspots: ${e.message}`); }
-    }
+    // The viewer (map tiles, terrain) and the site's data are requested at once.
+    const viewerP = createViewer(viewEl, { googleKey: opts.googleKey, ionToken: opts.ionToken, msaa: 2 });
+    viewerP.catch(() => {});
     let offFeatures = [];
     const isoLayer = m.layers.find((l) => l.id === 'isolines') || m.layers.find((l) => l.kind === 'lines' && l.property === 'level_uSv_h');
-    if (isoLayer) {
-      try { offFeatures = featuresToSite(await results.json(isoLayer.file), mapper); } catch (e) { errors.push(`isolines: ${e.message}`); }
-    }
+    await Promise.all([
+      m.hotspots && results.json(m.hotspots).then((gj) => { hotspots = hotspotsFromGeojson(gj, mapper); }).catch((e) => { errors.push(`hotspots: ${e.message}`); }),
+      isoLayer && results.json(isoLayer.file).then((gj) => { offFeatures = featuresToSite(gj, mapper); }).catch((e) => { errors.push(`isolines: ${e.message}`); }),
+    ]);
     const offLevel = Number(m.off_limits_uSv_h);
 
-    const viewer = await createViewer(viewEl, { googleKey: opts.googleKey, ionToken: opts.ionToken, msaa: 2 });
+    const viewer = await viewerP;
     const info = viewer.hsInfo;
     const scene = viewer.scene;
     scene.screenSpaceCameraController.enableInputs = false;
@@ -147,15 +148,19 @@ export async function startSimulator(root, results, siteId, opts = {}) {
           if (pts.every((p) => layers.groundAt(p.e, p.n) != null)) cands.push({ e, n, a, pts });
         }
       }
-      const cartos = cands.flatMap((k) => k.pts.map((p) => { const ll = enuToLl(p.e, p.n, mapper.origin); return Cs.Cartographic.fromDegrees(ll.lon, ll.lat); }));
-      if (!cartos.length) return null;
-      const hit = await scene.sampleHeightMostDetailed(cartos, exclude(), 0.2);
-      let i0 = 0;
-      for (const k of cands) {
-        const base = i0;
-        i0 += k.pts.length;
-        const clear = k.pts.every((p, j) => { const z = hit[base + j]?.height; return !Number.isFinite(z) || z < layers.groundAt(p.e, p.n) + 1; });
-        if (clear) return { e: k.e, n: k.n, headingDeg: (k.a + 180) % 360 };
+      // A few candidates per pick (each point is a render pass and a pixel read-back): the first clear one wins,
+      // usually in the first batch.
+      for (let b = 0; b < cands.length; b += 3) {
+        const batch = cands.slice(b, b + 3);
+        const cartos = batch.flatMap((k) => k.pts.map((p) => { const ll = enuToLl(p.e, p.n, mapper.origin); return Cs.Cartographic.fromDegrees(ll.lon, ll.lat); }));
+        const hit = await scene.sampleHeightMostDetailed(cartos, exclude(), 0.2);
+        let i0 = 0;
+        for (const k of batch) {
+          const base = i0;
+          i0 += k.pts.length;
+          const clear = k.pts.every((p, j) => { const z = hit[base + j]?.height; return !Number.isFinite(z) || z < layers.groundAt(p.e, p.n) + 1; });
+          if (clear) return { e: k.e, n: k.n, headingDeg: (k.a + 180) % 360 };
+        }
       }
       return null;
     }
@@ -176,7 +181,9 @@ export async function startSimulator(root, results, siteId, opts = {}) {
       // No ?at=: the fixed start south of the grid can be inside a building (ion OSM) or under a tree (Google).
       // Start instead on open ground a few metres from the first hotspot, facing it.
       if (!at && target && info.mode !== 'open') {
-        const open = await withTimeout(openStart(target), 10000).catch(() => null);
+        const t0 = performance.now();
+        const open = await withTimeout(openStart(target), 10000).catch((e) => { console.warn('open start', e); return null; });
+        if (!open) console.warn(`open start: none near the first hotspot (${((performance.now() - t0) / 1000).toFixed(1)} s), fixed start`);
         if (open) { Object.assign(s, open); startLl = enuToLl(s.e, s.n, mapper.origin); }
       }
       const lat0 = (e, n, ll) => layers.groundAt(e, n) ?? withTimeout(sampleGround(ll.lat, ll.lon), 15000).catch(() => null);
@@ -415,11 +422,13 @@ export async function startSimulator(root, results, siteId, opts = {}) {
       viewer,
       onPose(cb) { listeners.add(cb); return () => listeners.delete(cb); },
       getPose: () => pose,
+      get minimap() { return mini; },
       setTabletop,
       setTarget(hs) { target = hs; mini?.setTarget(hs); listDirty = true; },
       teleport(lat, lon, headingDeg = s.headingDeg) {
         const p = llToEnu(lat, lon, mapper.origin);
-        s.e = p.e; s.n = p.n; s.headingDeg = headingDeg;
+        if (!Number.isFinite(p.e) || !Number.isFinite(p.n)) return; // NaN would hang the ground sampling
+        s.e = p.e; s.n = p.n; if (Number.isFinite(headingDeg)) s.headingDeg = headingDeg;
       },
       hotspots,
     };
@@ -441,8 +450,21 @@ export async function startSimulator(root, results, siteId, opts = {}) {
       });
     }
 
-    // Minimap: a failure must not kill the simulator.
-    createMinimap(miniEl, results, mapper, { googleKey: opts.googleKey, ionToken: opts.ionToken, hotspots: allHs })
+    // Minimap: a second WebGL viewer, whose shader compiles and tile loads would stall the main view while it
+    // fills in. Started once the main view's ground tiles are in (at most 6 s) and the page is idle.
+    // A failure must not kill the simulator.
+    const settled = new Promise((resolve) => {
+      let off = null;
+      const done = () => {
+        if (!off) return;
+        off(); off = null; clearTimeout(cap);
+        if (globalThis.requestIdleCallback) requestIdleCallback(resolve, { timeout: 1500 }); else setTimeout(resolve, 200);
+      };
+      const cap = setTimeout(done, 6000);
+      off = scene.postRender.addEventListener(() => { if (info.tileset ? info.tileset.tilesLoaded : scene.globe.tilesLoaded) done(); });
+      scene.requestRender();
+    });
+    settled.then(() => createMinimap(miniEl, results, mapper, { googleKey: opts.googleKey, ionToken: opts.ionToken, hotspots: allHs }))
       .then((mm) => {
         mini = mm;
         for (const id of [...m.layers.map((l) => l.id), 'hotspots']) {
@@ -450,7 +472,9 @@ export async function startSimulator(root, results, siteId, opts = {}) {
           if (cb) mm.setVisible(id, cb.checked);
         }
         mm.setTarget(target);
-        api.onPose((p) => mm.update(p));
+        // The minimap adds its own sampled ground to groundM (AR passes 0); ours is ellipsoid metres, so the arrow and
+        // target would float ~270 m up and drift off the dose layer in the tilted view.
+        api.onPose((p) => mm.update({ ...p, groundM: 0 }));
       })
       .catch((e) => { miniEl.hidden = true; errors.push(`minimap: ${e.message || e}`); statusDirty = true; console.error(e); });
 

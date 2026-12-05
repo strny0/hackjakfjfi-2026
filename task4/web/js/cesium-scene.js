@@ -46,19 +46,25 @@ async function openImagery(viewer, info) {
 async function useOpenData(viewer, info) {
   const Cs = C();
   viewer.scene.globe.show = true;
-  if (!viewer.imageryLayers.length) await openImagery(viewer, info);
+  // The imagery probe (up to 5 s), the terrain and the OSM buildings are requested at once, not one after another.
+  const imagery = viewer.imageryLayers.length ? null : openImagery(viewer, info);
   if (info.ionToken) {
+    const terrain = Cs.createWorldTerrainAsync(), osm = Cs.createOsmBuildingsAsync();
+    osm.catch(() => {});
     try {
-      viewer.terrainProvider = await Cs.createWorldTerrainAsync();
+      viewer.terrainProvider = await terrain;
       viewer.terrainProvider.errorEvent?.addEventListener?.((err) => { info.stats.terrainFailed = (info.stats.terrainFailed || 0) + 1; info.stats.lastErr = `terrain: ${err?.message || err}`.slice(0, 160); });
-      viewer.scene.primitives.add(await Cs.createOsmBuildingsAsync());
+      viewer.scene.primitives.add(await osm);
+      await imagery;
       info.mode = 'ion';
       info.notes.push('Terrain + OSM buildings: Cesium ion');
       return;
     } catch (e) {
+      await imagery;
       info.notes.push(`ion failed (${e.message || e}); flat terrain`);
     }
   }
+  await imagery;
   viewer.terrainProvider = new Cs.EllipsoidTerrainProvider();
   info.mode = 'open';
   info.notes.push('Terrain: flat (ellipsoid), no 3D buildings');

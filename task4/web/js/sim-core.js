@@ -22,9 +22,11 @@ export function gridUv(cornersEnu, e, n) {
  * Ground heights sampled on an n x n lattice (row 0 = v 0 = south) -> ground only. Samples from photogrammetry hit
  * tree crowns, cars and roofs: anything more than `above` m over the low quantile `q` of all samples, and missing
  * samples, are filled from valid neighbours; then a grey-scale opening (min then max filter, radius r cells) removes
- * what is left that is narrower than the filter. Returns a new Float64Array (all finite; zeros when nothing is valid).
+ * what is left that is narrower than the filter. Last, `maxRise` (m per cell, default none) caps the step between
+ * neighbours by lowering the high side, so a wall or roof edge left in the lattice becomes a ramp, not a cliff.
+ * Returns a new Float64Array (all finite; zeros when nothing is valid).
  */
-export function cleanHeights(h, n, { above = 2.5, q = 0.2, r = 1 } = {}) {
+export function cleanHeights(h, n, { above = 2.5, q = 0.2, r = 1, maxRise = Infinity } = {}) {
   const ok = [...h].filter(Number.isFinite).sort((a, b) => a - b);
   if (!ok.length) return new Float64Array(n * n);
   const ref = ok[Math.min(ok.length - 1, Math.floor(q * ok.length))];
@@ -62,7 +64,27 @@ export function cleanHeights(h, n, { above = 2.5, q = 0.2, r = 1 } = {}) {
     }
     return out;
   };
-  return r > 0 ? filt(filt(g, Math.min), Math.max) : g;
+  if (r > 0) g = filt(filt(g, Math.min), Math.max);
+  if (Number.isFinite(maxRise)) {
+    // Two raster sweeps of a chamfer pass: g <= neighbour + maxRise * (1 or sqrt 2) for all 8 neighbours.
+    const d2 = maxRise * Math.SQRT2;
+    for (let it = 0; it < 4; it++) {
+      let changed = false;
+      for (const dir of [1, -1]) {
+        for (let k = 0; k < n * n; k++) {
+          const idx = dir > 0 ? k : n * n - 1 - k, x = idx % n, y = (idx - x) / n;
+          let m = g[idx];
+          for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+            const xx = x + dx, yy = y + dy;
+            if ((dx || dy) && xx >= 0 && yy >= 0 && xx < n && yy < n) m = Math.min(m, g[yy * n + xx] + (dx && dy ? d2 : maxRise));
+          }
+          if (m < g[idx]) { g[idx] = m; changed = true; }
+        }
+      }
+      if (!changed) break;
+    }
+  }
+  return g;
 }
 
 /** Bilinear lookup in an n x n lattice over (u, v) in [0, 1]^2 (row 0 = v 0), clamped at the edges. */

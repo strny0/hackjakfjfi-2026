@@ -70,3 +70,15 @@ test('rampStops spans the log range', () => {
   assert.ok(Math.abs(st.at(-1)[0] - 100) < 1e-9);
   assert.equal(st[0][1], DOSE_RAMP[0][1]);
 });
+
+test('cleanHeights maxRise turns a cliff into a ramp and keeps a gentle slope', () => {
+  const n = 7;
+  // West half at 0 m, east half on a 2 m step (a roof edge or a wall left in the lattice).
+  const h = Array.from({ length: n * n }, (_, i) => (i % n >= 4 ? 2 : 0));
+  const g = cleanHeights(h, n, { r: 0, above: 10, maxRise: 0.5 });
+  for (let y = 0; y < n; y++) for (let x = 1; x < n; x++) assert.ok(g[y * n + x] - g[y * n + x - 1] <= 0.5 + 1e-9);
+  assert.equal(g[3 * n + 3], 0);       // the low side is kept
+  assert.equal(g[3 * n + 6], 1.5);     // the high side is lowered to 3 steps of 0.5 m
+  const slope = Array.from({ length: n * n }, (_, i) => 0.3 * (i % n));
+  assert.deepEqual([...cleanHeights(slope, n, { r: 0, above: 10, maxRise: 0.5 })], slope);
+});

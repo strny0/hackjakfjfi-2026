@@ -12,6 +12,7 @@ import { cleanHeights, doseRgba, gridPoint, gridUv, heightAt, rampStops } from '
 const GROUND_N = 25;      // first ground lattice (per side) over the grid plus MARGIN: quick, so the walker can start
 const FINE_CELL_M = 2.5;  // then a finer lattice (this cell size, GROUND_N..FINE_N_MAX per side) so the layers hug the
 const FINE_N_MAX = 61;    // ground next to the walker
+const FINE_N_MAX_PICK = 41; // Google tiles: every sample is a pick render, so fewer
 const MARGIN = 0.25;      // lattice margin, fraction of the grid size, so the walker's start (south of the grid) is on it
 const MESH_CELL_M = 1;    // raster mesh cell (m), MESH_N_MIN..MESH_N_MAX vertices per side
 const MESH_N_MIN = 33, MESH_N_MAX = 129;
@@ -56,7 +57,10 @@ async function sampleLattice(viewer, mapper, cornersEnu, exclude, n) {
     }
   }
   if (info.mode === 'google' && info.tileset && viewer.scene.sampleHeightSupported) {
-    const out = await viewer.scene.sampleHeightMostDetailed(cartos, exclude, 0.2);
+    // Each point is a render pass and a pixel read-back on the main thread: one call for the whole lattice froze
+    // the page for seconds (17 s for 61 x 61), small chunks keep every task under ~0.1 s.
+    const out = [];
+    for (let k = 0; k < cartos.length; k += 16) out.push(...await viewer.scene.sampleHeightMostDetailed(cartos.slice(k, k + 16), exclude, 0.2));
     return out.map((c) => (Number.isFinite(c?.height) ? c.height : null));
   }
   if (info.mode === 'ion') {
@@ -123,9 +127,28 @@ function rasterMesh(Cs, image, cornersEnu, mapper, ground, alpha) {
     appearance: new Cs.MaterialAppearance({
       material: Cs.Material.fromType('Image', { image, color: new Cs.Color(1, 1, 1, alpha) }),
       materialSupport: Cs.MaterialAppearance.MaterialSupport.TEXTURED, translucent: true, flat: true, faceForward: true,
+      vertexShaderSource: depthBiasVs(Cs),
     }),
-    asynchronous: false, allowPicking: false, compressVertices: false,
+    // Pickable, so scene.sampleHeight can skip it by SIM_PICK_ID: unpickable it still writes the depth the sampling
+    // reads, and the walker and the fine ground lattice would stand on the drape.
+    asynchronous: false, allowPicking: true, compressVertices: false,
   });
+}
+
+/** The textured appearance's vertex shader, with each vertex moved toward the eye along its view ray by 1.5 % of its
+ *  distance (at most 3 m): the same pixel, only nearer in depth. Rendered terrain / tiles get coarser with distance than
+ *  the sampled heights, so a fixed lift that hugs the ground next to the walker is swallowed 30 m away; this is not. */
+let biasVs = null;
+function depthBiasVs(Cs) {
+  if (biasVs) return biasVs;
+  const src = Cs.MaterialAppearance.MaterialSupport.TEXTURED.vertexShaderSource;
+  const end = 'gl_Position = czm_modelViewProjectionRelativeToEye * p;';
+  // Perspective views only: the orthographic pass of scene.sampleHeight would see the drape lifted.
+  biasVs = !src.includes(end) ? src : src.replace(end, `vec4 pe = czm_modelViewRelativeToEye * p;
+    float dist = length(pe.xyz);
+    if (czm_projection[3][3] == 0.0) pe.xyz *= 1.0 - min(0.015, 3.0 / max(dist, 1.0));
+    gl_Position = czm_projection * pe;`);
+  return biasVs;
 }
 
 /** Dose canvas (AR colours and fade) from the layer's log10 grid. */
@@ -250,11 +273,15 @@ export async function addSimLayers(viewer, results, mapper, { hotspots = [], lin
   // Sample the real ground, then rebuild on it: a quick coarse lattice first (`ready`: the walker can start), then a
   // fine one in the background so the layers hug the ground next to the walker. Our own primitives are excluded by
   // their pick id, the 3D photo scan (sim-splat.js) by its tilesets.
-  const fineN = clampN((1 + 2 * MARGIN) * gridSize(cornersEnu) / FINE_CELL_M + 1, GROUND_N, FINE_N_MAX);
+  const fineN = () => clampN((1 + 2 * MARGIN) * gridSize(cornersEnu) / FINE_CELL_M + 1, GROUND_N,
+    viewer.hsInfo?.mode === 'google' ? FINE_N_MAX_PICK : FINE_N_MAX);
+  const passMs = [];
   const splatSets = () => { const sc = globalThis.simSplat?.state?.scan; return sc ? [sc.ts, sc.haze].filter(Boolean) : []; };
   let gen = 0;
   async function samplePass(n, g) {
+    const t0 = performance.now();
     const raw = await sampleLattice(viewer, mapper, cornersEnu, [SIM_PICK_ID, ...splatSets()], n);
+    passMs.push([n, Math.round(performance.now() - t0)]);
     if (g !== gen) return false; // a rebuild() started over
     ground = makeGround(raw, cornersEnu, n, viewer.hsInfo?.mode === 'ion');
     sampled = true;
@@ -264,8 +291,8 @@ export async function addSimLayers(viewer, results, mapper, { hotspots = [], lin
   function resample() {
     const g = ++gen;
     const coarse = samplePass(GROUND_N, g).catch((e) => { errors.push(`ground: ${e.message || e}`); build(); return false; });
-    const fine = () => fineN > GROUND_N && (viewer.hsInfo?.mode || 'open') !== 'open';
-    coarse.then((ok) => (ok && fine() ? samplePass(fineN, g) : null)).catch((e) => console.warn('fine ground', e));
+    const fine = () => fineN() > GROUND_N && (viewer.hsInfo?.mode || 'open') !== 'open';
+    coarse.then((ok) => (ok && fine() ? samplePass(fineN(), g) : null)).catch((e) => console.warn('fine ground', e));
     return coarse;
   }
   const ready = resample();
@@ -279,6 +306,8 @@ export async function addSimLayers(viewer, results, mapper, { hotspots = [], lin
     groundAt: (e, n) => (sampled ? ground.at(e, n) : null),
     /** Ground lattice size per side (25 first, then the fine one). */
     get groundN() { return ground.n; },
+    /** [[lattice n, ms]] of the ground sampling passes so far (diagnostics). */
+    get groundPasses() { return passMs.slice(); },
     rebuild: () => { sampled = false; ground = makeGround(new Array(GROUND_N * GROUND_N).fill(0), cornersEnu); build(); return resample(); },
     /** Lift all layers by m metres (0: on the sampled ground). Cheap: no rebuild. */
     setLift(m) {
@@ -386,7 +415,7 @@ export function labelsLayer(viewEl) {
   white-space: nowrap; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; margin-top: -6px; }
 #sim-labels .sim-label b { color: var(--hot); margin-right: 6px; font-weight: 700; }
 #sim-labels .sim-label-dose { font-weight: 700; }
-#sim-labels .sim-label-dist { margin-left: 8px; color: rgba(235, 235, 245, .62); font-weight: 500; font-size: 12.5px; }
+#sim-labels .sim-label-dist { margin-left: 8px; color: rgba(235, 235, 245, .74); font-weight: 500; font-size: 12.5px; }
 #sim-labels .sim-label.target { background: rgba(16, 18, 24, .9); box-shadow: 0 0 0 2px var(--hot), 0 2px 12px rgba(0, 0, 0, .4); }
 #sim-labels .sim-label::after { content: ''; position: absolute; left: 50%; bottom: -6px; margin-left: -6px; border: 6px solid transparent;
   border-bottom: 0; border-top-color: rgba(16, 18, 24, .78); }
