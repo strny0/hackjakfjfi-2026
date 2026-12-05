@@ -71,7 +71,7 @@ $('dev').hidden = !devOn;
 }
 const modeNow = () => document.querySelector('input[name=mode]:checked')?.value ?? 'ar';
 const START_TEXT = { ar: 'Start AR', sim: 'Start simulator' };
-const TITLES = { none: 'Freeroam AR', room: 'Indoor test' };
+const TITLES = { none: 'Freeroam AR', room: params.has('table') ? 'Tabletop' : 'Indoor test' }; // ?table=: the AR tabletop (ar/room.js tableSite)
 
 /** What Start loads for the current pick: {siteId, res (results), session}. */
 function launchPlan() {

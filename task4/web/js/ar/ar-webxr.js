@@ -35,7 +35,8 @@ import { attachSession } from '../share/session-ui.js';
 import { createSkyline } from './skyline.js';
 import { createFramePerf } from '../core/perf.js';
 import { createSandbox } from './sandbox.js';
-import { roomSteps } from './room.js';
+import { faceFromQuat, gridFrame, roomSteps, tableLayout } from './room.js';
+import { addTableMap } from './table-map.js';
 import { isAppleMobile } from './ios-xr.js';
 
 // Frame-time profile of the AR loop (sections: xr, pose, overlay, hud, slow, skyline, render, skylineXr); a summary
@@ -275,6 +276,8 @@ export async function startXrAr(app, results, siteId, opts) {
   const declinationDeg = Number.isFinite(site.declination_deg) ? site.declination_deg : DEFAULT_DECLINATION_DEG;
   // Room test (room.js): indoors GPS and compass are junk, so no sensors; only the two tape marks calibrate.
   const room = !!site.room;
+  // Tabletop (room.js tableSite): the same two marks are opposite corners of a table and the map is fitted between them.
+  const table = !!site.table;
 
   // DOM
   const view = el('div', { className: 'view' });
@@ -352,7 +355,7 @@ export async function startXrAr(app, results, siteId, opts) {
     scene.add(overlay);
     // Known points as cyan rings on the ground, in the overlay frame (they move with the calibration).
     const ringMat = new THREE.MeshBasicMaterial({ color: 0x00e5ff, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.9 });
-    for (const p of calibPoints) {
+    for (const p of table ? [] : calibPoints) {
       const ring = new THREE.Mesh(new THREE.RingGeometry(0.22 * mapper.markScale, 0.32 * mapper.markScale, 40), ringMat);
       ring.rotation.x = -Math.PI / 2;
       ring.position.set(p.en[0], 0.03, -p.en[1]);
@@ -398,12 +401,21 @@ export async function startXrAr(app, results, siteId, opts) {
 
   // Calibration state
   const provider = opts.sim
-    ? createSimProvider({ startEn, params, pins: calibPoints, declinationDeg })
+    ? createSimProvider({ startEn, params, pins: table ? [] : calibPoints, declinationDeg }) // tabletop: no site posts, any corners do
     : createWebXrProvider(opts.session);
   const calOpts = { declinationDeg, ...(site.lock_span_m > 0 ? { lockSpanM: site.lock_span_m } : {}) };
   const cal = new Calibrator(calOpts);
   const rec = new Recorder({ site: siteId, mode: provider.kind, calib: calOpts, ...(provider.truthT ? { truth: provider.truthT } : {}) });
   const stopAutosave = rec.enableAutosave(); // the browser may kill the tab without warning
+  // Tabletop: the data grid's frame (fit and base map), the base map under the data, the view direction at each mark.
+  const tableGrid = table ? gridFrame(cornersEnu) : null;
+  const tableFaces = new Map(), tableScale = new THREE.Matrix4();
+  let tableFit = null, tableKey = '', tableMapSrc = null;
+  if (table && overlay) {
+    addTableMap(overlay, { grid: tableGrid, origin: mapper.origin, scale: mapper.scale, px: lowTier ? 1024 : 2048 })
+      .then((src) => { tableMapSrc = src; statusDirty = true; rec.push({ k: 'event', name: 'table-map', src }); })
+      .catch((e) => { console.error(e); note('table-map', `base map: ${e.message || e}`, false); });
+  }
   framePerf.reset();
   // Frame check on the first perf window that starts after the warm-up (warmedAt; the start-up frames include shader
   // links, the Cesium minimap build and the skyline viewer): see judgeFrames.
@@ -484,10 +496,11 @@ export async function startXrAr(app, results, siteId, opts) {
     toEn: toEnArr,
     userEn: () => (pose ? [pose.e, pose.n] : null),
     runName,
-    idleText: room ? tr('Mark 2 spots') : undefined,
-    steps: room ? roomSteps(calibPoints, site.room_ab_m) : undefined, // indoor test: spot 1, then spot 2, no map
+    idleText: table ? tr('Mark 2 corners') : room ? tr('Mark 2 spots') : undefined,
+    steps: room ? roomSteps(calibPoints, site.room_ab_m, table) : undefined, // indoor test: spot 1, then spot 2, no map
     noMark: !!results.noData,
     onLandmark({ id, xrPoint, en, sigma, label }) {
+      if (table && lastPose) tableFaces.set(id, faceFromQuat(lastPose.q));
       // Diagnostics: where the drawn overlay put this ground point before the mark (preErrM = how far off it
       // was), and how far from the phone it was hit-tested (hit-test error grows with distance).
       const pre = cal.shown ? applyT(cal.shown, xrToUv(xrPoint)) : null;
@@ -635,6 +648,28 @@ export async function startXrAr(app, results, siteId, opts) {
     ? createSandbox({ THREE, root: overlay, mount: (node) => app.querySelector('.calib-ui').append(node), getPose: () => pose, getXrPose: () => lastPose, rec, isShown: () => overlay.visible })
     : null;
 
+  // Tabletop fit: once both corners are marked (again after a redo), the map scaled into their rectangle.
+  const tableText = () => (tableFit
+    ? tr('Map 1:{n}: the {w} × {h} m site is {mw} × {mh} m on the table', {
+      n: Math.round(1 / (mapper.scale * tableFit.f)), w: Math.round(tableGrid.w / mapper.scale), h: Math.round(tableGrid.h / mapper.scale),
+      mw: (tableGrid.w * tableFit.f).toFixed(2), mh: (tableGrid.h * tableFit.f).toFixed(2) })
+    : tr('Mark two opposite corners of the table'));
+  function tableFitNow() {
+    const ids = calibPoints.slice(0, 2).map((p) => p.id);
+    const ls = ids.map((id) => cal.landmarks.get(id));
+    if (ls.length < 2 || ls.some((l) => !l)) { if (tableFit) statusDirty = true; tableFit = null; tableKey = ''; return null; }
+    const key = ls.map((l) => l.p.join()).join(';');
+    if (key === tableKey) return tableFit;
+    const face = ids.map((id) => tableFaces.get(id) || [0, 0])
+      .reduce((a, v) => { const L = Math.hypot(v[0], v[1]) || 1; return [a[0] + v[0] / L, a[1] + v[1] / L]; }, [0, 0]);
+    tableKey = key;
+    tableFit = tableLayout(ls[0].p, ls[1].p, face, tableGrid);
+    rec.push({ k: 'event', name: 'table-fit', f: tableFit.f, rect: tableFit.rect, size: tableFit.size, phiDeg: tableFit.phi * R2D });
+    ui.toast(tableText());
+    statusDirty = true;
+    return tableFit;
+  }
+
   // Sensors
   const onGps = ({ lat, lon, accuracyM, t }) => {
     const { e, n } = llToEnu(lat, lon, mapper.origin);
@@ -696,7 +731,8 @@ export async function startXrAr(app, results, siteId, opts) {
     const id = geo.watchPosition(onFix, onErr, { enableHighAccuracy: true, maximumAge: 10000 });
     miniAbort?.signal.addEventListener('abort', () => { clearTimeout(t15); geo.clearWatch(id); rm?.dispose?.(); }, { once: true });
   }
-  if (room) roomMinimap();
+  if (table) miniEl.hidden = true; // tabletop: the map is on the table
+  else if (room) roomMinimap();
   else if (globalThis.Cesium) {
     createMinimap(miniEl, results, mapper, { googleKey: opts.googleKey, ionToken: opts.ionToken, hotspots, signal: miniAbort?.signal })
       .then((mm) => {
@@ -764,9 +800,11 @@ export async function startXrAr(app, results, siteId, opts) {
         // Room test: the data lies on the surface the marks were set on (floor or table), not the floor median.
         const lmY = room ? [...cal.landmarks.values()].map((l) => l.y) : [];
         const groundY = lmY.length ? lmY.reduce((a, b) => a + b) / lmY.length : ground.value(t) ?? 0;
-        overlay.matrix.fromArray(enuToXrMatrix(shown, groundY));
+        const fit = table ? tableFitNow() : null;
+        if (fit) overlay.matrix.fromArray(enuToXrMatrix(fit.T, groundY)).multiply(tableScale.makeScale(fit.f, fit.f, fit.f));
+        else overlay.matrix.fromArray(enuToXrMatrix(shown, groundY));
         overlay.matrixWorldNeedsUpdate = true;
-        overlay.visible = true;
+        overlay.visible = !table || !!fit; // tabletop: only once both corners are marked
       }
     }
     framePerf.lap('overlay');
@@ -774,7 +812,14 @@ export async function startXrAr(app, results, siteId, opts) {
     if (reticle.visible) reticle.position.set(...floor.p);
 
     // HUD pose: calibrated XR pose, else GPS + compass until the first estimate.
-    if (cal.shown && lastPose) {
+    if (table) {
+      // Tabletop: site metres from the fit (applyT / f); no pose until both corners are marked.
+      if (tableFit && lastPose) {
+        const up = userPoseFromT(tableFit.T, lastPose.p, lastPose.yaw, mapper.origin);
+        const e = up.e / tableFit.f, n = up.n / tableFit.f;
+        pose = { ...up, e, n, ...enuToLl(e, n, mapper.origin), groundM: 0, accuracyM: cal.last?.sigmaPosM, t };
+      } else pose = null;
+    } else if (cal.shown && lastPose) {
       const up = userPoseFromT(cal.shown, lastPose.p, lastPose.yaw, mapper.origin);
       pose = { ...up, groundM: 0, accuracyM: cal.last?.sigmaPosM, t };
     } else if (lastFix) {
@@ -825,6 +870,7 @@ export async function startXrAr(app, results, siteId, opts) {
 
   function updateStatus(t) {
     if (ui.sheet.isOpen()) renderHold();
+    if (table) tableFitNow();
     const msgs = [...messages.values()];
     const tracking = tr('Tracking: {v}', { v: `${provider.kind === 'xrsim' ? 'simulated XR' : 'WebXR'}${trackingState === 'ok' ? '' : ` (${trackingState})`}` });
     const stale = lastFix && t - lastFix.t > 5000 ? tr('GPS fix {s} s old', { s: Math.round((t - lastFix.t) / 1000) }) : null;
@@ -838,7 +884,9 @@ export async function startXrAr(app, results, siteId, opts) {
     const gps = lastFix ? `GPS ±${lastFix.accuracyM < 10 ? lastFix.accuracyM.toFixed(1) : Math.round(lastFix.accuracyM)} m` : null;
     hud.setStatus({
       notices: [...msgs, ...(stale ? [{ text: stale, error: false }] : [])],
-      lines: [tracking, gps, simErr].filter(Boolean),
+      lines: [tracking, table ? tableText() : null,
+        tableMapSrc === 'cuzk' ? tr('Imagery: ČÚZK orthophoto') : tableMapSrc === 'osm' ? tr('Imagery: © OpenStreetMap contributors') : null,
+        gps, simErr].filter(Boolean),
     });
     statusDirty = false;
   }

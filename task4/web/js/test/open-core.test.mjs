@@ -48,25 +48,25 @@ test('shownSite: the link site when the manifest has it, else the default site',
   assert.equal(shownSite(M, null), 'ntk');
 });
 
-test('tabletopPlan: splat AR table where a scan exists and WebXR runs', () => {
+test('tabletopPlan: WebXR -> the AR tabletop for the shown site (a scan does not change it), simulator as the 3D alternative', () => {
   const p = tabletopPlan({ search: '?results=/results/sites/a/&site=a', here: 'https://h.dev/web/open.html', siteId: 'placed', scene: 'dlouhej-3-difix', xr: 'webxr' });
-  assert.equal(p.kind, 'splat');
-  assert.equal(p.href, 'splat.html?results=%2Fresults%2Fsites%2Fa%2F&site=placed&scene=dlouhej-3-difix&ar=1');
+  assert.equal(p.kind, 'table');
+  assert.equal(p.href, './?results=%2Fresults%2Fsites%2Fa%2F&site=room&table=placed&mode=ar');
   assert.equal(p.alt, './?results=%2Fresults%2Fsites%2Fa%2F&site=a&mode=sim&view=tabletop&splat=1');
 });
 
 test('tabletopPlan: iPhone / iPad Safari goes through the App Clip with an absolute link', () => {
   const p = tabletopPlan({ search: '?site=ntk', here: 'https://h.dev/web/open.html?site=ntk', siteId: 'ntk', scene: 'ntk-walk', xr: 'clip' });
-  assert.equal(p.kind, 'splat');
+  assert.equal(p.kind, 'table');
   assert.ok(p.href.startsWith('https://appclip.apple.com/id?p=tools.needle.launch-app.Clip&url='));
-  assert.equal(decodeURIComponent(p.href.split('&url=')[1]), 'https://h.dev/web/splat.html?site=ntk&scene=ntk-walk&ar=1');
+  assert.equal(decodeURIComponent(p.href.split('&url=')[1]), 'https://h.dev/web/?site=room&table=ntk&mode=ar');
 });
 
-test('tabletopPlan: no scan -> room test in AR without the session; no AR -> simulator tabletop', () => {
-  const room = tabletopPlan({ search: `?session=${SID}&role=operator&results=/r/&key=0123456789abcdef`, here: 'https://h.dev/web/open.html', siteId: 'ntk', xr: 'webxr' });
-  assert.equal(room.kind, 'room');
-  assert.equal(room.href, './?results=%2Fr%2F&site=room&mode=ar');
-  assert.equal(room.alt, `./?session=${SID}&role=operator&results=%2Fr%2F&key=0123456789abcdef&mode=sim&view=tabletop`);
+test('tabletopPlan: the AR tabletop drops the session; no AR -> simulator tabletop', () => {
+  const tb = tabletopPlan({ search: `?session=${SID}&role=operator&results=/r/&key=0123456789abcdef`, here: 'https://h.dev/web/open.html', siteId: 'ntk', xr: 'webxr' });
+  assert.equal(tb.kind, 'table');
+  assert.equal(tb.href, './?results=%2Fr%2F&site=room&table=ntk&mode=ar');
+  assert.equal(tb.alt, `./?session=${SID}&role=operator&results=%2Fr%2F&key=0123456789abcdef&mode=sim&view=tabletop`);
   const sim = tabletopPlan({ search: '?site=ntk', here: 'https://h.dev/web/open.html', siteId: 'ntk', scene: 'x', xr: 'none' });
   assert.deepEqual(sim, { kind: 'sim', href: './?site=ntk&mode=sim&view=tabletop&splat=1', alt: null });
 });
