@@ -12,7 +12,8 @@ import { roleFromSearch } from './share/identity.js';
 import { arModeText, isDesktop, noDataResults, presetSite, presetTitle, searchWithoutSession, sessionSite, siteMeta, siteName, siteTitle, uploadedResultsUrl, uploadedSiteId } from './site-picker.js';
 import { chooserUrl } from './share/open-core.js';
 import { track } from './manage/analytics.js';
-import { site3dHref } from './sim/site3d-core.js';
+import { scanForSite, site3dHref } from './sim/site3d-core.js';
+import { listScenes } from './sim/splat-source.js';
 import { appClipHref, clipPageUrl, isAppleMobile } from './ar/ios-xr.js';
 import { t, tn } from './i18n/i18n.js';
 
@@ -98,6 +99,9 @@ function launchPlan() {
 }
 
 /** Start button label (mode) and sub line (pick, site). */
+let scansIndex = null; // photo scan index (splat-source.js), for View Photoscan on or off
+listScenes().then((x) => { scansIndex = Array.isArray(x) || x?.scenes ? x : []; syncSummary(); }).catch(() => { scansIndex = []; syncSummary(); });
+
 function syncSummary() {
   const m = modeNow();
   $('start-label').textContent = t(START_TEXT[m] ?? 'Start');
@@ -127,6 +131,10 @@ function syncSummary() {
     if (!link3d.hidden) {
       const s3 = siteId && siteId !== 'room' && results.manifest.sites?.[siteId] ? siteId : null;
       link3d.href = site3dHref({ resultsHref: new URL('./', base).href, siteId: s3, back: location.href });
+      // View Photoscan: greyed out when the site has no photo scan (the scan index arrives once, then this reruns)
+      const on = scansIndex ? !!scanForSite(scansIndex, results.manifest, s3) : false;
+      link3d.setAttribute('aria-disabled', String(!on));
+      link3d.title = on ? '' : scansIndex ? t('No photo scan at this site') : t('Looking for a photo scan…');
     }
   }
 }
@@ -345,7 +353,9 @@ async function startApp() {
   if (mode === 'ar' && clipEligible && !clipDeclined) { showClipPrompt(); return; }
   // The indoor test's two marks need WebXR position tracking and hit tests; camera AR has neither.
   if (mode === 'ar' && (forceBasic || arChoice.mode === 'basic') && launchPlan().siteId === 'room') {
-    say($('start-msg'), t('The indoor test needs WebXR AR (Android with ARCore). Camera AR cannot track your position indoors.'), true);
+    // say why WebXR AR is off here and what fixes it (a Chromium build without ARCore, no Play Services for AR, a failed start)
+    const why = forceBasic ? t('camera AR (WebXR failed to start)') : arChoice.reason;
+    say($('start-msg'), `${t('The indoor test needs WebXR AR (Android with ARCore). Camera AR cannot track your position indoors.')} ${t('Here: {why}.', { why })} ${t('Check the site settings for this page (the icon left of the address, Site settings): Motion sensors and Augmented reality must be allowed, then reload.')} ${t('Open this page in Google Chrome (other Chromium browsers often lack WebXR AR) and install or update Google Play Services for AR.')}`, true);
     return;
   }
   // Permissions first, each from its own tap (permissions.js): a prompt raised by this click would end up

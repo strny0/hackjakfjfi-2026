@@ -9,7 +9,7 @@ export const TUTORIAL_STEPS = [
   { id: 'site', target: '[data-tut="sites"]', title: t('1 · Pick a site'),
     text: t('A site is one dataset\'s results and where they are shown. The NTK site is always there; sites you upload appear below it. Click a site to centre the map on it.') },
   { id: 'view', target: '[data-tut="site-view"], [data-tut="sites"]', title: t('2 · View a site, then walk it in 3D'),
-    text: t('“Detailed view” opens the site in the simulator (a new tab): the hotspots and dose map as the phones show them. “Walk in 3D” flies to the site’s 3D scan and lets you walk it (only at a site with a scan); its Back link returns here. Both work once the site is processed.') },
+    text: t('“Detailed view” opens the site in the simulator (a new tab): the hotspots and dose map as the phones show them. “View Photoscan” flies to the site’s photo scan and lets you walk it (greyed out at a site without one); its Back link returns here. Both work once the site is processed.') },
   { id: 'session', target: '[data-tut="sessions"]', title: t('3 · Open a session'),
     text: t('A session is a plan on the site: spots to dig, readings, the hotspot order. Click one to open it, or start a new one with “+ New session”. The site view row is the plain site without a plan.') },
   { id: 'spots', target: '[data-tut="modebar"], [data-tut="import"], [data-tut="new-session"]', title: t('4 · Add spots and readings'),
