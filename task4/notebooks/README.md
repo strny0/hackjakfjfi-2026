@@ -13,9 +13,9 @@
 calculated in the cells: grid and counting statistics, the GeoTIFF on a map (L0), isolines and why they are not
 smoothed (L1), the summary spectrum and the nuclide verdict (L2), and the per-nuclide net count-rate maps (L3).
 
-**This notebook writes the graded deliverables** to [`../../deliverables/`](../../deliverables/) (listed below;
-`tabletop.mp4` is recorded by hand). It recomputes Levels 0 to 3 by hand and is also a sanity check of the algorithms of
-the main pipeline in [`../hotspots/`](../hotspots/) (`python -m hotspots run`), which the web app and AR viewer use; the
+**This notebook is a cross-check, not the graded output.** It writes its files to [`../../deliverables/`](../../deliverables/)
+(listed below). The graded deliverables are the pipeline's [`../results/`](../results/). The notebook recomputes Levels 0 to 3
+by hand as a sanity check of the algorithms of the main pipeline in [`../hotspots/`](../hotspots/) (`python -m hotspots run`), which the web app and AR viewer use; the
 app does not need the notebook. The pipeline also writes hotspots, depth estimates and the off-limits uncertainty band.
 Both reach the same nuclide verdicts, but the methods differ in detail, so the pipeline's isolines and maps are close to
 the notebook's, not identical. The last cell prints the notebook's numbers next to the pipeline's (`../results/`).
@@ -43,7 +43,7 @@ All dataset-specific settings are in the first code cell (tagged `parameters`). 
 (a zip or a folder with `Hackathon_data.csv` + `Complete_dose_map.tif`); `ISO_INTERPOLATION` picks `log` (default)
 or `linear` interpolation for the isolines.
 
-## Deliverables (written to [`../../deliverables/`](../../deliverables/), the root of the repository)
+## Cross-check files (written to [`../../deliverables/`](../../deliverables/), the root of the repository; not graded)
 
 | File | Level | Content |
 |---|---|---|
@@ -57,7 +57,6 @@ or `linear` interpolation for the isolines.
 | `maps/<nuclide>_cps.geojson` | L3 | contours of the 3×3 mean at the Currie detection limit and every decade above, property `level_cps` |
 | `maps/nuclide_maps.png` | L3 | figure of the maps with contours |
 | `geojson_preview.png` | L1, L3 | the GeoJSON files above read back from the disk and drawn over the aerial photo |
-| `tabletop.mp4` | L4 | recording of the tabletop 3D demonstration, made by hand (not written by the notebook) |
 
 GeoJSON files are WGS 84 lon/lat (RFC 7946); GeoTIFFs are north-up EPSG:3045.
 

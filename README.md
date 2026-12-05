@@ -12,6 +12,16 @@ HackFJFI 2026, Task 4 ([assignment](assignments/4/ASSIGNMENT.md)). A Python pipe
 
 **Videos:** [Level 5 AR on-site](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/ar-on-site.mp4) (0:40, 9.1 MB) | [App walkthrough](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/app-demo.mp4) (1:53, 6.5 MB) | [Level 4 tabletop](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/tabletop.mp4) (1:30, 7.4 MB). The links play in the browser (hosted on Hugging Face; copies are in the repo under `media/videos/` and `task4/results/`). Full-resolution exports and raw phone recordings are available at <https://cloud.jastr.dev/s/hackjakfjfi-upload>.
 
+## Where the submission files are
+
+Everything for Task 4 lives under `task4/`; the repository root holds the licences, `AI_USE.md` and Docker files.
+
+- **Graded deliverables (Levels 0–4):** [`task4/results/`](task4/results/), written by the pipeline (`rough.png`, `isolines_total.geojson`, `summary_spectrum.png`, `nuclides.md`, `maps/<nuclide>_cps.*`, `tabletop.mp4`), in the original coordinates.
+- **Config:** [`task4/config.yaml`](task4/config.yaml) (input path, levels, nuclides, relocation `sites:`).
+- **Pinned requirements:** [`task4/requirements.txt`](task4/requirements.txt).
+- **Level 5 demo:** [`task4/demo/`](task4/demo/README.md).
+- The root [`deliverables/`](deliverables/) folder is **not** the graded output: it is an independent notebook recomputation of Levels 0–3, kept only to cross-check the pipeline.
+
 ## Quickstart
 
 Requires [uv](https://docs.astral.sh/uv/getting-started/installation/) (which will fetch Python 3.12 automatically if needed) and internet access so the web client can load its CDN libraries. If uv reports that Python downloads are set to manual (distro-packaged uv, e.g. Fedora), run `uv python install 3.12` first, or use `uv venv --python 3.12 --python-downloads automatic`.
@@ -256,7 +266,7 @@ task4/
   tools/                      tabletop video recorder, AR log replay
   splats/                     splat export, 3D Tiles, and publishing scripts (data excluded)
   CREDITS.md                  third-party license notices
-deliverables/                 independent notebook output (rough.png, isolines, nuclide verdicts, maps)
+deliverables/                 independent notebook output for cross-checking the pipeline (not the graded files)
 ```
 
 ### Examples
