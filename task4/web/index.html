@@ -72,7 +72,7 @@
       <div class="group">
         <label class="field"><span>Results</span></label>
         <div class="row">
-          <input type="text" id="results-url" aria-label="Results URL" autocomplete="off" spellcheck="false">
+          <input type="text" id="results-url" aria-label="Results URL" autocomplete="off" spellcheck="false" data-bwignore data-1p-ignore data-lpignore="true">
           <button id="load-url" class="btn" type="button">Load</button>
         </div>
         <div class="row">
@@ -84,7 +84,8 @@
       </div>
       <div class="group">
         <label class="field"><span>Google Maps key</span>
-          <input type="password" id="gkey" aria-label="Google Maps API key" autocomplete="off"></label>
+          <input type="text" id="gkey" class="masked" aria-label="Google Maps API key" autocomplete="off" spellcheck="false"
+            data-bwignore data-1p-ignore data-lpignore="true" data-form-type="other"></label>
         <small>Optional, stored in this browser only. Without a key, open data is used.</small>
       </div>
     </details>

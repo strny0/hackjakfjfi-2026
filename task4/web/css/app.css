@@ -519,3 +519,7 @@ button.primary:active { transform: scale(.97); }
 .perm-body .btn { justify-self: start; margin-top: 4px; }
 .perm-help { margin: 2px 0 0; padding-left: 18px; font-size: 14px; color: var(--fg); }
 .perm-help li { margin: 2px 0; }
+
+/* Google key field: a text input masked with CSS, not type=password. A filled password field made password
+   managers (Bitwarden) offer to save a login on every Start tap. */
+input.masked { -webkit-text-security: disc; text-security: disc; }
