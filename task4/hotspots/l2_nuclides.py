@@ -19,7 +19,8 @@ from .io import Survey  # noqa: E402
 from .io import N_CH, CH_WIDTH_KEV  # noqa: E402
 from .spectra import (CURRIE_K_95, E_MID, FIT_HALF_FWHM, NATURAL_LINES, _fit_design,  # noqa: E402
                       _gauss_col, _wls_solve, calibrate_fwhm, compton_features, count_quantum,
-                      currie_limits, fit_peak, fwhm_kev, net_counts, peak_amplitude,
+                      currie_limits, fit_peak, fwhm_kev, joint_line_weights, net_counts,
+                      peak_amplitude,
                       peak_amplitude_and_var, peak_window, resolved_neighbours, side_windows,
                       unresolved_neighbours)
 
@@ -61,6 +62,14 @@ def control_energies(cfg: Config) -> np.ndarray:
     candidate photopeak tail cannot enter the control's ±2.5 FWHM fit window),
     and every natural line and candidate backscatter/Compton feature by
     `CONTROL_EXCLUDE_FWHM * f(x)`. Steps of 0.5 FWHM from 60 keV to the top.
+
+    With the default candidates no position below ~1570 keV is free of lines and
+    features, so the controls sit at high energy only, and the low-energy candidates
+    (Co-57, Ir-192) rest on the other criteria: the width test (a scatter hump or an
+    edge fits >= 2x the detector FWHM), sqrt(chi2_red) error inflation and the
+    per-candidate null calibration at their own energy. Checked on the provided data
+    with the Cs-137 sources made 3x and 10x stronger: Co-57 and Ir-192 stay absent
+    at <= 1.0 sigma.
     """
     cand = [e for lines in cfg.nuclides.values() for e in lines]
     other = list(NATURAL_LINES.values()) + [x for e in cand for x in compton_features(e)]
@@ -809,7 +818,6 @@ def _compute_detection_limits(survey: Survey, valid: np.ndarray, hot: np.ndarray
     lt = float(cfg_cal.live_time_s)
     k_sig = float(cfg_cal.significance_sigma)
     n_ch = spec.shape[-1]
-    eye = np.eye(n_ch)
 
     h_uSv = survey.h10 * 1e6
     total_cps = spec.sum(-1, dtype=float) / lt
@@ -842,16 +850,17 @@ def _compute_detection_limits(survey: Survey, valid: np.ndarray, hot: np.ndarray
         _, ld_g5_sym = currie_limits(sigma0_g_cnt, quantum / nh, gamma_g, lt, k_sig, k_sig)
 
         # (b) Single grid cell of the L3 map (median cold-background cell variance, matching
-        # l3_unmix.line_net / _net_var on cfg_raw).
-        ml = _l3_map_lines(name, cfg_raw)
-        w_l3 = sum(peak_amplitude(eye, e, cfg_raw) for e in ml)
+        # l3_unmix.line_net / _net_var: lines fitted jointly at the calibrated FWHM).
+        ml = _l3_map_lines(name, cfg_cal)
+        w_l3 = joint_line_weights(ml, cfg_cal, tuple(NATURAL_LINES.values())
+                                  + tuple(cfg_cal.nuclides[name]))[:n_ch]
         cold_vars = quantum * (np.maximum(spec[cold], 0.0) @ (w_l3**2))
         var_cell = float(np.nanmedian(cold_vars)) if cold_vars.size else 0.0
         sigma0_c_cnt = float(np.sqrt(max(var_cell, 0.0)))
         g_sum = np.zeros(n_ch, dtype=float)
         for e in ml:
-            g_e = _gauss_col(E_MID, e, fwhm_kev(e, cfg_raw.fwhm_rel_662, cfg_raw.fwhm_power))
-            g_sum += cfg_raw.line_intensities.get(e, 100.0) * g_e
+            g_e = _gauss_col(E_MID, e, fwhm_kev(e, cfg_cal.fwhm_rel_662, cfg_cal.fwhm_power))
+            g_sum += cfg_cal.line_intensities.get(e, 100.0) * g_e
         resp = float(w_l3 @ g_sum)
         g_unit = (g_sum / resp) if resp > 0.0 else np.zeros(n_ch, dtype=float)
         gamma_c = float(max(float((w_l3**2) @ g_unit), 0.0))
