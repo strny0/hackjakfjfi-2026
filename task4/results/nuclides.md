@@ -60,6 +60,34 @@ Each candidate energy is calibrated with 100 null-injected spatial scans (preser
 | Cs-137 | 100 | 2.90 | 3.86 | 4.01 | 4.39 | 0/100 (0.0 %) | 5.00 | 0/100 (0.0 %) |
 | Ir-192 | 100 | 3.05 | 3.96 | 4.12 | 4.22 | 0/100 (0.0 %) | 5.00 | 0/100 (0.0 %) |
 
+## Detection limits (Currie)
+
+Decision thresholds $L_C$ and detection limits $L_D$ (Currie 1968 / ISO 11929) in net cps for live time 180 s, propagating the real count-quantum variance ($\mathrm{Var}(N) = 6\,N$) through the linear peak-fit / L3 filter ($L_C = k_\alpha \sigma_0$, $L_D = L_C + \tfrac{1}{2}k_\beta^2 c + k_\beta\sqrt{\sigma_0^2 + c L_C + \tfrac{1}{4}k_\beta^2 c^2}$ with $c = q_{\text{eff}} \sum w_i^2 g_i$). Both the standard Currie 95% convention ($k_\alpha = k_\beta = 1.645$, $\alpha = \beta = 0.05$) and the pipeline's 5 σ cut ($k_\alpha = 5$ with 95% detection power $k_\beta = 1.645$ and symmetric $k_\beta = 5$) are reported.
+
+**(a) Global hot-minus-cold test** (mean net cps over 1021 hot vs 5101 cold points; $H_0$ variance keeps the hot continuum excess while removing the candidate's own photopeak):
+
+| Nuclide | Main line [keV] | σ₀ [cps] | Currie 95% L_C [cps] | Currie 95% L_D [cps] | 5σ L_C [cps] | 5σ L_D (β=0.05) [cps] | 5σ L_D (sym) [cps] |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Co-57 | 122.1 | 0.1734 | 0.2852 | 0.5707 | 0.8670 | 1.1526 | 1.7357 |
+| Co-60 | 1173.2 | 0.0136 | 0.0223 | 0.0448 | 0.0679 | 0.0906 | 0.1374 |
+| Cs-137 | 661.7 | 0.0511 | 0.0840 | 0.1681 | 0.2553 | 0.3396 | 0.5118 |
+| Ir-192 | 316.5 | 0.1621 | 0.2667 | 0.5335 | 0.8105 | 1.0775 | 1.6227 |
+
+**(b) Single grid cell of the L3 map** (median cold-background cell, before spatial smoothing; `MDA H*(10)` converts $L_D$ via the site median $H^*(10)/\text{total cps} =$ 5.982e-04 µSv/h per total cps divided by a field 2" NaI peak-to-total fraction $f_{\text{peak}}$):
+
+| Nuclide | L3 lines [keV] | σ₀ [cps] | Currie 95% L_C [cps] | Currie 95% L_D [cps] | 5σ L_C [cps] | 5σ L_D (β=0.05) [cps] | 5σ L_D (sym) [cps] | MDA H*(10) 95% / 5σ (β=0.05) [µSv/h] | Dose conv. |
+|---|---|---:|---:|---:|---:|---:|---:|---|---|
+| Co-57 | 122.1 | 1.927 | 3.171 | 6.509 | 9.637 | 13.139 | 20.829 | – | no |
+| Co-60 | 1173.2+1332.5 | 0.554 | 0.912 | 2.036 | 2.771 | 4.073 | 7.503 | 0.0061 / 0.0122 | approximate |
+| Cs-137 | 661.7 | 1.104 | 1.815 | 3.799 | 5.518 | 7.658 | 12.586 | 0.0091 / 0.0183 | yes |
+| Ir-192 | 316.5 | 1.118 | 1.838 | 3.846 | 5.588 | 7.753 | 12.734 | 0.0109 / 0.0221 | approximate |
+
+**When H*(10) conversion is defensible:**
+- *Global hot-minus-cold (`no`):* global $L_D$ is a mean over all 1021 hot points; a localised 1 m source is diluted by its footprint / 1021, so converting global mean cps to a 1 m source dose rate is not defensible without assuming source extent.
+- *Single-cell L3, 500–800 keV (`yes`, e.g. Cs-137):* matches the site median $H^*(10)/\text{total cps}$ energy regime (within ~25% for an unshielded surface/1 m source); invalid for buried or heavily shielded sources.
+- *Single-cell L3, 250–500 or 800–2000 keV (`approximate`, e.g. Ir-192, Co-60):* order-of-magnitude only (factor ~2–3) because true NaI $H^*(10)/\text{total cps}$ varies strongly with photon energy (~0.4× site median at 316 keV, ~1.8× at 1.25 MeV); invalid for buried/shielded sources or dose/spectrum anomalies.
+- *Single-cell L3, < 250 keV (`no`, e.g. Co-57 at 122 keV):* omitted because NaI $H^*(10)/\text{total cps}$ is ~7–8× lower than the site median, soil/container attenuation is severe, and 100–150 keV sits in the higher-energy Compton scatter hump.
+
 ## Sanity check: natural lines in the global difference spectrum
 
 Natural-only lines should give no peak in hot − cold. A clear positive peak here would mean hot and cold points differ in natural content (soil), and residual natural lines could leak into candidate windows. Large side-band values with a small peak-fit value come from the continuum of strong man-made lines (e.g. Co-60 under K-40), not from a natural peak.

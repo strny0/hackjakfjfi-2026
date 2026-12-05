@@ -260,6 +260,10 @@ levels are reached, **100 µSv/h is not reached** (maximum 49.6 µSv/h). See `re
    **Hotspot #1 (49.6 µSv/h) fails it:** the spectrometer sees only ~712 cps there, 116× the site's dose-per-count
    ratio, and only a weak Co-60 excess (~15 cps net). It is reported as "H\*(10) anomaly, not confirmed by spectrum",
    kept off-limits as the conservative choice, and should be checked with a handheld dosimeter before digging.
+7. **Detection limits.** `results/nuclides.md` reports Currie decision thresholds L_C and detection limits L_D (ISO 11929
+   style, with the 6 N variance) for the global test and for a single L3 map cell. One cell detects Cs-137 at about 3.8 cps
+   net (95 %), which is about 0.009 µSv/h of H\*(10) for an unshielded source. That conversion is approximate for Co-60
+   and Ir-192 and omitted for Co-57 (122 keV). "Absent" therefore means "below these limits", not "not there".
 
 ![Summary spectrum](results/summary_spectrum.png)
 
