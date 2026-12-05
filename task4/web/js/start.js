@@ -543,7 +543,8 @@ async function init() {
   // The server's key stays in memory (older versions stored it: dropped); only a key typed under ?dev=1 is stored.
   if (c?.googleMapsApiKey && fetchStored('googleKey') === c.googleMapsApiKey) store('googleKey', null);
   if (c?.googleMapsApiKey && !(devOn && fetchStored('googleKey'))) $('gkey').value = c.googleMapsApiKey;
-  if (c?.cesiumIonToken && !fetchStored('ionToken')) store('ionToken', c.cesiumIonToken);
+  // The server's ion token replaces a stored one (an old token kept from an earlier visit fails silently).
+  if (c?.cesiumIonToken) store('ionToken', c.cesiumIonToken);
   if (c?.resultsUrl && !params.get('results')) $('results-url').value = c.resultsUrl;
   await fromUrl();
   if (!params.get('results') && !sessionId) await loadUploadedSite(params.get('site'));

@@ -1,7 +1,7 @@
 // 3D buildings for the AR tabletop (ar-webxr.js, table mode): Cesium OSM Buildings (Cesium ion asset 96188, the
 // same buildings the simulator and minimap show with an ion token), read straight from its 3D Tiles. Only the
 // tiles over the data grid are fetched (region culling, refine ADD: every level adds its own buildings), their
-// b3dm / glTF meshes are moved into the site frame and a building is kept when its centre lies on the grid. No
+// b3dm / glTF meshes are moved into the site frame and the buildings are cut to the grid's rectangle. No
 // ion token (the no-keys instance): no buildings. Never Google tiles. DOM-free, no three.js (node tests).
 import { enuToLl } from '../core/geo.js';
 
@@ -114,16 +114,17 @@ export function ecefToEnu(origin) {
 /**
  * The buildings of one tile in the site frame: meshes from glbMeshes (glTF y-up, as 3D Tiles 1.0 b3dm), rtc the
  * b3dm RTC_CENTER, toEnu ecefToEnu(origin), grid / scale as gridBox. A building (one _BATCHID; a triangle when
- * there are none) is kept when its footprint centre lies on the grid; it is set on the ground (its lowest point at
+ * there are none) is kept, cut at the grid's edges, when any part of it lies on the grid (a grid of some 100 m
+ * crosses most of the buildings it touches); it is set on the ground (its lowest point, uncut, at
  * height 0). Returns {positions: number[] (three frame: x e, y up, z -n, site units, triangle soup), colors:
  * number[] (shaded by the face direction), buildings}.
  */
 export function tileBuildings(meshes, { rtc = null, toEnu, grid, scale }) {
   const ca = Math.cos(grid.angle), sa = Math.sin(grid.angle);
-  const onGrid = (e, n) => {
-    const de = e - grid.c[0], dn = n - grid.c[1];
-    return Math.abs(de * ca + dn * sa) <= grid.w / 2 && Math.abs(-de * sa + dn * ca) <= grid.h / 2;
-  };
+  // The grid's four sides as signed distances (>= 0 inside) of a three-frame point [e, u, -n].
+  const along = ([x, , z]) => (x - grid.c[0]) * ca + (-z - grid.c[1]) * sa;
+  const across = ([x, , z]) => -(x - grid.c[0]) * sa + (-z - grid.c[1]) * ca;
+  const edges = [(q) => grid.w / 2 - along(q), (q) => grid.w / 2 + along(q), (q) => grid.h / 2 - across(q), (q) => grid.h / 2 + across(q)];
   const [rx, ry, rz] = rtc || [0, 0, 0];
   const positions = [], colors = [];
   let buildings = 0;
@@ -137,44 +138,55 @@ export function tileBuildings(meshes, { rtc = null, toEnu, grid, scale }) {
       enu[3 * i] = e * scale; enu[3 * i + 1] = n * scale; enu[3 * i + 2] = u * scale;
     }
     const nt = (idx ? idx.length : nv) / 3, vi = (j) => (idx ? idx[j] : j);
-    // Per building: footprint centre (mean of its vertices) and lowest point.
+    // Per building: its lowest point.
     const groups = new Map();
     const key = (t) => (batch ? batch[vi(3 * t)] : -1 - t);
     for (let t = 0; t < nt; t++) {
       const k = key(t);
       let g = groups.get(k);
-      if (!g) groups.set(k, (g = { e: 0, n: 0, c: 0, low: Infinity }));
-      for (let j = 0; j < 3; j++) {
-        const v = vi(3 * t + j);
-        g.e += enu[3 * v]; g.n += enu[3 * v + 1]; g.c++; g.low = Math.min(g.low, enu[3 * v + 2]);
-      }
+      if (!g) groups.set(k, (g = { low: Infinity, kept: false }));
+      for (let j = 0; j < 3; j++) g.low = Math.min(g.low, enu[3 * vi(3 * t + j) + 2]);
     }
-    for (const g of groups.values()) if ((g.keep = onGrid(g.e / g.c, g.n / g.c))) buildings++;
     for (let t = 0; t < nt; t++) {
       const g = groups.get(key(t));
-      if (!g.keep) continue;
-      const p = [0, 1, 2].map((j) => { const v = vi(3 * t + j); return [enu[3 * v], enu[3 * v + 2] - g.low, -enu[3 * v + 1]]; });
+      let p = [0, 1, 2].map((j) => { const v = vi(3 * t + j); return [enu[3 * v], enu[3 * v + 2] - g.low, -enu[3 * v + 1]]; });
       const ax = p[1][0] - p[0][0], ay = p[1][1] - p[0][1], az = p[1][2] - p[0][2];
       const bx = p[2][0] - p[0][0], by = p[2][1] - p[0][1], bz = p[2][2] - p[0][2];
       const nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx, L = Math.hypot(nx, ny, nz) || 1;
+      for (const d of edges) p = clipPoly(p, d);
+      if (p.length < 3) continue;
+      if (!g.kept) { g.kept = true; buildings++; }
       const s = 0.55 + 0.45 * Math.abs((nx * LIGHT[0] + ny * LIGHT[1] + nz * LIGHT[2]) / L);
-      for (const q of p) { positions.push(q[0], q[1], q[2]); colors.push(COLOR[0] * s, COLOR[1] * s, COLOR[2] * s); }
+      for (let i = 1; i < p.length - 1; i++) {
+        for (const q of [p[0], p[i], p[i + 1]]) { positions.push(q[0], q[1], q[2]); colors.push(COLOR[0] * s, COLOR[1] * s, COLOR[2] * s); }
+      }
     }
   }
   return { positions, colors, buildings };
 }
 
+/** The part of polygon p (three-frame points) where d(point) >= 0 (Sutherland-Hodgman, one edge). */
+function clipPoly(p, d) {
+  const out = [];
+  for (let i = 0; i < p.length; i++) {
+    const a = p[i], b = p[(i + 1) % p.length], da = d(a), db = d(b);
+    if (da >= 0) out.push(a);
+    if ((da >= 0) !== (db >= 0)) { const k = da / (da - db); out.push(a.map((v, j) => v + (b[j] - v) * k)); }
+  }
+  return out;
+}
+
 /**
  * Cesium OSM Buildings over the data grid, in the site frame (tileBuildings). ionToken: the Cesium ion token
  * (/api/config cesiumIonToken); none -> null. grid, origin, scale: as gridBox. Resolves to {positions: Float32Array,
- * colors: Float32Array, buildings, tiles, bytes} or null (no token, no building on the grid); a failed request
- * throws unless some buildings already came in (then those are kept). fetchFn: injectable for tests.
+ * colors: Float32Array, buildings, tiles, bytes} or null (no token, no building on the grid); a failed request (also
+ * a rejected token) throws unless some buildings already came in (then those are kept). fetchFn: injectable for tests.
  */
 export async function loadOsmBuildings({ ionToken, grid, origin, scale, signal = null, fetchFn = globalThis.fetch,
   maxTiles = MAX_TILES, maxBytes = MAX_BYTES, yieldFn = () => new Promise((r) => setTimeout(r, 0)) }) {
   if (!ionToken || !fetchFn) return null;
   const ep = await (await fetchFn(`${ION_API}/v1/assets/${OSM_BUILDINGS_ASSET}/endpoint?access_token=${encodeURIComponent(ionToken)}`, { signal })).json();
-  if (!ep?.url) return null;
+  if (!ep?.url) throw new Error(`ion endpoint: ${ep?.message || ep?.code || 'no url'}`); // e.g. a rejected token
   const headers = ep.accessToken ? { Authorization: `Bearer ${ep.accessToken}` } : {};
   const get = async (url, how) => {
     const r = await fetchFn(url, { headers, signal });

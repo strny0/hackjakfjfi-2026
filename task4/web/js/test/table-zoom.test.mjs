@@ -148,6 +148,32 @@ test('tileBuildings: keeps the building on the grid, drops the one off it, groun
   near(moved.positions[0], 0);
 });
 
+test('tileBuildings: a building across the grid edge is kept, cut at the edge (its centre is off the grid)', () => {
+  // A wall from e = 2 to e = 20 m (grid: 1 x 1 site units = e, n within +-5 m), 0..10 m high: centre at e = 11, off the grid.
+  const tri = (e, n, u) => [e, u, -n];
+  const pos = [...tri(2, 0, 0), ...tri(20, 0, 0), ...tri(20, 0, 10), ...tri(2, 0, 0), ...tri(20, 0, 10), ...tri(2, 0, 10)];
+  const out = tileBuildings(glbMeshes(meshGlb(pos, [0, 0, 0, 0, 0, 0])), { toEnu: (x, y, z) => [x, y, z], grid: { c: [0, 0], w: 1, h: 1, angle: 0 }, scale: 0.1 });
+  assert.equal(out.buildings, 1);
+  assert.ok(out.positions.length >= 18);
+  const xs = out.positions.filter((_, i) => i % 3 === 0), ys = out.positions.filter((_, i) => i % 3 === 1);
+  near(Math.min(...xs), 0.2, 1e-9); near(Math.max(...xs), 0.5, 1e-9);   // e 2..5 m, site units
+  near(Math.min(...ys), 0, 1e-9); near(Math.max(...ys), 1, 1e-9);      // full height
+  // Cut area = the part on the grid: 3 m x 10 m (0.3 x 1 site units).
+  let area = 0;
+  for (let i = 0; i < out.positions.length; i += 9) {
+    const [ax, ay, , bx, by, , cx, cy] = out.positions.slice(i, i + 9);
+    area += Math.abs((bx - ax) * (cy - ay) - (cx - ax) * (by - ay)) / 2;
+  }
+  near(area, 0.3, 1e-9);
+  // Rotated grid (45 deg): still cut to the rotated rectangle, every point inside it.
+  const rot = tileBuildings(glbMeshes(meshGlb(pos, [0, 0, 0, 0, 0, 0])), { toEnu: (x, y, z) => [x, y, z], grid: { c: [0, 0], w: 1, h: 1, angle: Math.PI / 4 }, scale: 0.1 });
+  assert.equal(rot.buildings, 1);
+  for (let i = 0; i < rot.positions.length; i += 3) {
+    const e = rot.positions[i], n = -rot.positions[i + 2], c = Math.SQRT1_2;
+    assert.ok(Math.abs(e * c + n * c) <= 0.5 + 1e-9 && Math.abs(-e * c + n * c) <= 0.5 + 1e-9);
+  }
+});
+
 // Equator / prime meridian: ECEF (A + u, e, n), so glTF (u, n, -e) about RTC (A, 0, 0).
 const A = 6378137;
 const buildingTile = () => makeB3dm(meshGlb([0, 0, 0, 0, 0, -2, 10, 2, 0], [0, 0, 0]), { BATCH_LENGTH: 1, RTC_CENTER: [A, 0, 0] });
@@ -187,6 +213,8 @@ test('loadOsmBuildings: ion endpoint, bearer token, external tileset, region cul
 test('loadOsmBuildings: a failed tileset throws; nothing on the grid -> null', async () => {
   const ep = res({ url: 'https://assets.example/tileset.json', accessToken: 'AT' });
   await assert.rejects(loadOsmBuildings({ ...args, fetchFn: async (u) => (u.includes('endpoint') ? ep : { ok: false, status: 500 }) }), /500/);
+  // A rejected (e.g. old, stored) token: ion answers {code, message} without a url -> throws, not a silent null.
+  await assert.rejects(loadOsmBuildings({ ...args, fetchFn: async () => res({ code: 'InvalidCredentials', message: 'Invalid access token' }) }), /Invalid access token/);
   const empty = { root: { boundingVolume: { region: FAR }, content: { uri: 'x.b3dm' } } };
   assert.equal(await loadOsmBuildings({ ...args, fetchFn: async (u) => (u.includes('endpoint') ? ep : res(empty)) }), null);
 });
