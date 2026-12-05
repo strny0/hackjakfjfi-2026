@@ -11,7 +11,10 @@ Everything needed to install, run and judge it is in **[task4/](task4/)**. Start
 **[task4/README.md](task4/README.md)**: install, one-command run, hidden-dataset instructions, viewer and AR usage, methods per level.
 
 - Live viewer: https://kam-bagr.jastr.dev/web/
-- Results for the provided dataset: `task4/results/`
+- **Deliverables (Levels 0 to 4) for the provided dataset:** [`deliverables/`](deliverables/),
+  written by the analysis notebook [`task4-manual-levels1-3/task4_analysis.ipynb`](task4-manual-levels1-3/task4_analysis.ipynb)
+  (install and run: [its README](task4-manual-levels1-3/README.md)), plus the tabletop recording `tabletop.mp4`
+- `task4/results/` is the data the AR viewer loads, written by the pipeline (`python -m hotspots run`) in its own formats
 - On-site video link (Level 5): `task4/demo/README.md`
 - Use of AI tools: [AI_USE.md](AI_USE.md)
 
@@ -23,7 +26,7 @@ Everything needed to install, run and judge it is in **[task4/](task4/)**. Start
 | `docs/` | notes, research and the written reports (`docs/report/`, Typst sources and PDFs) |
 | `knowledge-base/` | research briefs and mentor-interview summaries used to choose and scope the tasks |
 | `src/task2-impl/` | exploratory code for Task 2, not part of the Task 4 submission |
-| `task4-manual-levels1-3/` | analysis notebook that recomputes the Level 1 to 3 deliverables by hand, a sanity check of the pipeline's algorithms (not used by the app) |
+| `task4-manual-levels1-3/` | analysis notebook that writes the Level 0 to 3 deliverables to `deliverables/` and is a sanity check of the pipeline's algorithms (not used by the app) |
 | `examples/` | small prototype scripts from the early exploration |
 
 ## Licences
