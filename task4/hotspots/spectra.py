@@ -113,10 +113,12 @@ FIT_HALF_FWHM = 2.5  # peak-fit region: e +- 2.5 FWHM
 # effect to ~3 nearly independent positions; controls use the same statistic.
 DECISION_TOL_FWHM = 0.15
 # Width factors scanned to measure the apparent peak width (x expected FWHM).
-WIDTH_SCAN = np.geomspace(0.35, 4.0, 35)
-# Valid photopeak width range allowed when refitting high-statistics peaks with FWHM mismatch.
-WIDTH_FIT_GRID = np.geomspace(0.35, 1.3, 12)
+WIDTH_SCAN = np.geomspace(0.65, 4.0, 25)
+# Physical NaI photopeak width range near 1 allowed when refitting high-statistics peaks.
+WIDTH_FIT_GRID = np.geomspace(0.7, 1.3, 11)
 WIDTH_REFIT_DCHI2 = 9.0
+WIDTH_GRAD_STEP = 1e-3
+FWHM_REL_BOUNDS = (0.04, 0.14)  # physical NaI(Tl) 662 keV relative FWHM bounds
 ELECTRON_MASS_KEV = 511.0
 
 
@@ -258,15 +260,59 @@ def fit_peak(spec: np.ndarray, var: np.ndarray, e_kev: float, cfg: Config,
         best_alt = None
         for w in WIDTH_FIT_GRID:
             _, Xw = _fit_design(e_kev, c_best, cfg, float(w), others, multiplet)
-            cf, cv, cr, cred = _wls_solve(Xw, y, w_inv)
+            cf, _, cr, _ = _wls_solve(Xw, y, w_inv)
             if cf[0] > 0 and (best_alt is None or cr < best_alt[2]):
-                best_alt = (cf, cv, cr, cred)
+                best_alt = (cf, Xw, cr, float(w))
         if best_alt is not None and chi2_raw - best_alt[2] > WIDTH_REFIT_DCHI2:
-            coef, cov, chi2_raw, chi2_red = best_alt
+            cf, Xw, cr, w_hat = best_alt
+            # Propagate width uncertainty and (amp, width) correlation via Gauss-Newton Jacobian.
+            _, Xp = _fit_design(e_kev, c_best, cfg, w_hat + WIDTH_GRAD_STEP, others, multiplet)
+            _, Xm = _fit_design(e_kev, c_best, cfg, w_hat - WIDTH_GRAD_STEP, others, multiplet)
+            dg_dw = cf[0] * (Xp[:, 0] - Xm[:, 0]) / (2.0 * WIDTH_GRAD_STEP)
+            J = np.column_stack([Xw, dg_dw])
+            jtw = J.T * w_inv
+            cov = np.linalg.pinv(jtw @ J)
+            coef = cf
+            chi2_raw = cr
+            chi2_red = cr / max(len(y) - J.shape[1], 1)
     sigma = float(np.sqrt(max(cov[0, 0], 0.0) * max(chi2_red, 1.0)))
     centroid = float(centres[int(np.argmax(amps))])
     return PeakFit(float(coef[0]), sigma, chi2_red, centroid,
                    *_best_width(y, w_inv, e_kev, centroid, cfg, others, multiplet))
+
+
+def calibrate_fwhm_rel(cold_spec: np.ndarray, cold_var: np.ndarray,
+                       diff_spec: np.ndarray, diff_var: np.ndarray,
+                       cfg: Config) -> float:
+    """Fit NaI resolution rel_662 from strong K-40, Cs-137, and Co-60 peaks in the data.
+
+    Falls back to `cfg.fwhm_rel_662` if none of the calibration lines are strongly present.
+    """
+    probes = (
+        (1460.8, cold_spec, cold_var, ()),
+        (661.7, diff_spec, diff_var, ()),
+        (1173.2, diff_spec, diff_var, (1332.5,)),
+        (1332.5, diff_spec, diff_var, (1173.2,)),
+    )
+    w_grid = np.geomspace(0.65, 1.45, 33)
+    rels: list[float] = []
+    for e0, sp, vr, oth in probes:
+        pf = fit_peak(sp, vr, e0, cfg, oth)
+        if pf.z < 10.0 or abs(pf.centroid_kev - e0) > 0.5 * fwhm_kev(e0, cfg.fwhm_rel_662):
+            continue
+        sl = _fit_design(e0, e0, cfg, 1.0, oth)[0]
+        y, w_inv = np.asarray(sp, dtype=float)[sl], 1.0 / np.maximum(np.asarray(vr, dtype=float)[sl], 1e-30)
+        best = None
+        for w in w_grid:
+            X = _fit_design(e0, pf.centroid_kev, cfg, float(w), oth)[1]
+            cf, _, cr, _ = _wls_solve(X, y, w_inv)
+            if cf[0] > 0 and (best is None or cr < best[0]):
+                best = (cr, float(w))
+        if best is not None:
+            rels.append(cfg.fwhm_rel_662 * best[1])
+    if not rels:
+        return cfg.fwhm_rel_662
+    return float(np.clip(np.median(rels), *FWHM_REL_BOUNDS))
 
 
 def _best_width(y: np.ndarray, w_inv: np.ndarray, e_kev: float, centre: float, cfg: Config,

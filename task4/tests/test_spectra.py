@@ -344,3 +344,66 @@ def test_control_energies_exclude_candidate_fit_windows(tmp_path):
         for e in cand_lines:
             fe = fwhm_kev(e, cfg.fwhm_rel_662)
             assert abs(c - e) >= FIT_HALF_FWHM * fe + fc, (c, e)
+
+
+@pytest.mark.parametrize("area", [1_000, 20_000, 250_000])
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_ir192_at_several_strengths_keeps_co57_absent(tmp_path, area, seed):
+    """Ir-192 at several strengths and seeds (with a 1/r^2 tail reaching the cold
+    set and a strong 141 keV backscatter peak overlapping Co-57 122/136 keV)
+    must be detected as present while Co-57 stays cleanly absent."""
+    cfg = _cfg(tmp_path)
+    n = 20
+    yy, xx = np.mgrid[:n, :n].astype(float)
+    rng = np.random.default_rng(300 + seed)
+    lam = np.broadcast_to(_background(), (n, n, 1024)).copy()
+    # Strong Ir-192 with 141.4 keV backscatter peak (1.2x FWHM, sharper than default _source)
+    s_back = 1.2 * fwhm_kev(141.4, 0.07) / 2.355
+    ir_spec = _ir192(area) + 0.12 * area * 3.0 * np.exp(-0.5 * ((E - 141.4) / s_back) ** 2) / (
+        s_back * np.sqrt(2 * np.pi))
+    ir_w = 1.5**2 / ((yy - 4) ** 2 + (xx - 4) ** 2 + 1.5**2)
+    cs_w = 1.5**2 / ((yy - 15) ** 2 + (xx - 15) ** 2 + 1.5**2)
+    lam += ir_w[..., None] * ir_spec[None, None, :] + cs_w[..., None] * _cs137(40_000)[None, None, :]
+    h10 = 1e-7 * (1.0 + 10.0 * ir_w + 50.0 * cs_w)
+    grid = Grid(xs=np.arange(n, dtype=float), ys=np.arange(n, dtype=float), dx=1.0, dy=1.0)
+    survey = Survey(grid=grid, h10=h10, spectra=rng.poisson(lam).astype(np.float32),
+                    e_lo=3.0 * np.arange(1024))
+    res = run_l2(survey, cfg)
+    assert res["Ir-192"]["present"] is True, res["Ir-192"]
+    assert res["Co-57"]["present"] is False, res["Co-57"]["by_hot_set"]
+
+
+def test_calibrate_fwhm_rel_recovers_detector_resolution(tmp_path):
+    """Data-driven FWHM calibration from K-40, Cs-137, and Co-60 recovers a
+    non-default NaI resolution without relying on the 0.07 config default."""
+    from hotspots.spectra import calibrate_fwhm_rel
+
+    cfg = _cfg(tmp_path)  # nominal fwhm_rel_662 = 0.07
+    true_rel = 0.088
+    cold = 150 * np.exp(-E / 350) + 15 * np.exp(-E / 1500) + _gauss(1460.8, 25_000, rel=true_rel)
+    diff = (_gauss(661.7, 80_000, rel=true_rel)
+            + _gauss(1173.2, 30_000, rel=true_rel)
+            + _gauss(1332.5, 30_000, rel=true_rel))
+    cal = calibrate_fwhm_rel(cold, np.maximum(cold, 1.0), diff, np.maximum(cold + diff, 1.0), cfg)
+    assert cal == pytest.approx(true_rel, abs=0.004)
+
+
+def test_width_refit_propagates_width_uncertainty(tmp_path):
+    """Physical NaI width grids stay >= 0.65x, and when fit_peak refits width on
+    a high-statistics peak, the propagated sigma exceeds the fixed-width sigma."""
+    from hotspots.spectra import WIDTH_FIT_GRID, WIDTH_SCAN, _fit_design, _wls_solve, fit_peak
+
+    assert float(WIDTH_SCAN.min()) >= 0.6
+    assert float(WIDTH_FIT_GRID.min()) >= 0.65
+    cfg = _cfg(tmp_path)
+    spec = 500.0 + _gauss(661.7, 200_000, rel=0.07 * 0.80)
+    var = np.maximum(spec, 1.0)
+    pf = fit_peak(spec, var, 661.7, cfg)
+    # Compare against fixed-width WLS at the same best grid width (without width-Jacobian col)
+    sl, _ = _fit_design(661.7, 661.7, cfg, 1.0)
+    y, w_inv = spec[sl], 1.0 / var[sl]
+    best = min((_wls_solve(_fit_design(661.7, 661.7, cfg, float(w))[1], y, w_inv)
+                for w in WIDTH_FIT_GRID), key=lambda t: t[2])
+    fixed_sigma = float(np.sqrt(best[1][0, 0] * max(best[3], 1.0)))
+    assert pf.sigma > fixed_sigma
+    assert pf.z > 50.0

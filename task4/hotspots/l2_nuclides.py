@@ -1,6 +1,7 @@
 """Level 2: which candidate nuclides are present (hot-minus-cold spectra + peak tests)."""
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 import logging
 from pathlib import Path
@@ -11,15 +12,14 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 from matplotlib.transforms import blended_transform_factory  # noqa: E402
 from scipy import ndimage as ndi  # noqa: E402
-from scipy.optimize import nnls  # noqa: E402
 
 from .config import Config  # noqa: E402
 from .io import Survey  # noqa: E402
 from .io import N_CH, CH_WIDTH_KEV  # noqa: E402
-from .spectra import (E_MID, FIT_HALF_FWHM, NATURAL_LINES, _fit_design, compton_features,  # noqa: E402
-                      count_quantum, fit_peak, fwhm_kev, net_counts, peak_amplitude,
-                      peak_amplitude_and_var, peak_window, resolved_neighbours, side_windows,
-                      unresolved_neighbours)
+from .spectra import (E_MID, FIT_HALF_FWHM, NATURAL_LINES, _fit_design, calibrate_fwhm_rel,  # noqa: E402
+                      compton_features, count_quantum, fit_peak, fwhm_kev, net_counts,
+                      peak_amplitude, peak_amplitude_and_var, peak_window, resolved_neighbours,
+                      side_windows, unresolved_neighbours)
 
 log = logging.getLogger(__name__)
 
@@ -29,7 +29,8 @@ LINE_INTENSITY: dict[float, float] = {
     122.1: 85.6, 136.5: 10.7, 1173.2: 99.9, 1332.5: 100.0, 661.7: 85.1,
     316.5: 82.9, 468.1: 47.8, 308.5: 30.0, 296.0: 28.7,
 }
-SPLIT_SEED = 20261204
+NULL_CALIBRATION_TRIALS = 5  # Poisson null-injected spatial scans per candidate energy
+NULL_SEED_OFFSET = 20261204
 # Largest accepted apparent width of a photopeak, x expected FWHM. Measured on
 # the provided data: Cs-137 0.97, Co-60 1.02-1.06; blends (Ir-192 296/308/316,
 # Co-57 122/136) are ~1.1-1.2. A scattered hump or edge fits as >= 2. Only
@@ -178,17 +179,21 @@ def _local_hot(snr_map: np.ndarray, valid: np.ndarray, grid, radius_m: float) ->
     return valid & (r_m <= radius_m)
 
 
-def _strip_continuum(t_name: str | None, t_e: float, t_others: tuple[float, ...],
-                     t_mult: tuple[tuple[float, float], ...], t_amp: np.ndarray,
-                     t_var: np.ndarray, t_med: float, templates: dict,
-                     amp_maps: dict, var_maps: dict, meds: dict, cfg: Config
-                     ) -> tuple[np.ndarray, np.ndarray]:
-    """Strip positively leaking global-present nuclides P from target map `t_amp - t_med`."""
-    net = t_amp - t_med
-    nvar = t_var.copy()
+def _p_amp(d: np.ndarray, nm: str, cfg: Config) -> float:
+    """Main-line multiplet amplitude of nuclide `nm` in spectrum `d`."""
+    o, m = _neighbours(cfg.nuclides[nm][0], cfg.nuclides[nm], cfg)
+    return float(peak_amplitude(d, cfg.nuclides[nm][0], cfg, o, m))
+
+
+def _leaking_sources(t_name: str | None, t_e: float, t_others: tuple[float, ...],
+                     t_mult: tuple[tuple[float, float], ...], templates: dict,
+                     cfg: Config) -> list[str]:
+    """Confirmed nuclides P != t_name whose template significantly leaks (pos or neg) at `t_e`."""
     if not templates:
-        return net, nvar
+        return []
     half = 0.5 * fwhm_kev(t_e, cfg.fwhm_rel_662)
+    sl, X = _fit_design(t_e, t_e, cfg, 1.0, t_others, t_mult)
+    w = np.linalg.pinv(X)[0]
     src: list[str] = []
     for p, (td, tv) in templates.items():
         if p == t_name:
@@ -199,25 +204,145 @@ def _strip_continuum(t_name: str | None, t_e: float, t_others: tuple[float, ...]
             narrow = not (pf.width_ratio > WIDTH_MAX and pf.width_dchi2 > WIDTH_DCHI2)
             if pf.z >= cfg.significance_sigma and narrow and abs(pf.centroid_kev - t_e) <= half:
                 continue  # co-located source of t_name on top of P; do not strip
-        sl, X = _fit_design(t_e, t_e, cfg, 1.0, t_others, t_mult)
-        w = np.linalg.pinv(X)[0]
-        if float(td[sl] @ w) > cfg.significance_sigma * float(np.sqrt(tv[sl] @ (w**2))):
+        leak = float(td[sl] @ w)
+        lerr = float(np.sqrt(tv[sl] @ (w**2)))
+        if abs(leak) > cfg.significance_sigma * lerr:
             src.append(p)
+    return src
+
+
+def _strip_map(t_e: float, t_others: tuple[float, ...],
+               t_mult: tuple[tuple[float, float], ...], t_amp: np.ndarray,
+               t_var: np.ndarray, t_med: float, src: list[str], templates: dict,
+               amp_maps: dict, var_maps: dict, meds: dict, cfg: Config
+               ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Strip leaking confirmed nuclides `src` (signed) from target map `t_amp - t_med`."""
+    net = t_amp - t_med
+    nvar = t_var.copy()
     if not src:
-        return net, nvar
-
-    def _p_amp(d: np.ndarray, nm: str) -> float:
-        o, m = _neighbours(cfg.nuclides[nm][0], cfg.nuclides[nm], cfg)
-        return float(peak_amplitude(d, cfg.nuclides[nm][0], cfg, o, m))
-
-    M = np.array([[_p_amp(templates[p][0], q) for q in src] for p in src])
+        return net, nvar, np.zeros(0)
+    M = np.array([[_p_amp(templates[q][0], p, cfg) for q in src] for p in src])
     b = np.array([float(peak_amplitude(templates[p][0], t_e, cfg, t_others, t_mult)) for p in src])
-    k = np.clip(nnls(M, b)[0], 0.0, 1.0)
+    k = np.clip(np.linalg.lstsq(M.T, b, rcond=None)[0], -1.0, 1.0)
     for kp, p in zip(k, src):
-        if kp > 0:
-            net = net - kp * np.maximum(amp_maps[p] - meds[p], 0.0)
+        if kp != 0.0:
+            net = net - kp * (amp_maps[p] - meds[p])
             nvar = nvar + (kp**2) * var_maps[p]
-    return net, nvar
+    return net, nvar, k
+
+
+def _strip_diff(l_diff: np.ndarray, l_var: np.ndarray, src: list[str],
+                templates: dict, cfg: Config) -> tuple[np.ndarray, np.ndarray]:
+    """Strip leaking confirmed nuclides `src` (signed) from 1-D difference spectrum `l_diff`."""
+    if not src:
+        return l_diff, l_var
+    M = np.array([[_p_amp(templates[q][0], p, cfg) for q in src] for p in src])
+    b = np.array([_p_amp(l_diff, p, cfg) for p in src])
+    alpha = np.clip(np.linalg.lstsq(M, b, rcond=None)[0], -10.0, 10.0)
+    sd, sv = l_diff.copy(), l_var.copy()
+    for a, p in zip(alpha, src):
+        if a != 0.0:
+            sd = sd - a * templates[p][0]
+            sv = sv + (a**2) * templates[p][1]
+    return sd, sv
+
+
+def _null_candidate_z(spec: np.ndarray, cold: np.ndarray, valid: np.ndarray, grid,
+                      sigma_cells: tuple[float, float], radius_m: float, quantum: float,
+                      t_e: float, t_others: tuple[float, ...],
+                      t_mult: tuple[tuple[float, float], ...], src: list[str],
+                      k_strip: np.ndarray, templates: dict, amp_maps: dict,
+                      var_maps: dict, meds: dict, cfg: Config) -> float:
+    """Calibrate local spatial-scan look-elsewhere null spread directly at candidate energy `t_e`.
+
+    Draws `NULL_CALIBRATION_TRIALS` Poisson realizations in the fit window of `t_e` whose
+    expected spectrum preserves each cell's cold baseline (with natural lines), smooth linear
+    continuum excess estimated from side channels outside ±1.25 FWHM, and the exact non-quadratic
+    leak templates of `src` — with zero candidate photopeak — then runs the identical spatial
+    scan, disk extraction, signed template stripping, and `fit_peak`.
+    """
+    sl, X0 = _fit_design(t_e, t_e, cfg, 1.0, t_others, t_mult)
+    e_sl = E_MID[sl]
+    f = fwhm_kev(t_e, cfg.fwhm_rel_662)
+    w_filt = np.linalg.pinv(X0)[0]
+    obs_sl = spec[..., sl].astype(float)
+    cold_mean_sl = obs_sl[cold].mean(0)
+    leak_sl = np.zeros_like(obs_sl)
+    M_s = None
+    if src:
+        M_s = np.array([[_p_amp(templates[q][0], p, cfg) for q in src] for p in src])
+        M_inv = np.linalg.pinv(M_s)
+        A_src = np.stack([amp_maps[p] - meds[p] for p in src], axis=-1)
+        scales = np.einsum("ij,...j->...i", M_inv, A_src)
+        td_sl = np.stack([templates[p][0][sl] for p in src], axis=0)
+        leak_sl = np.einsum("...i,ic->...c", scales, td_sl)
+    excess_sl = (obs_sl - cold_mean_sl) - leak_sl
+    # Estimate smooth linear excess continuum from outer side channels so a real candidate
+    # photopeak (even narrow or very strong) cannot distort the null continuum model.
+    outer = np.abs(e_sl - t_e) > 1.25 * f
+    for o in t_others:
+        outer &= np.abs(e_sl - o) > 1.25 * fwhm_kev(o, cfg.fwhm_rel_662)
+    x_sl = (e_sl - t_e) / f
+    B_all = np.column_stack([np.ones_like(x_sl), x_sl])
+    if outer.sum() >= 2:
+        B_out = B_all[outer]
+        lin_mat = np.linalg.pinv(B_out).T @ B_all.T  # (n_out, n_sl)
+        lin_excess_sl = np.einsum("...c,cd->...d", excess_sl[..., outer], lin_mat)
+    else:
+        lin_excess_sl = np.zeros_like(obs_sl)
+    lam_sl = np.maximum(cold_mean_sl + lin_excess_sl + leak_sl, 0.0)
+    lam_sl[~valid] = 0.0
+    lam_ev = lam_sl / quantum  # invariant to count_quantum scaling
+    rng = np.random.default_rng(int(round(t_e * 100)) + NULL_SEED_OFFSET)
+    max_z = 0.0
+    full_d = np.zeros(spec.shape[-1])
+    full_v = np.ones(spec.shape[-1])
+    for _ in range(NULL_CALIBRATION_TRIALS):
+        null_sl = quantum * rng.poisson(lam_ev).astype(float)
+        a_null = null_sl @ w_filt
+        v_null = quantum * (np.maximum(null_sl, 0.0) @ (w_filt**2))
+        net_n = a_null - float(np.nanmedian(a_null[cold]))
+        nvar_n = v_null.copy()
+        for kp, p in zip(k_strip, src):
+            if kp != 0.0:
+                net_n = net_n - kp * (amp_maps[p] - meds[p])
+                nvar_n = nvar_n + (kp**2) * var_maps[p]
+        _, _, snr_n = _smooth_snr(net_n, nvar_n, valid, sigma_cells)
+        loc_n = _local_hot(snr_n, valid, grid, radius_m)
+        lc_n = cold & ~loc_n
+        if not (loc_n.any() and lc_n.any()):
+            continue
+        nh, nc = int(loc_n.sum()), int(lc_n.sum())
+        sh, sc = null_sl[loc_n].sum(0), null_sl[lc_n].sum(0)
+        ld_sl = sh / nh - sc / nc
+        lv_sl = quantum * np.maximum(sh / nh**2 + sc / nc**2, quantum * (1 / nh**2 + 1 / nc**2))
+        if src:
+            ld_full, _ = _diff(spec, loc_n, lc_n, quantum)
+            b_d = np.array([_p_amp(ld_full, p, cfg) for p in src])
+            alpha_d = np.clip(np.linalg.lstsq(M_s, b_d, rcond=None)[0], -10.0, 10.0)
+            for ad, p in zip(alpha_d, src):
+                if ad != 0.0:
+                    ld_sl = ld_sl - ad * templates[p][0][sl]
+                    lv_sl = lv_sl + (ad**2) * templates[p][1][sl]
+        full_d.fill(0.0)
+        full_v.fill(1.0)
+        full_d[sl], full_v[sl] = ld_sl, lv_sl
+        z = fit_peak(full_d, full_v, t_e, cfg, t_others, t_mult).z
+        if z > max_z:
+            max_z = z
+    return float(max_z)
+
+
+def _make_template(spec: np.ndarray, amp: np.ndarray, var: np.ndarray, med: float,
+                   valid: np.ndarray, cold: np.ndarray, sigma_cells: tuple[float, float],
+                   quantum: float) -> tuple[np.ndarray, np.ndarray] | None:
+    """Hot-minus-ring template for a confirmed nuclide."""
+    sm_a, _, _ = _smooth_snr(amp - med, var, valid, sigma_cells)
+    pk = float(np.nanmax(sm_a)) if np.isfinite(sm_a).any() else 0.0
+    ph = (valid & (sm_a >= 0.5 * pk)) if pk > 0 else np.zeros_like(valid)
+    ring = valid & ndi.binary_dilation(ph, iterations=2) & ~ndi.binary_dilation(ph)
+    bg = ring if ring.any() else (cold & ~ph)
+    return _diff(spec, ph, bg, quantum) if (ph.any() and bg.any()) else None
 
 
 def run_l2(survey: Survey, cfg: Config) -> dict[str, dict]:
@@ -236,81 +361,105 @@ def run_l2(survey: Survey, cfg: Config) -> dict[str, dict]:
     if quantum != 1.0:
         log.info("counts are multiples of %g: variance = %g x counts", quantum, quantum)
     g_diff, g_var = _diff(spec, hot, cold, quantum)
-    controls = control_energies(cfg)
+    # Calibrate NaI resolution rel_662 from strong K-40 / Cs-137 / Co-60 peaks in the survey.
+    nc = int(cold.sum())
+    c_sum = spec[cold].sum(0, dtype=float)
+    c_spec = c_sum / nc
+    c_var = quantum * np.maximum(c_sum / nc**2, quantum / nc**2)
+    cal_rel = calibrate_fwhm_rel(c_spec, c_var, g_diff, g_var, cfg)
+    cfg_cal = replace(cfg, fwhm_rel_662=cal_rel)
+    if abs(cal_rel - cfg.fwhm_rel_662) > 1e-4:
+        log.info("calibrated FWHM rel_662 = %.4f (nominal %.4f)", cal_rel, cfg.fwhm_rel_662)
+    controls = control_energies(cfg_cal)
     g = survey.grid
-    sigma_cells = (cfg.local_smoothing_m / g.dy, cfg.local_smoothing_m / g.dx)
-    radius_m = max(2.0 * cfg.local_smoothing_m, 1.5 * max(g.dx, g.dy))
+    sigma_cells = (cfg_cal.local_smoothing_m / g.dy, cfg_cal.local_smoothing_m / g.dx)
+    radius_m = max(2.0 * cfg_cal.local_smoothing_m, 1.5 * max(g.dx, g.dy))
 
     # Pass 1: global H10 hot-vs-cold evaluation for every candidate nuclide.
-    global_eval = {name: _evaluate(g_diff, g_var, lines, cfg, controls)
-                   for name, lines in cfg.nuclides.items()}
+    global_eval = {name: _evaluate(g_diff, g_var, lines, cfg_cal, controls)
+                   for name, lines in cfg_cal.nuclides.items()}
     g_present = [name for name, ev in global_eval.items() if ev["passes"]]
 
     # Per-nuclide quadratic-continuum-subtracted amplitude & variance maps on the full survey.
     amp_maps, var_maps, meds = {}, {}, {}
-    for name, lines in cfg.nuclides.items():
-        others, mult = _neighbours(lines[0], lines, cfg)
-        a, v = peak_amplitude_and_var(spec, lines[0], cfg, quantum, others, mult)
+    for name, lines in cfg_cal.nuclides.items():
+        others, mult = _neighbours(lines[0], lines, cfg_cal)
+        a, v = peak_amplitude_and_var(spec, lines[0], cfg_cal, quantum, others, mult)
         amp_maps[name] = a
         var_maps[name] = v
         meds[name] = float(np.nanmedian(a[cold]))
 
-    # Hot-minus-ring templates for global-present nuclides, used to strip their scatter leaks
-    # from weaker nuclides' spatial SNR maps before selecting per-nuclide local hot sets.
+    # Hot-minus-ring templates for global-present nuclides, used to strip their scatter/backscatter
+    # leaks from both spatial SNR maps and local difference spectra.
     templates: dict[str, tuple[np.ndarray, np.ndarray]] = {}
     for p in g_present:
-        sm_a, _, _ = _smooth_snr(amp_maps[p] - meds[p], var_maps[p], valid, sigma_cells)
-        pk = float(np.nanmax(sm_a)) if np.isfinite(sm_a).any() else 0.0
-        ph = (valid & (sm_a >= 0.5 * pk)) if pk > 0 else np.zeros_like(valid)
-        ring = valid & ndi.binary_dilation(ph, iterations=2) & ~ndi.binary_dilation(ph)
-        bg = ring if ring.any() else (cold & ~ph)
-        if ph.any() and bg.any():
-            templates[p] = _diff(spec, ph, bg, quantum)
+        tmpl = _make_template(spec, amp_maps[p], var_maps[p], meds[p], valid, cold, sigma_cells, quantum)
+        if tmpl is not None:
+            templates[p] = tmpl
 
-    # Spatial-calibrated control threshold: run the exact same stripped-SNR spatial peak
-    # search + disk evaluation at every peak-free control energy so look-elsewhere bias from
-    # scanning the grid is calibrated directly on the same survey.
+    # Spatial-calibrated control threshold across peak-free control energies.
     spatial_ctrl: tuple[float, float, float] | None = None
     if controls.size > 0:
         czs = []
         for ec in controls:
-            ca, cv = peak_amplitude_and_var(spec, float(ec), cfg, quantum)
+            ca, cv = peak_amplitude_and_var(spec, float(ec), cfg_cal, quantum)
             cm = float(np.nanmedian(ca[cold]))
-            cnet, cvar = _strip_continuum(None, float(ec), (), (), ca, cv, cm,
-                                          templates, amp_maps, var_maps, meds, cfg)
+            csrc = _leaking_sources(None, float(ec), (), (), templates, cfg_cal)
+            cnet, cvar, _ = _strip_map(float(ec), (), (), ca, cv, cm, csrc,
+                                       templates, amp_maps, var_maps, meds, cfg_cal)
             _, _, csnr = _smooth_snr(cnet, cvar, valid, sigma_cells)
             cloc = _local_hot(csnr, valid, g, radius_m)
             cloc_cold = cold & ~cloc
             if cloc.any() and cloc_cold.any():
                 cd, cvr = _diff(spec, cloc, cloc_cold, quantum)
-                czs.append(fit_peak(cd, cvr, float(ec), cfg).z)
+                cd, cvr = _strip_diff(cd, cvr, csrc, templates, cfg_cal)
+                czs.append(fit_peak(cd, cvr, float(ec), cfg_cal).z)
             else:
                 czs.append(0.0)
         ci = int(np.argmax(czs))
-        spatial_ctrl = (max(cfg.significance_sigma, float(czs[ci])),
+        spatial_ctrl = (max(cfg_cal.significance_sigma, float(czs[ci])),
                         float(czs[ci]), float(controls[ci]))
 
-    results: dict[str, dict] = {}
-    for name, lines in cfg.nuclides.items():
+    # Pass 2: evaluate nuclides from highest to lowest main-line energy so any locally
+    # confirmed higher-energy nuclide (e.g. local-only Ir-192) is also stripped before
+    # lower-energy candidates (e.g. Co-57) are tested.
+    eval_order = sorted(cfg_cal.nuclides, key=lambda nm: -cfg_cal.nuclides[nm][0])
+    raw_results: dict[str, dict] = {}
+    for name in eval_order:
+        lines = cfg_cal.nuclides[name]
         sets = {"global": (global_eval[name], int(hot.sum()))}
-        others, mult = _neighbours(lines[0], lines, cfg)
-        net, nvar = _strip_continuum(name, lines[0], others, mult,
-                                     amp_maps[name], var_maps[name], meds[name],
-                                     templates, amp_maps, var_maps, meds, cfg)
+        others, mult = _neighbours(lines[0], lines, cfg_cal)
+        src = _leaking_sources(name, lines[0], others, mult, templates, cfg_cal)
+        net, nvar, k_strip = _strip_map(lines[0], others, mult,
+                                        amp_maps[name], var_maps[name], meds[name],
+                                        src, templates, amp_maps, var_maps, meds, cfg_cal)
         _, _, snr = _smooth_snr(net, nvar, valid, sigma_cells)
         loc = _local_hot(snr, valid, g, radius_m)
         loc_cold = cold & ~loc
         if loc.any() and loc_cold.any():
             l_diff, l_var = _diff(spec, loc, loc_cold, quantum)
-            sets["local"] = (_evaluate(l_diff, l_var, lines, cfg, controls,
-                                       spatial_control=spatial_ctrl),
+            l_diff, l_var = _strip_diff(l_diff, l_var, src, templates, cfg_cal)
+            null_z = _null_candidate_z(spec, cold, valid, g, sigma_cells, radius_m, quantum,
+                                       lines[0], others, mult, src, k_strip, templates,
+                                       amp_maps, var_maps, meds, cfg_cal)
+            cand_ctrl = spatial_ctrl
+            if cand_ctrl is None or null_z > cand_ctrl[1]:
+                cand_ctrl = (max(cfg_cal.significance_sigma, null_z), null_z, float(lines[0]))
+            sets["local"] = (_evaluate(l_diff, l_var, lines, cfg_cal, controls,
+                                       spatial_control=cand_ctrl),
                              int(loc.sum()))
         passing = [k for k, (ev, _) in sets.items() if ev["passes"]]
         best = max(passing, key=lambda k: sets[k][0]["significance"]) if passing else "global"
         ev = sets[best][0]
-        forced = name in cfg.force
-        results[name] = {
-            "present": bool(cfg.force[name]) if forced else bool(passing),
+        forced = name in cfg_cal.force
+        present = bool(cfg_cal.force[name]) if forced else bool(passing)
+        if present and name not in templates:
+            tmpl = _make_template(spec, amp_maps[name], var_maps[name], meds[name],
+                                  valid, cold, sigma_cells, quantum)
+            if tmpl is not None:
+                templates[name] = tmpl
+        raw_results[name] = {
+            "present": present,
             "significance": float(ev["significance"]),
             "lines": ev["lines"],
             "forced": forced,
@@ -331,20 +480,21 @@ def run_l2(survey: Survey, cfg: Config) -> dict[str, dict]:
                                "checks": e["checks"],
                                "passes": bool(e["passes"])} for k, (e, n) in sets.items()},
         }
+    results = {name: raw_results[name] for name in cfg_cal.nuclides}
 
     natural = {}
     for label, e in NATURAL_CHECK.items():
-        net, sig = net_counts(g_diff, e, cfg, var=g_var)
+        net, sig = net_counts(g_diff, e, cfg_cal, var=g_var)
         natural[label] = {"e": e, "sideband_sigma": float(net / sig),
-                          "fit_sigma": float(fit_peak(g_diff, g_var, e, cfg).z)}
+                          "fit_sigma": float(fit_peak(g_diff, g_var, e, cfg_cal).z)}
 
     out = Path(cfg.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     (out / "nuclides.json").write_text(json.dumps(results, indent=2))
     (out / "nuclides.md").write_text(
-        _markdown(results, natural, cfg, int(hot.sum()), int(cold.sum()), controls, quantum))
+        _markdown(results, natural, cfg_cal, int(hot.sum()), int(cold.sum()), controls, quantum))
     _plot(spec[valid].sum(0, dtype=float), spec[hot].mean(0), spec[cold].mean(0),
-          g_diff, results, cfg, out / "summary_spectrum.png")
+          g_diff, results, cfg_cal, out / "summary_spectrum.png")
     return results
 
 
@@ -461,24 +611,27 @@ def _markdown(results: dict, natural: dict, cfg: Config, n_hot: int, n_cold: int
         "Difference = mean hot spectrum − mean cold spectrum per point, which removes the "
         "natural background common to both.",
         "3. **Per-nuclide local hot set** (finds weak, localised sources that the H*(10) "
-        "selection dilutes). For each nuclide, the quadratic-continuum-subtracted multiplet "
-        "peak amplitude and its Poisson variance are mapped at every point, cold-median "
-        "subtracted, and stripped of any positively leaking global-present nuclides via "
-        "hot-minus-ring templates (skipping co-located photopeaks). Both map and variance "
+        "selection dilutes). Nuclides are evaluated from highest to lowest main-line energy. "
+        "For each nuclide, the quadratic-continuum-subtracted multiplet peak amplitude and its "
+        "Poisson variance are mapped at every point, cold-median subtracted, and stripped "
+        "(signed) of any confirmed nuclides whose hot-minus-ring template leaks significantly "
+        "into the target window (skipping co-located photopeaks). Both map and variance "
         f"are smoothed with a Gaussian of σ = {cfg.local_smoothing_m:g} m to form the net "
         "peak significance (SNR) map, and a symmetric disk around the SNR maximum becomes "
-        "that nuclide's local hot set. The exact same spatial scan and disk evaluation is "
-        "applied to every peak-free control energy so the local threshold directly "
-        "calibrates for the spatial look-elsewhere effect without thinning away counts.",
-        f"4. **Windows.** FWHM(E) = {cfg.fwhm_rel_662:g}·662·√(E/662) keV (NaI). Peak window "
+        "that nuclide's local hot set; the same leaking templates are stripped (with "
+        "propagated variance) from the local difference spectrum itself. Look-elsewhere bias "
+        "is calibrated both across peak-free control energies and via null-injected Poisson "
+        "spatial scans directly at each candidate energy (preserving per-cell continua and "
+        "confirmed-source leaks).",
+        f"4. **Windows.** FWHM(E) = {cfg.fwhm_rel_662:.4g}·662·√(E/662) keV (NaI, calibrated "
+        "from strong K-40 / Cs-137 / Co-60 peaks in the survey). Peak window "
         f"= E ± {cfg.window_k:g}·FWHM; one-FWHM side windows on both sides; the continuum "
         "under the peak is the straight line through the side-window means. "
         "σ is Poisson-propagated from the hot and cold sums. "
         f"Count quantum: every count value in this dataset is a multiple of {quantum:g} "
         "(detected as the greatest common divisor of all counts), i.e. one detected event "
         f"is recorded as {quantum:g} counts, so all variances are {quantum:g} × counts "
-        "(side-band, peak-fit and control significances alike), and the split-sample "
-        "thinning acts on events (counts / quantum).",
+        "(side-band, peak-fit and control significances alike).",
         "5. **Peak-shape test.** A linear side-band continuum fails where the continuum is "
         "curved: the multiply-scattered hump around 100–150 keV, the backscatter peak near "
         "200 keV and Compton edges (e.g. Cs-137 edge at 477 keV under Ir-192 468 keV). With "
