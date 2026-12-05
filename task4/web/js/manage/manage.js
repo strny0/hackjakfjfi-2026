@@ -31,7 +31,7 @@ import { createTutorial, shouldOfferTutorial, markTutorialSeen } from './manage-
 import { createFlatMap, SPOT_COLORS, BASEMAPS } from './manage-map.js';
 import {
   doseDomain, doseColor, decadeTicks, importBase, importMeasurements, thinEvery, chunkItems, boundsOf, doseRange, mergeSessionRows, withoutIds, validItems,
-  filterSessions, filterItems, readingsCsv, readingsGeoJSON, sessionFile, parseSessionFile, sameItems, DEFAULT_DOMAIN,
+  filterSessions, filterItems, readingsCsv, readingsGeoJSON, sessionFile, sameItems, DEFAULT_DOMAIN,
 } from './manage-core.js';
 
 const MAX_READINGS = 20000; // per session, hotspots/sessions.py MAX_MEASUREMENTS
@@ -228,8 +228,6 @@ async function showList() {
   const siteList = el('ul', { className: 'site-list' });
   const list = el('ul', { className: 'sess-list' }, el('li', { className: 'muted pad', textContent: t('Loading…') }));
   const note = el('p', { className: 'muted small', hidden: true });
-  const fileIn = el('input', { type: 'file', accept: '.json,application/json', hidden: true });
-  fileIn.addEventListener('change', () => { if (fileIn.files[0]) importSessionFile(fileIn.files[0]); fileIn.value = ''; });
   const newBtn = button(t('+ New session'), () => newSession(newBtn), 'btn btn-primary big', { 'data-tut': 'new-session', disabled: !site.ready,
     title: site.ready ? t('Plan a new session on {name}', { name: site.name }) : t('The site is not ready yet') });
   const newSiteBtn = button(t('+ Import dataset'), () => newSite(), 'btn btn-primary big', { 'data-tut': 'new-site', title: t('Upload survey data or finished results and make a site from them') });
@@ -242,8 +240,7 @@ async function showList() {
   const formats = el('details', { className: 'disclosure sm-formats' }, el('summary', { textContent: t('Which file goes where?') }),
     el('dl', { className: 'small' },
       el('dt', { textContent: t('+ Import dataset') }), el('dd', { textContent: t(FORMATS.dataset) }), el('dd', { textContent: t(FORMATS.results) }),
-      el('dt', { textContent: t('Import readings… (in a session)') }), el('dd', { textContent: t(FORMATS.readings) }),
-      el('dt', { textContent: t('Import session file…') }), el('dd', { textContent: t(FORMATS.session) })));
+      el('dt', { textContent: t('Import readings… (in a session)') }), el('dd', { textContent: t(FORMATS.readings) })));
   sideBody.replaceChildren(
     el('section', { className: 'sm-sec', 'data-tut': 'sites' },
       el('div', { className: 'sm-head' }, el('h2', { textContent: t('Sites') }), el('span', { className: 'muted small', textContent: t('a dataset and where it is shown') })),
@@ -253,7 +250,7 @@ async function showList() {
       siteList),
     el('section', { className: 'sm-sec', 'data-tut': 'sessions' },
       el('div', { className: 'sm-head' }, el('h2', { textContent: t('Sessions') }), el('span', { className: 'muted small', textContent: t('on {name}', { name: site.name }) })),
-      el('div', { className: 'row2' }, newBtn, button(t('Import session file…'), () => fileIn.click(), 'btn', { title: t(FORMATS.session) }), fileIn),
+      el('div', { className: 'row2' }, newBtn),
       el('div', { className: 'filter-row' }, q, el('label', { className: 'chk', title: t('Only sessions this browser can edit') }, mine, el('span', { textContent: t('Mine') }))),
       note,
       list),
@@ -303,7 +300,7 @@ async function showList() {
         : t('This site is being processed. Sessions can be planned when it is ready (“Progress…” on the site card).') }));
       return;
     }
-    if (!siteRows.length) { list.replaceChildren(head, el('li', { className: 'empty', textContent: t('No sessions on {name} yet. “+ New session” plans one (spots to dig, readings); or import a session file.', { name: site.name }) })); return; }
+    if (!siteRows.length) { list.replaceChildren(head, el('li', { className: 'empty', textContent: t('No sessions on {name} yet. “+ New session” plans one (spots to dig, readings).', { name: site.name }) })); return; }
     if (!shown.length) { list.replaceChildren(head, el('li', { className: 'muted pad', textContent: t('No session matches.') })); return; }
     list.replaceChildren(head, ...shown.map((r) => sessionRow(r, scope)));
   };
@@ -1689,46 +1686,12 @@ async function addReadings(c, ms, progress) {
   }
 }
 
-// import: session file
-async function importSessionFile(file) {
-  let parsed;
-  try { parsed = parseSessionFile(await file.text()); } catch (e) { toast(`${file.name}: ${e.message}`, { err: true }); return; }
-  const { body } = parsed;
-  // the server rejects a whole request for one bad item: leave those out here and say how many
-  const spots = validItems(body.spots, { measurement: false }), valid = validItems(parsed.measurements);
-  body.spots = spots.items;
-  toast(t('Importing {file}…', { file: file.name }), { ms: 0 });
-  let r;
-  try { r = await createSession(body); } catch (e) { toast(t('Import failed: {msg}', { msg: e.message }), { err: true }); return; }
-  track('session_create', { session: r.id, props: { import: true } });
-  const ms = valid.items.slice(0, MAX_READINGS), chunks = chunkItems(ms, CHUNK);
-  let done = 0, lost = 0;
-  for (let i = 0; i < chunks.length;) {
-    try {
-      await patchSession(r.id, r.edit_key, { measurements: chunks[i] });
-      done += chunks[i].length; i++;
-      toast(t('Importing {file}… {done} / {total} readings', { file: file.name, done, total: ms.length }), { ms: 0 });
-    } catch (e) {
-      const from = done + lost + 1, to = done + lost + chunks[i].length;
-      const choice = await ask(t('Adding readings failed'), t('Readings {from}–{to} of {total} were not added: {msg}', { from, to, total: ms.length, msg: e.message }),
-        [[t('Retry'), 'retry'], [t('Skip these {n}', { n: chunks[i].length }), 'skip'], [t('Stop here'), 'stop']]);
-      if (choice === 'skip') { lost += chunks[i].length; i++; } else if (choice === 'stop') { lost = ms.length - done; break; }
-    }
-  }
-  const left = [
-    spots.dropped + valid.dropped ? t('{n} invalid items left out', { n: spots.dropped + valid.dropped }) : '',
-    valid.items.length > ms.length ? t('{n} readings over the limit left out', { n: valid.items.length - ms.length }) : '',
-    lost ? t('{n} readings not added after an error', { n: lost }) : ''].filter(Boolean);
-  toast(`${t('Imported “{title}”', { title: body.title })}${done ? t(' with {n} readings', { n: done }) : ''}${left.length ? ` (${left.join('; ')})` : ''}.`, { err: !!lost, ms: left.length ? 10000 : 4000 });
-  go(r.id);
-}
-
 // drag and drop
 const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
 document.addEventListener('dragover', (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault();
-  dropEl.textContent = cur?.editable ? t('Drop to import readings (CSV, GeoJSON, KML / KMZ, GeoTIFF) or a session file') : t('Drop a session file (JSON) to import it');
+  dropEl.textContent = cur?.editable ? t('Drop to import readings (CSV, GeoJSON, KML / KMZ, GeoTIFF)') : t('Open a session you can edit to import readings into it.');
   dropEl.hidden = false;
 });
 dropEl.addEventListener('dragleave', () => { dropEl.hidden = true; });
@@ -1740,13 +1703,7 @@ document.addEventListener('drop', async (e) => {
   if (f) routeFile(f);
 });
 
-async function routeFile(f) {
-  const name = f.name.toLowerCase();
-  if (name.endsWith('.json')) {
-    let raw = null;
-    try { raw = JSON.parse(await f.text()); } catch { /* not JSON: let the parser report it */ }
-    if (raw && raw.type !== 'FeatureCollection') { importSessionFile(f); return; }
-  }
+function routeFile(f) {
   if (!cur?.editable) { toast(t('Open a session you can edit to import readings into it.'), { err: true }); return; }
   importReadingsFile(f);
 }

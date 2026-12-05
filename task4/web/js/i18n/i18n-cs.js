@@ -563,7 +563,6 @@ export const CS = {
   'Upload survey data or finished results and make a site from them': 'Nahrát data průzkumu nebo hotové výsledky a vytvořit z nich lokalitu',
   'Which file goes where?': 'Který soubor kam?',
   'Import readings… (in a session)': 'Importovat měření… (v relaci)',
-  'Import session file…': 'Importovat soubor relace…',
   'Sites': 'Lokality',
   'a dataset and where it is shown': 'datová sada a kde se zobrazuje',
   'Sessions': 'Anotovat', // site management sidebar heading (the sessions annotate the site)
@@ -573,7 +572,7 @@ export const CS = {
   'This server lists only the sessions this browser created or holds a key for.': 'Tento server ukazuje jen relace, které tento prohlížeč vytvořil nebo k nim má klíč.',
   'Processing failed: “Log…” on the site card shows why. Delete the site and upload again.': 'Zpracování selhalo: příčinu ukáže „Protokol…“ na kartě lokality. Lokalitu smažte a nahrajte znovu.',
   'This site is being processed. Sessions can be planned when it is ready (“Progress…” on the site card).': 'Lokalita se zpracovává. Relace půjde plánovat, až bude připravena („Průběh…“ na kartě lokality).',
-  'No sessions on {name} yet. “+ New session” plans one (spots to dig, readings); or import a session file.': 'Na lokalitě {name} zatím nejsou žádné relace. „+ Nová relace“ jednu naplánuje (místa výkopu, měření); nebo importujte soubor relace.',
+  'No sessions on {name} yet. “+ New session” plans one (spots to dig, readings).': 'Na lokalitě {name} zatím nejsou žádné relace. „+ Nová relace“ jednu naplánuje (místa výkopu, měření).',
   'No session matches.': 'Žádná relace neodpovídá.',
   'New site': 'Nová lokalita',
   '3D at this spot': '3D na tomto místě',
@@ -760,8 +759,7 @@ export const CS = {
   '{n} readings not added after an error': 'nepřidáno měření po chybě: {n}',
   'Imported “{title}”': 'Importováno „{title}“',
   ' with {n} readings': ' s {n} měřeními',
-  'Drop to import readings (CSV, GeoJSON, KML / KMZ, GeoTIFF) or a session file': 'Pusťte pro import měření (CSV, GeoJSON, KML / KMZ, GeoTIFF) nebo souboru relace',
-  'Drop a session file (JSON) to import it': 'Pusťte soubor relace (JSON) pro import',
+  'Drop to import readings (CSV, GeoJSON, KML / KMZ, GeoTIFF)': 'Pusťte pro import měření (CSV, GeoJSON, KML / KMZ, GeoTIFF)',
   'Open a session you can edit to import readings into it.': 'Pro import měření otevřete relaci, kterou můžete upravovat.',
   // session share
   'QR code: operator link': 'QR kód: odkaz pro operátora',
