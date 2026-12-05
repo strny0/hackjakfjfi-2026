@@ -244,15 +244,16 @@ def test_export_run_of_the_builtin_site_makes_fresh_deliverables_beside_the_serv
     assert r.json()["state"] in ("queued", "running", "done")
     j = wait_export(c, "ntk_site")
     assert j["state"] == "done" and j["generated"] and "fake pipeline for t" in j["log_tail"]
-    assert c.get("/api/sites/ntk/deliverables/run").json()["state"] == "done"  # one export for all placements
+    assert c.get("/api/sites/ntk/deliverables/run").json()["state"] is None  # each placement has its own export
     z = unzip(c.get("/api/sites/ntk_site/deliverables.zip"))
     assert z.read("results/rough.png") == b"fresh rough.png"
     assert z.read("results/maps/Cs-137_cps.tif") == b"fresh maps/Cs-137_cps.tif"
     assert z.read("results/tabletop.mp4") == b"video"  # the recording, from the server's results
     assert "results/maps/Co-57_cps.tif" not in z.namelist()  # only what the fresh run wrote
     assert (tmp / "results" / "rough.png").read_bytes() == served  # the AR app's results are untouched
-    conf = yaml.safe_load((tmp / "sites" / ".builtin-export" / "config.yaml").read_text())
-    assert conf["out_dir"].endswith("results.tmp") and conf["sites"] == {"original": {}}  # the server's config
+    conf = yaml.safe_load((tmp / "sites" / ".builtin-export-ntk_site" / "config.yaml").read_text())
+    assert conf["out_dir"].endswith("results.tmp") and conf["default_site"] == "placed"  # the server's config
+    assert conf["sites"]["placed"] == {"lat": 50.1, "lon": 14.39, "rotation_deg": 0.0}  # at the placement
     assert c.get("/api/sites").json()["sites"][0]["id"] == "ntk"  # the export dir is not a site
 
 
@@ -339,3 +340,100 @@ def test_a_real_dose_only_import_runs_again_for_its_export(client, monkeypatch):
     assert sorted(z.namelist()) == ["README.txt", "results/isolines_total.geojson"]
     assert z.read("results/isolines_total.geojson") == (
         tmp / "sites" / sid / "export" / "results" / "isolines_total.geojson").read_bytes()
+
+
+# --- export at the site's placement (hotspots.report.place) on the committed results of the hackathon dataset ---
+from pathlib import Path  # noqa: E402
+import shutil  # noqa: E402
+import rasterio  # noqa: E402
+from hotspots.geo import from_wgs84, to_wgs84  # noqa: E402
+from hotspots.report.place import place_results  # noqa: E402
+
+SERVED = Path(__file__).resolve().parent.parent / "results"
+
+
+def placed_copy(tmp_path, site):
+    d = tmp_path / site
+    for rel in ("manifest.json", "hotspots.geojson", "isolines_total.geojson", "maps/Cs-137_cps.tif"):
+        (d / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(SERVED / rel, d / rel)
+    m = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
+    m["default_site"] = site
+    (d / "manifest.json").write_text(json.dumps(m), encoding="utf-8")
+    return d, place_results(d)
+
+
+def peaks(d):
+    return {(f["properties"]["nuclide"], f["properties"]["id"]): f["geometry"]["coordinates"]
+            for f in json.loads((d / "hotspots.geojson").read_text(encoding="utf-8"))["features"]}
+
+
+def dist_m(a, b):
+    (e1, n1), (e2, n2) = from_wgs84(*a), from_wgs84(*b)
+    return float(np.hypot(e1 - e2, n1 - n2))
+
+
+def test_an_export_at_the_ntk_placement_puts_the_peaks_on_the_dejvice_points(tmp_path):
+    d, moved = placed_copy(tmp_path, "ntk")
+    assert moved
+    p = peaks(d)
+    for key, (lat, lon) in {("Cs-137", 3): (50.1037778, 14.3891944), ("Co-60", 1): (50.1038882, 14.3889575),
+                            ("Cs-137", 2): (50.1039780, 14.3892070)}.items():
+        assert dist_m(p[key], (lon, lat)) < 3.0, key  # the config's rigid fit: residuals ~2 m
+    f = json.loads((d / "hotspots.geojson").read_text(encoding="utf-8"))["features"][0]
+    e, n = from_wgs84(*f["geometry"]["coordinates"])
+    assert abs(f["properties"]["e"] - e) < 0.01 and abs(f["properties"]["n"] - n) < 0.01
+    xy = json.loads((d / "isolines_total.geojson").read_text())["features"][0]["geometry"]["coordinates"]
+    while isinstance(xy[0], list):
+        xy = xy[0]
+    lon, lat = xy[:2]
+    assert dist_m((lon, lat), (14.3889236, 50.1038874)) < 150  # the isolines moved too
+    with rasterio.open(d / "maps/Cs-137_cps.tif") as ds, rasterio.open(SERVED / "maps/Cs-137_cps.tif") as o:
+        assert abs(ds.transform.a * ds.transform.e - ds.transform.b * ds.transform.d) == pytest.approx(
+            abs(o.transform.determinant), rel=1e-3)  # rigid: same cell area
+        cx, cy = ds.transform @ (ds.width / 2, ds.height / 2)
+        assert dist_m(to_wgs84(cx, cy), (14.3889236, 50.1038874)) < 3  # the grid centre at the site
+        assert ds.bounds.left < o.bounds.left - 1000  # Dejvice is ~1.9 km west of Letná
+
+
+def test_an_export_at_the_fjfi_placement_puts_hotspot_1_on_the_statue(tmp_path):
+    d, _ = placed_copy(tmp_path, "fjfi")
+    top = max(json.loads((d / "hotspots.geojson").read_text(encoding="utf-8"))["features"],
+              key=lambda f: f["properties"]["peak_uSv_h"])
+    assert dist_m(top["geometry"]["coordinates"], (14.4029233, 50.1028700)) < 1.0
+
+
+def test_an_export_at_the_original_place_is_left_as_it_is(tmp_path):
+    d, moved = placed_copy(tmp_path, "original")
+    assert not moved
+    assert (d / "hotspots.geojson").read_bytes() == (SERVED / "hotspots.geojson").read_bytes()
+    assert (d / "maps/Cs-137_cps.tif").read_bytes() == (SERVED / "maps/Cs-137_cps.tif").read_bytes()
+    info = deliverables.collect(d, None)
+    assert "original coordinates" in deliverables.readme("ntk", "NTK", info, info["files"])
+
+
+def test_the_readme_of_a_placed_export_says_where_the_files_are(tmp_path):
+    d, _ = placed_copy(tmp_path, "ntk")
+    info = deliverables.collect(d, None)
+    text = deliverables.readme("ntk_site", "NTK site", info, info["files"])
+    assert info["placed_files"] and "at the site's placement: NTK site, centre 50.1038874, 14.3889236" in text
+    assert "moved rigidly" in text and "original coordinates" not in text
+
+
+def test_each_builtin_placement_has_its_own_export(fresh):
+    make, tmp = fresh
+    m = json.loads((tmp / "results" / "manifest.json").read_text())
+    m["sites"]["ntk_site"] = {"center_lat": 50.1, "center_lon": 14.39, "rotation_deg": -90.9, "name": "NTK site"}
+    m["sites"]["mentor"] = {"center_lat": 50.103, "center_lon": 14.403, "rotation_deg": -155.7, "name": "Mentor"}
+    write(tmp / "results" / "manifest.json", m)
+    c = make()
+    for sid in ("ntk", "ntk_site", "mentor"):
+        assert c.post(f"/api/sites/{sid}/deliverables/run").status_code == 202
+    for sid in ("ntk", "ntk_site", "mentor"):
+        assert wait_export(c, sid)["state"] == "done"
+    confs = {sid: yaml.safe_load((tmp / "sites" / d / "config.yaml").read_text())["sites"]["placed"]
+             for sid, d in (("ntk", ".builtin-export"), ("ntk_site", ".builtin-export-ntk_site"),
+                            ("mentor", ".builtin-export-mentor"))}
+    assert confs["ntk"] == {"lat": 50.1, "lon": 14.39, "rotation_deg": -90.9}  # default_site ntk of the manifest
+    assert confs["mentor"] == {"lat": 50.103, "lon": 14.403, "rotation_deg": -155.7}
+    assert [s["id"] for s in c.get("/api/sites").json()["sites"]].count("mentor") <= 1  # export dirs are no sites

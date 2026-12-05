@@ -9,11 +9,13 @@
 
 An export run writes to its own directory, never to the results the AR app is served: <sites_dir>/<id>/export/ for
 an uploaded site (its stored input, its config.yaml with out_dir moved, the same steps as its first run) and
-<sites_dir>/.builtin-export/ for the built-in site and its named placements (the server's own config and dataset).
+<sites_dir>/.builtin-export/ for the built-in site, <sites_dir>/.builtin-export-<id>/ for each of its named
+placements (the server's own config and dataset, at that placement).
 The results land in export/results.tmp, renamed to export/results when the run succeeds; the listing and the zip
 come from export/results when there is one, else from the site's results. A failed run keeps the earlier ones.
-A results-only site (finished layers, no analysis) has nothing to run (409). Original coordinates throughout: the
-placement stays in manifest.json.
+A results-only site (finished layers, no analysis) has nothing to run (409). The last step moves the results to the
+site's placement (hotspots.report.place: GeoJSON, GeoTIFF and rough.png at the site, the survey moved rigidly); a
+site at its original place is left as it is. The served results stay in original coordinates.
 """
 from __future__ import annotations
 
@@ -22,6 +24,7 @@ import logging
 import os
 import re
 import shutil
+import sys
 import threading
 import time
 from pathlib import Path
@@ -42,16 +45,34 @@ KIND = "export"                      # the job kind on SiteStore's queue ("expor
 PRIVATE = ("owner", "editors", "share_nonce", "share_key_hash")  # not copied into the export's site.json
 
 
+def place_cmd(out: Path, config: Path) -> list[str]:
+    """The export's last step: move the results in out to the site's placement (tests may replace it)."""
+    return [sys.executable, "-m", "hotspots.report.place", str(out), str(config)]
+
+
 def add_deliverables_routes(app: FastAPI, store: S.SiteStore) -> None:
     lock = threading.Lock()  # export.json
     limit = RateLimiter(*EXPORT_RATE)
 
     def key(sid: str) -> str:
-        """The export a site id uses: one for the built-in site and all its placements (the same dataset)."""
-        return S.BUILTIN_ID if store.is_builtin(sid) else sid
+        """The export a site id uses: its own (each named placement of the built-in site is exported there)."""
+        return sid
 
     def export_dir(k: str) -> Path:
-        return store.dir / BUILTIN_EXPORT if k == S.BUILTIN_ID else store.path(k) / "export"
+        if k == S.BUILTIN_ID:
+            return store.dir / BUILTIN_EXPORT
+        return store.dir / f"{BUILTIN_EXPORT}-{k}" if store.is_builtin(k) else store.path(k) / "export"
+
+    def builtin_placement(k: str) -> dict:
+        """Where the built-in site k is shown ({lat, lon, rotation_deg}; {} = original): the served manifest's
+        site k, the default site for the built-in id."""
+        try:
+            m = json.loads((store.results_dir / "manifest.json").read_text(encoding="utf-8"))
+            s = m["sites"][store.default_placement() if k == S.BUILTIN_ID else k]
+            return {"lat": float(s["center_lat"]), "lon": float(s["center_lon"]),
+                    "rotation_deg": float(s.get("rotation_deg") or 0)}
+        except (OSError, ValueError, KeyError, TypeError):
+            return {}
 
     def state(k: str) -> dict:
         try:
@@ -110,7 +131,7 @@ def add_deliverables_routes(app: FastAPI, store: S.SiteStore) -> None:
         """The queued export run of k (on SiteStore's worker thread)."""
         if state(k).get("state") != "queued":
             return
-        builtin = k == S.BUILTIN_ID
+        builtin = store.is_builtin(k)
         meta = None if builtin else store.meta(k)
         if not builtin and meta is None:  # deleted while queued
             return
@@ -119,9 +140,9 @@ def add_deliverables_routes(app: FastAPI, store: S.SiteStore) -> None:
         shutil.rmtree(tmp, ignore_errors=True)
         update(k, state="running", started=S._now(), finished=None, error=None)
         try:
-            if builtin:  # the server's own config and dataset; its sites and default site as they are
-                conf = S.site_config(store.cfg, Path(store.cfg.input), tmp, store.cfg.name, {}, None)
-                conf.update(sites={"original": {}, **(store.cfg.sites or {})}, default_site=store.cfg.default_site, synth=store.cfg.synth)
+            if builtin:  # the server's own config and dataset, at the placement k is shown at
+                conf = S.site_config(store.cfg, Path(store.cfg.input), tmp, store.cfg.name, builtin_placement(k), None)
+                conf.update(synth=store.cfg.synth)
                 meta = {"mode": "pipeline"}
             else:  # the site's first run again, from its stored input
                 conf = yaml.safe_load((store.path(k) / "config.yaml").read_text(encoding="utf-8"))
@@ -129,7 +150,8 @@ def add_deliverables_routes(app: FastAPI, store: S.SiteStore) -> None:
                 (d / "site.json").write_text(json.dumps({x: v for x, v in meta.items() if x not in PRIVATE}),
                                              encoding="utf-8")
             (d / "config.yaml").write_text(yaml.safe_dump(conf, sort_keys=False, allow_unicode=True), encoding="utf-8")
-            error = S.run_steps(S.job_steps(meta, d), d / "job.log", tmp)
+            steps = [*S.job_steps(meta, d), ("the placement", place_cmd(tmp, d / "config.yaml"))]
+            error = S.run_steps(steps, d / "job.log", tmp)
             if not error:
                 shutil.rmtree(d / "results", ignore_errors=True)
                 try:
@@ -151,7 +173,7 @@ def add_deliverables_routes(app: FastAPI, store: S.SiteStore) -> None:
                 store.make_room(0, keep=k)
 
     store.tasks[KIND] = run_export
-    for k in [S.BUILTIN_ID, *store.ids()]:  # a restart: runs in progress or queued are lost
+    for k in [S.BUILTIN_ID, *store.placements(), *store.ids()]:  # a restart: runs in progress or queued are lost
         if state(k).get("state") in ("queued", "running"):
             update(k, state="failed", finished=S._now(), error="interrupted by a server restart")
 
@@ -159,7 +181,7 @@ def add_deliverables_routes(app: FastAPI, store: S.SiteStore) -> None:
         k = key(sid)
         fresh = export_dir(k) / "results"
         fresh = fresh if (fresh / "manifest.json").is_file() else None
-        if k == S.BUILTIN_ID:  # a named placement shows the same results elsewhere
+        if store.is_builtin(k):  # a named placement: the same dataset, exported at its own place
             name = store.placements().get(sid, S.BUILTIN_NAME)
             return name, collect(fresh, None, store.results_dir) if fresh else collect(store.results_dir, None)
         meta = uploaded_meta(sid)
@@ -184,14 +206,14 @@ def add_deliverables_routes(app: FastAPI, store: S.SiteStore) -> None:
     @app.get("/api/sites/{sid}/deliverables/run")
     def deliverables_job(sid: str):
         k = key(sid)
-        if k != S.BUILTIN_ID:
+        if not store.is_builtin(k):
             uploaded_meta(k)
         return job(k)
 
     @app.post("/api/sites/{sid}/deliverables/run", status_code=202)
     def deliverables_run(sid: str, request: Request):
         k = key(sid)
-        if k != S.BUILTIN_ID:
+        if not store.is_builtin(k):
             meta = uploaded_meta(k)
             if meta.get("state") != "done":
                 raise HTTPException(409, f"the site's first run has not finished ({meta.get('state') or 'unknown state'})")

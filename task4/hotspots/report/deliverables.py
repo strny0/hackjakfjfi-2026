@@ -7,8 +7,8 @@
                                         (L4, when one was recorded) and README.txt
 
 <id> is "ntk" (the server's own results directory) or an uploaded site whose job is done. Read-only, the same
-access as /results. The files are copied as the run wrote them: original coordinates (GeoJSON in WGS 84, GeoTIFF in
-the survey's CRS); a placement (relocation) lives only in manifest.json and is never applied here.
+access as /results. The files are copied as the run wrote them (GeoJSON in WGS 84, GeoTIFF in the survey's CRS): an
+export run (server/deliverables.py) moves them to the site's placement, the served results are in original coordinates.
 """
 from __future__ import annotations
 
@@ -119,7 +119,8 @@ def collect(root: Path, meta: dict | None, recordings: Path | None = None) -> di
     if not (isinstance(placed, dict) and all(isinstance(placed.get(k), (int, float)) for k in ("center_lat", "center_lon"))):
         placed = None
     return {"kind": kind, "crs": crs, "name": manifest.get("name"), "files": files, "missing": missing,
-            "placement": placed and {k: placed.get(k) or 0 for k in ("center_lat", "center_lon", "rotation_deg")}}
+            "placement": placed and {k: placed.get(k) or 0 for k in ("center_lat", "center_lon", "rotation_deg")},
+            "placed_files": bool(placed and manifest.get("placed_files"))}
 
 
 def readme(site_id: str, site_name: str, info: dict, files: list[dict]) -> str:
@@ -132,12 +133,21 @@ def readme(site_id: str, site_name: str, info: dict, files: list[dict]) -> str:
              f"Source: {kind}.", "", "Files", "-----"]
     for f in files:
         lines.append(f"{f['path']}  [{f['level']}]  {f['what']}")
-    lines += ["", "Coordinates", "-----------",
-              "All results are in the survey's original coordinates.",
-              "GeoJSON: WGS 84 longitude / latitude (RFC 7946).",
-              f"GeoTIFF: the survey's original projected coordinates, {info['crs'][:200]}."]
     p = info.get("placement")
-    if p:
+    lines += ["", "Coordinates", "-----------"]
+    if p and info.get("placed_files"):
+        lines += [f"All results are at the site's placement: {site_name}, centre {p['center_lat']:.7f}, "
+                  f"{p['center_lon']:.7f}, rotated {p['rotation_deg']:g} deg (clockwise).",
+                  "The survey was moved rigidly (shift and rotation about the grid centre, no scaling) from the "
+                  "dataset's own location to this site, as the AR app shows it; rough.png is drawn over the site's "
+                  "basemap.",
+                  "GeoJSON: WGS 84 longitude / latitude (RFC 7946).",
+                  f"GeoTIFF: {info['crs'][:200]}, a rotated geotransform placing the survey grid at the site."]
+    else:
+        lines += ["All results are in the survey's original coordinates.",
+                  "GeoJSON: WGS 84 longitude / latitude (RFC 7946).",
+                  f"GeoTIFF: the survey's original projected coordinates, {info['crs'][:200]}."]
+    if p and not info.get("placed_files"):
         lines.append(f"The AR app shows this site relocated (centre {p['center_lat']:.6f}, {p['center_lon']:.6f}, "
                      f"rotated {p['rotation_deg']:g} deg). That placement is stored only in the app's "
                      "manifest.json and is not applied to any file here.")

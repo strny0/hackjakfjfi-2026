@@ -15,14 +15,20 @@ from ..io.survey import Survey  # noqa: E402
 
 log = logging.getLogger(__name__)
 _TO_MERC = Transformer.from_crs("EPSG:3045", "EPSG:3857", always_xy=True)
+_TO_LL = Transformer.from_crs("EPSG:3045", "EPSG:4326", always_xy=True)
+_LL_MERC = Transformer.from_crs("EPSG:4326", "EPSG:3857", always_xy=True)
 
 
-def render_rough(survey: Survey, out_png: Path, basemap: bool = True) -> None:
-    """Plot H10 (uSv/h, log colour scale) in Web Mercator; Esri World Imagery tiles if reachable."""
+def render_rough(survey: Survey, out_png: Path, basemap: bool = True, place=None) -> None:
+    """Plot H10 (uSv/h, log colour scale) in Web Mercator; Esri World Imagery tiles if reachable.
+    place: (lon, lat) -> (lon, lat), the survey drawn moved there (an export at a site's placement)."""
     g = survey.grid
     xe = np.append(g.xs - g.dx / 2, g.xs[-1] + g.dx / 2)
     ye = np.append(g.ys - g.dy / 2, g.ys[-1] + g.dy / 2)
-    mx, my = _TO_MERC.transform(*np.meshgrid(xe, ye))
+    if place is None:
+        mx, my = _TO_MERC.transform(*np.meshgrid(xe, ye))
+    else:
+        mx, my = _LL_MERC.transform(*place(*_TO_LL.transform(*np.meshgrid(xe, ye))))
     uSv = np.where(survey.h10 > 0, survey.h10 * 1e6, np.nan)
     fin = uSv[np.isfinite(uSv)]
     vmin, vmax = (fin.min(), fin.max()) if fin.size else (0.01, 1.0)
