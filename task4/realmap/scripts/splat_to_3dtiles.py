@@ -56,7 +56,11 @@ def spz_v2(pos, scale, rot_xyzw, opac, sh0, frac_bits=12):
 def main(scene_dir: Path, max_splats: int):
     sc = json.loads((scene_dir / "scene.json").read_text())
     raw = np.fromfile(scene_dir / sc["splat"], dtype=[("p", "<f4", 3), ("s", "<f4", 3), ("c", "u1", 4), ("r", "u1", 4)])
-    raw = raw[:max_splats]                      # file is sorted by importance
+    # Drop the big faint "haze" splats (same rule as splat.html's default "Remove haze"): they fill gaps in
+    # the training views but fog every other viewpoint, esp. at eye level in walk mode.
+    big = raw["s"].max(1)
+    haze = ((big > 0.6) & (raw["c"][:, 3] < 0.35 * 255)) | (big > 2.5)
+    raw = raw[~haze][:max_splats]               # file is sorted by importance
     g0 = float(sc.get("ground_z", 0.0))
     E, N, U = raw["p"][:, 0], raw["p"][:, 1], raw["p"][:, 2] - g0
     pos = np.stack([E, U, -N], 1).astype(np.float32)                         # ENU -> glTF y-up
