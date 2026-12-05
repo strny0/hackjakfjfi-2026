@@ -78,3 +78,23 @@ def test_unknown_nuclide_line_intensity_rejected_unless_configured(tmp_path):
     cfg = load_config(c)
     assert cfg.line_intensities[356.0] == pytest.approx(62.1)
     assert cfg.line_intensities[661.7] == pytest.approx(85.1)
+
+
+def test_repo_config_yaml_documents_default_nuclides_unchanged():
+    from pathlib import Path
+    import yaml
+    from hotspots.config import _default_nuclides
+
+    cfg_path = Path(__file__).resolve().parents[1] / "config.yaml"
+    cfg = load_config(cfg_path)
+    assert cfg.nuclides == _default_nuclides()
+
+    lines = cfg_path.read_text(encoding="utf-8").splitlines()
+    start = next(i for i, ln in enumerate(lines) if ln.strip() == "# nuclides:")
+    block = []
+    for ln in lines[start:]:
+        if not ln.startswith("# "):
+            break
+        block.append(ln[2:])
+    parsed = yaml.safe_load("\n".join(block))
+    assert parsed == {"nuclides": _default_nuclides()}

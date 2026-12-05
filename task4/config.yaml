@@ -1,6 +1,13 @@
 name: hackathon
 input: ../assignments/4/Dataset.zip
 out_dir: results
+# Candidate nuclides tested by Level 2 / mapped by Level 3 (defaults from hotspots/config.py _default_nuclides).
+# Uncomment and edit to override (first line = main line; any new line needs an entry in line_intensities).
+# nuclides:
+#   Co-57: [122.1, 136.5]
+#   Co-60: [1173.2, 1332.5]
+#   Cs-137: [661.7]
+#   Ir-192: [316.5, 468.1, 296.0, 308.5]  # first = main line
 sites:
   original: {}
   ntk:
