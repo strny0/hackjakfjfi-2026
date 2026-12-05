@@ -1,0 +1,24 @@
+# Only task4/ and the dataset are copied into the image.
+**/.git
+**/.env
+**/.env.*
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/node_modules
+task4/.certs
+task4/data
+task4/logs
+task4/sessions
+task4/sites
+task4/live
+task4/results_*
+task4/.variant-runs
+task4/realmap/work
+task4/realmap/raw
+**/*.spz
+**/*.ply
+**/*.splat
+**/*.sog
+.omc
+.claude
