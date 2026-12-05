@@ -31,6 +31,11 @@ import { sessionHotspots } from './session.js';
 import { followSession } from './manager-bar.js';
 import { attachSession } from './session-ui.js';
 import { createSkyline } from './skyline.js';
+import { createFramePerf } from './perf.js';
+
+// Frame-time profile of the AR loop (sections: xr, pose, overlay, hud, slow, skyline, render, skylineXr); a summary
+// goes to the recorder every 15 s as a 'perf' event.
+const framePerf = createFramePerf();
 
 const ESTIMATE_MS = 500;          // calibrator.estimate() at 2 Hz
 const POSE_MS = 50;               // addPose at ~20 Hz
@@ -66,6 +71,7 @@ export function createWebXrProvider(session) {
       } catch (e) { console.warn('hit-test unavailable', e); }
       renderer.setAnimationLoop((time, frame) => {
         if (!frame) return;
+        framePerf.begin(time);
         const vp = frame.getViewerPose(refSpace);
         const pose = vp ? { p: vec(vp.transform.position), q: quat(vp.transform.orientation), emulated: !!vp.emulatedPosition } : null;
         let hit = null;
@@ -75,9 +81,14 @@ export function createWebXrProvider(session) {
         }
         const reset = pendingReset;
         pendingReset = false;
+        framePerf.lap('xr');
         cb?.({ t: time, pose, hit, reset });
+        framePerf.lap('rest');
         renderer.render(scene, camera);
+        framePerf.lap('render');
         afterRender?.(frame, refSpace, renderer, session);
+        framePerf.lap('skylineXr');
+        framePerf.end();
       });
       return {
         hitTest: !!hitSrc,
@@ -164,6 +175,7 @@ export function createSimProvider({ startEn, params, pins = [], declinationDeg =
       let last = performance.now();
       renderer.setAnimationLoop((t) => {
         if (!running) return;
+        framePerf.begin(t);
         const dt = Math.min(0.1, Math.max(0, t - last) / 1000);
         last = t;
         stepWalk(s, keys, dt, touch?.stick);
@@ -173,8 +185,12 @@ export function createSimProvider({ startEn, params, pins = [], declinationDeg =
         const h = floorHit(ps.p, ps.q, 0);
         const reset = pendingReset;
         pendingReset = false;
+        framePerf.lap('xr');
         cb?.({ t, pose: lost ? null : { ...ps, emulated: false }, hit: !lost && h ? { p: h, q: [0, 0, 0, 1] } : null, reset });
+        framePerf.lap('rest');
         renderer.render(scene, camera);
+        framePerf.lap('render');
+        framePerf.end();
       });
       return { hitTest: true, domOverlay: 'sim', truthT };
     },
@@ -353,6 +369,8 @@ export async function startXrAr(app, results, siteId, opts) {
   const cal = new Calibrator(calOpts);
   const rec = new Recorder({ site: siteId, mode: provider.kind, calib: calOpts, ...(provider.truthT ? { truth: provider.truthT } : {}) });
   const stopAutosave = rec.enableAutosave(); // the browser may kill the tab without warning
+  framePerf.reset();
+  framePerf.onSummary = (s) => rec.push({ k: 'event', name: 'perf', ...s });
   let ground = new GroundEstimator();
   let lastPose = null, lastFix = null, lastHeading = null, floor = null;
   let lastPoseAdd = -Infinity, lastHeadingAdd = -Infinity, lastHitLog = -Infinity, lastEstT = -Infinity, lastFrameT = null;
@@ -676,6 +694,7 @@ export async function startXrAr(app, results, siteId, opts) {
     }
     ui.setHit(floor);
     if (t - lastEstT >= ESTIMATE_MS) estimateNow(t);
+    framePerf.lap('pose');
 
     // Overlay: frozen while tracking is lost (the last matrix stays), otherwise the rate-limited transform.
     if (ok && overlay) {
@@ -690,6 +709,7 @@ export async function startXrAr(app, results, siteId, opts) {
         overlay.visible = true;
       }
     }
+    framePerf.lap('overlay');
     reticle.visible = ui.markMode() === 'aim' && !!floor;
     if (reticle.visible) reticle.position.set(...floor.p);
 
@@ -715,6 +735,7 @@ export async function startXrAr(app, results, siteId, opts) {
       if (mini && t - lastMini > 100) { lastMini = t; try { mini.update(pose); } catch (e) { console.error(e); } }
       if (mini && t - lastMiniDiag > 15000) { lastMiniDiag = t; logMiniDiag(); }
     }
+    framePerf.lap('hud');
     if (t - lastSlow > 250 || listDirty || statusDirty) {
       lastSlow = t;
       if (pose) {
@@ -728,7 +749,9 @@ export async function startXrAr(app, results, siteId, opts) {
       listDirty = false;
       if (statusDirty || t - (lastFix?.t ?? t) > 5000) updateStatus(t);
     }
+    framePerf.lap('slow');
     skyline?.onFrame(t);
+    framePerf.lap('skyline');
   }
   provider.onFrame(onFrame);
 
@@ -793,11 +816,11 @@ export async function startXrAr(app, results, siteId, opts) {
   resize();
 
   const api = {
-    provider, cal, rec, scene, camera, overlay, renderer, hotspots,
+    provider, cal, rec, scene, camera, overlay, renderer, hotspots, perf: framePerf,
     session: () => sess,
     getPose: () => pose,
     setTarget: selectTarget,
-    stop() { provider.stop(); stopSensors?.(); stopAutosave(); dimmer.dispose(); skyline?.dispose(); hud?.destroy(); sess?.follow?.stop(); sess?.destroy(); removeEventListener('resize', resize); screen.orientation?.removeEventListener?.('change', resize); },
+    stop() { framePerf.onSummary = null; provider.stop(); stopSensors?.(); stopAutosave(); dimmer.dispose(); skyline?.dispose(); hud?.destroy(); sess?.follow?.stop(); sess?.destroy(); removeEventListener('resize', resize); screen.orientation?.removeEventListener?.('change', resize); },
   };
   globalThis.hsAr = api; // automation / debugging
   return api;

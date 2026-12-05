@@ -1,6 +1,6 @@
 # Skyline: fully automatic, faster model · XR overlay performance on weaker devices
 
-Status 2026-12-05: task 1 in progress, task 2 queued.
+Status 2026-12-05: task 1 done (01e3383), task 2 in progress (first part done: measurement + skyline work off the frame).
 
 ## 1. Skyline lock without user action
 
@@ -30,7 +30,7 @@ Until now the user had to open the panel and either drag or tap Auto and turn a 
   are cached in localStorage (within 3 m, 24 h, 20 entries), so reopening AR at the same spot is instant.
 - Recompute in the background when the user stands still (2 s, < 1 m) more than 3 m from the model's spot.
 
-## 2. XR overlay performance on weaker devices (queued)
+## 2. XR overlay performance on weaker devices (in progress)
 
 Goal: steady frame rate on mid/low-end Android (e.g. 4 GB RAM, Mali GPU) by doing less work overall, doing it
 lazily and streaming it in.
@@ -49,3 +49,20 @@ lazily and streaming it in.
   throttled and only on change; frustum culling and LOD for far labels; no per-frame allocations in the hot loop.
 - Verify in the simulator with CPU throttling (CDP `Emulation.setCPUThrottlingRate` 4-6x) and on the S24 with the
   recorder's perf summary; acceptance: p95 frame time below 33 ms at 4x throttle.
+
+Done (first part):
+
+- `perf.js` frame profiler in the AR loop (sections xr / pose / overlay / hud / slow / skyline / render /
+  skylineXr), a `perf` event in the recorder every 15 s: fps, frame interval p50/p95, CPU p50/p95/max, long and
+  dropped frame %, per-section mean/p95.
+- Profiled the simulator at 4x CPU throttle: everything except the skyline background work was < 1 ms; skyline was
+  p95 45 ms (segmentation, the simulator's synthetic frame, matching).
+- Skyline background work: the tilt / same-view checks run before the camera grab; segmentation and matching run in
+  a module worker (`skyline-worker.js`, inline fallback on a later task when workers fail / time out);
+  `segmentSky` 3x faster (no sort, no per-pixel allocation; identical output); `matchProfiles` scans coarse-to-fine
+  (1° then 0.25° around the minima; identical result on 720 cases, ±180° 23 -> 5 ms).
+- Result at 4x throttle in the simulator: frame CPU p95 47 -> 21 ms, skyline section p95 45 -> 19 ms (the rest is
+  the simulator-only synthetic frame); acceptance (p95 < 33 ms) met in the simulator; phone runs log `perf`.
+
+Next: the XR camera readback (`readPixels`, a sync GPU stall) as an async PBO read with a fence; device tier and
+framebuffer scale; lazy layers / minimap pause; progressive rasters.

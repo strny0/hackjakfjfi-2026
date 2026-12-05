@@ -81,6 +81,47 @@ const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
   + '<path d="M2 20h20M3.5 20v-6h4v6M7.5 20V8.5h5V20M12.5 20v-4h3v4M15.5 20V5h5v15"/></svg>';
 const iconEl = (cls = '') => { const s = el('span', { className: `skyline-ico ${cls}` }); s.innerHTML = ICON; return s; };
 
+// Skyline work off the main thread: a module worker running segmentSky / matchProfiles (skyline-worker.js). Inline
+// on a later task when workers are unavailable, fail to load or do not answer within MATCH_TIMEOUT_MS.
+const MATCH_TIMEOUT_MS = 10000;
+let matchWorker = null, workerFailed = null, jobSeq = 0;
+const matchJobs = new Map();
+const matchWorkerState = () => (workerFailed ? `inline (${workerFailed})`.slice(0, 80) : matchWorker ? 'worker' : 'none');
+function dropMatchWorker(why) {
+  workerFailed ??= why;
+  try { matchWorker?.terminate(); } catch { /* gone */ }
+  matchWorker = null;
+  const pending = [...matchJobs.values()];
+  matchJobs.clear();
+  for (const j of pending) j.fallback();
+}
+function workerCall(msg, inlineFn, transfer = []) {
+  const inline = () => new Promise((res, rej) => setTimeout(() => { try { res(inlineFn()); } catch (e) { rej(e); } }, 0));
+  if (!workerFailed && !matchWorker && typeof Worker !== 'undefined') {
+    try {
+      matchWorker = new Worker(new URL('./skyline-worker.js', import.meta.url), { type: 'module' });
+      matchWorker.onmessage = (e) => {
+        const j = matchJobs.get(e.data?.id);
+        if (!j) return;
+        matchJobs.delete(e.data.id); clearTimeout(j.timer);
+        if (e.data.error) j.reject(new Error(e.data.error)); else j.resolve(e.data.r);
+      };
+      matchWorker.onerror = (e) => { e.preventDefault?.(); dropMatchWorker(e.message || 'worker error'); };
+    } catch (e) { workerFailed = String(e?.message || e); matchWorker = null; }
+  }
+  if (!matchWorker) return inline();
+  return new Promise((resolve, reject) => {
+    const id = ++jobSeq;
+    const j = { resolve, reject, fallback: () => { clearTimeout(j.timer); inline().then(resolve, reject); } };
+    j.timer = setTimeout(() => { if (matchJobs.has(id)) dropMatchWorker('worker timeout'); }, MATCH_TIMEOUT_MS);
+    matchJobs.set(id, j);
+    try { matchWorker.postMessage({ id, ...msg }, transfer); } catch (e) { matchJobs.delete(id); dropMatchWorker(String(e?.message || e)); j.fallback(); }
+  });
+}
+const runMatch = (obs, model, opts) => workerCall({ op: 'match', obs, model, opts }, () => matchProfiles(obs, model, opts));
+/** Sky segmentation of a frame; its rgba buffer is handed to the worker (unusable here afterwards). */
+const runSeg = ({ rgba, w, h }) => workerCall({ op: 'seg', rgba, w, h }, () => segmentSky(rgba, w, h), [rgba.buffer]);
+
 /** Line segments (three-ENU, eye at the origin) between consecutive bins with data, LINE_DIST_M out, raised elOff deg. */
 export function linePositions(profile, elOff = 0) {
   const pt = (az, elDeg) => {
@@ -175,7 +216,7 @@ export function createSkyline(o) {
 
   // --- Alignment state ---
   // mode: null | 'manual' | 'auto'. held = line theta while aligning (frozen; outside it follows the calibration).
-  let mode = null, held = 0, auto = null, lastGrab = -Infinity, xrBinding = null, xrCamErr = null, session = null, lastModelUpdate = -Infinity, lastUpkeep = -Infinity;
+  let mode = null, held = 0, auto = null, lastGrab = -Infinity, xrBinding = null, xrCamErr = null, session = null, lastModelUpdate = -Infinity, lastUpkeep = -Infinity, disposed = false;
   // Background auto (xr / xrsim only: in 'basic' a lock rotates the frame the samples were taken in).
   let autoOn = globalThis.localStorage?.getItem(AUTO_KEY) !== '0';
   let bg = null, bgApplied = null, bgSaid = false, still = null;
@@ -384,28 +425,50 @@ export function createSkyline(o) {
   function bgFresh(now) {
     const p = o.getPos();
     bg = { acc: new ProfileAcc(), t0: now, at: p && Number.isFinite(p.e) ? { e: p.e, n: p.n } : null, lastCov: 0, cand: null,
-      lastYaw: null, lastT: -Infinity, frames: 0, used: 0, skipped: {}, last: null };
+      lastYaw: null, lastT: -Infinity, frames: 0, used: 0, skipped: {}, last: null, busy: false, segBusy: false, grabMs: 0, segMs: 0, matchMs: null };
   }
-  /** Background frame (or null when this one is not wanted). */
-  function bgFrame(fr, now) {
-    if (!fr) return;
+  /** Cheap gate before a background grab (the readback is the costly part): pose q of the view about to be grabbed. */
+  function bgGate(q, now) {
     const p = o.getPos();
     if (!bg || now - bg.t0 > BG_MAX_AGE_MS || (bg.at && p && Number.isFinite(p.e) && Math.hypot(p.e - bg.at.e, p.n - bg.at.n) > BG_MOVE_M)) bgFresh(now);
+    const skip = (why) => { bg.skipped[why] = (bg.skipped[why] || 0) + 1; return false; };
+    if (!q) return skip('no pose');
+    if (!frameUsable(q)) return skip('tilt');
+    const yaw = yawEl(rotate(q, [0, 0, -1])).yaw;
+    if (bg.lastYaw != null && Math.abs(wrap180(yaw - bg.lastYaw)) < BG_MIN_YAW_DEG && now - bg.lastT < BG_IDLE_MS) return skip('same view');
+    return true;
+  }
+  /** Background frame that passed bgGate: segmentation and matching run in the worker (off the frame). */
+  function bgFrame(fr, now) {
+    if (!fr || !bg) return;
+    if (bg.segBusy) { bg.skipped.busy = (bg.skipped.busy || 0) + 1; return; }
     bg.frames++;
-    const skip = (why) => { bg.skipped[why] = (bg.skipped[why] || 0) + 1; };
-    if (!frameUsable(fr.q)) { skip('tilt'); return; }
-    const yaw = yawEl(rotate(fr.q, [0, 0, -1])).yaw;
-    if (bg.lastYaw != null && Math.abs(wrap180(yaw - bg.lastYaw)) < BG_MIN_YAW_DEG && now - bg.lastT < BG_IDLE_MS) { skip('same view'); return; }
-    const seg = segmentSky(fr.rgba, fr.w, fr.h);
-    if (!seg.ok) { skip(seg.reason); return; }
-    bg.lastYaw = yaw; bg.lastT = now; bg.used++;
+    const job = bg, t0 = performance.now();
+    job.segBusy = true;
+    runSeg(fr)
+      .then((seg) => {
+        job.segBusy = false;
+        job.segMs = Math.max(job.segMs, performance.now() - t0); // round trip incl. queueing, not main-thread time
+        if (bg === job && !disposed) bgSegmented(fr, seg, now);
+      })
+      .catch((e) => { job.segBusy = false; log('skyline-bg', { state: 'error', error: String(e?.message || e).slice(0, 120) }); });
+  }
+  function bgSegmented(fr, seg, now) {
+    if (!seg.ok) { bg.skipped[seg.reason] = (bg.skipped[seg.reason] || 0) + 1; return; }
+    bg.lastYaw = yawEl(rotate(fr.q, [0, 0, -1])).yaw; bg.lastT = now; bg.used++;
     bg.acc.addAll(frameSamples(seg.rows, fr.w, fr.h, fr.P, fr.q));
     const cov = bg.acc.coverageDeg();
-    if (cov < 90 || cov - bg.lastCov < MATCH_EVERY_DEG) return;
+    if (cov < 90 || cov - bg.lastCov < MATCH_EVERY_DEG || bg.busy) return;
     bg.lastCov = cov;
     const base = o.baseThetaDeg();
-    const r = matchProfiles(bg.acc.profile(), model.state.profile,
-      { theta0Deg: base ?? 0, rangeDeg: base == null ? 180 : 45, biasDeg0: userElOff, maxBiasDeg: 8 });
+    const job = bg;
+    job.busy = true;
+    const tm = performance.now();
+    runMatch(bg.acc.profile(), model.state.profile, { theta0Deg: base ?? 0, rangeDeg: base == null ? 180 : 45, biasDeg0: userElOff, maxBiasDeg: 8 })
+      .then((r) => { job.busy = false; job.matchMs = Math.round(performance.now() - tm); if (bg === job && !disposed) bgMatched(r, cov, performance.now()); })
+      .catch((e) => { job.busy = false; log('skyline-bg', { state: 'error', error: String(e?.message || e).slice(0, 120) }); });
+  }
+  function bgMatched(r, cov, now) {
     bg.last = r;
     // Confirmed: a confident match, or it agrees with a candidate from >= BG_AGREE_GAP_DEG less coverage (so the
     // second match rests on new skyline, not on the same samples). A disagreeing match becomes the new candidate.
@@ -415,7 +478,9 @@ export function createSkyline(o) {
     bg.cand = !r.ok ? null : agree ? prev : { r, cov };
     log('skyline-bg', { ok: r.ok, confirmed, reason: r.reason || undefined, covDeg: Math.round(cov), thetaDeg: r1(r.thetaDeg), sigmaDeg: r1(r.sigmaDeg),
       score: r1(r.score, 100), second: r1(r.second, 100), biasDeg: r1(r.biasDeg), frames: bg.frames, used: bg.used, skipped: bg.skipped,
-      partialModel: model.state.partial || undefined, secs: Math.round((now - bg.t0) / 1000) });
+      partialModel: model.state.partial || undefined, secs: Math.round((now - bg.t0) / 1000),
+      grabMs: r1(bg.grabMs), segMs: r1(bg.segMs), matchMs: bg.matchMs, worker: matchWorkerState() });
+    bg.grabMs = 0; bg.segMs = 0;
     if (!confirmed) { refreshStatus(); return; }
     const sigma = Math.max(MIN_LOCK_SIGMA_DEG, r.sigmaDeg);
     const renew = !bgApplied || Math.abs(wrap180(r.thetaDeg - bgApplied.theta)) > BG_RENEW_DEG || now - bgApplied.t > BG_REFRESH_MS;
@@ -569,7 +634,7 @@ export function createSkyline(o) {
       if (now - lastUpkeep > 500) { lastUpkeep = now; maybeRecompute(now); if (now - (refreshStatus.t ?? 0) > 2000) { refreshStatus.t = now; refreshStatus(); } }
       if (kind === 'xrsim' && bgWanted() && now - lastGrab >= bgInterval(now)) {
         lastGrab = now;
-        try { bgFrame(grabSimOrVideo(), now); } catch (e) { log('skyline-bg', { state: 'error', error: String(e?.message || e).slice(0, 120) }); bg = null; }
+        try { if (bgGate(o.camera?.quaternion.toArray(), now)) bgFrame(grabSimOrVideo(), now); } catch (e) { log('skyline-bg', { state: 'error', error: String(e?.message || e).slice(0, 120) }); bg = null; }
       }
       if (collecting() && now - auto.t0 > AUTO_TIMEOUT_MS) { endCollect(); renderPanel(); }
       if (collecting() && kind !== 'xr' && now - lastGrab >= GRAB_MS) {
@@ -597,7 +662,11 @@ export function createSkyline(o) {
         lastGrab = now;
         // Never throw out of here: an exception in the XR animation frame stops rendering for good.
         try {
+          const or = frame.getViewerPose(refSpace)?.views?.[0]?.transform.orientation;
+          if (!bgGate(or ? [or.x, or.y, or.z, or.w] : null, now)) return;
+          const tg = performance.now();
           const fr = grabXr(frame, refSpace, renderer);
+          if (bg) bg.grabMs = Math.max(bg.grabMs, performance.now() - tg);
           if (!fr && xrCamErr) { if (!bgSaid) { bgSaid = true; log('skyline-bg', { state: 'unavailable', reason: xrCamErr }); refreshStatus(); } return; }
           bgFrame(fr, now);
         } catch (e) { log('skyline-bg', { state: 'error', error: String(e?.message || e).slice(0, 120) }); bg = null; }
@@ -618,6 +687,7 @@ export function createSkyline(o) {
       bg: bg ? { coverageDeg: bg.acc.coverageDeg(), frames: bg.frames, used: bg.used, last: bg.last && { ok: bg.last.ok, reason: bg.last.reason, thetaDeg: bg.last.thetaDeg } } : null,
       bgApplied, autoOn, partial: model.state.partial, cached: model.state.cached }),
     dispose() {
+      disposed = true;
       model.dispose();
       scene.remove(group);
       geo.dispose(); lineMat.dispose(); outlineMat.dispose();

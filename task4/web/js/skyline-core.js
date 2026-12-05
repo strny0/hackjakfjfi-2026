@@ -105,6 +105,28 @@ export function modelColumns(rgba, w, h, P, q, key = [255, 0, 255], tol = 60, st
   return out;
 }
 
+// Scratch buffers for segmentSky (one frame size at a time; also used inside the match worker, single-threaded).
+let segB = null;
+function segBufs(n) {
+  if (!segB || segB.n !== n) segB = { n, Y: new Float32Array(n), T: new Float32Array(n), ok: new Uint8Array(n), S: new Int32Array(n) };
+  return segB;
+}
+/** k-th smallest of a[0..n) (quickselect, reorders a): the same value as sorting and taking index k, in O(n). */
+function selectK(a, n, k) {
+  let lo = 0, hi = n - 1;
+  while (hi > lo) {
+    const piv = a[(lo + hi) >> 1];
+    let i = lo, j = hi;
+    while (i <= j) {
+      while (a[i] < piv) i++;
+      while (a[j] > piv) j--;
+      if (i <= j) { const t = a[i]; a[i] = a[j]; a[j] = t; i++; j--; }
+    }
+    if (k <= j) hi = j; else if (k >= i) lo = i; else return a[k];
+  }
+  return a[k];
+}
+
 /**
  * Sky segmentation of a small camera frame (~160 px wide). Sky = the region connected to the top edge of bright,
  * smooth, not vegetation-green pixels with small colour steps between neighbours (works for blue and overcast
@@ -114,30 +136,34 @@ export function modelColumns(rgba, w, h, P, q, key = [255, 0, 255], tol = 60, st
  */
 export function segmentSky(rgba, w, h, o = {}) {
   const { gradMax = 14, stepMax = 12, relBright = 0.55, minTopSky = 0.25, minValid = 0.3 } = o;
-  const n = w * h, Y = new Float32Array(n);
-  for (let i = 0; i < n; i++) Y[i] = 0.299 * rgba[4 * i] + 0.587 * rgba[4 * i + 1] + 0.114 * rgba[4 * i + 2];
-  const ySorted = Float32Array.from(Y).sort();
-  const yRef = ySorted[Math.floor(0.95 * (n - 1))];
-  const G = new Float32Array(n);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const i = y * w + x;
-    const gx = Y[y * w + Math.min(w - 1, x + 1)] - Y[y * w + Math.max(0, x - 1)];
-    const gy = Y[Math.min(h - 1, y + 1) * w + x] - Y[Math.max(0, y - 1) * w + x];
-    G[i] = 0.5 * Math.hypot(gx, gy);
+  const n = w * h, b = segBufs(n), Y = b.Y;
+  for (let i = 0, j = 0; i < n; i++, j += 4) Y[i] = 0.299 * rgba[j] + 0.587 * rgba[j + 1] + 0.114 * rgba[j + 2];
+  b.T.set(Y);
+  const yRef = selectK(b.T, n, Math.floor(0.95 * (n - 1)));
+  const g2Max = 4 * gradMax * gradMax;
+  // skyish: bright (relative to the frame), smooth (0.5 * |central gradient| <= gradMax), not vegetation green
+  const ok = b.ok;
+  for (let y = 0; y < h; y++) {
+    const r0 = y * w, ru = (y > 0 ? y - 1 : 0) * w, rd = (y < h - 1 ? y + 1 : y) * w;
+    for (let x = 0; x < w; x++) {
+      const i = r0 + x, yi = Y[i];
+      if (!(yi >= relBright * yRef && yi > 40)) { ok[i] = 0; continue; }
+      const gx = Y[r0 + (x < w - 1 ? x + 1 : x)] - Y[r0 + (x > 0 ? x - 1 : 0)], gy = Y[rd + x] - Y[ru + x];
+      const j = 4 * i, rr = rgba[j], gg = rgba[j + 1], bb = rgba[j + 2];
+      ok[i] = gx * gx + gy * gy <= g2Max && !(gg > bb + 12 && gg > rr + 4) ? 1 : 0;
+    }
   }
-  const skyish = (i) => {
-    const r = rgba[4 * i], g = rgba[4 * i + 1], b = rgba[4 * i + 2];
-    const green = g > b + 12 && g > r + 4; // foliage, grass
-    return Y[i] >= relBright * yRef && Y[i] > 40 && G[i] <= gradMax && !green;
-  };
-  const sky = new Uint8Array(n), stack = [];
-  let seeds = 0;
-  for (let x = 0; x < w; x++) if (skyish(x)) { sky[x] = 1; stack.push(x); seeds++; }
-  const step = (a, b) => Math.max(Math.abs(rgba[4 * a] - rgba[4 * b]), Math.abs(rgba[4 * a + 1] - rgba[4 * b + 1]), Math.abs(rgba[4 * a + 2] - rgba[4 * b + 2]));
-  while (stack.length) {
-    const i = stack.pop(), x = i % w, y = (i - x) / w;
-    const nb = [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1];
-    for (const j of nb) if (j >= 0 && !sky[j] && skyish(j) && step(i, j) <= stepMax) { sky[j] = 1; stack.push(j); }
+  const sky = new Uint8Array(n), stack = b.S;
+  let sp = 0, seeds = 0;
+  for (let x = 0; x < w; x++) if (ok[x]) { sky[x] = 1; stack[sp++] = x; seeds++; }
+  const near = (a, c) => Math.abs(rgba[4 * a] - rgba[4 * c]) <= stepMax && Math.abs(rgba[4 * a + 1] - rgba[4 * c + 1]) <= stepMax
+    && Math.abs(rgba[4 * a + 2] - rgba[4 * c + 2]) <= stepMax;
+  while (sp) {
+    const i = stack[--sp], x = i % w;
+    if (x > 0) { const j = i - 1; if (!sky[j] && ok[j] && near(i, j)) { sky[j] = 1; stack[sp++] = j; } }
+    if (x < w - 1) { const j = i + 1; if (!sky[j] && ok[j] && near(i, j)) { sky[j] = 1; stack[sp++] = j; } }
+    if (i >= w) { const j = i - w; if (!sky[j] && ok[j] && near(i, j)) { sky[j] = 1; stack[sp++] = j; } }
+    if (i < n - w) { const j = i + w; if (!sky[j] && ok[j] && near(i, j)) { sky[j] = 1; stack[sp++] = j; } }
   }
   let skyN = 0, valid = 0;
   for (let i = 0; i < n; i++) skyN += sky[i];
@@ -181,7 +207,7 @@ export function frameUsable(q, { minEl = -25, maxEl = 50, maxRoll = 35 } = {}) {
 export function matchProfiles(obs, model, o = {}) {
   const {
     theta0Deg = 0, rangeDeg = 45, stepDeg = 0.25, clipDeg = 4, biasDeg0 = 0, maxBiasDeg = 4, minOverlapDeg = 90,
-    minStructureDeg = 1.5, maxScoreDeg = 2, sepDeg = 5, corrBins = 8,
+    minStructureDeg = 1.5, maxScoreDeg = 2, sepDeg = 5, corrBins = 8, coarseDeg = 1,
   } = o;
   const obsIdx = [];
   for (let i = 0; i < NBINS; i++) if (Number.isFinite(obs[i])) obsIdx.push(i);
@@ -202,11 +228,30 @@ export function matchProfiles(obs, model, o = {}) {
     const k = d.length;
     return { score: s / k, E: s2 / k, n: k, bias: b, structure: Math.sqrt(Math.max(0, mq / k - mm * mm)) };
   };
+  // Coarse to fine: scan the range every coarseDeg, then every stepDeg within ±(coarseDeg + 1.5°) of the coarse
+  // minimum and of the best coarse point >= sepDeg away (the second peak); ~4x fewer evaluations than a fine scan.
+  const coarse = Math.max(stepDeg, coarseDeg);
+  const ratio = Math.round(coarse / stepDeg);
   const nSteps = Math.round(rangeDeg / stepDeg);
-  const scan = [];
-  for (let k = -nSteps; k <= nSteps; k++) scan.push({ th: theta0Deg + k * stepDeg, ...evalAt(theta0Deg + k * stepDeg) });
-  let best = scan[0];
-  for (const s of scan) if (s.score < best.score) best = s;
+  const at = new Map(); // fine step index k -> evaluation
+  const ev = (k) => {
+    if (k < -nSteps || k > nSteps) return null;
+    let s = at.get(k);
+    if (!s) { const th = theta0Deg + k * stepDeg; s = { th, k, ...evalAt(th) }; at.set(k, s); }
+    return s;
+  };
+  const argmin = (list) => { let b = null; for (const s of list) if (s && (!b || s.score < b.score)) b = s; return b; };
+  const coarseScan = [];
+  for (let k = -Math.floor(nSteps / ratio) * ratio; k <= nSteps; k += ratio) coarseScan.push(ev(k));
+  const refine = (c) => { const out = []; const R = ratio + Math.ceil(1.5 / stepDeg); for (let k = c.k - R; k <= c.k + R; k++) out.push(ev(k)); return out; };
+  const c1 = argmin(coarseScan);
+  refine(c1);
+  let best = argmin([...at.values()]);
+  if (Math.abs(best.k - c1.k) > ratio) { refine(best); best = argmin([...at.values()]); }
+  const c2 = argmin(coarseScan.filter((s) => Math.abs(s.th - best.th) >= sepDeg));
+  if (c2) refine(c2);
+  best = argmin([...at.values()]);
+  const scan = [...at.values()];
   const fail = (reason, extra = {}) => ({ ok: false, autoLock: false, thetaDeg: null, sigmaDeg: null, reason, ...extra });
   if (!Number.isFinite(best.score)) return fail(`too little overlap (need ${minOverlapDeg}°)`, { overlapDeg: 0 });
   const overlapDeg = best.n * BIN_DEG;
@@ -251,18 +296,26 @@ export function headingPitchQuat(headingDeg, pitchDeg) {
  */
 export function synthFrame(profile, P, q, w, h, thetaDeg = 0) {
   const out = new Uint8ClampedArray(w * h * 4);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const r = yawEl(rayDir(P, q, ((x + 0.5) / w) * 2 - 1, 1 - ((y + 0.5) / h) * 2));
-    const s = profileAt(profile, r.yaw - thetaDeg);
-    const i = 4 * (y * w + x);
-    if (!Number.isFinite(s) || r.el > s) {
-      const k = Math.max(0, Math.min(1, r.el / 60));
-      out[i] = 150 - 60 * k; out[i + 1] = 190 - 40 * k; out[i + 2] = 240 - 10 * k;
-    } else {
-      const v = 70 + ((x * 7 + y * 13) % 23); // facade texture
-      out[i] = v; out[i + 1] = v - 4; out[i + 2] = v - 10;
+  // ray through NDC (nx, ny) = rotate(q, [(nx + P8) / P0, (ny + P9) / P5, -1]) = cx * ex + cy * ey + ez
+  const ex = rotate(q, [1, 0, 0]), ey = rotate(q, [0, 1, 0]), ez = rotate(q, [0, 0, -1]);
+  for (let y = 0; y < h; y++) {
+    const cy = (1 - ((y + 0.5) / h) * 2 + P[9]) / P[5];
+    const by0 = cy * ey[0] + ez[0], by1 = cy * ey[1] + ez[1], by2 = cy * ey[2] + ez[2];
+    for (let x = 0; x < w; x++) {
+      const cx = (((x + 0.5) / w) * 2 - 1 + P[8]) / P[0];
+      const d0 = cx * ex[0] + by0, d1 = cx * ex[1] + by1, d2 = cx * ex[2] + by2, nrm = Math.sqrt(d0 * d0 + d1 * d1 + d2 * d2);
+      const yaw = Math.atan2(d0, -d2) * R2D, el = Math.asin(Math.max(-1, Math.min(1, d1 / nrm))) * R2D;
+      const s = profileAt(profile, yaw - thetaDeg);
+      const i = 4 * (y * w + x);
+      if (!Number.isFinite(s) || el > s) {
+        const k = Math.max(0, Math.min(1, el / 60));
+        out[i] = 150 - 60 * k; out[i + 1] = 190 - 40 * k; out[i + 2] = 240 - 10 * k;
+      } else {
+        const v = 70 + ((x * 7 + y * 13) % 23); // facade texture
+        out[i] = v; out[i + 1] = v - 4; out[i + 2] = v - 10;
+      }
+      out[i + 3] = 255;
     }
-    out[i + 3] = 255;
   }
   return out;
 }
