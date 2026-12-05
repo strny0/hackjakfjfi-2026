@@ -146,7 +146,7 @@ export async function initSimSplat(sim) {
 
   // The dose raster checkbox ("H*(10) rate", the panel's first) switches the paint on the splat too. The ground
   // drape (sim-layers.js) stays under the splat and is hidden where the splat is opaque.
-  const doseCb = sim.layersEl.querySelector('input[type=checkbox]:not(#lt-splat)');
+  const doseCb = sim.layersEl.querySelector('#lt-dose') || sim.layersEl.querySelector('input[type=checkbox]:not(#lt-splat)');
   const syncPaint = () => { st.paint?.setPaint(!doseCb || doseCb.checked ? 0.85 : 0, 2.0); render(); };
   doseCb?.addEventListener('change', syncPaint);
 
