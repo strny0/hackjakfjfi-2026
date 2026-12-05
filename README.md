@@ -173,6 +173,12 @@ Open the printed URL on a phone on the same Wi-Fi network and accept the self-si
 
 All environment variables are optional and can be placed in `task4/.env` (never committed).
 
+> [!TIP]
+> To see all of the maps (Google Photorealistic 3D Tiles, world terrain, 3D buildings), set `GOOGLE_MAPS_API_KEY` and `CESIUM_ION_TOKEN`. Without them the app still works and falls back to ČÚZK orthophotos, OpenStreetMap tiles and OpenFreeMap buildings on flat terrain.
+>
+> - `GOOGLE_MAPS_API_KEY`: create a key in the [Google Cloud console](https://console.cloud.google.com/apis/credentials) and enable the [Map Tiles API](https://console.cloud.google.com/apis/library/tile.googleapis.com) for its project (see [Google's guide](https://developers.google.com/maps/documentation/tile/get-api-key)).
+> - `CESIUM_ION_TOKEN`: sign up at [Cesium ion](https://ion.cesium.com/signup) and create a token under [Access Tokens](https://ion.cesium.com/tokens).
+
 | Variable | Behavior when unset |
 |---|---|
 | `GOOGLE_MAPS_API_KEY` | Disables Google Photorealistic 3D Tiles and Google skyline matching. The simulator, tabletop, and minimap fall back to ČÚZK orthophotos or flat OSM tiles. A key can also be entered manually under `?dev=1`. |
