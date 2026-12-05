@@ -49,7 +49,7 @@ test('importMeasurements: ids, rounding, units, invalid rows dropped', () => {
     { lat: 50, lon: 14, uSv_h: -1 },
     { lat: 50, lon: 14, uSv_h: 2, t: 1700000000123, note: 'n' },
     { lat: 50, lon: 14, uSv_h: 3, t: 1700000000 },
-  ], { base, by: 'me', nowS: 42 });
+  ], { base, nowS: 42 });
   assert.equal(ms.length, 3);
   assert.deepEqual(ms.map((m) => m.id), [`${base}-0`, `${base}-1`, `${base}-2`]);
   assert.equal(ms[0].lat, 50.1234568);
@@ -57,7 +57,7 @@ test('importMeasurements: ids, rounding, units, invalid rows dropped', () => {
   near(ms[1].t, 1700000000.123, 1e-6);
   assert.equal(ms[2].t, 1700000000);
   assert.equal(ms[1].note, 'n');
-  for (const m of ms) { assert.equal(m.added_via, 'import'); assert.equal(m.by, 'me'); assert.match(m.id, /^[A-Za-z0-9_.-]{1,32}$/); }
+  for (const m of ms) { assert.equal(m.added_via, 'import'); assert.ok(!('by' in m)); assert.match(m.id, /^[A-Za-z0-9_.-]{1,32}$/); }
   const many = importMeasurements(Array.from({ length: 70000 }, () => ({ lat: 1, lon: 2, uSv_h: 1 })), { base });
   assert.ok(many.at(-1).id.length <= 32);
   assert.equal(new Set(many.map((m) => m.id)).size, many.length);
@@ -105,7 +105,7 @@ test('mergeSessionRows / filterSessions', () => {
   assert.equal(rows.find((r) => r.id === 'b').editKey, null);
   assert.ok(rows.find((r) => r.id === 'c').localOnly);
   assert.deepEqual(filterSessions(rows, 'alpha').map((r) => r.id), ['a']);
-  assert.deepEqual(filterSessions(rows, 'eva').map((r) => r.id), ['b']);
+  assert.deepEqual(filterSessions(rows, 'eva').map((r) => r.id), [], 'the author is not searched');
   assert.deepEqual(filterSessions(rows, '', { mine: true }).map((r) => r.id), ['c', 'a']);
   assert.deepEqual(filterItems([{ id: 'S1', label: 'Pit A' }, { id: 'S2', note: 'fence' }], 'fence').map((i) => i.id), ['S2']);
 });

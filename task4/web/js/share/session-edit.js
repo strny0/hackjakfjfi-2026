@@ -1,6 +1,6 @@
 // Manager side of dig sessions: custom spots and measurements, the operator / manager links and the
 // create / patch / delete / list API calls (server: hotspots/sessions.py). DOM-free (node tests).
-import { apiHeaders, getName, rememberSession, forgetSession } from './identity.js';
+import { apiHeaders, rememberSession, forgetSession } from './identity.js';
 
 export const SPOT_KINDS = ['source', 'pit', 'note'];
 export const MAX_MEASUREMENTS = 2000;
@@ -23,9 +23,9 @@ const r7 = (v) => Math.round(v * 1e7) / 1e7;
 const num = (v) => (v === '' || v == null ? undefined : Number.isFinite(Number(v)) ? Number(v) : undefined);
 
 /** A new spot at data-frame lat/lon. */
-export function makeSpot(session, { lat, lon, kind = 'pit', label = '', uSv_h, radius_m, note = '', via = 'map', by = getName() } = {}) {
+export function makeSpot(session, { lat, lon, kind = 'pit', label = '', uSv_h, radius_m, note = '', via = 'map' } = {}) {
   const p = { id: newItemId(session, 'S'), lat: r7(lat), lon: r7(lon), kind: SPOT_KINDS.includes(kind) ? kind : 'pit',
-    label: String(label).slice(0, 80), note: String(note).slice(0, 500), added_via: via, by, t: Date.now() / 1000 };
+    label: String(label).slice(0, 80), note: String(note).slice(0, 500), added_via: via, t: Date.now() / 1000 };
   const v = num(uSv_h), r = num(radius_m);
   if (v !== undefined && v >= 0) p.uSv_h = v;
   if (r !== undefined && r >= 0.1 && r <= 50) p.radius_m = r;
@@ -33,16 +33,16 @@ export function makeSpot(session, { lat, lon, kind = 'pit', label = '', uSv_h, r
 }
 
 /** A new dose measurement at data-frame lat/lon; null when uSv_h is not a non-negative number. */
-export function makeMeasurement(session, { lat, lon, uSv_h, note = '', via = 'map', by = getName() } = {}) {
+export function makeMeasurement(session, { lat, lon, uSv_h, note = '', via = 'map' } = {}) {
   const v = num(uSv_h);
   if (v === undefined || v < 0) return null;
-  return { id: newItemId(session, 'M'), lat: r7(lat), lon: r7(lon), uSv_h: v, note: String(note).slice(0, 500), added_via: via, by, t: Date.now() / 1000 };
+  return { id: newItemId(session, 'M'), lat: r7(lat), lon: r7(lon), uSv_h: v, note: String(note).slice(0, 500), added_via: via, t: Date.now() / 1000 };
 }
 
 /** The session with a patch applied locally (same rules as the server), for optimistic UI. */
 export function applyLocal(session, patch) {
   const s = { ...session };
-  for (const k of ['title', 'site', 'description', 'hotspots', 'notes', 'landmarks', 'created_by']) if (k in patch) s[k] = patch[k];
+  for (const k of ['title', 'site', 'description', 'hotspots', 'notes', 'landmarks']) if (k in patch) s[k] = patch[k];
   const drop = new Set((patch.delete || []).map(String));
   for (const key of ['spots', 'measurements']) {
     const items = new Map((s[key] || []).filter((it) => !drop.has(String(it.id))).map((it) => [it.id, it]));
@@ -90,7 +90,7 @@ export function duplicateBody(s) {
   return {
     title: `${s.title || 'Session'} (copy)`.slice(0, 120), site: s.site || '', description: s.description || '',
     hotspots: s.hotspots || [], notes: s.notes || {}, landmarks: s.landmarks || [], spots: s.spots || [],
-    measurements: s.measurements || [], created_by: getName(),
+    measurements: s.measurements || [],
   };
 }
 

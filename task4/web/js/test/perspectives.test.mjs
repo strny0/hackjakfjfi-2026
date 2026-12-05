@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  getUid, getName, setName, apiHeaders, mySessions, rememberSession, forgetSession, editKeyFor, roleFromSearch, UID_RE,
+  getUid, apiHeaders, mySessions, rememberSession, forgetSession, editKeyFor, roleFromSearch, UID_RE,
 } from '../share/identity.js';
 import { analyticsEvent, track, EVENT_TYPES } from '../manage/analytics.js';
 import {
@@ -34,17 +34,6 @@ test('getUid: new uuid, stored, stable, mirrored to the cookie; bad stored value
   const bad = memStorage(); bad.setItem('hotspots.uid', '<script>');
   assert.match(getUid({ storage: bad, document: null }), UID_RE);
   assert.notEqual(bad.getItem('hotspots.uid'), '<script>');
-});
-
-test('display name: trimmed, capped, cleared by empty', () => {
-  const s = memStorage();
-  assert.equal(getName(s), '');
-  assert.equal(setName('  Jana  ', s), 'Jana');
-  assert.equal(getName(s), 'Jana');
-  setName('x'.repeat(100), s);
-  assert.equal(getName(s).length, 60);
-  setName('', s);
-  assert.equal(getName(s), '');
 });
 
 test('apiHeaders: uid always, edit key only when given', () => {
@@ -128,22 +117,22 @@ test('newItemId: prefix, unique against spots, measurements and hotspots', () =>
 
 test('makeSpot / makeMeasurement: rounding, kinds, optional values, invalid dose rejected', () => {
   const s = { hotspots: ['1'], spots: [], measurements: [] };
-  const p = makeSpot(s, { lat: 50.123456789, lon: 14.987654321, kind: 'weird', label: 'L'.repeat(100), uSv_h: '0.42', radius_m: '200', via: 'ar', by: 'Jana' });
+  const p = makeSpot(s, { lat: 50.123456789, lon: 14.987654321, kind: 'weird', label: 'L'.repeat(100), uSv_h: '0.42', radius_m: '200', via: 'ar' });
   assert.equal(p.kind, 'pit');
   assert.equal(p.lat, 50.1234568);
   assert.equal(p.label.length, 80);
   assert.equal(p.uSv_h, 0.42);
   assert.ok(!('radius_m' in p), 'radius out of range dropped');
   assert.equal(p.added_via, 'ar');
-  assert.equal(p.by, 'Jana');
+  assert.ok(!('by' in p), 'no author');
   assert.match(p.id, /^S/);
-  const q = makeSpot(s, { lat: 1, lon: 2, kind: 'source', uSv_h: '', radius_m: 3, by: '' });
+  const q = makeSpot(s, { lat: 1, lon: 2, kind: 'source', uSv_h: '', radius_m: 3 });
   assert.equal(q.kind, 'source');
   assert.ok(!('uSv_h' in q));
   assert.equal(q.radius_m, 3);
-  assert.equal(makeMeasurement(s, { lat: 1, lon: 2, uSv_h: '', by: '' }), null);
-  assert.equal(makeMeasurement(s, { lat: 1, lon: 2, uSv_h: -1, by: '' }), null);
-  const m = makeMeasurement(s, { lat: 1, lon: 2, uSv_h: '1.5', note: 'n', via: 'sim', by: '' });
+  assert.equal(makeMeasurement(s, { lat: 1, lon: 2, uSv_h: '' }), null);
+  assert.equal(makeMeasurement(s, { lat: 1, lon: 2, uSv_h: -1 }), null);
+  const m = makeMeasurement(s, { lat: 1, lon: 2, uSv_h: '1.5', note: 'n', via: 'sim' });
   assert.equal(m.uSv_h, 1.5);
   assert.match(m.id, /^M/);
 });
