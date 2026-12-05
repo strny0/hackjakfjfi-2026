@@ -73,9 +73,6 @@ export function openSiteWizard(o) {
   const known = Array.isArray(o.server?.nuclides) ? o.server.nuclides : [];
   const nucl = el('input', { type: 'text', placeholder: known.length ? t('blank: all ({list})', { list: known.join(', ') }) : t('optional, e.g. Cs-137, Co-60, Am-241') });
   const crs = el('input', { type: 'text', placeholder: 'EPSG:3045' });
-  const kinds = [['auto', t('Detect from the files')], ['dataset', t('Survey data (run the pipeline)')], ['results', t('Finished results (no pipeline)')]];
-  const kindSel = el('select', {}, ...kinds.map(([k, label]) => new Option(label, k)));
-  kindSel.addEventListener('change', () => { v.kind = kindSel.value; render(); });
   const tok = el('input', { type: 'password', autocomplete: 'off', value: token, placeholder: 'HOTSPOTS_ADMIN_TOKEN' });
   const sync = () => {
     Object.assign(v, { name: name.value, lat: lat.value, lon: lon.value, rotation: rot.value, crs: crs.value, nuclides: nucl.value, token: tok.value });
@@ -116,10 +113,9 @@ export function openSiteWizard(o) {
             t(' as handed out, or its files: the '), el('strong', { textContent: 'GeoTIFF' }), t(' dose-rate map (.tif, values in '), el('strong', { textContent: 'Sv/h' }),
             ', ', el('strong', { textContent: 'EPSG:3045' }), t(' or any CRS with an EPSG code) and the '), el('strong', { textContent: t('spectra CSV') }),
             t(' (Hackathon_data.csv: X, Y, H10, spectrum). One of the two alone also works.')),
-          el('li', {}, el('strong', { textContent: t('Finished results') }), t(' (no pipeline, shown as they are): GeoJSON (isolines, hotspots, per-nuclide maps), KML / KMZ, GeoTIFF rasters. Name a per-nuclide raster after its nuclide (Cs-137.tif). A lone GeoTIFF counts as survey data unless you pick “Finished results”.'))),
+          el('li', {}, el('strong', { textContent: t('Finished results') }), t(' (no pipeline, shown as they are): GeoJSON (isolines, hotspots, per-nuclide maps), KML / KMZ, GeoTIFF rasters. Name a per-nuclide raster after its nuclide (Cs-137.tif). A lone GeoTIFF counts as survey data.'))),
         field(t('Files (at most 300 MB)'), fileIn), fileList,
         placeBlock(),
-        field(t('Kind'), kindSel),
         d?.ok ? el('p', { className: 'ok small', textContent: `${v.kind === 'auto' && d.form !== 'zip' ? (d.kind === 'results' ? t('Detected: finished results. ') : t('Detected: survey data. ')) : ''}${okText[d.form]}` }) : null,
         errLine(errors, 'files'),
         o.server && o.server.creation_enabled === false ? el('p', { className: 'warn small', textContent: t('Site creation is off on this server (HOTSPOTS_ADMIN_TOKEN is not set): Run will be refused.') }) : null,

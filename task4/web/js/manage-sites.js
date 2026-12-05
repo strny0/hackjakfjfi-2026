@@ -319,12 +319,12 @@ export function checkDatasetFiles(files, kind = 'auto') {
   }
   const k = kind !== 'auto' ? kind : res.length || (tifs.length > 1 && !csvs.length) ? 'results' : 'dataset';
   if (k === 'results') {
-    if (csvs.length) return no(t('A spectra CSV is survey data, not results: choose “Survey data”, or leave the CSV out.'), 'results', 'files');
+    if (csvs.length) return no(t('A spectra CSV is survey data, not results: leave the CSV out, or upload it without the results files.'), 'results', 'files');
     if (!res.length && !tifs.length) return no(t('No results file: GeoJSON, KML / KMZ or GeoTIFF.'), 'results', 'files');
     return { ok: true, kind: 'results', form: 'files', error: null };
   }
   if (res.length) return no(t('{name} is a results file: choose “Finished results”.', { name: res[0].name }), 'dataset');
-  if (tifs.length > 1) return no(t('Only one GeoTIFF with survey data (several rasters: choose “Finished results”).'), 'dataset');
+  if (tifs.length > 1) return no(t('Only one GeoTIFF with survey data (several rasters without the CSV count as finished results).'), 'dataset');
   if (csvs.length > 1) return no(t('Only one CSV, please.'), 'dataset');
   if (!tifs.length && !csvs.length) return no(t('The GeoTIFF dose-rate map (.tif) or the spectra CSV (.csv) is missing.'), 'dataset');
   return { ok: true, kind: 'dataset', form: tifs.length && csvs.length ? 'pair' : tifs.length ? 'tif' : 'csv', error: null };
