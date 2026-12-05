@@ -167,3 +167,26 @@ export function quantRingM(r) {
 /** World height of a billboard label at distance d (m): ~constant on-screen size, clamped so it never
  *  dwarfs a room-scale site up close or vanishes at 30 m. */
 export const labelHeight = (d, { k = 0.05, min = 0.035, max = 1.6 } = {}) => Math.min(max, Math.max(min, d * k));
+
+/** Stake-out pegs along closed rings of {x, z} (overlay metric frame): evenly spaced about spacingM apart
+ *  (the ring perimeter split into round(L / spacingM) equal steps, at least 3 per ring), the first on each
+ *  ring's first vertex. A repeated closing vertex is ignored. Numbered 1..N across all rings in input order. */
+export function stakeoutPegs(rings, spacingM = 3) {
+  const out = [];
+  for (const ring of rings || []) {
+    const pts = ring.length > 1 && ring[0].x === ring.at(-1).x && ring[0].z === ring.at(-1).z ? ring.slice(0, -1) : ring;
+    if (pts.length < 2) continue;
+    const seg = pts.map((p, i) => Math.hypot(pts[(i + 1) % pts.length].x - p.x, pts[(i + 1) % pts.length].z - p.z));
+    const len = seg.reduce((a, b) => a + b, 0);
+    if (!(len > 0)) continue;
+    const n = Math.max(3, Math.round(len / spacingM)), step = len / n;
+    let i = 0, start = 0; // start: perimeter distance at pts[i]
+    for (let k = 0; k < n; k++) {
+      const s = k * step;
+      while (i < seg.length - 1 && start + seg[i] <= s) start += seg[i++];
+      const t = seg[i] > 0 ? (s - start) / seg[i] : 0, a = pts[i], b = pts[(i + 1) % pts.length];
+      out.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, n: out.length + 1 });
+    }
+  }
+  return out;
+}

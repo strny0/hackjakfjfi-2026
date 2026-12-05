@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DOSE_RAMP, DOSE_ALPHA_MAX, rampColor, rampLut, rampCss, doseT, doseAlpha, decodeDoseGrid, makeDoseSampler,
-  pitProfile, pitSpec, pitRadius, fmtDose, fmtLen, labelHeight, hotspotName, spectrumUnconfirmed,
+  pitProfile, pitSpec, pitRadius, fmtDose, fmtLen, labelHeight, hotspotName, spectrumUnconfirmed, stakeoutPegs,
 } from '../overlay-math.js';
 
 const close = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) <= eps, `${a} != ${b}`);
@@ -140,4 +140,26 @@ test('makeDoseSampler maps site ENU to the grid cell (row 0 south), null outside
   assert.equal(s(-1, 2), null);
   assert.equal(s(2, 10), null);
   assert.equal(s(NaN, 2), null);
+});
+
+test('stakeoutPegs: spacing, closed-ring wrap, tiny ring, numbering', () => {
+  const sq = [{ x: 0, z: 0 }, { x: 12, z: 0 }, { x: 12, z: 12 }, { x: 0, z: 12 }];
+  const pegs = stakeoutPegs([sq], 3);
+  assert.equal(pegs.length, 16); // 48 m / 3 m
+  assert.deepEqual(pegs.map((p) => p.n), Array.from({ length: 16 }, (_, i) => i + 1));
+  close(pegs[0].x, 0); close(pegs[0].z, 0);
+  close(pegs[1].x, 3); close(pegs[1].z, 0);
+  close(pegs[5].x, 12); close(pegs[5].z, 3); // turns the corner
+  close(pegs[15].x, 0); close(pegs[15].z, 3); // last peg is one step before the wrap, not on the start
+  assert.equal(stakeoutPegs([[...sq, { ...sq[0] }]], 3).length, 16); // repeated closing vertex ignored
+});
+
+test('stakeoutPegs: tiny ring gets 3 pegs, numbering continues across rings, junk is skipped', () => {
+  const tiny = [{ x: 0, z: 0 }, { x: 1, z: 0 }, { x: 1, z: 1 }, { x: 0, z: 1 }];
+  const big = [{ x: 10, z: 10 }, { x: 16, z: 10 }, { x: 16, z: 16 }, { x: 10, z: 16 }];
+  const pegs = stakeoutPegs([tiny, [{ x: 5, z: 5 }], big], 3);
+  assert.equal(pegs.length, 3 + 8);
+  assert.deepEqual(pegs.map((p) => p.n), Array.from({ length: 11 }, (_, i) => i + 1));
+  assert.deepEqual(stakeoutPegs([], 3), []);
+  assert.deepEqual(stakeoutPegs(undefined), []);
 });

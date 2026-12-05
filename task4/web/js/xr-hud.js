@@ -16,11 +16,12 @@ export const VIEW_LAYERS = [
   { id: 'contours', title: 'Contours', sub: 'isolines, red = off-limits' },
   { id: 'pits', title: 'Dig pits', sub: 'where to dig' },
   { id: 'labels', title: 'Labels', sub: 'hotspot numbers' },
+  { id: 'pegs', title: 'Stake-out pegs', sub: 'orange posts on the off-limits line, mark them on the ground' },
 ];
 
 function loadPrefs() {
-  try { return { dose: true, contours: true, pits: true, labels: true, opacity: 0.85, ...JSON.parse(globalThis.localStorage?.getItem(LAYER_KEY) || '{}') }; }
-  catch { return { dose: true, contours: true, pits: true, labels: true, opacity: 0.85 }; }
+  try { return { dose: true, contours: true, pits: true, labels: true, pegs: false, opacity: 0.85, ...JSON.parse(globalThis.localStorage?.getItem(LAYER_KEY) || '{}') }; }
+  catch { return { dose: true, contours: true, pits: true, labels: true, pegs: false, opacity: 0.85 }; }
 }
 const savePrefs = (p) => { try { globalThis.localStorage?.setItem(LAYER_KEY, JSON.stringify(p)); } catch { /* storage off */ } };
 

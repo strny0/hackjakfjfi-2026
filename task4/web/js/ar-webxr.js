@@ -249,7 +249,7 @@ export async function startXrAr(app, results, siteId, opts) {
 
   // View layers (xr-hud.js popover) -> overlay.js setLayer (works with and without the HD dose grid; it only
   // returns false for an unknown name). The minimap follows the matching manifest layers.
-  const LAYER_IDS = { dose: ['dose'], contours: ['isolines'], pits: ['hotspots'], labels: [] };
+  const LAYER_IDS = { dose: ['dose'], contours: ['isolines'], pits: ['hotspots'], labels: [], pegs: [] };
   const applyLayer = (name, on) => {
     if (!overlay) return;
     ov.setLayer(overlay, name, on);

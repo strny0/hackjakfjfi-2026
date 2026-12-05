@@ -11,14 +11,14 @@
 // stems 22 -> contour labels 30 -> pit labels 31. Calibration rings / reticle from the AR modes use
 // depthTest:false and are unaffected by the collar's depth.
 //
-// API: buildOverlay, setLayer(root, 'dose'|'contours'|'pits'|'labels', on), setOpacity(root, 0..1),
+// API: buildOverlay, setLayer(root, 'dose'|'contours'|'pits'|'labels'|'pegs', on), setOpacity(root, 0..1),
 // focus(root, hotspotId|null), setLayerVisible(root, manifestLayerId|'hotspots', on), setLineResolution.
 import * as THREE from 'three';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { siteMapper } from './geo.js';
-import { DOSE_RAMP, SIGMA_RING_MAX_M, decodeDoseGrid, doseT, makeDoseSampler, fmtLen, labelHeight, pitSpec, quantRingM, rampCss, rampLut } from './overlay-math.js';
+import { DOSE_RAMP, SIGMA_RING_MAX_M, decodeDoseGrid, doseT, makeDoseSampler, fmtLen, labelHeight, pitSpec, quantRingM, rampCss, rampLut, stakeoutPegs } from './overlay-math.js';
 
 export { DOSE_RAMP, rampCss };
 
@@ -548,6 +548,35 @@ function contourLabels(gj, layer, mapper, pits) {
   return g;
 }
 
+/** Stake-out pegs on the off-limits contour (raw, not smoothed): orange posts with number labels, hidden until
+ *  setLayer(root, 'pegs', true). Empty group when the contour is missing. Spacing and size follow the site scale. */
+function pegsLayer(gj, level, mapper) {
+  const g = new THREE.Group();
+  g.name = 'pegs';
+  g.visible = false;
+  const rings = [];
+  for (const f of gj?.features || []) {
+    if (f.properties?.smoothed !== false || Number(f.properties.level_uSv_h) !== level) continue;
+    for (const part of lineParts(f.geometry)) rings.push(part.map(([lon, lat]) => { const p = mapper.toEnu(lat, lon); return { x: p.e, z: -p.n }; }));
+  }
+  const pegs = stakeoutPegs(rings, 3 * mapper.scale);
+  if (!pegs.length) return g;
+  const h = mapper.markScale, w = 0.04 * h;
+  const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(w, h, w), new THREE.MeshBasicMaterial({ color: 0xff6a00 }), pegs.length);
+  posts.frustumCulled = false;
+  pegs.forEach((p, i) => {
+    posts.setMatrixAt(i, new THREE.Matrix4().makeTranslation(p.x, h / 2, p.z));
+    const s = labelSprite([{ text: String(p.n), size: 44, weight: 700, color: '#ffffff' }], { dot: '#ff6a00', padX: 16, padY: 10 },
+      { k: 0.04, min: 0.03, max: 0.5 });
+    s.position.set(p.x, h, p.z);
+    s.renderOrder = 31;
+    g.add(s);
+  });
+  posts.renderOrder = 22;
+  g.add(posts);
+  return g;
+}
+
 /** Returns Promise<THREE.Group>. visible: Set of layer ids (default: manifest `visible` flags; "hotspots" = pits).
  *  hd: false skips the HD dose shader (PNG dose + line contours instead), e.g. for realmap.js, whose corridor
  *  mask only covers textured meshes and line materials. */
@@ -577,7 +606,8 @@ export async function buildOverlay(results, siteId, { visible, hd: useHd = true 
   const hs = pitsLayer(hsGj, mapper, shared, doseL?.legend);
   const levels = Object.entries(isoL?.colors ?? DEFAULT_LEVELS).map(([k, color]) => ({ level: Number(k), color }))
     .filter((l) => l.level > 0).sort((a, b) => a.level - b.level);
-  const hd = { shared, state: { dose: true, contours: true, pits: true, labels: true }, dose: null, contourLabels: null, ...hs };
+  const hd = { shared, state: { dose: true, contours: true, pits: true, labels: true, pegs: false }, dose: null, contourLabels: null, ...hs };
+  hd.pegsG = pegsLayer(isoGj, Number(m.off_limits_uSv_h), mapper);
   root.userData.hd = hd;
   let i = 0;
   for (const layer of m.layers) {
@@ -596,7 +626,7 @@ export async function buildOverlay(results, siteId, { visible, hd: useHd = true 
   }
   hs.group.name = 'hotspots';
   hs.group.visible = vis.has('hotspots');
-  root.add(hs.group);
+  root.add(hs.group, hd.pegsG);
   if (grid) {
     // Map dose at a site ENU point (Geiger clicks, sonify.js); the same grid the colour field is drawn from.
     root.userData.doseAt = makeDoseSampler(grid, results.manifest.grid.corners_wgs84.map(([lon, lat]) => { const p = mapper.toEnu(lat, lon); return [p.e, p.n]; }));
@@ -615,9 +645,10 @@ function syncHd(hd) {
   if (hd.contourLabels) hd.contourLabels.visible = s.contours && s.labels && !!hd.dose;
   hd.pitsG.visible = s.pits;
   hd.labelsG.visible = s.labels;
+  hd.pegsG.visible = s.pegs;
 }
 
-/** name: 'dose' | 'contours' | 'pits' | 'labels'. Returns false for an unknown name. */
+/** name: 'dose' | 'contours' | 'pits' | 'labels' | 'pegs'. Returns false for an unknown name. */
 export function setLayer(root, name, on) {
   const hd = root?.userData?.hd;
   if (!hd || !(name in hd.state)) return false;
