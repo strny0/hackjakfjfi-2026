@@ -61,6 +61,7 @@ a { color: #6cf; }
   <h3>Show</h3>
   <label><input type="checkbox" id="showMap" checked> Base map (orthophoto / Google 3D)</label>
   <label><input type="checkbox" id="showSplat" checked> Gaussian splat</label>
+  <label><input type="checkbox" id="showHaze"> Haze / gap-fill splats (fewer holes, more fog)</label>
   <label><input type="checkbox" id="showData" checked> Survey overlays (dose, isolines, hotspots)</label>
 
   <h3>Map layers</h3>
@@ -71,7 +72,7 @@ a { color: #6cf; }
   <a id="editLink" href="splat.html">Open the splat editor (move / rotate data, walk mode, AR table)</a>
 </div>
 <script type="module">
-import('./js/site3d.js?v=6').catch((e) => {
+import('./js/site3d.js?v=8').catch((e) => {
   document.getElementById('status').textContent = `error: ${e.message || e}`;
   document.getElementById('mode').textContent = 'error';
   console.error(e);

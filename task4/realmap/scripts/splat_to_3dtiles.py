@@ -56,11 +56,18 @@ def spz_v2(pos, scale, rot_xyzw, opac, sh0, frac_bits=12):
 def main(scene_dir: Path, max_splats: int):
     sc = json.loads((scene_dir / "scene.json").read_text())
     raw = np.fromfile(scene_dir / sc["splat"], dtype=[("p", "<f4", 3), ("s", "<f4", 3), ("c", "u1", 4), ("r", "u1", 4)])
-    # Drop the big faint "haze" splats (same rule as splat.html's default "Remove haze"): they fill gaps in
-    # the training views but fog every other viewpoint, esp. at eye level in walk mode.
+    # The big faint "haze" splats (same rule as splat.html's "Remove haze") fill gaps seen from the training
+    # views but fog other viewpoints: they go to a separate tileset (haze.json) the viewer can switch on.
     big = raw["s"].max(1)
     haze = ((big > 0.6) & (raw["c"][:, 3] < 0.35 * 255)) | (big > 2.5)
-    raw = raw[~haze][:max_splats]               # file is sorted by importance
+    out = scene_dir / "tiles"
+    out.mkdir(exist_ok=True)
+    write_tiles(raw[~haze][:max_splats], sc, out, "splats.glb", "tileset.json")   # file is sorted by importance
+    if haze.any():
+        write_tiles(raw[haze], sc, out, "haze.glb", "haze.json")
+
+
+def write_tiles(raw, sc, out: Path, glb_name: str, ts_name: str):
     g0 = float(sc.get("ground_z", 0.0))
     E, N, U = raw["p"][:, 0], raw["p"][:, 1], raw["p"][:, 2] - g0
     pos = np.stack([E, U, -N], 1).astype(np.float32)                         # ENU -> glTF y-up
@@ -100,9 +107,7 @@ def main(scene_dir: Path, max_splats: int):
     js = json.dumps(gltf, separators=(",", ":")).encode()
     js += b" " * ((4 - len(js) % 4) % 4)
     bin_ = spz + b"\0" * ((4 - len(spz) % 4) % 4)
-    out = scene_dir / "tiles"
-    out.mkdir(exist_ok=True)
-    with open(out / "splats.glb", "wb") as f:
+    with open(out / glb_name, "wb") as f:
         f.write(struct.pack("<III", 0x46546C67, 2, 12 + 8 + len(js) + 8 + len(bin_)))
         f.write(struct.pack("<II", len(js), 0x4E4F534A)); f.write(js)
         f.write(struct.pack("<II", len(bin_), 0x004E4942)); f.write(bin_)
@@ -120,12 +125,14 @@ def main(scene_dir: Path, max_splats: int):
         "root": {
             "transform": enu_to_ecef_matrix(sc["origin"]["lat"], sc["origin"]["lon"], 0.0),
             "boundingVolume": {"box": [*map(float, ctr), float(half[0]), 0, 0, 0, float(half[1]), 0, 0, 0, float(half[2])]},
-            "geometricError": 0, "refine": "ADD", "content": {"uri": "splats.glb"},
+            "geometricError": 0, "refine": "ADD", "content": {"uri": glb_name},
         },
         "extras": {"scene": sc.get("name"), "ground_z_removed": g0, "splats": int(len(raw))},
     }
-    (out / "tileset.json").write_text(json.dumps(tileset, indent=1))
-    print(f"{out}: {len(raw):,} splats, glb {(out / 'splats.glb').stat().st_size / 1e6:.1f} MB")
+    (out / ts_name).write_text(json.dumps(tileset, indent=1))
+    print(f"{out / ts_name}: {len(raw):,} splats, glb {(out / glb_name).stat().st_size / 1e6:.1f} MB")
+
+
 
 
 if __name__ == "__main__":
