@@ -30,7 +30,7 @@ const m = results.manifest;
 const [gcLon, gcLat] = m.grid.center_wgs84;
 const gridC = { lat: gcLat, lon: gcLon };
 const cornersG = m.grid.corners_wgs84.map(([lo, la]) => llToEnu(la, lo, gridC));
-const sceneIds = (params.get('scenes') || params.get('scene') || 'ntk-walk-difix').split(',').filter(Boolean);
+const sceneIds = (params.get('scenes') || params.get('scene') || 'dlouhej-3-difix').split(',').filter(Boolean);
 
 const sites = m.sites || {};
 function placementFor(sceneId) {
