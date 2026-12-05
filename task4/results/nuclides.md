@@ -77,10 +77,10 @@ Decision thresholds $L_C$ and detection limits $L_D$ (Currie 1968 / ISO 11929) i
 
 | Nuclide | L3 lines [keV] | σ₀ [cps] | Currie 95% L_C [cps] | Currie 95% L_D [cps] | 5σ L_C [cps] | 5σ L_D (β=0.05) [cps] | 5σ L_D (sym) [cps] | MDA H*(10) rate 95% / 5σ (β=0.05) [µSv/h] | Dose conv. |
 |---|---|---:|---:|---:|---:|---:|---:|---|---|
-| Co-57 | 122.1 | 1.927 | 3.171 | 6.509 | 9.637 | 13.139 | 20.829 | – | no |
-| Co-60 | 1173.2+1332.5 | 0.554 | 0.912 | 2.036 | 2.771 | 4.073 | 7.503 | 0.0061 / 0.0122 | approximate |
-| Cs-137 | 661.7 | 1.104 | 1.815 | 3.799 | 5.518 | 7.658 | 12.586 | 0.0091 / 0.0183 | yes |
-| Ir-192 | 316.5 | 1.118 | 1.838 | 3.846 | 5.588 | 7.753 | 12.734 | 0.0109 / 0.0221 | approximate |
+| Co-57 | 122.1 | 1.893 | 3.115 | 6.398 | 9.467 | 12.914 | 20.491 | – | no |
+| Co-60 | 1173.2+1332.5 | 0.599 | 0.985 | 2.200 | 2.993 | 4.402 | 8.113 | 0.0066 / 0.0132 | approximate |
+| Cs-137 | 661.7 | 1.263 | 2.078 | 4.373 | 6.316 | 8.813 | 14.641 | 0.0105 / 0.0211 | yes |
+| Ir-192 | 316.5 | 1.432 | 2.355 | 4.908 | 7.159 | 9.897 | 16.140 | 0.0140 / 0.0282 | approximate |
 
 **When H*(10) rate conversion is defensible:**
 - *Global hot-minus-cold (`no`):* global $L_D$ is a mean over all 1021 hot points; a localised 1 m source is diluted by its footprint / 1021, so converting global mean cps to a 1 m source dose rate is not defensible without assuming source extent.
@@ -107,9 +107,9 @@ The cold-subtracted 100–150 keV count-rate excess is mapped to `maps/excess_10
 | Spearman rho | 0.9912 |
 | Variance explained (R²) | 0.9960 |
 | Peak-to-peak offset | 0.00 m |
-| Max positive residual after linear Cs-137 subtraction | 69.5 cps |
+| Max positive residual after linear Cs-137 subtraction | 69.4 cps |
 
-Spatial correlation is very strong (r = 0.9980, R² = 0.9960, peak offset 0.00 m): the 100–150 keV excess is dominated by multiple-scatter / backscatter continuum tracking the Cs-137 footprint, with no spatially resolved independent Co-57 source above the residual (69.5 cps max positive residual) and L2 detection power (see `REPORT.md`); a weak co-located Co-57 component below those limits cannot be ruled out.
+Spatial correlation is very strong (r = 0.9980, R² = 0.9960, peak offset 0.00 m): the 100–150 keV excess is dominated by multiple-scatter / backscatter continuum tracking the Cs-137 footprint, with no spatially resolved independent Co-57 source above the residual (69.4 cps max positive residual) and L2 detection power (see `REPORT.md`); a weak co-located Co-57 component below those limits cannot be ruled out.
 
 ## Dose-vs-spectrum consistency
 
