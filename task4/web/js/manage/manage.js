@@ -20,6 +20,7 @@ import { track } from './analytics.js';
 import {
   BUILTIN_ID, FORMATS, ADMIN_TOKEN_KEY, shapeSites, siteViewLinks, siteViewReason, siteOfSession, sessionsOfSite, siteStateText, siteArLink, makeFrame, framedMap,
   siteShareUrl, siteFootprint, siteAt, sitesBounds, sceneNear, ZOOM_3D_OFFER, deliverablesZipUrl, deliverablesView, filterSites, evictedNotice,
+  deliverablesRunUrl, exportRunView,
 } from './manage-sites.js';
 import { copyLink, downloadFile, emailLink, makeQrFile, shareQr, shareSupport } from '../share/share-qr.js';
 import { chooserUrl } from '../share/open-core.js';
@@ -493,32 +494,79 @@ function shareSite(x, { back = null } = {}) {
   acts.focus();
 }
 
-// export a site's assignment deliverables (hotspots/deliverables.py)
+// export a site's assignment deliverables: a fresh pipeline run (hotspots/server/deliverables.py), then the zip
 async function exportSite(x) {
   hideDialog();
-  const body = el('div', { className: 'wz-plan small' }, el('p', { className: 'muted', textContent: t('Reading the file list…') }));
+  const status = el('div', { className: 'wz-plan small' }, el('p', { className: 'muted', textContent: t('Reading the file list…') }));
+  const body = el('div', { className: 'wz-plan small' });
   // a button, not a styled link (no underline); the server sends the zip as an attachment
-  const dl = button(t('Download zip'), () => el('a', { href: deliverablesZipUrl(x), download: `${x.id}-deliverables.zip` }).click(), 'btn btn-primary');
+  const dl = button(t('Download zip'), () => el('a', { href: deliverablesZipUrl(x), download: `${x.id}-deliverables.zip` }).click(), 'btn btn-primary', { disabled: true });
   const box = el('div', { className: 'dlg glass', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('Export deliverables') },
     el('h2', { textContent: t('Export deliverables of “{name}”', { name: x.name }) }),
-    el('p', { className: 'muted', textContent: t('The files the assignment asks for, with its names and folders (results/, results/maps/), and a README.txt. Original coordinates: GeoJSON in WGS 84, GeoTIFF in the survey’s coordinate system.') }),
-    body,
+    el('p', { className: 'muted', textContent: t('The pipeline runs for this site and writes the files the assignment asks for, with its names and folders (results/, results/maps/), and a README.txt. Original coordinates: GeoJSON in WGS 84, GeoTIFF in the survey’s coordinate system.') }),
+    status, body,
     el('div', { className: 'btn-row' }, dl, button(t('Close'), hideDialog)));
   dialog.onclick = (e) => { if (e.target === dialog) hideDialog(); };
   dialog.replaceChildren(box);
   dialog.hidden = false;
   dl.focus();
+  const open = () => box.isConnected;
   const list = (rows) => el('ul', {}, ...rows.map((f) => el('li', {}, el('strong', { textContent: f.path }), ` · ${f.level} · ${f.text}`)));
-  try {
-    const r = await fetch(`/api/sites/${encodeURIComponent(x.id)}/deliverables`, { cache: 'no-store' });
-    if (!r.ok) throw new Error((await r.json().catch(() => null))?.detail || `HTTP ${r.status}`);
-    const v = deliverablesView(await r.json());
-    body.replaceChildren(
-      el('p', { className: 'muted', textContent: tn(v.files.length, 'In the zip: {n} file and README.txt', 'In the zip: {n} files and README.txt') }),
-      list(v.files),
-      ...(v.missing.length ? [el('p', { className: 'muted', textContent: t('Not available here, and why:') }), list(v.missing)] : []));
-  } catch (e) {
-    body.replaceChildren(el('p', { className: 'muted', textContent: t('Could not read the file list: {msg}', { msg: e.message }) }));
+  const detail = async (r) => (await r.json().catch(() => null))?.detail || `HTTP ${r.status}`;
+  const say = (text, log = '', busy = false) => status.replaceChildren(...[
+    el('p', { className: 'muted', textContent: text }),
+    busy ? el('div', { className: 'wz-bar' }, el('i')) : null,
+    log ? el('pre', { className: 'wz-log', textContent: log }) : null].filter(Boolean));
+  // the file list (the fresh run's, else what the site had); the zip only when it holds a file
+  async function showFiles(prefix = null) {
+    try {
+      const r = await fetch(`/api/sites/${encodeURIComponent(x.id)}/deliverables`, { cache: 'no-store' });
+      if (!r.ok) throw new Error(await detail(r));
+      const j = await r.json(), v = deliverablesView(j);
+      if (!open()) return j;
+      body.replaceChildren(...[prefix ? el('p', { className: 'muted', textContent: prefix }) : null,
+        el('p', { className: 'muted', textContent: tn(v.files.length, 'In the zip: {n} file and README.txt', 'In the zip: {n} files and README.txt') }),
+        list(v.files),
+        ...(v.missing.length ? [el('p', { className: 'muted', textContent: t('Not available here, and why:') }), list(v.missing)] : [])].filter(Boolean));
+      dl.disabled = !v.files.length;
+      return j;
+    } catch (e) {
+      if (open()) body.replaceChildren(el('p', { className: 'muted', textContent: t('Could not read the file list: {msg}', { msg: e.message }) }));
+      return null;
+    }
+  }
+  const first = await showFiles();
+  if (!open() || !first) return;
+  if (first.runnable === false) { say(t('Results-only import: there is no analysis to run. The zip holds the uploaded layers as converted.')); return; }
+  body.replaceChildren(); dl.disabled = true; // the list comes back with the fresh run
+  if (!exportRunView(first.run).active) { // else: a run is on its way already, follow it
+    say(t('Starting the pipeline…'), '', true);
+    let token = '';
+    try { token = sessionStorage.getItem(ADMIN_TOKEN_KEY) || ''; } catch { /* storage off */ }
+    try {
+      const r = await fetch(deliverablesRunUrl(x), { method: 'POST', headers: { ...apiHeaders(), ...(token ? { 'X-Hotspots-Admin': token } : {}) } });
+      if (!r.ok) throw new Error(await detail(r));
+    } catch (e) {
+      if (!open()) return;
+      say(t('The pipeline could not be started: {msg}', { msg: e.message }));
+      await showFiles(t('The deliverables from before:'));
+      return;
+    }
+  }
+  for (;;) { // the run's progress, as the New site wizard shows a job
+    let v;
+    try {
+      const r = await fetch(deliverablesRunUrl(x), { cache: 'no-store' });
+      if (!r.ok) throw new Error(await detail(r));
+      v = exportRunView(await r.json());
+    } catch (e) { v = { label: t('Job status not reachable ({msg}); retrying…', { msg: e.message }), log: '', active: true }; }
+    if (!open()) return;
+    say(v.label, v.log, !v.finished);
+    if (v.finished || !v.state) {
+      await showFiles(v.failed ? t('The deliverables from before:') : null);
+      return;
+    }
+    await new Promise((res) => setTimeout(res, 2000));
   }
 }
 
@@ -550,7 +598,7 @@ function siteCard(x, on, nSessions, scope) {
       why ? el('span', { className: 'sc-why muted', textContent: t(why) }) : null),
     el('span', { className: 'sc-more' },
     x.ready ? button(t('Share'), (e) => { stop(e); shareSite(x); }, 'btn btn-s sc-sel', { title: t('A link and QR code that open this site on another phone') }) : null,
-    x.ready ? button(t('Export deliverables'), (e) => { stop(e); exportSite(x); }, 'btn btn-s sc-sel', { title: t('Download the files the assignment asks for (zip)') }) : null,
+    x.ready ? button(t('Export deliverables'), (e) => { stop(e); exportSite(x); }, 'btn btn-s sc-sel', { title: t('Run the pipeline for this site and download the files the assignment asks for (zip)') }) : null,
     !x.builtin && !x.ready ? button(x.state === 'failed' ? t('Log…') : t('Progress…'), (e) => { stop(e); newSite(x.id); }, 'btn btn-s sc-sel') : null,
     x.builtin || x.shared ? null : button(t('Delete'), (e) => { stop(e); deleteSite(x); }, 'btn btn-s btn-quiet btn-danger sc-sel')));
   const li = el('li', { className: `site-card${on ? ' on' : ''}`, tabIndex: 0, 'aria-current': on ? 'true' : 'false', title: on ? t('Centre the map on the site') : t('Show {name} and its sessions', { name: x.name }) },

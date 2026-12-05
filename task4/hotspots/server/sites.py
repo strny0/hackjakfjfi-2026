@@ -138,6 +138,38 @@ def convert_cmd(site_dir: Path) -> list[str]:
     return [sys.executable, "-m", "hotspots.io.site_import", str(site_dir)]
 
 
+def job_steps(meta: dict, d: Path) -> list[tuple[str, list[str]]]:
+    """(what, command) of a site's run in d (d/config.yaml, d/site.json): an old site.json (no mode) is a pipeline
+    site in EPSG:3045."""
+    steps = []
+    if meta.get("mode", "pipeline") == "pipeline":
+        steps.append(("the pipeline", pipeline_cmd(d / "config.yaml")))
+    if meta.get("mode") == "convert" or meta.get("crs", "EPSG:3045") != "EPSG:3045":
+        steps.append(("the import", convert_cmd(d)))
+    return steps
+
+
+def run_steps(steps: list[tuple[str, list[str]]], log_path: Path, out: Path) -> str | None:
+    """Run the steps one after another in task4 (output in log_path, JOB_TIMEOUT_S for all); each must leave
+    out/manifest.json. -> the error, None when every step succeeded."""
+    env = {k: v for k, v in os.environ.items() if k not in CHILD_ENV_DROP}
+    env["PYTHONIOENCODING"] = "utf-8"
+    deadline = time.monotonic() + JOB_TIMEOUT_S
+    with log_path.open("wb") as logf:
+        for what, cmd in steps:
+            try:
+                rc = subprocess.run(cmd, cwd=TASK_DIR, env=env, stdin=subprocess.DEVNULL, stdout=logf,
+                                    stderr=subprocess.STDOUT, timeout=max(1.0, deadline - time.monotonic())).returncode
+            except subprocess.TimeoutExpired:
+                return f"{what} did not finish within {JOB_TIMEOUT_S // 60} min"
+            logf.flush()
+            if rc != 0:
+                return f"{what} failed (exit code {rc}); see the log"
+            if not (out / "manifest.json").is_file():
+                return f"{what} finished without writing manifest.json"
+    return None
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -296,6 +328,7 @@ class SiteStore:
         self.running: str | None = None
         self.worker: threading.Thread | None = None
         self.sessions = None  # the SessionStore (server.py sets it): /api/me and used_bytes count its files
+        self.tasks: dict[str, Callable[[str], None]] = {}  # other jobs on the queue, "<kind>:<id>" (deliverables.py)
         self._sizes: dict[str, tuple[tuple, int]] = {}  # sid -> (job state stamp, bytes on disk)
         self._share_secret: bytes | None = None
         for p in self.dir.glob(".upload-*"):  # left by a crash mid-upload
@@ -510,14 +543,21 @@ class SiteStore:
     def _work(self) -> None:
         while True:
             sid = self.q.get()
+            kind, _, sid = sid.rpartition(":")  # "<kind>:<id>": another job on this queue (self.tasks[kind])
             try:
+                if kind:
+                    self.running = sid  # the site is busy: not deleted or evicted meanwhile
+                    self.tasks[kind](sid)
+                    continue
                 meta = self.meta(sid)
                 if meta is None or meta.get("state") != "queued":  # deleted while queued
                     continue
                 self.running = sid
                 self.run(sid)
             except Exception as e:  # never kill the worker
-                log.exception("site %s: run failed", sid)
+                log.exception("site %s: %s run failed", sid, kind or "site")
+                if kind:
+                    continue
                 try:
                     self.update(sid, state="failed", finished=_now(), error=f"internal error: {e}")
                 except Exception:
@@ -530,31 +570,7 @@ class SiteStore:
         tmp = d / "results.tmp"
         shutil.rmtree(tmp, ignore_errors=True)
         self.update(sid, state="running", started=_now(), finished=None, error=None)
-        env = {k: v for k, v in os.environ.items() if k not in CHILD_ENV_DROP}
-        env["PYTHONIOENCODING"] = "utf-8"
-        meta = self.meta(sid) or {}
-        steps = []  # (what, command): an old site.json (no mode) is a pipeline site in EPSG:3045
-        if meta.get("mode", "pipeline") == "pipeline":
-            steps.append(("the pipeline", pipeline_cmd(d / "config.yaml")))
-        if meta.get("mode") == "convert" or meta.get("crs", "EPSG:3045") != "EPSG:3045":
-            steps.append(("the import", convert_cmd(d)))
-        error = None
-        deadline = time.monotonic() + JOB_TIMEOUT_S
-        with (d / "job.log").open("wb") as logf:
-            for what, cmd in steps:
-                try:
-                    rc = subprocess.run(cmd, cwd=TASK_DIR, env=env, stdin=subprocess.DEVNULL, stdout=logf,
-                                        stderr=subprocess.STDOUT, timeout=max(1.0, deadline - time.monotonic())).returncode
-                except subprocess.TimeoutExpired:
-                    error = f"{what} did not finish within {JOB_TIMEOUT_S // 60} min"
-                    break
-                logf.flush()
-                if rc != 0:
-                    error = f"{what} failed (exit code {rc}); see the log"
-                    break
-                if not (tmp / "manifest.json").is_file():
-                    error = f"{what} finished without writing manifest.json"
-                    break
+        error = run_steps(job_steps(self.meta(sid) or {}, d), d / "job.log", tmp)
         if error:
             shutil.rmtree(tmp, ignore_errors=True)
             self.update(sid, state="failed", finished=_now(), error=error)
@@ -738,7 +754,7 @@ def add_site_routes(app: FastAPI, cfg: Config, sites_dir: Path, results_dir: Pat
         if not (store.is_owner(sid, uid, meta) or store.is_editor(sid, uid, meta)):
             check_admin(request)
 
-    store.check_owner, store.check_edit = check_owner, check_edit  # for site edit routes elsewhere
+    store.check_owner, store.check_edit, store.is_admin = check_owner, check_edit, is_admin  # for routes elsewhere
 
     def share_reply(request: Request, sid: str, key: str | None, origin: str | None) -> dict:
         start = site_start_url(_origin(request, origin), sid, key, builtin=store.is_builtin(sid),

@@ -1061,7 +1061,7 @@ def main(argv: list[str]) -> int:
         else:
             for f in meta.get("files", []):
                 say(f"{f['name']} ({f['format']}): {f['recognised']}")
-            convert(cfg, d / "input", Path(cfg.out_dir), meta)
+            convert(cfg, Path(cfg.input), Path(cfg.out_dir), meta)  # <site>/input (an export run: its site's)
     except ValueError as e:
         print(f"error: {e}", flush=True)
         return 1

@@ -6,6 +6,7 @@ import zipfile
 
 import numpy as np
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 
 from hotspots.config import Config
@@ -182,3 +183,159 @@ def test_a_real_dose_only_import_exports_its_isolines(client, monkeypatch):
                          for pt in ring]).mean(0)
     assert abs(lat - 50.096) < 0.01 and abs(lon - 14.41) < 0.02  # the survey's place (Letna), not the placement
     assert "relocated (centre 50.100000, 14.400000" in z.read("README.txt").decode()
+
+
+# Export runs (POST /api/sites/<id>/deliverables/run): a stand-in for `python -m hotspots run --config <file>` that
+# writes every deliverable with "fresh" content; HS_FAKE=fail fails, HS_FAKE=slow takes a second.
+FRESH = r'''
+import json, os, sys, time
+from pathlib import Path
+sys.path.insert(0, ".")
+from hotspots.config import load_config
+cfg = load_config(sys.argv[-1])
+print("fake pipeline for", cfg.name, "->", cfg.out_dir, flush=True)
+if os.environ.get("HS_FAKE") == "fail":
+    print("Traceback: boom", flush=True); sys.exit(3)
+if os.environ.get("HS_FAKE") == "slow":
+    time.sleep(1.5)
+out = Path(cfg.out_dir)
+for rel in ("rough.png", "isolines_total.geojson", "isolines.md", "summary_spectrum.png", "nuclides.md",
+            "maps/Cs-137_cps.geojson", "maps/Cs-137_cps.tif"):
+    (out / rel).parent.mkdir(parents=True, exist_ok=True)
+    (out / rel).write_bytes(b"fresh " + rel.encode())
+(out / "manifest.json").write_text(json.dumps({"name": cfg.name, "crs": "EPSG:3045", "default_site": cfg.default_site,
+    "sites": {k: {"center_lat": 50.1, "center_lon": 14.4, "rotation_deg": 0} for k in cfg.sites},
+    "layers": [{"id": "Cs-137", "present": True}, {"id": "Cs-137-lines", "present": True}]}))
+'''
+
+
+@pytest.fixture
+def fresh(client, monkeypatch):
+    make, tmp = client
+    script = tmp / "fresh_pipeline.py"
+    script.write_text(FRESH)
+    monkeypatch.setattr(sites, "pipeline_cmd", lambda conf: [sys.executable, str(script), str(conf)])
+    monkeypatch.delenv("HS_FAKE", raising=False)
+    return make, tmp
+
+
+def wait_export(c, sid, timeout=30):
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        j = c.get(f"/api/sites/{sid}/deliverables/run").json()
+        if j["state"] in ("done", "failed"):
+            return j
+        time.sleep(0.1)
+    raise AssertionError(f"export run still {j['state']}")
+
+
+def test_export_run_of_the_builtin_site_makes_fresh_deliverables_beside_the_served_results(fresh):
+    make, tmp = fresh
+    m = json.loads((tmp / "results" / "manifest.json").read_text())
+    m["sites"]["ntk_site"] = {"center_lat": 50.1, "center_lon": 14.39, "rotation_deg": 0, "name": "NTK site"}
+    write(tmp / "results" / "manifest.json", m)
+    write(tmp / "results" / "tabletop.mp4", b"video")
+    served = (tmp / "results" / "rough.png").read_bytes()
+    c = make()
+    j = c.get("/api/sites/ntk_site/deliverables").json()
+    assert j["name"] == "NTK site" and j["runnable"] and j["run"]["state"] is None
+    r = c.post("/api/sites/ntk_site/deliverables/run")
+    assert r.status_code == 202, r.text
+    assert r.json()["state"] in ("queued", "running", "done")
+    j = wait_export(c, "ntk_site")
+    assert j["state"] == "done" and j["generated"] and "fake pipeline for t" in j["log_tail"]
+    assert c.get("/api/sites/ntk/deliverables/run").json()["state"] == "done"  # one export for all placements
+    z = unzip(c.get("/api/sites/ntk_site/deliverables.zip"))
+    assert z.read("results/rough.png") == b"fresh rough.png"
+    assert z.read("results/maps/Cs-137_cps.tif") == b"fresh maps/Cs-137_cps.tif"
+    assert z.read("results/tabletop.mp4") == b"video"  # the recording, from the server's results
+    assert "results/maps/Co-57_cps.tif" not in z.namelist()  # only what the fresh run wrote
+    assert (tmp / "results" / "rough.png").read_bytes() == served  # the AR app's results are untouched
+    conf = yaml.safe_load((tmp / "sites" / ".builtin-export" / "config.yaml").read_text())
+    assert conf["out_dir"].endswith("results.tmp") and conf["sites"] == {"original": {}}  # the server's config
+    assert c.get("/api/sites").json()["sites"][0]["id"] == "ntk"  # the export dir is not a site
+
+
+def test_export_run_of_an_uploaded_site_and_a_second_request_while_it_runs(fresh, monkeypatch):
+    make, tmp = fresh
+    res = uploaded(tmp / "sites", "up-abc123", kind="dataset", mode="pipeline", crs="EPSG:3045", owner="u1",
+                   share_key_hash="h")
+    pipeline_results(res)
+    (tmp / "sites" / "up-abc123" / "input").mkdir()
+    write(tmp / "sites" / "up-abc123" / "config.yaml",
+          yaml.safe_dump({"name": "up-abc123", "input": str(tmp / "sites" / "up-abc123" / "input"),
+                          "out_dir": str(tmp / "sites" / "up-abc123" / "results.tmp")}).encode())
+    monkeypatch.setenv("HS_FAKE", "slow")
+    c = make()
+    a = c.post("/api/sites/up-abc123/deliverables/run").json()
+    b = c.post("/api/sites/up-abc123/deliverables/run")
+    assert b.status_code == 202 and b.json()["state"] in ("queued", "running") and a["state"] in ("queued", "running")
+    assert wait_export(c, "up-abc123")["state"] == "done"
+    z = unzip(c.get("/api/sites/up-abc123/deliverables.zip"))
+    assert z.read("results/nuclides.md") == b"fresh nuclides.md"
+    assert (res / "nuclides.md").read_bytes() == b"# nuclides"  # the site's served results stay
+    exp = json.loads((tmp / "sites" / "up-abc123" / "export" / "site.json").read_text())
+    assert "owner" not in exp and "share_key_hash" not in exp
+    assert c.get("/api/sites/up-abc123/job").json()["state"] == "done"  # the site's own job is not touched
+
+
+def test_a_failed_export_run_keeps_the_earlier_deliverables(fresh, monkeypatch):
+    make, tmp = fresh
+    monkeypatch.setenv("HS_FAKE", "fail")
+    c = make()
+    assert c.post("/api/sites/ntk/deliverables/run").status_code == 202
+    j = wait_export(c, "ntk")
+    assert j["state"] == "failed" and "exit code 3" in j["error"] and "boom" in j["log_tail"]
+    j = c.get("/api/sites/ntk/deliverables").json()
+    assert j["run"]["state"] == "failed" and len(j["files"]) == 9  # the served results, as before
+    assert unzip(c.get("/api/sites/ntk/deliverables.zip")).read("results/rough.png").startswith(b"\x89PNG")
+
+
+def test_export_runs_are_rate_limited_per_address_but_not_for_the_admin(fresh, monkeypatch):
+    from hotspots.server import deliverables as routes
+    make, tmp = fresh
+    monkeypatch.setattr(routes, "EXPORT_RATE", (1, 3600.0))
+    monkeypatch.setenv("HOTSPOTS_ADMIN_TOKEN", "t0ken")
+    c = make()
+    assert c.post("/api/sites/ntk/deliverables/run").status_code == 202
+    wait_export(c, "ntk")
+    r = c.post("/api/sites/ntk/deliverables/run")
+    assert r.status_code == 429 and "too many" in r.json()["detail"]
+    assert c.post("/api/sites/ntk/deliverables/run", headers={"X-Hotspots-Admin": "t0ken"}).status_code == 202
+    assert wait_export(c, "ntk")["state"] == "done"
+
+
+def test_export_run_refusals(fresh):
+    make, tmp = fresh
+    uploaded(tmp / "sites", "kmz-abc123", kind="results", mode="convert")
+    uploaded(tmp / "sites", "busy-abc123", state="running", kind="dataset", mode="pipeline")
+    c = make()
+    r = c.post("/api/sites/kmz-abc123/deliverables/run")
+    assert r.status_code == 409 and "results-only" in r.json()["detail"]
+    assert c.get("/api/sites/kmz-abc123/deliverables").json()["runnable"] is False
+    assert c.post("/api/sites/busy-abc123/deliverables/run").status_code == 409
+    for url in ("/api/sites/nope-abc123/deliverables/run", "/api/sites/Bad_Id/deliverables/run"):
+        assert c.post(url).status_code == 404
+        assert c.get(url).status_code == 404
+
+
+def test_a_real_dose_only_import_runs_again_for_its_export(client, monkeypatch):
+    from test_sites import bump, geotiff
+    make, tmp = client
+    c = make()
+    r = c.post("/api/sites", data={"name": "Dose", "lat": "50.1", "lon": "14.4"},
+               files=[("files[]", ("Complete_dose_map.tif", geotiff(bump(40))))])
+    assert r.status_code == 202, r.text
+    sid = r.json()["id"]
+    t0 = time.time()
+    while c.get(f"/api/sites/{sid}/job").json()["state"] not in ("done", "failed"):
+        assert time.time() - t0 < 180
+        time.sleep(0.2)
+    assert c.post(f"/api/sites/{sid}/deliverables/run").status_code == 202
+    j = wait_export(c, sid, timeout=180)
+    assert j["state"] == "done", j
+    assert (tmp / "sites" / sid / "export" / "results" / "isolines_total.geojson").is_file()
+    z = unzip(c.get(f"/api/sites/{sid}/deliverables.zip"))
+    assert sorted(z.namelist()) == ["README.txt", "results/isolines_total.geojson"]
+    assert z.read("results/isolines_total.geojson") == (
+        tmp / "sites" / sid / "export" / "results" / "isolines_total.geojson").read_bytes()

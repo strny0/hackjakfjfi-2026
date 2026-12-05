@@ -510,3 +510,21 @@ export function deliverablesView(j) {
     crs: String(j?.crs || ''),
   };
 }
+
+/** POST here runs the pipeline for the site's deliverables (a fresh export); GET reads that run's job. */
+export const deliverablesRunUrl = (site) => `/api/sites/${encodeURIComponent(site.id)}/deliverables/run`;
+
+/** GET /api/sites/{id}/deliverables/run body -> {state, label, active, finished, failed, log}; state null: never run. */
+export function exportRunView(job) {
+  const state = JOB_STATES.includes(job?.state) ? job.state : null;
+  const label = {
+    queued: job?.queue_position > 1
+      ? t('Queued for the pipeline: {n} runs ahead…', { n: job.queue_position - 1 })
+      : t('Queued for the pipeline: waiting for its turn…'),
+    running: t('Running the pipeline for this site…'),
+    done: t('The pipeline run finished: the files below are fresh.'),
+    failed: job?.error ? t('The pipeline run failed: {err}', { err: job.error }) : t('The pipeline run failed.'),
+  }[state] || '';
+  return { state, label, active: state === 'queued' || state === 'running', finished: state === 'done' || state === 'failed',
+    failed: state === 'failed', log: String(job?.log_tail || '') };
+}
