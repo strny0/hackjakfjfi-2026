@@ -373,13 +373,32 @@
         }
       ]
     },
+    "fjfi": {
+      "center_lat": 50.10287,
+      "center_lon": 14.4029233,
+      "rotation_deg": 0,
+      "calibration_points": [
+        {
+          "lat": 50.10287,
+          "lon": 14.4029233,
+          "label": "1 statue (recommended anchor)",
+          "note": "The statue, easier to target; hotspot #1 (max H*(10)) is placed here"
+        },
+        {
+          "lat": 50.1028922,
+          "lon": 14.4028053,
+          "label": "2 alternative anchor",
+          "note": "Organizer's alternative anchor, 8.8 m west-north-west of the statue (14°24'10.099\"E, 50°6'10.412\"N)"
+        }
+      ]
+    },
     "realmap": {
       "center_lat": 50.0837589,
       "center_lon": 14.4228519,
       "rotation_deg": 41
     }
   },
-  "default_site": "ntk",
+  "default_site": "fjfi",
   "eye_height_m": 1.6,
-  "generated": "2026-12-05T10:33:37Z"
+  "generated": "2026-12-05T18:38:18Z"
 }

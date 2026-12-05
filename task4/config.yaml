@@ -48,6 +48,18 @@ sites:
          note: "Centre of the round cover (~0.6 m) on the pavement between the building and the parking lane on the east side"}
       - {lat: 50.1044734, lon: 14.3905944, label: "8 zebra stripe end (N)",
          note: "South-east end of the zebra stripe nearest NTK on the pedestrian crossing at the north corner of the building"}
+  fjfi:
+    # Organizer's demo site near FJFI: the survey point with the maximum H*(10)
+    # (hotspot #1, Co-60, 49.6 uSv/h) is the grid centre, so lat/lon = the statue puts it there exactly.
+    # Statue: 14°24'10.524"E, 50°6'10.332"N.
+    lat: 50.1028700
+    lon: 14.4029233
+    rotation_deg: 0
+    calibration_points:
+      - {lat: 50.1028700, lon: 14.4029233, label: "1 statue (recommended anchor)",
+         note: "The statue, easier to target; hotspot #1 (max H*(10)) is placed here"}
+      - {lat: 50.1028922, lon: 14.4028053, label: "2 alternative anchor",
+         note: "Organizer's alternative anchor, 8.8 m west-north-west of the statue (14°24'10.099\"E, 50°6'10.412\"N)"}
   # REALMAP splat street (28. října): segment centre, grid axes along the street (bearing ~41°)
   realmap: {lat: 50.0837589, lon: 14.4228519, rotation_deg: 41}
-default_site: ntk
+default_site: fjfi
