@@ -173,6 +173,7 @@ function lines(posArr, color, width, z) {
   const geo = new LineSegmentsGeometry();
   geo.setPositions(posArr.map((v, i) => (i % 3 === 2 ? z : v)));
   const mat = new LineMaterial({ color: new THREE.Color(color), linewidth: width, worldUnits: true, transparent: true, depthWrite: false, depthTest: false });
+  mat.userData.w = width;      // metres; worldUnits widths ignore object scale, so the loop rescales them (AR table)
   lineMats.push(mat);
   const l = new LineSegments2(geo, mat);
   l.renderOrder = 10;
@@ -630,6 +631,8 @@ renderer.setAnimationLoop((time, frame) => {
   } else {
     controls.update();
   }
+  const ls = table.scale.x;
+  if (lineMats.length && lineMats[0].linewidth !== lineMats[0].userData.w * ls) for (const mt of lineMats) mt.linewidth = mt.userData.w * ls;
   renderer.render(scene, camera);
 });
 
