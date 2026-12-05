@@ -9,6 +9,7 @@
 
 import { createViewer, addDataLayers, groundHeight } from './cesium-scene.js';
 import { loadResults, resultsUrlFromLocation } from './data.js';
+import { sceneBase } from './splat-source.js';
 import { llToEnu, siteMapper } from './geo.js';
 import { hotspotsFromGeojson } from './guidance.js';
 import { DOSE_ALPHA_MAX, decodeDoseGrid, doseAlpha, doseT, makeDoseSampler, rampColor, fmtDose } from './overlay-math.js';
@@ -112,7 +113,7 @@ const shader = new Cs.CustomShader({
 const scenes = [];
 for (const id of sceneIds) {
   try {
-    const base = new URL(`../realmap/${id}/`, location.href);
+    const base = new URL(await sceneBase(id));
     const sc = await fetch(new URL('scene.json', base)).then((r) => r.json());
     const ts = await Cs.Cesium3DTileset.fromUrl(new URL('tiles/tileset.json', base).href, { maximumScreenSpaceError: 16 });
     ts.customShader = shader;

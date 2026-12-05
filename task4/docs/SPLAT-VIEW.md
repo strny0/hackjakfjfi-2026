@@ -81,3 +81,20 @@ Start page → mode **3D site**, or `site3d.html?results=…&scenes=ntk-walk-dif
   UNSIGNED_BYTE accessor (float makes the texture worker crash with "unreachable").
 - URL: `google=0` forces open data, `start=scene` starts inside the splat, `tour=0` stays on the map,
   `dz=` lifts the splat (m) if the ground height is off.
+
+## Hosting the scenes (public)
+
+Scene folders are too big for git, so they are published to a public Hugging Face dataset:
+`https://huggingface.co/datasets/basta/hotspots-splats` (CORS `*`, `index.json` lists the scenes).
+
+    uv run --with huggingface_hub python realmap/scripts/publish_splats.py basta/hotspots-splats <scene> [...]
+
+`web/js/splat-source.js` resolves a scene: `?splats=<base>` → local `../realmap/<id>/` (if the server has
+it) → the public dataset. So a deployed app with no `data/realmap` loads the scenes from Hugging Face.
+
+## AR table
+
+`splat.html` → AR (Android Chrome / Quest; iOS has no WebXR AR). The diorama is the walked route's corridor
+(↔ cycles 8 / 14 / 24 m wide), opacity boosted (◐) so sub-pixel splats don't go see-through, on an opaque
+base plate; isolines, outline and hotspot markers outside the corridor are hidden. `?crop=<half-width m>&boost=`
+previews it on desktop.
