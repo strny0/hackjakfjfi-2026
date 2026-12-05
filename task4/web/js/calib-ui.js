@@ -118,7 +118,7 @@ const SOURCE_TEXT = { compass: 'Compass', walk: 'Walk', landmarks: 'Landmarks', 
  *   promptRemark(n), markMode(): 'aim'|'map'|null, toast(text), addSection(node), topRight, sheet, refreshFab()}
  * opts: {getMini(), toEn({lat, lon}) -> [e, n], userEn() -> [e, n] | null, pins, runName, idleText (pill before
  *        the first estimate), hintKey (first-run gesture hint, localStorage key),
- *        onLandmark({id, xrPoint, en, sigma, label}), onRemoveLandmark(id), onRecalibrate(), onClearLandmarks(),
+ *        onLandmark({id, xrPoint, en, sigma, label}) -> optional warning text, onRemoveLandmark(id), onRecalibrate(), onClearLandmarks(),
  *        onSaveLog(runName) -> Promise<string>, onMarkMode(mode),
  *        nextHotspot() -> boolean (focus the next hotspot; false when there is none), hasHotspots() -> boolean}
  *
@@ -310,9 +310,9 @@ export function createCalibUi(app, opts) {
     const lm = pin
       ? { id: pin.id, en: [...pin.en], sigma: pin.sigma ?? PIN_SIGMA_M, label: pin.label || String(pin.id) }
       : { id: `tap${Date.now().toString(36)}`, en, sigma: TAP_SIGMA_M, label: `Point ${++freeN}` };
-    opts.onLandmark({ ...lm, xrPoint: captured });
-    haptic([12, 50, 20]);
-    toast(`Point “${lm.label}” added`);
+    const warn = opts.onLandmark({ ...lm, xrPoint: captured }); // a string: a warning instead of the toast
+    haptic(typeof warn === 'string' ? [40, 60, 40] : [12, 50, 20]);
+    toast(typeof warn === 'string' ? warn : `Point “${lm.label}” added`, typeof warn === 'string' ? 8000 : 3000);
     captured = null;
     cancelMark();
   }

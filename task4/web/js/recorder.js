@@ -170,3 +170,50 @@ export class Recorder {
     return { via: 'download', error };
   }
 }
+
+/**
+ * Live link: POST the recorder's new events every intervalMs to {url}/{name} (X-Log-Token), so a developer
+ * can follow a field test as it happens (server: logs/live/<name>.jsonl). Each batch starts with a
+ * {k: 'sync', t, wall} event mapping recorder time to the wall clock; a backlog above maxBatch (no network
+ * for a while) is cut to its newest events behind a {k: 'gap', dropped} marker.
+ * @returns {{stop(), flush(): Promise<void>, name, readonly sent}}
+ */
+export function startLiveLink(rec, { name, intervalMs = 2000, maxBatch = 3000, fetch = globalThis.fetch,
+                                     storage = globalThis.localStorage, url = '/api/live', onState = () => {},
+                                     now = () => Date.now() } = {}) {
+  let idx = rec.events.length, busy = false, stopped = false, sent = 0, fails = 0, first = true;
+  async function flush() {
+    if (busy || stopped) return;
+    const end = rec.events.length;
+    let events = rec.events.slice(idx, end);
+    if (!first && !events.length) return;
+    if (events.length > maxBatch) events = [{ k: 'gap', t: events[0].t, dropped: events.length - maxBatch }, ...events.slice(-maxBatch)];
+    const sync = { k: 'sync', t: Math.round(rec.clock() - rec.t0), wall: now() };
+    const head = first ? [{ k: 'meta', t: 0, meta: rec.meta }, sync] : [sync];
+    busy = true;
+    try {
+      const r = await fetch(`${url}/${name}`, {
+        method: 'POST', body: JSON.stringify({ events: [...head, ...events] }),
+        headers: { 'Content-Type': 'application/json', 'X-Log-Token': storage?.getItem(LS_TOKEN) || '' },
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      idx = end; first = false; sent += events.length; fails = 0;
+      onState({ ok: true, sent });
+    } catch (e) {
+      fails++;
+      onState({ ok: false, error: String(e?.message || e), fails, sent });
+    } finally { busy = false; }
+  }
+  const timer = setInterval(flush, intervalMs);
+  return {
+    name, flush,
+    /** Last flush (after any POST in flight), then no more. */
+    async stop() {
+      clearInterval(timer);
+      for (let i = 0; busy && i < 100; i++) await new Promise((r) => setTimeout(r, 50));
+      await flush();
+      stopped = true;
+    },
+    get sent() { return sent; },
+  };
+}

@@ -1,3 +1,4 @@
+import json
 import re
 import sys
 import types
@@ -631,3 +632,23 @@ def test_admin_stats(env, tmp_path, monkeypatch):
     assert st["events"][0]["type"] == "share_open" and st["event_types"] == {"page_view": 1, "share_open": 1}
     assert st["spots"][0]["session"] == sid and st["spots"][0]["kind"] == "source"
     assert st["measurements"][0]["uSv_h"] == 0.42
+
+
+def test_live_link_append_and_read(env, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOTSPOTS_LOG_TOKEN", "s3cret")
+    cfg, res, web = env
+    c = TestClient(create_app(cfg, res, web, logs_dir=tmp_path / "logs", dotenv_path=res.parent / "none.env"))
+    ok = {"X-Log-Token": "s3cret"}
+    assert c.post("/api/live/run-1", json={"events": [{"k": "gps"}]}).status_code == 401
+    assert c.post("/api/live/Bad_Name", json={"events": []}, headers=ok).status_code == 400
+    assert c.post("/api/live/run-1", json={"events": "x"}, headers=ok).status_code == 400
+    assert c.post("/api/live/run-1", json={"events": [{"k": "gps", "t": 1}]}, headers=ok).json() == {"n": 1}
+    assert c.post("/api/live/run-1", json={"events": [{"k": "pose", "t": 2}, {"k": "flag", "t": 3}]}, headers=ok).json() == {"n": 2}
+    r = c.get("/api/live/run-1", headers=ok)
+    assert [json.loads(l)["k"] for l in r.text.splitlines()] == ["gps", "pose", "flag"]
+    nxt = int(r.headers["X-Next-Offset"])
+    c.post("/api/live/run-1", json={"events": [{"k": "calib", "t": 4}]}, headers=ok)
+    r2 = c.get(f"/api/live/run-1?offset={nxt}", headers=ok)
+    assert [json.loads(l)["k"] for l in r2.text.splitlines()] == ["calib"]
+    assert [i["name"] for i in c.get("/api/live", headers=ok).json()] == ["run-1"]
+    assert c.get("/api/live/none", headers=ok).status_code == 404

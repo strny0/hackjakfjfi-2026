@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import Config
@@ -20,6 +20,8 @@ from .sessions import add_session_routes
 TASK_DIR = Path(__file__).resolve().parent.parent
 _RUN_LOCK = threading.Lock()  # pyproj transformers are shared: one run at a time
 MAX_LOG_BYTES = 25 * 1024 * 1024
+MAX_LIVE_CHUNK = 512 * 1024        # one live-link POST
+MAX_LIVE_FILE = 64 * 1024 * 1024   # one live stream file
 
 
 class _NoStoreStatic(StaticFiles):
@@ -155,6 +157,61 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
         items = [{"name": f.name, "size": f.stat().st_size, "mtime": f.stat().st_mtime}
                  for f in logs_dir.glob("*.json")]
         return sorted(items, key=lambda i: i["mtime"], reverse=True)
+
+    # Live link (recorder.js startLiveLink): the phone appends its recorder events every few seconds so a
+    # developer can follow a field test as it happens. Log token only; <logs>/../live/<name>.jsonl, one event a
+    # line: beside the logs, not under them, so the public /logs mount does not serve it.
+    live_dir = logs_dir.parent / "live"
+    live_lock = threading.Lock()
+
+    def live_path(name: str) -> Path:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", name):
+            raise HTTPException(400, "bad stream name")
+        return live_dir / f"{name}.jsonl"
+
+    @app.post("/api/live/{name}")
+    async def api_live_append(name: str, request: Request):
+        check_token(request)
+        path = live_path(name)
+        body = b""
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > MAX_LIVE_CHUNK:
+                raise HTTPException(413, "chunk too large")
+        try:
+            events = json.loads(body).get("events")
+        except (ValueError, AttributeError):
+            raise HTTPException(400, "body must be {events: [...]}")
+        if not isinstance(events, list) or not all(isinstance(e, dict) for e in events):
+            raise HTTPException(400, "events must be a list of objects")
+        lines = "".join(json.dumps(e, separators=(",", ":")) + "\n" for e in events)
+        with live_lock:
+            live_dir.mkdir(parents=True, exist_ok=True)
+            if path.exists() and path.stat().st_size + len(lines) > MAX_LIVE_FILE:
+                raise HTTPException(413, "stream full")
+            with path.open("a", encoding="utf-8") as f:
+                f.write(lines)
+        return {"n": len(events)}
+
+    @app.get("/api/live")
+    def api_live_list(request: Request):
+        check_token(request)
+        items = [{"name": f.stem, "size": f.stat().st_size, "mtime": f.stat().st_mtime}
+                 for f in live_dir.glob("*.jsonl")] if live_dir.exists() else []
+        return sorted(items, key=lambda i: i["mtime"], reverse=True)
+
+    @app.get("/api/live/{name}")
+    def api_live_read(name: str, request: Request, offset: int = 0):
+        """Lines from byte offset on (whole lines only); X-Next-Offset is where the next poll starts."""
+        check_token(request)
+        path = live_path(name)
+        if not path.exists():
+            raise HTTPException(404, "no such stream")
+        with path.open("rb") as f:
+            f.seek(max(0, offset))
+            data = f.read(MAX_LIVE_CHUNK * 4)
+        end = data.rfind(b"\n") + 1
+        return PlainTextResponse(data[:end].decode("utf-8"), headers={"X-Next-Offset": str(max(0, offset) + end)})
 
     # Dig sessions (sessions.py): next to the logs unless given.
     sessions_dir = Path(sessions_dir) if sessions_dir else logs_dir.parent / "sessions"

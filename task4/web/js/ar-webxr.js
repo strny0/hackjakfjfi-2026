@@ -19,8 +19,8 @@ import { haptic, idleDimmer, section } from './glass.js';
 import { createMinimap } from './minimap.js';
 import { quatHeadingDeg } from './fusion.js';
 import { startSensors } from './sensors.js';
-import { Calibrator, R2D, applyT, enuToXrMatrix, estimateSigmaAt, invApplyT, wrap180, wrap360 } from './calib.js';
-import { Recorder } from './recorder.js';
+import { Calibrator, R2D, applyT, enuToXrMatrix, estimateSigmaAt, invApplyT, residuals, wrap180, wrap360, xrToUv } from './calib.js';
+import { Recorder, startLiveLink } from './recorder.js';
 import { DRAG_DEG_PER_PX, WALK_KEYS, stepWalk } from './walker.js';
 import { createTouchControls, wantTouchControls } from './touchpad.js';
 import {
@@ -371,11 +371,26 @@ export async function startXrAr(app, results, siteId, opts) {
     ui.setPins(pins);
     mini?.setPins(pins.map((p) => ({ ...p, kind: cal.landmarks.has(p.id) ? 'landmark' : p.kind })));
   };
+  let lastGpsRes = null; // {m, accM, n}: recent GPS fixes vs the landmark fit (estimateNow)
   const estimateNow = (t) => {
     lastEstT = t;
     const est = cal.estimate(t);
     if (est) {
-      rec.push({ k: 'calib', T: est.T, sigmaThetaDeg: est.sigmaThetaDeg, sigmaPosM: est.sigmaPosM, source: est.source, quality: est.quality });
+      const dr = cal.drift();
+      // Landmark fit check: each landmark's residual under the estimate (a mis-marked point stands out) and
+      // the mean residual of the recent GPS fixes (landmarks vs GPS disagreement).
+      const lmRes = est.nLandmarks ? [...cal.landmarks].map(([id, l]) => {
+        const [de, dn] = residuals(est.T, [{ p: l.p, q: l.q }])[0];
+        return { id, r: Math.round(Math.hypot(de, dn) * 100) / 100 };
+      }) : undefined;
+      const g = cal.gps.slice(-10);
+      const gpsResM = est.nLandmarks && g.length ? residuals(est.T, g).reduce((a, [de, dn]) => a + Math.hypot(de, dn), 0) / g.length : undefined;
+      const accs = g.map((x) => x.acc).filter(Number.isFinite).sort((a, b) => a - b);
+      lastGpsRes = gpsResM === undefined ? null : { m: gpsResM, accM: accs.length ? accs[accs.length >> 1] : 5, n: g.length };
+      rec.push({ k: 'calib', T: est.T, sigmaThetaDeg: est.sigmaThetaDeg, sigmaPosM: est.sigmaPosM, source: est.source, quality: est.quality,
+        shown: cal.shown, held: cal.held, driftM: dr?.dM, driftDeg: dr?.dDeg, nGps: est.nGps, nLm: est.nLandmarks,
+        rms: est.rms, lmRes, gpsResM,
+        compassSpreadDeg: est.compass?.spreadDeg, compassIgnored: est.compassIgnored, skylineIgnored: est.skyline?.ignored });
     }
     ui.update(est, cal);
     statusDirty = true;
@@ -401,13 +416,27 @@ export async function startXrAr(app, results, siteId, opts) {
     runName,
     idleText: room ? 'Mark A and B' : undefined,
     onLandmark({ id, xrPoint, en, sigma, label }) {
+      // Diagnostics: where the drawn overlay put this ground point before the mark (preErrM = how far off it
+      // was), and how far from the phone it was hit-tested (hit-test error grows with distance).
+      const pre = cal.shown ? applyT(cal.shown, xrToUv(xrPoint)) : null;
+      const preErrM = pre ? Math.hypot(pre[0] - en[0], pre[1] - en[1]) : null;
+      const distM = lastPose ? Math.hypot(xrPoint[0] - lastPose.p[0], xrPoint[2] - lastPose.p[2]) : null;
       cal.setLandmark(id, xrPoint, en, { sigma, label });
       const ll = enuToLl(en[0], en[1], mapper.origin);
-      rec.push({ k: 'landmark', id, p: xrPoint, e: en[0], n: en[1], lat: ll.lat, lon: ll.lon, sigma, label });
+      rec.push({ k: 'landmark', id, p: xrPoint, e: en[0], n: en[1], lat: ll.lat, lon: ll.lon, sigma, label,
+        kind: String(id).startsWith('tap') ? 'map' : 'pin', preErrM, distM, nLm: cal.landmarks.size });
       savedFromCal();
       syncPins();
       snapNext = true;
       estimateNow(performance.now());
+      // A wrong pin or map spot is taken as truth (sigma 0.3-1 m) and drags the whole overlay: say so when
+      // the recent GPS fixes disagree with the new fit far beyond their accuracy.
+      const gr = lastGpsRes;
+      if (gr && gr.n >= 3 && gr.m > Math.max(12, 3 * gr.accM)) {
+        rec.push({ k: 'event', name: 'landmark-gps-conflict', id, gpsResM: gr.m, accM: gr.accM });
+        return `“${label}” puts you ${Math.round(gr.m)} m from where GPS does: wrong spot? Remove it in the sheet if so.`;
+      }
+      return undefined;
     },
     onRemoveLandmark(id) {
       cal.removeLandmark(id);
@@ -500,6 +529,43 @@ export async function startXrAr(app, results, siteId, opts) {
   });
   ui.addSection(section('Stability', holdStatus, el('div', { className: 'btn-row' }, holdBtn)));
   renderHold();
+  // Live link (recorder.js startLiveLink): stream this run's log to the server while testing with a developer.
+  // Needs the log token on this phone; ?live=1 starts it with the page.
+  let live = null;
+  const liveStatus = el('div', { className: 'skyline-status' });
+  const liveBtn = el('button', { type: 'button', className: 'chip-btn' });
+  const flagBtn = el('button', { type: 'button', className: 'chip-btn', hidden: true }, 'Flag this moment');
+  let liveText = '';
+  const renderLive = () => {
+    const tok = !!globalThis.localStorage?.getItem('hotspots.logToken');
+    liveBtn.textContent = live ? 'Stop live link' : 'Start live link';
+    liveBtn.disabled = !tok && !live;
+    liveBtn.classList.toggle('chip-primary', !!live);
+    flagBtn.hidden = !live;
+    liveStatus.textContent = !tok && !live ? 'Live link: needs the log token on this phone (open the page once with ?logtoken=…).'
+      : live ? `Live: ${live.name} · ${liveText || 'connecting…'}` : 'Live link: stream this run to the developer while you test.';
+  };
+  const startLive = () => {
+    const name = `${runName}-${Math.random().toString(36).slice(2, 6)}`.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+/, '').slice(0, 60);
+    live = startLiveLink(rec, { name, onState: (st) => { liveText = st.ok ? `${st.sent} events sent` : `retrying (${st.error})`; renderLive(); } });
+    rec.push({ k: 'event', name: 'live-start', stream: name });
+    live.flush();
+    renderLive();
+  };
+  liveBtn.addEventListener('click', () => {
+    haptic(8);
+    if (live) { live.stop(); live = null; liveText = ''; } else startLive();
+    renderLive();
+  });
+  flagBtn.addEventListener('click', () => {
+    haptic(20);
+    rec.push({ k: 'flag', wall: Date.now() });
+    live?.flush();
+    ui.toast('Flagged: tell the developer what you saw');
+  });
+  ui.addSection(section('Live link', liveStatus, el('div', { className: 'btn-row' }, liveBtn, flagBtn)));
+  renderLive();
+  if (params.get('live') === '1' && globalThis.localStorage?.getItem('hotspots.logToken')) startLive();
   if (opts.digSession) {
     sess = attachSession({
       session: opts.digSession, manifest: m, siteId, hotspots, search: opts.search,
@@ -688,6 +754,7 @@ export async function startXrAr(app, results, siteId, opts) {
         sess?.destroy();
         skyline?.dispose();
         rec.push({ k: 'event', name: 'final', T: cal.shown });
+        live?.stop();
         // Upload; when that fails keep it as a pending log (no file download after the session).
         rec.save({ label: label(), download: () => {} })
           .then((r) => { if (r.via !== 'server') rec.autosave(); })
