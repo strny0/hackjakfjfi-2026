@@ -245,7 +245,8 @@ for (const id of ['offE', 'offN']) $(id).onchange = () => {
 
 // ------------------------------------------------------------------ painting the splat
 let paint = { id: doseL ? 'dose' : 'none', fn: doseL ? doseColour : null };
-const tint = { k: 0.85, h: 2.0, gain: 1.15, noHaze: true };
+const tint = { k: 0.85, h: 2.0, gain: 1.15, noHaze: true, crop: Number(params.get('crop') || 0) };
+const AR_CROPS = [12, 20, 35];
 let base = null;     // original colours etc.
 for (const l of [{ id: 'none', title: 'Off (plain scene)' }, ...rasterLayers]) {
   const lab = document.createElement('label');
@@ -311,7 +312,7 @@ function runTint() {
   tintBusy = true;
   const t0 = performance.now();
   const { n, pos, col, fast, ps, haze, alpha } = base;
-  const noHaze = tint.noHaze;
+  const noHaze = tint.noHaze, crop = tint.crop, cropTop = Math.max(6, crop * 0.5);
   const fn = paint.fn, k = tint.k, hTop = tint.h, hFull = Math.min(0.5, hTop), gain = tint.gain;
   const o = offset(), th = placement.rot * D2R, c = Math.cos(th), s = Math.sin(th);
   const arr = ps.packedArray;
@@ -333,7 +334,11 @@ function runTint() {
       }
     }
     if (fast) {
-      const al = noHaze && haze[i] ? 0 : alpha[i];
+      let al = noHaze && haze[i] ? 0 : alpha[i];
+      if (crop > 0) {                       // AR table: a round diorama around the capture, no sky / far background
+        const de = pos[3 * i] - cE, dn = pos[3 * i + 1] - cN;
+        if (de * de + dn * dn > crop * crop || pos[3 * i + 2] - ground > cropTop) al = 0;
+      }
       arr[4 * i] = ((al << 24) | (Math.round(b) << 16) | (Math.round(g) << 8) | Math.round(r)) >>> 0;
     } else {
       const sp = ps.getSplat(i);
@@ -401,6 +406,12 @@ function setMode(mo) {
 $('mOrbit').onclick = () => setMode('orbit');
 $('mWalk').onclick = () => setMode('walk');
 $('mAr').onclick = () => setMode('ar');
+if (params.get('ar') === '1') {            // from site3d: AR needs a tap (user gesture) to start
+  const b = Object.assign(document.createElement('button'), { textContent: '📱 Start AR – put the scan on a table',
+    style: 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:20;padding:14px 18px;font-size:16px;border-radius:12px;border:0;background:#0a84ff;color:#fff' });
+  b.onclick = () => { b.remove(); setMode('ar'); };
+  document.body.append(b);
+}
 $('collapse').onclick = () => $('panel').classList.toggle('collapsed');
 addEventListener('keydown', (e) => { if (!/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) walk.keys.add(e.code); });
 addEventListener('keyup', (e) => walk.keys.delete(e.code));
@@ -471,12 +482,14 @@ async function startAr() {
   renderer.xr.setReferenceSpaceType('local');
   await renderer.xr.setSession(session);
   const viewer = await session.requestReferenceSpace('viewer');
-  xr = { session, src: await session.requestHitTestSource({ space: viewer }), placed: false, k: 1.2 / ext };
+  tint.crop = tint.crop || 20; scheduleTint();
+  xr = { session, src: await session.requestHitTestSource({ space: viewer }), placed: false, k: 0.9 / (2 * tint.crop) };   // ~90 cm across
+  $('arCrop').textContent = `⌀ ${2 * tint.crop} m`;
   scene.background = null;
   table.visible = false;
   $('panel').classList.add('collapsed'); $('arbar').style.display = 'flex'; $('hint').textContent = 'point at a table, tap Place here';
   session.addEventListener('end', () => {
-    xr = null; scene.background = sky; table.visible = true; table.position.set(0, 0, 0); table.scale.setScalar(1);
+    xr = null; tint.crop = Number(params.get('crop') || 0); scheduleTint(); scene.background = sky; table.visible = true; table.position.set(0, 0, 0); table.scale.setScalar(1);
     reticle.visible = false; $('arbar').style.display = 'none'; setMode('orbit');
   });
 }
@@ -490,6 +503,12 @@ $('arPlace').onclick = () => {
 $('arSmaller').onclick = () => { if (xr) { xr.k /= 1.4; table.scale.setScalar(xr.k); } };
 $('arBigger').onclick = () => { if (xr) { xr.k *= 1.4; table.scale.setScalar(xr.k); } };
 $('arExit').onclick = () => xr?.session.end();
+$('arCrop').onclick = () => {        // cycle the diorama radius, keep its size on the table
+  if (!xr) return;
+  const i = (AR_CROPS.indexOf(tint.crop) + 1) % AR_CROPS.length, k0 = xr.k * 2 * tint.crop;
+  tint.crop = AR_CROPS[i]; xr.k = k0 / (2 * tint.crop); table.scale.setScalar(xr.k);
+  $('arCrop').textContent = `⌀ ${2 * tint.crop} m`; scheduleTint();
+};
 
 // ------------------------------------------------------------------ loop
 const resize = () => {

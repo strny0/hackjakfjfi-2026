@@ -408,6 +408,7 @@ for (const h of [...hotspots].sort((a, b) => (b.peak_uSv_h ?? 0) - (a.peak_uSv_h
   $('hotspots').append(b);
 }
 $('placeInfo').textContent = `data placed at ${placement.lat.toFixed(6)}, ${placement.lon.toFixed(6)}, ${placement.rot.toFixed(1)}° (${placement.from}) — move it in the splat editor`;
+$('arLink').href = `splat.html?scene=${encodeURIComponent(sceneIds[0])}&ar=1${params.get('results') ? `&results=${encodeURIComponent(params.get('results'))}` : ''}`;
 $('editLink').href = `splat.html?scene=${encodeURIComponent(sceneIds[0])}${params.get('results') ? `&results=${encodeURIComponent(params.get('results'))}` : ''}`;
 
 // Click: pin -> fly in; ground -> dose readout.

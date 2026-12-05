@@ -48,6 +48,7 @@ a { color: #6cf; }
   <button id="walkBtn">🚶 Walk the scene</button>
   <label><input type="checkbox" id="autoWalk" checked> Walk automatically when zoomed in close</label>
   <button id="back">🗺 Back to the map</button>
+  <a id="arLink" href="splat.html"><button type="button">📱 Scan on a table in AR (Android)</button></a>
 
   <h3>Hotspots</h3>
   <div id="hotspots"></div>
@@ -77,7 +78,7 @@ a { color: #6cf; }
   <a id="editLink" href="splat.html">Open the splat editor (move / rotate data, walk mode, AR table)</a>
 </div>
 <script type="module">
-import('./js/site3d.js?v=10').catch((e) => {
+import('./js/site3d.js?v=11').catch((e) => {
   document.getElementById('status').textContent = `error: ${e.message || e}`;
   document.getElementById('mode').textContent = 'error';
   console.error(e);
