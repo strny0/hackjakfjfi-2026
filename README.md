@@ -4,10 +4,6 @@ HackFJFI 2026, Task 4 ([assignment](assignments/4/ASSIGNMENT.md)). A Python pipe
 
 > **Hosted demo (no installation required):** **<https://kam-bagr.jastr.dev/web/>**
 >
-> - **FJFI statue demo (default):** <https://kam-bagr.jastr.dev/web/?site=fjfi>. The main link opens this site by default, with the highest dose-rate peak (hotspot #1, Co-60, 49.6 µSv/h) placed on the statue.
-> - **Desktop simulator:** <https://kam-bagr.jastr.dev/web/?mode=sim>. Move with WASD; press `T` to toggle the tabletop view.
-> - **Site management (upload custom data):** <https://kam-bagr.jastr.dev/web/manage.html>
->
 > The hosted instance will remain online during evaluation. For local deployment, see [Installation and usage](#installation-and-usage).
 
 [![App walkthrough (20 s preview, click for the full 1:53 video): upload a survey, zones on the map, zoom into the 3D scan, walk it, share a session with the crew](media/videos/app-demo-preview.webp)](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/app-demo.mp4)
