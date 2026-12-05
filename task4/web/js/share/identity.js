@@ -2,11 +2,9 @@
 //
 // hotspots.uid: a random id (crypto.randomUUID) in localStorage, mirrored to the cookie hs_uid so it survives a
 // localStorage clear and the server sees it on plain requests; sent as X-Hotspots-User. No personal data.
-// hotspots.name: optional display name, sent with new sessions as created_by.
 // hotspots.mySessions: {id: {editKey, title, updated}}; edit keys only ever live here (and in manager links).
 
 const UID_KEY = 'hotspots.uid';
-const NAME_KEY = 'hotspots.name';
 const MINE_KEY = 'hotspots.mySessions';
 const COOKIE = 'hs_uid';
 export const UID_RE = /^[A-Za-z0-9-]{8,64}$/;
@@ -39,16 +37,6 @@ export function getUid({ storage = globalThis.localStorage, document: d = doc(),
     try { d.cookie = `${COOKIE}=${uid}; Max-Age=31536000; Path=/; SameSite=Lax`; } catch { /* no cookies */ }
   }
   return uid;
-}
-
-export function getName(storage = globalThis.localStorage) {
-  try { return (storage?.getItem(NAME_KEY) || '').slice(0, 60); } catch { return ''; }
-}
-
-export function setName(name, storage = globalThis.localStorage) {
-  const v = String(name || '').trim().slice(0, 60);
-  try { if (v) storage?.setItem(NAME_KEY, v); else storage?.removeItem(NAME_KEY); } catch { /* storage off */ }
-  return v;
 }
 
 /** Headers for API calls: the uid, plus X-Edit-Key when editKey is given. */

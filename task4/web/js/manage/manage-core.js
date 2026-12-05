@@ -44,7 +44,7 @@ export const importBase = (nowMs = Date.now()) => `imp-${Math.floor(nowMs).toStr
  * Parsed readings ({lat, lon, uSv_h, t?, note?}) -> session measurements with ids `${base}-${n}` (n base36),
  * added_via "import". Readings without numeric lat/lon or a non-negative dose are dropped.
  */
-export function importMeasurements(readings, { base = importBase(), by = '', nowS = Date.now() / 1000 } = {}) {
+export function importMeasurements(readings, { base = importBase(), nowS = Date.now() / 1000 } = {}) {
   const out = [];
   for (const r of readings) {
     const lat = Number(r?.lat), lon = Number(r?.lon), v = Number(r?.uSv_h);
@@ -53,7 +53,7 @@ export function importMeasurements(readings, { base = importBase(), by = '', now
     if (!(t > 0)) t = nowS;
     else if (t > 1e11) t /= 1000; // milliseconds
     out.push({ id: `${base}-${out.length.toString(36)}`, lat: Math.round(lat * 1e7) / 1e7, lon: Math.round(lon * 1e7) / 1e7,
-      uSv_h: v, note: String(r.note ?? '').slice(0, 500), added_via: 'import', by, t });
+      uSv_h: v, note: String(r.note ?? '').slice(0, 500), added_via: 'import', t });
   }
   return out;
 }
@@ -142,12 +142,12 @@ export function mergeSessionRows(server, local) {
   return [...rows.values()].sort((a, b) => (b.updated || 0) - (a.updated || 0));
 }
 
-/** Sessions matching every word of q (title, site, author, id), optionally only those with an edit key. */
+/** Sessions matching every word of q (title, site, id), optionally only those with an edit key. */
 export function filterSessions(rows, q = '', { mine = false } = {}) {
   const words = String(q).toLowerCase().split(/\s+/).filter(Boolean);
   return rows.filter((r) => {
     if (mine && !r.editKey) return false;
-    const hay = `${r.title || ''} ${r.site || ''} ${r.created_by || ''} ${r.id}`.toLowerCase();
+    const hay = `${r.title || ''} ${r.site || ''} ${r.id}`.toLowerCase();
     return words.every((w) => hay.includes(w));
   });
 }
@@ -157,7 +157,7 @@ export function filterItems(items, q = '') {
   const words = String(q).toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return items;
   return items.filter((it) => {
-    const hay = `${it.label || ''} ${it.note || ''} ${it.kind || ''} ${it.id} ${it.uSv_h ?? ''} ${it.added_via || ''} ${it.by || ''}`.toLowerCase();
+    const hay = `${it.label || ''} ${it.note || ''} ${it.kind || ''} ${it.id} ${it.uSv_h ?? ''} ${it.added_via || ''}`.toLowerCase();
     return words.every((w) => hay.includes(w));
   });
 }

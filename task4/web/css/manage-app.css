@@ -24,9 +24,6 @@ body.dig input.need { border-color: var(--red); box-shadow: 0 0 0 2px rgba(255, 
 .side-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
 .side-nav { display: flex; gap: 14px; padding: 10px 16px; border-top: 1px solid var(--hair); font-size: 13px; }
 .side-nav a { color: var(--cyan); text-decoration: none; }
-.side-foot { margin-top: auto; padding-top: 6px; }
-.side-foot .field.inline { flex-direction: row; align-items: center; gap: 10px; }
-.side-foot .field.inline input { flex: 1; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .row2 .btn { min-height: 38px; font-size: 14px; padding: 0 10px; }
 .filter-row { display: flex; gap: 6px; align-items: center; }

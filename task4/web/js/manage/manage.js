@@ -11,7 +11,7 @@ import { el } from '../glass.js';
 import { fmtValue } from '../ui.js';
 import { hotspotName, rampCss } from '../ar/overlay-math.js';
 import { fetchSession, watchSession, KIND_TEXT } from '../share/session.js';
-import { getName, setName, mySessions, rememberSession, forgetSession, editKeyFor, roleFromSearch, apiHeaders } from '../share/identity.js';
+import { mySessions, rememberSession, forgetSession, editKeyFor, roleFromSearch, apiHeaders } from '../share/identity.js';
 import {
   SPOT_KINDS, makeSpot, makeMeasurement, applyLocal, operatorLink, managerLink, fieldLink, duplicateBody,
   createSession, patchSession, deleteSession, fetchMine, fetchOperatorKey,
@@ -223,15 +223,13 @@ async function showList() {
   document.title = t('Hotspots · Site management');
   const site = curSite();
   siteSel = site.id;
-  const q = el('input', { type: 'search', placeholder: t('Search title, author…'), value: listState.q, 'aria-label': t('Search sessions') });
+  const q = el('input', { type: 'search', placeholder: t('Search title…'), value: listState.q, 'aria-label': t('Search sessions') });
   const mine = el('input', { type: 'checkbox', checked: listState.mine });
   const siteList = el('ul', { className: 'site-list' });
   const list = el('ul', { className: 'sess-list' }, el('li', { className: 'muted pad', textContent: t('Loading…') }));
   const note = el('p', { className: 'muted small', hidden: true });
   const fileIn = el('input', { type: 'file', accept: '.json,application/json', hidden: true });
   fileIn.addEventListener('change', () => { if (fileIn.files[0]) importSessionFile(fileIn.files[0]); fileIn.value = ''; });
-  const name = el('input', { type: 'text', maxLength: 60, placeholder: t('shown as author'), value: getName() });
-  name.addEventListener('change', () => { name.value = setName(name.value); });
   const newBtn = button(t('+ New session'), () => newSession(newBtn), 'btn btn-primary big', { 'data-tut': 'new-session', disabled: !site.ready,
     title: site.ready ? t('Plan a new session on {name}', { name: site.name }) : t('The site is not ready yet') });
   const newSiteBtn = button(t('+ Import dataset'), () => newSite(), 'btn btn-primary big', { 'data-tut': 'new-site', title: t('Upload survey data or finished results and make a site from them') });
@@ -259,8 +257,7 @@ async function showList() {
       el('div', { className: 'filter-row' }, q, el('label', { className: 'chk', title: t('Only sessions this browser can edit') }, mine, el('span', { textContent: t('Mine') }))),
       note,
       list),
-    formats,
-    el('div', { className: 'side-foot' }, field(t('Your name'), name, 'field inline')));
+    formats);
 
   let rows = [], scope = 'all';
   const drawSites = () => {
@@ -349,8 +346,8 @@ let scenes = []; // Gaussian splat scans (splat-source.js): Walk in 3D is on for
 listScenes().then((x) => { scenes = Array.isArray(x) ? x : []; syncWalk(); onMapView(); }).catch(() => {});
 const hasScan = (x) => !!siteScan(x, footprints[x.id], scenes);
 /** Walk in 3D of site x (site3d.html, the map turning into its scan; Back returns here): off without a scan. */
-function walkButton(x, label, cls, href = null) {
-  const b = button(label, (e) => { e.stopPropagation(); location.href = href || siteLinksHere(x).walk; }, cls, { 'data-walk': x.id });
+function walkButton(x, label, cls) {
+  const b = button(label, (e) => { e.stopPropagation(); location.href = siteLinksHere(x).walk; }, cls, { 'data-walk': x.id });
   setWalk(b, hasScan(x));
   return b;
 }
@@ -400,7 +397,6 @@ function drawOffer(at) {
   offer.replaceChildren(
     el('span', { className: 'zo-text', textContent: t('See this spot in 3D:') }),
     el('a', { className: 'btn btn-s btn-primary', href: go.view, target: '_blank', rel: 'noopener', textContent: t('Open 3D simulator here') }),
-    walkButton(s, t('Walk in 3D here'), 'btn btn-s', go.walk),
     button('×', () => { offerOff = true; offer.hidden = true; }, 'btn btn-s btn-quiet zo-x', { 'aria-label': t('Hide'), title: t('Hide until the next zoom in') }));
   offer.hidden = false;
 }
@@ -729,7 +725,7 @@ async function loadSessionRows() {
 function sessionRow(r, scope) {
   const missing = r.localOnly && scope === 'all';
   const meta = missing ? t('not on this server any more')
-    : [r.site && !uploadedSite(r) && r.site !== BUILTIN_ID ? (PLACEMENT_TEXT[r.site] ? t(PLACEMENT_TEXT[r.site]) : sites.find((x) => x.placement === r.site)?.name ?? r.site) : '', fmtTime(r.updated), r.n_spots == null ? `? ${t('spots')}` : tn(r.n_spots, '{n} spot', '{n} spots'), r.n_measurements == null ? `? ${t('readings')}` : tn(r.n_measurements, '{n} reading', '{n} readings'), r.created_by].filter(Boolean).join(' · ');
+    : [r.site && !uploadedSite(r) && r.site !== BUILTIN_ID ? (PLACEMENT_TEXT[r.site] ? t(PLACEMENT_TEXT[r.site]) : sites.find((x) => x.placement === r.site)?.name ?? r.site) : '', fmtTime(r.updated), r.n_spots == null ? `? ${t('spots')}` : tn(r.n_spots, '{n} spot', '{n} spots'), r.n_measurements == null ? `? ${t('readings')}` : tn(r.n_measurements, '{n} reading', '{n} readings')].filter(Boolean).join(' · ');
   const acts = el('div', { className: 'sr-acts' });
   if (!missing) {
     acts.append(button(t('Duplicate'), async (e) => {
@@ -768,7 +764,7 @@ async function newSession(btn) {
   const a = st.ready ? await loadSite(st.resultsUrl) : null;
   const placed = st.placement || a?.m.default_site || BUILTIN_ID;
   const site = st.builtin ? placed : st.id; // an uploaded site's sessions carry its id (siteOfSession)
-  const body = { title: `${st.name} ${new Date().toISOString().slice(0, 10)}`, site, created_by: getName(), hotspots: [], notes: {}, landmarks: landmarksOf(placed, a) };
+  const body = { title: `${st.name} ${new Date().toISOString().slice(0, 10)}`, site, hotspots: [], notes: {}, landmarks: landmarksOf(placed, a) };
   try {
     const r = await createSession(body);
     track('session_create', { session: r.id });
@@ -872,7 +868,7 @@ function buildEditor(c) {
   sideBody.replaceChildren(...[
     backRow(status),
     ro ? el('p', { className: 'ro-note', textContent: t('View only: this browser has no edit key for the session. Ask its manager for the manager link.') }) : null,
-    el('div', { className: 'form' }, title, el('div', { className: 'grid2' }, field(up ? t('Site') : t('Placement'), site), field(t('Author'), el('input', { type: 'text', value: s.created_by || '–', disabled: true }))), desc),
+    el('div', { className: 'form' }, title, field(up ? t('Site') : t('Placement'), site), desc),
     links, dataRow, tabs, tabBody].filter(Boolean));
 }
 
@@ -1086,7 +1082,7 @@ function renderDetail(c) {
   const head = el('div', { className: 'det-head' },
     f.type === 'spot' ? diamond(it.kind) : el('i', { className: 'mdot', style: `background:${doseColorCss(it.uSv_h)}` }),
     el('strong', { textContent: f.type === 'spot' ? t('Spot {id}', { id: it.id }) : t('Reading {id}', { id: it.id }) }),
-    el('small', { className: 'muted', textContent: ` · ${it.added_via || ''}${it.by ? ` · ${it.by}` : ''}${it.t ? ` · ${fmtTime(it.t)}` : ''}` }),
+    el('small', { className: 'muted', textContent: ` · ${it.added_via || ''}${it.t ? ` · ${fmtTime(it.t)}` : ''}` }),
     el('span', { className: 'spacer' }),
     button('×', () => pick(null), 'btn btn-quiet close', { title: t('Close (Esc)') }));
   const pos = el('div', { className: 'pos muted', textContent: `${it.lat.toFixed(6)}, ${it.lon.toFixed(6)}${ro ? '' : ` · ${t('drag on the map to move')}`}` });
@@ -1612,7 +1608,7 @@ async function importReadingsFile(file) {
   });
   go2.addEventListener('click', async () => {
     const { n, readings } = shown;
-    if (prepared?.n !== n) prepared = { n, ms: importMeasurements(readings, { base, by: getName() }) };
+    if (prepared?.n !== n) prepared = { n, ms: importMeasurements(readings, { base }) };
     const send = withoutIds(prepared.ms, have()); // a retry: only what has not landed yet
     if (send.length > room()) { show(n, shown.res); return; }
     go2.disabled = every.disabled = true;
@@ -1684,7 +1680,6 @@ async function importSessionFile(file) {
   // the server rejects a whole request for one bad item: leave those out here and say how many
   const spots = validItems(body.spots, { measurement: false }), valid = validItems(parsed.measurements);
   body.spots = spots.items;
-  if (!body.created_by) body.created_by = getName();
   toast(t('Importing {file}…', { file: file.name }), { ms: 0 });
   let r;
   try { r = await createSession(body); } catch (e) { toast(t('Import failed: {msg}', { msg: e.message }), { err: true }); return; }
