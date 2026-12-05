@@ -82,8 +82,7 @@ for f in sorted(root.glob("*/site.json")):
         m.update(state="queued", started=None, finished=None, error=None)
         f.write_text(json.dumps(m, indent=2), encoding="utf-8")
         n += 1
-(root / ".inputs-hash").write_text(sys.argv[2] + "
-", encoding="utf-8")
+(root / ".inputs-hash").write_text(sys.argv[2], encoding="utf-8")
 print(f"uploaded sites queued for a rerun: {n}")
 PY
 fi
