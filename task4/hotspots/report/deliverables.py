@@ -79,17 +79,18 @@ def _missing_reason(name: str, kind: str, crs: str) -> str:
     return "the pipeline run did not write it"
 
 
-def collect(root: Path, meta: dict | None) -> dict:
-    """What the zip of the results directory root holds. meta: the uploaded site's site.json, None for ntk."""
+def collect(root: Path, meta: dict | None, recordings: Path | None = None) -> dict:
+    """What the zip of the results directory root holds. meta: the uploaded site's site.json, None for ntk.
+    recordings: where else to look for tabletop.mp4 (a fresh export run of the built-in site has none of its own)."""
     root = root.resolve()
     manifest = _manifest(root)
     kind = site_kind(meta)
     crs = str(manifest.get("crs") or (meta or {}).get("crs") or "EPSG:3045")
     files, missing = [], []
 
-    def add(rel: str, level: str, what: str) -> bool:
-        p = (root / rel).resolve()
-        if p.is_relative_to(root) and p.is_file():
+    def add(rel: str, level: str, what: str, base: Path = root) -> bool:
+        p = (base / rel).resolve()
+        if p.is_relative_to(base) and p.is_file():
             files.append({"path": f"results/{rel}", "level": level, "what": what, "bytes": p.stat().st_size,
                           "src": p})
             return True
@@ -110,7 +111,7 @@ def collect(root: Path, meta: dict | None) -> dict:
                   "results-only": "results-only import: the uploaded files have no per-nuclide layers"}.get(
             kind, "the pipeline run wrote no per-nuclide maps")
         missing.append({"path": "results/maps/<nuclide>_cps.geojson", "level": "L3", "reason": reason})
-    if not add(*TABLETOP):
+    if not add(*TABLETOP) and not (recordings and add(*TABLETOP, base=recordings.resolve())):
         missing.append({"path": f"results/{TABLETOP[0]}", "level": TABLETOP[1],
                         "reason": _missing_reason(TABLETOP[0], kind, crs)})
     sites = manifest.get("sites") if isinstance(manifest.get("sites"), dict) else {}

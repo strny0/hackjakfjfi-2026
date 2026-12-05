@@ -271,7 +271,13 @@ Two kinds of site (field `kind`, `dataset` or `results`; without it the server p
   CRS), never the placement. A dose-only site has only the isolines; a results-only site has the layers it was given;
   a pipeline site not in EPSG:3045 leaves out `rough.png` (drawn as if in EPSG:3045). `GET /api/sites/<id>/deliverables`
   is the same list as JSON (`files`, `missing`, `kind`, `crs`, `placement`). No admin header, like `/results`.
-  Site management's **Export deliverables** shows the list and downloads the zip.
+  `POST /api/sites/<id>/deliverables/run` makes them fresh: a pipeline run for the site (an upload's stored input,
+  or for `ntk` and its placements the server's own config and dataset) on the sites job queue, into its own export
+  directory (`<sites dir>/<id>/export/`, `<sites dir>/.builtin-export/`), never over the served results; the list
+  and the zip then come from it (a failed run keeps the earlier files). `GET` on the same URL is the run's job
+  (state, log tail, error). One run per site at a time (a second request gets the same job), at most 6 per client
+  address per hour (the admin token is not limited); a results-only site has nothing to run (409).
+  Site management's **Export deliverables** runs it, shows the progress, then the list and the zip.
 - A finished site is at `/results/sites/<id>/` (same layout as `/results/`; `manifest.json` has an `import` block
   with the notes); open it in AR with `/web/?results=/results/sites/<id>/&site=<id>`. A dig session on an uploaded site
   (session `site` = the site id) gets that `&results=` in its operator QR code (`/api/sessions/<id>/qr.svg`).

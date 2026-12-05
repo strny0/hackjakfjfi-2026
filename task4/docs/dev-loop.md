@@ -95,6 +95,7 @@ The import step alone, on a site folder (`input/`, `site.json`, `config.yaml`):
 A site's assignment deliverables as one zip (`hotspots/report/deliverables.py`, routes in
 `hotspots/server/deliverables.py`, Site management's **Export deliverables**):
 
+    curl -X POST http://localhost:8800/api/sites/ntk/deliverables/run   # a fresh pipeline run; poll with GET
     curl -o ntk.zip http://localhost:8800/api/sites/ntk/deliverables.zip
 
 Open the result with `/web/?results=/results/sites/<id>/&site=<id>`. Add `&google=0` to `manage.html` while

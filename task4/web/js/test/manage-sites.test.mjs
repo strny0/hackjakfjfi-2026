@@ -4,7 +4,7 @@ import {
   BUILTIN_ID, shapeSites, siteOfSession, sessionsOfSite, siteStateText, siteArLink, checkDatasetFiles, parseCrs,
   parseNuclides, validateWizard, firstInvalidStep, wizardFields, jobView, siteViewLinks, siteViewReason, planReport, makeFrame, framedMap, manifestSite,
   siteShareUrl, PLACEMENT_PRESETS, presetPlacement, centroid, siteFootprint, inRing, siteAt, sitesBounds, sceneNear,
-  siteOpenLink, siteScan, deliverablesZipUrl, deliverablesView, filterSites, evictedNotice, startSiteRows,
+  siteOpenLink, siteScan, deliverablesZipUrl, deliverablesView, deliverablesRunUrl, exportRunView, filterSites, evictedNotice, startSiteRows,
 } from '../manage/manage-sites.js';
 import { siteMapper } from '../core/geo.js';
 
@@ -432,4 +432,17 @@ test('startSiteRows: built in + own + joined sites with their links, none withou
   assert.equal(startSiteRows(sites, 'ntk')[0].current, true);
   const withManifest = shapeSites({ sites: [{ id: 'm', name: 'Mine', state: 'done', mine: true }] }, manifest);
   assert.equal(startSiteRows(withManifest, 'ntk')[0].current, true, 'the built-in site by its default placement');
+});
+
+test('exportRunView: the export dialog follows the pipeline run', () => {
+  assert.equal(deliverablesRunUrl({ id: 'a b' }), '/api/sites/a%20b/deliverables/run');
+  assert.deepEqual(exportRunView(null), { state: null, label: '', active: false, finished: false, failed: false, log: '' });
+  assert.deepEqual(exportRunView({ state: 'running', log_tail: 'step 2' }),
+    { state: 'running', label: 'Running the pipeline for this site…', active: true, finished: false, failed: false, log: 'step 2' });
+  assert.equal(exportRunView({ state: 'queued', queue_position: 3 }).label, 'Queued for the pipeline: 2 runs ahead…');
+  assert.equal(exportRunView({ state: 'queued', queue_position: 1 }).label, 'Queued for the pipeline: waiting for its turn…');
+  const f = exportRunView({ state: 'failed', error: 'the pipeline failed (exit code 3); see the log' });
+  assert.ok(f.failed && f.finished && !f.active && f.label.includes('exit code 3'));
+  assert.ok(exportRunView({ state: 'done' }).finished && !exportRunView({ state: 'done' }).failed);
+  assert.equal(exportRunView({ state: 'weird' }).state, null);
 });
