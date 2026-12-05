@@ -418,9 +418,18 @@ function qrActions(name) {
     try { downloadFile(file || await made); } catch { flash(dlBtn, t('No QR image from this server'), t('Download QR (PNG)')); }
   });
   const mailBtn = button(t('Email'), () => emailLink({ url, name }), 'btn', { title: t('An email draft with the link') });
+  const btns = [copyBtn, shareBtn, dlBtn, mailBtn];
+  // greyed out until the link is final (its key fetched), so nobody copies a link without it
+  let wantFocus = false;
+  const ready = (on) => {
+    for (const b of btns) b.disabled = !on;
+    if (on && wantFocus) { wantFocus = false; copyBtn.focus(); }
+  };
+  ready(false);
   return {
-    row: el('div', { className: 'btn-row share-acts' }, copyBtn, shareBtn, dlBtn, mailBtn),
-    focus: () => copyBtn.focus(),
+    row: el('div', { className: 'btn-row share-acts' }, ...btns),
+    focus: () => { if (copyBtn.disabled) wantFocus = true; else copyBtn.focus(); },
+    ready,
     set(u, qr) {
       url = u;
       if (qr === svgUrl) return;
@@ -445,6 +454,7 @@ function shareSite(x) {
   let token = 0;
   const refresh = async () => {
     const my = ++token, o = originIn.value.trim().replace(/\/+$/, '');
+    acts.ready(false);
     let url = chooserUrl(siteShareUrl(x, `${o}${location.pathname}`)), qr = `/api/sites/${id}/qr.svg`;
     if (!x.builtin) {
       try {
@@ -457,6 +467,7 @@ function shareSite(x) {
     link.textContent = url;
     img.src = src;
     acts.set(url, src);
+    acts.ready(true);
     const key = /[?&]key=/.test(url);
     note.textContent = x.builtin ? '' : key
       ? t('The link carries the site\'s share key: a device that opens it gets the site in its list and can view and edit it.')
@@ -1729,7 +1740,7 @@ function openShare(c) {
   });
   originIn.addEventListener('change', refresh);
   refresh();
-  fetchOperatorKey(id, key).then((k) => { if (k) { opKey = k; refresh(); } });
+  fetchOperatorKey(id, key).then((k) => { if (k) { opKey = k; refresh(); } acts.ready(true); });
   track('share_open', { session: id });
   const box = el('div', { className: 'dlg glass share-site', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('Share session') },
     el('h2', { textContent: t('Share “{name}”', { name }) }),
