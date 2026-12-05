@@ -9,7 +9,7 @@ import { fmtBuild, loadedBuild, watchBuild } from './app-version.js';
 import { el, haptic, icon } from './glass.js';
 import { allSettled, permissionStates, showPermissionGuide } from './permissions.js';
 import { roleFromSearch } from './identity.js';
-import { PRESET_TITLE, noDataResults, presetSite, searchWithoutSession, sessionSite, uploadedSiteId } from './site-picker.js';
+import { arModeText, noDataResults, presetMeta, presetSite, presetTitle, searchWithoutSession, sessionSite, siteTitle, uploadedSiteId } from './site-picker.js';
 import { track } from './analytics.js';
 import { site3dHref } from './site3d-core.js';
 import { appClipHref, clipPageUrl, isAppleMobile } from './ios-xr.js';
@@ -32,7 +32,7 @@ const params = new URLSearchParams(location.search);
 // replaces the three choices with the session's card and Start.
 const sessionId = sessionIdFromSearch(location.search);
 let digSession = null;
-// What Start loads (js/site-picker.js): the NTK site (default), the sandbox (AR at the GPS fix without data, test
+// What Start loads (js/site-picker.js): the default site, the sandbox (AR at the GPS fix without data, test
 // markers: js/sandbox.js) or the indoor room test; a ?session= link loads its session.
 let pick = sessionId ? { kind: 'session', id: sessionId } : { kind: 'preset' };
 let siteOverride = null, siteParam = null; // ?site=<id> (automation, old links): wins over the pick's site
@@ -69,7 +69,7 @@ $('dev').hidden = !devOn;
 }
 const modeNow = () => document.querySelector('input[name=mode]:checked')?.value ?? 'ar';
 const START_TEXT = { ar: 'Start AR', sim: 'Start simulator', realmap: 'Open REALMAP' };
-const TITLES = { preset: PRESET_TITLE, none: 'Freeroam AR', room: 'Indoor test' };
+const TITLES = { none: 'Freeroam AR', room: 'Indoor test' };
 
 /** What Start loads for the current pick: {siteId, res (results), session}. */
 function launchPlan() {
@@ -91,9 +91,12 @@ function syncSummary() {
     if (siteId === HERE) where = gpsFix ? t('at your GPS position') : waiting || t('no GPS fix');
     else if (siteId === GPS_SITE) where = t('at your GPS position');
     else if (pick.kind === 'none') where = waiting || t('no GPS fix, at site {site}', { site: siteId });
+    else if (pick.kind === 'preset' && siteTitle(siteId)) where = ''; // the title below names it
     else if (pick.kind !== 'room' && siteId !== presetSite(results.manifest)) where = t('site {site}', { site: siteId });
   }
-  $('start-sub').textContent = m === 'realmap' ? '' : [pick.kind === 'session' ? digSession?.title || t('Session') : t(TITLES[pick.kind]), where].filter(Boolean).join(' · ');
+  const title = pick.kind === 'session' ? digSession?.title || t('Session')
+    : pick.kind === 'preset' ? t(siteTitle(siteId) || presetTitle(results?.manifest)) : t(TITLES[pick.kind]);
+  $('start-sub').textContent = m === 'realmap' ? '' : [title, where].filter(Boolean).join(' · ');
   $('ar-mode').hidden = m !== 'ar';
   syncClip();
   gpsRetry.hidden = !(siteId === HERE && !gpsFix && !gpsFixing); // ?site=my-location: Start waits for a fix
@@ -160,8 +163,8 @@ function drawPick() {
     meta: 'Enter AR mode and load site information later.' });
   noneExtra = none.querySelector('.pick-extra');
   $('pick-list').replaceChildren(
-    pickCard({ ic: '◎', cls: 'k-preset', title: TITLES.preset, badge: 'default', on: pick.kind === 'preset', onPick: () => choose({ kind: 'preset' }),
-      meta: 'Dataset hotspots adapted to a location near where the hackathon takes place.' }),
+    pickCard({ ic: '◎', cls: 'k-preset', title: presetTitle(m), badge: 'default', on: pick.kind === 'preset', onPick: () => choose({ kind: 'preset' }),
+      meta: presetMeta(m) }),
     none,
     ...(!m || m.sites?.room ? [pickCard({ ic: '⌂', cls: 'k-room', title: TITLES.room, on: pick.kind === 'room', onPick: () => choose({ kind: 'room' }),
       meta: 'Enter AR mode, calibrated to work indoors.' })] : []));
@@ -304,7 +307,7 @@ async function detectAr() {
   showArMode();
 }
 function showArMode() {
-  $('ar-mode').textContent = t('AR mode: {mode}', { mode: forceBasic ? t('camera AR (WebXR failed to start)') : arChoice.reason });
+  $('ar-mode').textContent = forceBasic ? arModeText({ mode: 'basic', reason: t('camera AR (WebXR failed to start)') }, devOn) : arModeText(arChoice, devOn);
 }
 
 // Permission states, refreshed on load and whenever the page comes back (from the settings app): startApp
@@ -502,7 +505,8 @@ async function loadSession(id) {
     if (/not found/.test(e.message || '')) history.replaceState(null, '', `${location.pathname}${searchWithoutSession(location.search)}${location.hash}`);
     choose({ kind: 'preset' });
     const at = launchPlan().siteId;
-    pickMsg = at === presetSite(results.manifest) ? t('Session not loaded: {err}. Showing the NTK site instead.', { err: e.message || e })
+    pickMsg = siteTitle(at) || at === presetSite(results.manifest)
+      ? t('Session not loaded: {err}. Showing the {site} instead.', { err: e.message || e, site: t(siteTitle(at) || presetTitle(results.manifest)) })
       : t('Session not loaded: {err}. Showing site {site} instead.', { err: e.message || e, site: at });
     drawPick();
     return;
@@ -542,7 +546,7 @@ async function init() {
     // A WebXR session needs a tap: no auto-start.
     if (mode === 'ar' && arChoice.mode === 'webxr') { say($('start-msg'), t('Press Start to enter WebXR AR.')); return; }
     if (params.has('back')) return; // came back via the home button: stay on the start page
-    await fixing; // my-location / sandbox: the fix first (or its failure, then the sandbox opens at the NTK site)
+    await fixing; // my-location / sandbox: the fix first (or its failure, then the sandbox opens at the default site)
     startApp();
   }
 }

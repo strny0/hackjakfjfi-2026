@@ -35,7 +35,7 @@ export const CS = {
   'Place the data here': 'Umístit data sem',
   'Centre it on my GPS position': 'Vycentrovat na mou polohu GPS',
   'Copy here: line': 'Kopírovat řádek here:',
-  'Same as ?site=my-location: the NTK data centred on one GPS fix, grid north = true north (rotation 0).': 'Totéž jako ?site=my-location: data NTK vycentrovaná na jeden fix GPS, sever sítě = zeměpisný sever (rotace 0).',
+  'Same as ?site=my-location: the survey data centred on one GPS fix, grid north = true north (rotation 0).': 'Totéž jako ?site=my-location: data průzkumu vycentrovaná na jeden fix GPS, sever sítě = zeměpisný sever (rotace 0).',
   'Copied': 'Zkopírováno',
   'Copy failed: select the line': 'Kopírování selhalo: označte řádek ručně',
   'NTK site': 'Lokalita NTK',
@@ -103,7 +103,7 @@ export const CS = {
   'You can mark spots and log measurements in the views.': 'V zobrazeních můžete označovat místa a zapisovat měření.',
   'Back to editor': 'Zpět do editoru',
   'Follow the dig list; the plan updates live.': 'Postupujte podle seznamu výkopů; plán se průběžně aktualizuje.',
-  'Session not loaded: {err}. Showing the NTK site instead.': 'Relace se nenačetla: {err}. Místo ní se zobrazuje lokalita NTK.',
+  'Session not loaded: {err}. Showing the {site} instead.': 'Relace se nenačetla: {err}. Místo ní se zobrazuje: {site}.',
   'Session not loaded: {err}. Showing site {site} instead.': 'Relace se nenačetla: {err}. Místo ní se zobrazuje lokalita {site}.',
   '{n} log uploaded': ['{n} záznam nahrán', '{n} záznamy nahrány', '{n} záznamů nahráno'],
   'No REALMAP scene on this server.': 'Na tomto serveru není scéna REALMAP.',
@@ -620,7 +620,7 @@ export const CS = {
   'All changes saved': 'Všechny změny uloženy',
   'Session title': 'Název relace',
   'A session stays on its site': 'Relace zůstává na své lokalitě',
-  'Where the phones show the NTK data': 'Kde telefony zobrazí data NTK',
+  'Where the phones show the survey data': 'Kde telefony zobrazí data průzkumu',
   'Notes for the crew: access, PPE, where to tip spoil…': 'Poznámky pro četu: přístup, OOPP, kam ukládat výkopek…',
   'Open as operator': 'Otevřít jako operátor',
   'Export ▾': 'Export ▾',
@@ -788,7 +788,7 @@ export const CS = {
   'No AR on this device: a 3D model of the site with the results, to turn on the screen.': 'Na tomto zařízení není AR: 3D model lokality s výsledky, který lze otáčet na obrazovce.',
 
   // --- Site model, New site checks (js/manage-sites.js) ---
-  'NTK (default)': 'NTK (výchozí)',
+  'NTK forecourt': 'Předprostor NTK',
   'Where the built-in site is: the forecourt of the National Technical Library, Dejvice. Same placement and landmarks.': 'Tam, kde je vestavěná lokalita: předprostor Národní technické knihovny, Dejvice. Stejné umístění i orientační body.',
   'Dejvice: in front of Stavárna': 'Dejvice: před Stavárnou',
   'FSv ČVUT, Thákurova 7: 50.10412, 14.38811. Centre of the data there, not turned.': 'FSv ČVUT, Thákurova 7: 50.10412, 14.38811. Střed dat tam, bez otočení.',
@@ -918,7 +918,7 @@ export const CS = {
 
   // --- Manage tutorial (js/manage-tutorial.js) ---
   '1 · Pick a site': '1 · Vyberte lokalitu',
-  "A site is one dataset's results and where they are shown. “NTK site” is built in and always there; sites you upload appear below it. Click a site to centre the map on it.": 'Lokalita jsou výsledky jedné datové sady a místo, kde se zobrazují. „Lokalita NTK“ je vestavěná a je tu vždy; nahrané lokality se objeví pod ní. Kliknutím na lokalitu na ni vycentrujete mapu.',
+  "A site is one dataset's results and where they are shown. The built-in site (FJFI statue) is always there; sites you upload appear below it. Click a site to centre the map on it.": 'Lokalita jsou výsledky jedné datové sady a místo, kde se zobrazují. Vestavěná lokalita (socha u FJFI) je tu vždy; nahrané lokality se objeví pod ní. Kliknutím na lokalitu na ni vycentrujete mapu.',
   '2 · View a site, then walk it in 3D': '2 · Prohlédněte si lokalitu a projděte ji ve 3D',
   '“View” opens the site in the simulator (a new tab): the hotspots and dose map as the phones show them. “Walk in 3D” flies to the site’s 3D scan and lets you walk it; its Back link returns here. Both work once the site is processed.': '„Zobrazit“ otevře lokalitu v simulátoru (nová karta): hotspoty a mapu dávky tak, jak je ukazují telefony. „Procházet ve 3D“ přeletí k 3D skenu lokality a umožní ho projít; odkaz Zpět vede sem. Obojí funguje, jakmile je lokalita zpracovaná.',
   '3 · Open a session': '3 · Otevřete relaci',
@@ -1054,4 +1054,15 @@ export const CS = {
   'Import dataset': 'Importovat data',
   'Turn survey files into a site: hotspots, isolines and the dose map, ready for AR.': 'Z naměřených souborů vytvoří lokalitu: hotspoty, izolinie a mapu dávky, připravené pro AR.',
   'Manage, edit and view your sites on the map, in the simulator or in 3D, and share them.': 'Spravujte, upravujte a prohlížejte své lokality na mapě, v simulátoru nebo ve 3D a sdílejte je.',
+  // Site titles (fjfi default, ntk), plain AR mode line, EN | CS switch
+  'FJFI statue site': 'Lokalita u sochy na FJFI',
+  "Dataset hotspots around the statue near FJFI, the organizer's demo site.": 'Hotspoty z datové sady kolem sochy u FJFI, ukázková lokalita organizátorů.',
+  'Dataset hotspots on the forecourt of the National Technical Library, Dejvice.': 'Hotspoty z datové sady na předprostoru Národní technické knihovny v Dejvicích.',
+  'Survey site': 'Lokalita průzkumu',
+  "The survey dataset's hotspots and layers.": 'Hotspoty a vrstvy z datové sady průzkumu.',
+  'Uses the camera view on this device': 'Používá pohled kamery tohoto zařízení',
+  'Uses full AR tracking (WebXR)': 'Používá plné sledování AR (WebXR)',
+  'Built-in site (FJFI statue)': 'Vestavěná lokalita (socha u FJFI)',
+  "The forecourt of the National Technical Library, Dejvice, with the NTK site's placement and landmarks.": 'Předprostor Národní technické knihovny v Dejvicích, s umístěním a orientačními body lokality NTK.',
+  'Language': 'Jazyk',
 };

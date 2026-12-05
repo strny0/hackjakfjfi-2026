@@ -10,7 +10,7 @@ import { isAppleMobile } from './ios-xr.js';
 import { arHref, cancelHref, joinOutcome, manageHref, parseShare, previewOf, shownSite, tabletopPlan } from './open-core.js';
 import { fetchSession } from './session.js';
 import { scanNearSite } from './site3d-core.js';
-import { uploadedSiteId } from './site-picker.js';
+import { arModeText, uploadedSiteId } from './site-picker.js';
 import { listScenes } from './splat-source.js';
 import { chooseArMode } from './xr-math.js';
 
@@ -37,7 +37,7 @@ async function detectXr() {
   const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const choice = chooseArMode({ params, hasXr: !!navigator.xr, xrSupported, secure: globalThis.isSecureContext !== false,
     ios: ios && !xrSupported, tryXr: apple });
-  $('ar-mode').textContent = t('AR mode: {mode}', { mode: choice.reason });
+  $('ar-mode').textContent = arModeText(choice, params.get('dev') === '1');
   if (choice.mode === 'webxr') return 'webxr';
   return params.get('fakeios') === '1' || (apple && !navigator.xr) ? 'clip' : 'none';
 }
