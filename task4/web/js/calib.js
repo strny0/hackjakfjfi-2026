@@ -206,6 +206,12 @@ export function stepToward(cur, target, pivotUv, maxM, maxRad) {
   return { theta: wrapPi(th), te: pe - (c * pivotUv[0] - s * pivotUv[1]), tn: pn - (s * pivotUv[0] + c * pivotUv[1]) };
 }
 
+/** Difference of two transforms at the XR point uv: {dM: position (m), dDeg: rotation (deg, absolute)}. */
+export function diffAt(A, B, uv) {
+  const a = applyT(A, uv), b = applyT(B, uv);
+  return { dM: Math.hypot(b[0] - a[0], b[1] - a[1]), dDeg: Math.abs(wrapPi(B.theta - A.theta)) * R2D };
+}
+
 /** XR position [x, y, z] at time t, linearly interpolated from poses [{t, p}] (clamped to the ends). */
 function positionAt(poses, t) {
   if (!poses.length) return null;
@@ -236,6 +242,13 @@ export const DEFAULTS = {
   monitorWindowS: 30,
   rateM: 0.5,           // max shown-transform movement per second at the user, m/s
   rateDeg: 2,           // ... and in rotation, deg/s
+  // Deadband: the drawn transform only retargets when the estimate leaves the shown one by more than its own
+  // 1-sigma (clamped to these), or when the estimate got clearly better. Without it the overlay swims with
+  // every compass wobble and GPS fix, even when nothing new was learnt.
+  holdMinM: 0.3, holdMaxM: 2,      // position at the user, m
+  holdMinDeg: 0.75, holdMaxDeg: 3, // rotation, deg
+  holdK: 1,                        // deadband = holdK * sigma, clamped
+  holdBetter: 0.7,                 // retarget when sigma (pos or rotation) fell below this fraction of the target's
   headingObsDriftDegPerMin: 0.5, // a heading observation's sigma grows by this per minute (XR yaw drift)
 };
 
@@ -267,6 +280,8 @@ export class Calibrator {
     this.headingObs = null; // latest direct heading observation {theta (rad), sigmaDeg, source, t}
     this.shown = null;    // smoothed transform currently drawn
     this.last = null;     // last estimate()
+    this.target = null;   // committed target of step(): {T, sigmaPosM, sigmaThetaDeg}
+    this.held = false;    // setHold(true): step() keeps the shown transform
   }
 
   /** XR viewer position p [x, y, z] at t ms. */
@@ -330,6 +345,7 @@ export class Calibrator {
   reset() {
     this.gps = []; this.latestGps = null; this.headings = []; this.landmarks.clear();
     this.compassIgnored = false; this.shown = null; this.last = null; this.headingObs = null;
+    this.target = null; this.held = false;
   }
 
   /**
@@ -469,17 +485,46 @@ export class Calibrator {
   }
 
   /**
-   * Smoothed transform to draw, moving towards the latest estimate at most rateM / rateDeg per second
-   * at the user. snap = true jumps immediately (after a landmark confirm or recalibrate).
+   * Smoothed transform to draw. It moves towards a committed target at most rateM / rateDeg per second at the
+   * user; the target follows the latest estimate only past the deadband (holdMinM.. / holdMinDeg..) or when
+   * the estimate got clearly better (holdBetter). snap = true jumps to the estimate immediately (landmark
+   * confirm, skyline lock, recalibrate), also while held. Held (setHold): the shown transform stays where it
+   * is, so only the XR tracking moves the overlay; drift() reports how far the estimate has gone.
    */
   step(dtS, { snap = false } = {}) {
     const est = this.last;
     if (!est) return this.shown;
-    if (!this.shown || snap) return (this.shown = { ...est.T });
-    const user = this.poses.length ? xrToUv(this.poses[this.poses.length - 1].p) : [0, 0];
-    this.shown = stepToward(this.shown, est.T, user, this.o.rateM * dtS, this.o.rateDeg * D2R * dtS);
+    if (!this.shown || snap) {
+      this.target = { T: { ...est.T }, sigmaPosM: est.sigmaPosM, sigmaThetaDeg: est.sigmaThetaDeg };
+      return (this.shown = { ...est.T });
+    }
+    if (this.held) return this.shown;
+    const o = this.o;
+    const user = this.userUv();
+    const tg = this.target;
+    const d = tg ? diffAt(tg.T, est.T, user) : null;
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    if (!tg || d.dM > clamp(o.holdK * est.sigmaPosM, o.holdMinM, o.holdMaxM)
+        || d.dDeg > clamp(o.holdK * est.sigmaThetaDeg, o.holdMinDeg, o.holdMaxDeg)
+        || est.sigmaPosM < o.holdBetter * tg.sigmaPosM || est.sigmaThetaDeg < o.holdBetter * tg.sigmaThetaDeg) {
+      this.target = { T: { ...est.T }, sigmaPosM: est.sigmaPosM, sigmaThetaDeg: est.sigmaThetaDeg };
+    }
+    this.shown = stepToward(this.shown, this.target.T, user, o.rateM * dtS, o.rateDeg * D2R * dtS);
     return this.shown;
   }
+
+  /** Hold the drawn transform (true) or let it follow the estimate again (false; it glides, no jump). */
+  setHold(on) {
+    this.held = !!on;
+    if (!on && this.last) this.target = { T: { ...this.last.T }, sigmaPosM: this.last.sigmaPosM, sigmaThetaDeg: this.last.sigmaThetaDeg };
+  }
+
+  /** How far the latest estimate is from the drawn transform: {dM at the user, dDeg} or null. */
+  drift() {
+    return this.shown && this.last ? diffAt(this.shown, this.last.T, this.userUv()) : null;
+  }
+
+  userUv() { return this.poses.length ? xrToUv(this.poses[this.poses.length - 1].p) : [0, 0]; }
 
   /** Serializable state (localStorage per site). XR frames differ between sessions, so only the
    *  landmarks' ENU points and labels are worth keeping; the transform itself is per session. */

@@ -387,8 +387,8 @@ export function createCalibUi(app, opts) {
       pill.classList.add(e?.quality ?? 'rough');
       pill.classList.toggle('waiting', !e);
       pillVal.textContent = e ? `± ${fmtM(e.sigmaPosM)} m` : opts.idleText ?? 'Calibrating';
-      pillSrc.textContent = e ? `${SOURCE_TEXT[e.source] ?? e.source}${e.monitor?.suspicious ? ' · GPS disagrees' : ''}` : '';
-      lock.hidden = !e?.locked;
+      pillSrc.textContent = e ? `${SOURCE_TEXT[e.source] ?? e.source}${c?.held ? ' · held' : ''}${e.monitor?.suspicious ? ' · GPS disagrees' : ''}` : '';
+      lock.hidden = !(e?.locked || c?.held);
       refreshPrompts();
       refreshFab();
       renderSheet(false);

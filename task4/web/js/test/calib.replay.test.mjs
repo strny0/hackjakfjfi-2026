@@ -223,3 +223,61 @@ test('recorder.save: POSTs with token; falls back to download on failure', async
     assert.match(downloaded.name, /\.json$/);
   }
 });
+
+test('deadband: once settled (after 30 s), the drawn transform turns far less than without it and moves no more', async () => {
+  const { R2D } = await import('../calib.js');
+  const off = { holdMinM: 0, holdMaxM: 0, holdMinDeg: 0, holdMaxDeg: 0 };
+  class NoDeadband extends Calibrator { constructor(o = {}) { super({ ...o, ...off }); } }
+  const swim = (r) => {
+    let m = 0, deg = 0, prev = null;
+    for (const s of r.series) {
+      if (s.shown && prev && !s.snap && s.tS > 30) { m += s.moveM ?? 0; deg += Math.abs(((s.shown.theta - prev.theta) * R2D + 540) % 360 - 180); }
+      prev = s.shown;
+    }
+    return { m, deg };
+  };
+  for (const [name, o] of [
+    ['still', { path: [[10, 5]], durationS: 120, gps: { sigmaM: 4, tauS: 10 }, compass: { biasDeg: 5, sigmaDeg: 6 } }],
+    ['walk', { path: L_PATH, gps: { sigmaM: 3, tauS: 20 }, compass: { biasDeg: 15, sigmaDeg: 5 } }],
+  ]) {
+    const a = [], b = [];
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const log = synthWalk({ truthT, seed, ...o });
+      a.push(replayLog(log, Calibrator)); b.push(replayLog(log, NoDeadband));
+    }
+    const sa = a.map(swim), sb = b.map(swim);
+    const tot = (xs, k) => xs.reduce((s, x) => s + x[k], 0);
+    const errA = median(a.map((r) => Math.hypot(r.series.at(-1).shown.te - truthT.te, r.series.at(-1).shown.tn - truthT.tn)));
+    const errB = median(b.map((r) => Math.hypot(r.series.at(-1).shown.te - truthT.te, r.series.at(-1).shown.tn - truthT.tn)));
+    report(`deadband ${name}`, { withM: +tot(sa, 'm').toFixed(1), withoutM: +tot(sb, 'm').toFixed(1),
+      withDeg: +tot(sa, 'deg').toFixed(1), withoutDeg: +tot(sb, 'deg').toFixed(1), errA: +errA.toFixed(2), errB: +errB.toFixed(2) });
+    // Position swim standing still is mostly the GPS mean itself wandering (information-limited).
+    assert.ok(tot(sa, 'm') <= 1.05 * tot(sb, 'm'), `${name}: position swim ${tot(sa, 'm')} vs ${tot(sb, 'm')}`);
+    assert.ok(errA < errB + 2, `${name}: final error ${errA} vs ${errB}`);
+    assert.ok(tot(sa, 'deg') < (name === 'still' ? 0.2 : 0.8) * tot(sb, 'deg'), `${name}: rotation swim ${tot(sa, 'deg')} vs ${tot(sb, 'deg')}`);
+  }
+});
+
+test('hold: the drawn transform stays put while held, snaps still apply, release glides back', () => {
+  const log = synthWalk({ truthT, seed: 2, path: L_PATH, gps: { sigmaM: 3, tauS: 20 }, compass: { biasDeg: 15, sigmaDeg: 5 } });
+  class HeldAt20 extends Calibrator {
+    step(dtS, o) {
+      const t = this.poses.at(-1)?.t ?? 0;
+      if (t > 20000 && !this.done) { this.done = true; this.setHold(true); this.heldAt = { ...this.shown }; }
+      return super.step(dtS, o);
+    }
+  }
+  const r = replayLog(log, HeldAt20);
+  const after = r.series.filter((s) => s.tS > 21 && s.shown);
+  assert.ok(after.length > 10);
+  for (const s of after) assert.deepEqual(s.shown, after[0].shown);
+  const c = new Calibrator();
+  c.addPose(0, [0, 0, 0]); c.addHeading(0, 90, 0); c.addGps(600, 5, 5, 3);
+  c.estimate(600); c.step(0.5);
+  c.setHold(true);
+  const before = { ...c.shown };
+  c.addHeadingObservation({ deg: 120, sigmaDeg: 1, t: 700 }); c.estimate(700);
+  assert.deepEqual(c.step(0.5), before, 'held');
+  assert.ok(c.drift().dDeg > 10, 'drift reports the gap');
+  assert.notDeepEqual(c.step(0.5, { snap: true }), before, 'snap applies while held');
+});

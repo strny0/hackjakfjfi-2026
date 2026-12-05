@@ -15,7 +15,7 @@ import { fmtRoute, routeTracker } from './alara.js';
 import { siteMapper, llToEnu, enuToLl } from './geo.js';
 import { basicSigmaAt, digSigmaEff, digSpotControlled, guidance, nearestFirst, insideOffLimits, featuresToSite, hotspotsFromGeojson } from './guidance.js';
 import { createXrHud } from './xr-hud.js';
-import { idleDimmer } from './glass.js';
+import { haptic, idleDimmer, section } from './glass.js';
 import { createMinimap } from './minimap.js';
 import { quatHeadingDeg } from './fusion.js';
 import { startSensors } from './sensors.js';
@@ -478,6 +478,28 @@ export async function startXrAr(app, results, siteId, opts) {
       provider.onAfterRender?.((...a) => skyline.onXrFrame(...a));
     } catch (e) { console.error(e); note('skyline', `skyline: ${e.message || e}`, false); }
   }
+  // Hold: freeze the drawn alignment, so only the XR tracking moves the overlay (Calibrator.setHold). A landmark,
+  // a skyline lock or Recalibrate still applies; a tracking reset releases it.
+  const holdStatus = el('div', { className: 'skyline-status' });
+  const holdBtn = el('button', { type: 'button', className: 'chip-btn' });
+  const renderHold = () => {
+    const d = cal.held ? cal.drift() : null;
+    holdBtn.textContent = cal.held ? 'Release' : 'Hold overlay here';
+    holdBtn.classList.toggle('chip-primary', cal.held);
+    holdStatus.textContent = cal.held
+      ? `Held: GPS and compass no longer move it${d ? ` · the estimate is ${d.dM.toFixed(1)} m / ${d.dDeg.toFixed(1)}° away` : ''}`
+      : 'It follows GPS and compass only past their noise. Once it lines up, hold it.';
+  };
+  holdBtn.addEventListener('click', () => {
+    haptic(8);
+    cal.setHold(!cal.held);
+    rec.push({ k: 'event', name: cal.held ? 'hold' : 'release' });
+    renderHold();
+    ui.update(cal.last, cal);
+    ui.toast(cal.held ? 'Overlay held: only the phone tracking moves it' : 'Overlay follows the calibration again');
+  });
+  ui.addSection(section('Stability', holdStatus, el('div', { className: 'btn-row' }, holdBtn)));
+  renderHold();
   if (opts.digSession) {
     sess = attachSession({
       session: opts.digSession, manifest: m, siteId, hotspots, search: opts.search,
@@ -633,6 +655,7 @@ export async function startXrAr(app, results, siteId, opts) {
   provider.onFrame(onFrame);
 
   function updateStatus(t) {
+    if (ui.sheet.isOpen()) renderHold();
     const msgs = [...messages.values()];
     const tracking = `Tracking: ${provider.kind === 'xrsim' ? 'simulated XR' : 'WebXR'}${trackingState === 'ok' ? '' : ` (${trackingState})`}`;
     const stale = lastFix && t - lastFix.t > 5000 ? `GPS fix ${Math.round((t - lastFix.t) / 1000)} s old` : null;

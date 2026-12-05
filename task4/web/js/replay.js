@@ -46,7 +46,10 @@ export function replayLog(log, CalibratorClass, { tickHz = 2, calibOpts } = {}) 
         case 'landmark': cal.setLandmark(ev.id, ev.p, [ev.e, ev.n], { sigma: ev.sigma, label: ev.label }); snapNext = true; break;
         case 'landmark-remove': cal.removeLandmark(ev.id); break;
         case 'tracking': if (ev.reset) { cal.onFrameReset(); snapNext = true; } break;
-        case 'event': if (ev.name === 'recalibrate') { cal.reset(); snapNext = true; } break;
+        case 'event':
+          if (ev.name === 'recalibrate') { cal.reset(); snapNext = true; }
+          else if (ev.name === 'hold' || ev.name === 'release') cal.setHold?.(ev.name === 'hold');
+          break;
         default: break;
       }
     }
