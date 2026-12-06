@@ -1,0 +1,47 @@
+/* console.html (admin console): live phones, AR runs table, run detail with map and timeline. Tokens from app.css,
+   cards / table / KPIs from desk.css and manage.css. */
+.console .desk-head h1 { margin-right: 4px; }
+.con-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); grid-template-areas: "live detail" "runs detail"; grid-template-rows: auto 1fr; gap: 14px; align-items: start; }
+.con-live-card { grid-area: live; }
+.con-detail { grid-area: detail; position: sticky; top: 0; }
+.con-runs { grid-area: runs; }
+.con-live { max-height: 240px; }
+.con-live li { cursor: pointer; }
+.con-live .con-empty { cursor: default; white-space: normal; }
+.con-dot { display: inline-block; flex: none; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--green); vertical-align: 1px; animation: pulse 1.6s infinite; }
+.con-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.con-tools input { flex: 1 1 180px; min-width: 0; }
+.con-shown { font-size: 13px; }
+.con-tbl tbody tr { cursor: pointer; }
+.con-tbl tbody tr:hover { background: var(--tint2); }
+.con-tbl tbody tr.sel { background: rgba(10, 132, 255, .18); }
+.con-tbl td small { font-size: 12px; }
+.con-tbl td.con-wrap { white-space: normal; }
+.con-tbl td.con-ev { min-width: 120px; }
+.con-sort { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+.con-sort.on { color: var(--fg); }
+.con-sort.on[aria-sort="ascending"]::after { content: ' ↑'; }
+.con-sort.on[aria-sort="descending"]::after { content: ' ↓'; }
+.chip.ok { background: rgba(100, 210, 255, .18); color: var(--cyan); }
+.chip.warn { background: rgba(255, 159, 10, .2); color: var(--orange); }
+.chip.bad { background: rgba(255, 69, 58, .2); color: var(--red); }
+.con-det-title { font-size: 16px; margin-bottom: 8px; overflow-wrap: anywhere; }
+.con-detail .chips { margin-bottom: 10px; }
+.con-map { height: 380px; }
+.con-map .desk-legend { left: 10px; right: auto; bottom: 10px; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; padding: 6px 10px; }
+.con-detail .hint { margin: 8px 0 0; }
+.con-timeline { list-style: none; margin: 10px 0 0; padding: 0; max-height: 300px; overflow-y: auto; font-size: 13px; display: flex; flex-direction: column; gap: 2px; }
+.con-timeline li { display: flex; gap: 8px; align-items: baseline; padding: 4px 8px; border-radius: 8px; background: var(--tint); border-left: 3px solid var(--fill2); }
+.con-timeline .con-t { font-variant-numeric: tabular-nums; color: var(--fg2); min-width: 42px; }
+.con-timeline li.k-error { border-left-color: var(--red); }
+.con-timeline li.k-flag { border-left-color: var(--orange); }
+.con-timeline li.k-reached { border-left-color: var(--cyan); }
+.con-timeline li.k-calib, .con-timeline li.k-point { border-left-color: var(--accent); }
+.con-timeline li.k-start, .con-timeline li.k-end { border-left-color: var(--green); }
+@media (max-width: 900px) {
+  .con-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "live" "detail" "runs"; grid-template-rows: none; }
+  .con-detail { position: static; }
+  .con-map { height: 300px; }
+  .console .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .con-tbl td.con-wrap { min-width: 130px; }
+}

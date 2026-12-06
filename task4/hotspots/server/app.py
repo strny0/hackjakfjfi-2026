@@ -18,6 +18,7 @@ from ..config import Config
 from .analytics import add_analytics_routes
 from .deliverables import add_deliverables_routes
 from .readings import add_readings_routes
+from .runs import RunIndex, SiteHotspots, add_runs_routes
 from .sessions import add_session_routes
 from .sites import add_site_routes
 
@@ -287,6 +288,9 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
     site_store.sessions = store  # /api/me lists a device's sessions; session files count against the upload limit
     add_readings_routes(app, is_admin)
     add_analytics_routes(app, sessions_dir.parent / "analytics", check_token, store)
+    # Admin console (web/console.html): AR runs from the uploaded logs and live streams, admin (log token) only.
+    add_runs_routes(app, RunIndex(logs_dir, live_dir, SiteHotspots(Path(results_dir))), is_admin, store.all,
+                    lambda: live_mode(dotenv_path))
 
     app.mount("/results", _NoStoreStatic(directory=str(results_dir)), name="results")
     # Local copies of the splat scenes (web/js/sim/splat-source.js: scene.json, .splat, tiles/), gitignored.

@@ -1,7 +1,8 @@
 // 2D north-up map of the survey area for the desk pages (manage.html, ops.html, admin.html): the dose PNG on the grid,
 // isolines (red at or above off-limits), hotspots coloured by dig state, phones with heading wedges and
 // accuracy circles, field readings. Everything is drawn in the survey-data frame (metres east/north of the
-// grid centre), so phones on relocated sites appear where they are in the data (they report data_pos).
+// grid centre), so phones on relocated sites appear where they are in the data (they report data_pos). Walked paths
+// (tracks, console.html) are drawn with start and end markers and are always kept in view.
 import { llToEnu, enuToLl } from '../core/geo.js';
 
 export const STATE_COLORS = { pending: '#8e8e93', arrived: '#64d2ff', digging: '#ff9f0a', done: '#30d158', skipped: '#48484a' };
@@ -42,7 +43,7 @@ export async function createDeskMap(canvas, results, features) {
     }
   } catch { iso = []; }
 
-  const st = { states: {}, order: [], devices: [], readings: [], selected: null, spots: [], measurements: [], selectedItem: null, focus: false };
+  const st = { states: {}, order: [], devices: [], readings: [], selected: null, spots: [], measurements: [], selectedItem: null, focus: false, tracks: [] };
   let view = null, pick = () => {}, click = null, move = null;
 
   function fit(w, h) {
@@ -50,6 +51,7 @@ export async function createDeskMap(canvas, results, features) {
     // Phones and readings near the grid stay in view; far-off ones (wrong site, no fix) do not shrink the map.
     const near = Math.max(...es.map(Math.abs), ...ns.map(Math.abs)) * 2;
     for (const p of [...st.devices, ...st.readings, ...(st.focus || drag?.moved ? [] : [...st.spots, ...st.measurements])]) if (Math.abs(p.e) < near && Math.abs(p.n) < near) { es.push(p.e); ns.push(p.n); }
+    for (const tr of st.tracks) for (const p of tr.pts) { es.push(p.e); ns.push(p.n); }
     const pad = 8;
     const e0 = Math.min(...es) - pad, e1 = Math.max(...es) + pad, n0 = Math.min(...ns) - pad, n1 = Math.max(...ns) + pad;
     const s = Math.min((w - 2 * MARGIN_PX) / (e1 - e0), (h - 2 * MARGIN_PX) / (n1 - n0));
@@ -87,6 +89,19 @@ export async function createDeskMap(canvas, results, features) {
       g.strokeStyle = hot ? 'rgba(255,69,58,0.95)' : 'rgba(255,255,255,0.35)';
       g.lineWidth = hot ? 2 : 1;
       g.beginPath(); for (const p of l.pts) g.lineTo(x(p.e), y(p.n)); g.stroke();
+    }
+    // walked paths: line, start (ring) and end (filled) markers
+    for (const tr of st.tracks) {
+      if (!tr.pts.length) continue;
+      g.lineJoin = 'round'; g.lineCap = 'round';
+      g.beginPath(); for (const p of tr.pts) g.lineTo(x(p.e), y(p.n));
+      g.lineWidth = 5; g.strokeStyle = 'rgba(0,0,0,0.45)'; g.stroke();
+      g.lineWidth = 3; g.strokeStyle = tr.color || '#ffd60a'; g.stroke();
+      const a = tr.pts[0], b = tr.pts[tr.pts.length - 1];
+      g.beginPath(); g.arc(x(a.e), y(a.n), 6, 0, Math.PI * 2); g.fillStyle = '#0b0d10'; g.fill();
+      g.lineWidth = 3; g.strokeStyle = '#30d158'; g.stroke();
+      g.beginPath(); g.arc(x(b.e), y(b.n), 6, 0, Math.PI * 2); g.fillStyle = '#ff453a'; g.fill();
+      g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke();
     }
     // scale bar (10 m)
     g.fillStyle = 'rgba(255,255,255,0.7)'; g.font = '12px system-ui, sans-serif';
@@ -212,10 +227,11 @@ export async function createDeskMap(canvas, results, features) {
 
   return {
     hotspots,
-    /** partial: {states, order, selected, spots, measurements, selectedItem, focus (fit the grid only), devices: [{name, lat, lon, heading, acc_m, stale}], readings: [{lat, lon, uSv_h}]} */
+    /** partial: {states, order, selected, spots, measurements, selectedItem, focus (fit the grid only), devices: [{name, lat, lon, heading, acc_m, stale}], readings: [{lat, lon, uSv_h}], tracks: [{points: [{lat, lon}], color}]} */
     set(partial) {
       Object.assign(st, partial);
       if (partial.devices) st.devices = partial.devices.map((d) => ({ ...d, ...en(d.lat, d.lon) }));
+      if (partial.tracks) st.tracks = partial.tracks.map((tr) => ({ ...tr, pts: (tr.points || []).map((p) => en(p.lat, p.lon)) }));
       if (partial.readings) st.readings = partial.readings.map((r) => ({ ...r, ...en(r.lat, r.lon) }));
       if (partial.spots) st.spots = partial.spots.map((p) => ({ ...p, src: p, ...en(p.lat, p.lon) }));
       if (partial.measurements) st.measurements = partial.measurements.map((p) => ({ ...p, src: p, ...en(p.lat, p.lon) }));
