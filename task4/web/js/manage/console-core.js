@@ -1,5 +1,6 @@
 // Pure helpers of the admin console (console.html, js/manage/console.js): the key from the URL fragment, header
-// counts, run filtering / searching / sorting and formatting. No DOM.
+// counts, run filtering / searching / sorting and formatting, and the walked trail for the run map (GeoJSON, bounds).
+// No DOM.
 
 export const KEY_STORE = 'hotspots.consoleKey';
 
@@ -84,7 +85,30 @@ export function age(t, now) {
   return s < 90 ? [Math.round(s), 's'] : s < 5400 ? [Math.round(s / 60), 'min'] : s < 129600 ? [Math.round(s / 3600), 'h'] : [Math.round(s / 86400), 'd'];
 }
 
-/** Track points [[lat, lon, t, acc], ...] -> [{lat, lon}] in the map frame through toData(lat, lon). */
-export function trackPoints(track, toData = (lat, lon) => ({ lat, lon })) {
-  return (track || []).filter((p) => Number.isFinite(p?.[0]) && Number.isFinite(p?.[1])).map((p) => toData(p[0], p[1]));
+/** Track points [[lat, lon, t, acc], ...] (WGS84, as walked) -> [{lat, lon}], broken points left out. */
+export function trackPoints(track) {
+  return (track || []).filter((p) => Number.isFinite(p?.[0]) && Number.isFinite(p?.[1])).map((p) => ({ lat: p[0], lon: p[1] }));
+}
+
+/** The walked path as GeoJSON for the map: a LineString (kind 'path', from 2 points) and Points kind 'start' and
+ *  'end' (the end only when it is not the start). points: [{lat, lon}]. */
+export function trailGeoJSON(points) {
+  const pts = points || [];
+  const at = (p, kind) => ({ type: 'Feature', properties: { kind }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } });
+  const features = [];
+  if (pts.length > 1) features.push({ type: 'Feature', properties: { kind: 'path' }, geometry: { type: 'LineString', coordinates: pts.map((p) => [p.lon, p.lat]) } });
+  if (pts.length) features.push(at(pts[0], 'start'));
+  if (pts.length > 1) features.push(at(pts[pts.length - 1], 'end'));
+  return { type: 'FeatureCollection', features };
+}
+
+/** {west, south, east, north} around [{lat, lon}] (non-finite ones skipped), or null when there is none. */
+export function boundsOf(points) {
+  let b = null;
+  for (const p of points || []) {
+    if (!Number.isFinite(p?.lat) || !Number.isFinite(p?.lon)) continue;
+    b = b ? { west: Math.min(b.west, p.lon), south: Math.min(b.south, p.lat), east: Math.max(b.east, p.lon), north: Math.max(b.north, p.lat) }
+      : { west: p.lon, south: p.lat, east: p.lon, north: p.lat };
+  }
+  return b;
 }

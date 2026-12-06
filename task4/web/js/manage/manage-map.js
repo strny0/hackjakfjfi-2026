@@ -22,7 +22,8 @@ const VIEW_KEY = 'hotspots.digmap.view';
 const EMPTY = { type: 'FeatureCollection', features: [] };
 const ISO_COLORS = { 1: '#ffd400', 10: '#ff7f00', 100: '#d7191c' };
 
-function style() {
+/** MapLibre style with the keyless raster basemaps (layers bm-osm, bm-sat, bm-ortho; OSM shown), also for console.html. */
+export function basemapStyle() {
   const raster = (tiles, attribution, extra = {}) => ({ type: 'raster', tiles, tileSize: 256, attribution, ...extra });
   return {
     version: 8,
@@ -42,7 +43,8 @@ function style() {
   };
 }
 
-function circleRing(lat, lon, r, n = 48) {
+/** A circle of r metres about (lat, lon) as a closed [[lon, lat]…] ring. */
+export function circleRing(lat, lon, r, n = 48) {
   const k = 111320 * Math.cos((lat * Math.PI) / 180), ring = [];
   for (let i = 0; i <= n; i++) { const a = (i / n) * 2 * Math.PI; ring.push([lon + (r * Math.sin(a)) / k, lat + (r * Math.cos(a)) / 110574]); }
   return ring;
@@ -62,7 +64,7 @@ export async function createFlatMap(container, handlers = {}) {
   const ml = await loadMapLibre();
   const saved = (() => { try { return JSON.parse(localStorage.getItem(VIEW_KEY) || 'null'); } catch { return null; } })();
   const map = new ml.Map({
-    container, style: style(), center: saved?.center || handlers.center || [14.3889, 50.1039], zoom: saved?.zoom ?? 17, bearing: saved?.bearing || 0,
+    container, style: basemapStyle(), center: saved?.center || handlers.center || [14.3889, 50.1039], zoom: saved?.zoom ?? 17, bearing: saved?.bearing || 0,
     pitch: saved?.pitch || 0, maxZoom: 22.5, maxPitch: 80, attributionControl: { compact: true }, dragRotate: true,
     pitchWithRotate: true, cooperativeGestures: false, fadeDuration: 150,
   });

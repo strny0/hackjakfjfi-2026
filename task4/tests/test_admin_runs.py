@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from hotspots.config import Config
 from hotspots.server.app import create_app
-from hotspots.server.runs import RunIndex, SiteHotspots, short_device, summarise_run, walked_m
+from hotspots.server.runs import RunIndex, SiteHotspots, dist_m, short_device, summarise_run, walked_m
 
 UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"
 LAT0, LON0 = 50.10287, 14.4029233
@@ -111,6 +111,34 @@ def test_site_hotspots_maps_the_site_into_the_data_frame(tmp_path):
     assert e == pytest.approx(-10, abs=0.1) and n == pytest.approx(0, abs=0.1)
 
 
+def test_site_hotspots_placed_in_the_real_world_round_trip(tmp_path):
+    # A relocated, turned and scaled site: placed() puts each hotspot where the site shows it, the inverse of
+    # to_data, so mapping the placed point back lands on the hotspot in the data frame.
+    m = {"hotspots": "hotspots.geojson", "grid": {"center_wgs84": [14.0, 50.0], "center_3045": [458000.0, 5549000.0]},
+         "sites": {"far": {"center_lat": LAT0, "center_lon": LON0, "rotation_deg": -155.7, "scale": 2},
+                   "plain": {"center_lat": LAT0, "center_lon": LON0}}}
+    (tmp_path / "manifest.json").write_text(json.dumps(m))
+    (tmp_path / "hotspots.geojson").write_text(json.dumps({"features": [
+        {"properties": {"id": 1, "e": 458030.0, "n": 5549040.0, "radius_m": 1.5}, "geometry": None},
+        {"properties": {"id": 2, "e": 457990.0, "n": 5548975.0}, "geometry": None}]}))
+    sh = SiteHotspots(tmp_path)
+    spots, to_data = sh("far")
+    placed = sh.placed("far", reached=["2"])
+    assert [(h["id"], h["reached"]) for h in placed] == [(1, False), (2, True)]
+    for h, s in zip(placed, spots):
+        e, n = to_data(h["lat"], h["lon"])
+        assert e == pytest.approx(s["e"], abs=0.02) and n == pytest.approx(s["n"], abs=0.02)
+    # Scale 2: 30/40 m in the data are 100 m from the site centre; radii scale too (reach at least 3 m in the data).
+    assert dist_m((LAT0, LON0), (placed[0]["lat"], placed[0]["lon"])) == pytest.approx(100, abs=0.05)
+    assert (placed[0]["radius_m"], placed[0]["reach_m"]) == (3.0, 6.0)
+    assert (placed[1]["radius_m"], placed[1]["reach_m"]) == (None, 6.0)
+    # Not turned or scaled: the data offset is the offset from the site centre (10 m west, 25 m south).
+    h2 = sh.placed("plain")[1]
+    assert dist_m((LAT0, LON0), (h2["lat"], LON0)) == pytest.approx(25, abs=0.02) and h2["lat"] < LAT0
+    assert dist_m((LAT0, LON0), (LAT0, h2["lon"])) == pytest.approx(10, abs=0.02) and h2["lon"] < LON0
+    assert sh.placed("nope") is None and sh.placed("") is None
+
+
 @pytest.fixture
 def app_client(tmp_path, monkeypatch):
     monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
@@ -158,9 +186,30 @@ def test_admin_runs_list_detail_and_live(app_client, monkeypatch, tmp_path):
     assert live["session"]["device"] == "Phone A" and live["session"]["data_pos"] == {"lat": 50, "lon": 14}
     r = c.get(f"/api/admin/runs/log/{name}", headers=ok).json()
     assert r["n_gps"] == 5 and len(r["track"]) == 5 and r["timeline"][0]["kind"] == "start"
+    assert r["hotspots"] is None  # site fjfi is not in this server's results
     assert c.get("/api/admin/runs/log/missing", headers=ok).status_code == 404
     old = time.time() - 3600
     os.utime(tmp_path / "live" / "r2-abcd.jsonl", (old, old))
     d = c.get("/api/admin/runs", headers=ok).json()
     assert [x["kind"] for x in d["live"]] == ["session"]
     assert next(r for r in d["runs"] if r["id"] == "live/r2-abcd")["live"] is False
+
+
+def test_admin_run_detail_has_the_site_hotspots_in_the_real_world(app_client, monkeypatch, tmp_path):
+    monkeypatch.setenv("HOTSPOTS_LOG_TOKEN", "s3cret")
+    ok = {"X-Log-Token": "s3cret"}
+    res = tmp_path / "results"
+    (res / "manifest.json").write_text(json.dumps({
+        "hotspots": "hotspots.geojson", "grid": {"center_wgs84": [14.0, 50.0]},
+        "sites": {"fjfi": {"center_lat": LAT0, "center_lon": LON0, "rotation_deg": 0}}}))
+    m_lat_50 = 1 / 111320  # the data centre is at 50 N: 10 m north of it, so 10 m north of the fjfi site centre
+    (res / "hotspots.geojson").write_text(json.dumps({"features": [
+        {"properties": {"id": 1, "radius_m": 2}, "geometry": {"type": "Point", "coordinates": [14.0, 50.0 + 10 * m_lat_50]}},
+        {"properties": {"id": 2, "radius_m": 2}, "geometry": {"type": "Point", "coordinates": [14.0, 50.0 - 50 * m_lat_50]}}]}))
+    c = app_client()
+    name = c.post("/api/logs", json=run_log(), headers=ok).json()["name"][:-5]
+    r = c.get(f"/api/admin/runs/log/{name}", headers=ok).json()
+    assert r["reached"] == ["1"]
+    hs = {h["id"]: h for h in r["hotspots"]}
+    assert hs[1]["reached"] and not hs[2]["reached"] and hs[1]["reach_m"] == 3.0
+    assert dist_m((LAT0 + 10 * M_LAT, LON0), (hs[1]["lat"], hs[1]["lon"])) == pytest.approx(0, abs=0.1)

@@ -1,5 +1,6 @@
 // Admin console (console.html, unlisted): AR runs (uploaded logs and live streams), who ran them (device as OS and
-// browser), what they did (timeline) and where they walked (GPS path on the survey map), plus the phones live now.
+// browser), what they did (timeline) and where they walked (GPS path on a real-world map, 2D or 3D: console-map.js),
+// plus the phones live now.
 // Open it as console.html#k=<HOTSPOTS_LOG_TOKEN>: the key stays in the fragment (never sent to the server, no
 // Referer), is moved to sessionStorage and removed from the address bar, and goes out as X-Log-Token. Without a key
 // the server accepts, the page says "Not available" and shows nothing.
@@ -7,9 +8,7 @@
 // All server text goes in through textContent (el()).
 import { el } from '../glass.js';
 import { t, lang } from '../i18n/i18n.js';
-import { loadResults } from '../data.js';
-import { siteToData } from '../share/session.js';
-import { createDeskMap, STATE_COLORS } from './desk-map.js';
+import { createRunMap } from './console-map.js';
 import { KEY_STORE, keyFromHash, counts, selectRuns, fmtDuration, fmtDistance, age, trackPoints } from './console-core.js';
 
 const POLL_MS = 5000;
@@ -53,7 +52,7 @@ const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart
 // UI state
 let data = null, selected = null, detail = null, timer = 0;
 const view = { filter: 'all', query: '', sort: 'when', asc: false };
-let map = null, mapReady = null, manifest = null;
+let map = null, mapReady = null;
 
 // Layout (built once, after the first successful load)
 const kpiBox = el('div', { className: 'kpis' });
@@ -65,19 +64,26 @@ const filterSel = el('select', { 'aria-label': t('Filter') },
 const tblBody = el('tbody');
 const tblHead = el('tr');
 const shown = el('span', { className: 'muted con-shown' });
-const canvas = el('canvas', { 'aria-label': t('Walked path') });
+const mapBox = el('div', { className: 'con-map', role: 'region', 'aria-label': t('Walked path') });
+const note3d = el('div', { className: 'con-note3d', hidden: true });
+const viewSeg = el('div', { className: 'seg con-view', role: 'radiogroup', 'aria-label': t('View') },
+  ...[['2d', '2D'], ['3d', '3D']].map(([v, txt]) => el('label', {}, el('input', { type: 'radio', name: 'con-view', value: v, checked: v === '2d',
+    onchange: () => set3d(v === '3d') }), el('span', { textContent: txt }))));
+const baseSel = el('select', { className: 'con-base', 'aria-label': t('Base map'), onchange: () => map?.setBasemap(baseSel.value) },
+  ...[['ortho', t('Orthophoto CZ')], ['sat', t('Satellite')], ['osm', t('Map')]].map(([v, txt]) => el('option', { value: v, textContent: txt })));
 const mapNote = el('p', { className: 'muted hint' });
 const detTitle = el('div', { className: 'con-det-title' });
 const detFacts = el('div', { className: 'chips' });
 const timeline = el('ol', { className: 'con-timeline' });
 
 function layout() {
-  const legend = el('div', { className: 'desk-legend' },
-    el('span', {}, el('i', { style: 'background:transparent;box-shadow:inset 0 0 0 2px #30d158' }), t('start')),
-    el('span', {}, el('i', { style: 'background:#ff453a' }), t('end')),
-    el('span', {}, el('i', { style: 'background:#ffd60a;border-radius:2px;height:4px;vertical-align:2px' }), t('path')),
-    el('span', {}, el('i', { style: `background:${STATE_COLORS.arrived}` }), t('reached')),
-    el('span', {}, el('i', { style: 'background:#0a84ff' }), t('phone')));
+  const legend = el('div', { className: 'con-legend' },
+    el('span', {}, el('i', { className: 'lg-start' }), t('start')),
+    el('span', {}, el('i', { className: 'lg-end' }), t('end')),
+    el('span', {}, el('i', { className: 'lg-path' }), t('path')),
+    el('span', {}, el('i', { className: 'lg-hot' }), t('hotspot')),
+    el('span', {}, el('i', { className: 'lg-reached' }), t('reached')),
+    el('span', {}, el('i', { className: 'lg-phone' }), t('phone')));
   const cols = [['when', t('When')], ['device', t('Device')], ['site', t('Site')], ['mode', t('AR mode')],
     ['duration', t('Duration'), 1], ['distance', t('Distance'), 1], ['events', t('Key events')]];
   tblHead.replaceChildren(...cols.map(([k, txt, num]) => el('th', { className: num ? 'num' : '' },
@@ -90,25 +96,37 @@ function layout() {
   main.replaceChildren(kpiBox, el('div', { className: 'con-grid' },
     el('section', { className: 'card con-live-card' }, el('h2', { textContent: t('Live now') }), liveList),
     el('section', { className: 'card con-detail' }, el('h2', { textContent: t('Run details') }), detTitle, detFacts,
-      el('div', { className: 'admin-map con-map' }, canvas, legend), mapNote, timeline),
+      el('div', { className: 'con-map-wrap' }, mapBox, el('div', { className: 'con-map-tools' }, viewSeg, baseSel), note3d), legend, mapNote, timeline),
     el('section', { className: 'card con-runs' }, el('h2', { textContent: t('AR runs') }),
       el('div', { className: 'con-tools' }, search, filterSel, shown),
       el('div', { className: 'tbl-wrap' }, el('table', { className: 'tbl con-tbl' }, el('thead', {}, tblHead), tblBody)))));
   forget.hidden = false;
 }
 
+let mapFailed = '';
 async function ensureMap() {
   mapReady ??= (async () => {
-    const results = await loadResults('../results/');
-    manifest = results.manifest;
-    const features = (await results.json(manifest.hotspots)).features ?? [];
-    map = await createDeskMap(canvas, results, features);
-  })().catch((e) => { mapNote.textContent = t('Map failed: {err}', { err: e.message || e }); });
+    map = await createRunMap(mapBox, { onStatus: (txt) => { note3d.textContent = txt; note3d.hidden = !txt || !map?.is3d; } });
+    baseSel.value = map.basemap;
+  })().catch((e) => {
+    mapFailed = t('The map could not load ({msg}). Check the network connection and reload.', { msg: e.message || e });
+    mapNote.textContent = mapFailed;
+  });
   return mapReady;
 }
 
-/** (lat, lon) on the run's site -> the survey-data frame the map is drawn in. */
-const toData = (site) => (lat, lon) => (manifest?.sites?.[site] ? siteToData(manifest, site, lat, lon) : { lat, lon });
+async function set3d(on) {
+  for (const i of viewSeg.querySelectorAll('input')) i.checked = (i.value === '3d') === on;
+  baseSel.hidden = on;
+  await ensureMap();
+  if (!map) return;
+  note3d.hidden = !on || !note3d.textContent;
+  try { await map.set3d(on); } catch (e) {
+    mapNote.textContent = t('3D view failed: {msg}', { msg: e.message || e });
+    for (const i of viewSeg.querySelectorAll('input')) i.checked = i.value === '2d';
+    baseSel.hidden = false; note3d.hidden = true;
+  }
+}
 
 async function load() {
   if (!key) { notAvailable(); return; }
@@ -119,9 +137,9 @@ async function load() {
   } else if (r.ok) {
     const first = !data;
     data = await r.json();
-    if (first) layout();
+    if (first) { layout(); ensureMap(); }
     render();
-    if (selected?.startsWith('session/')) renderDetail();
+    if (selected?.startsWith('session/')) { renderDetail(); drawMap(false); } // the phone moves
     else if (selected && isLive(selected)) await loadDetail(selected, false); // follow the walk as it grows
   }
   clearTimeout(timer);
@@ -137,7 +155,6 @@ function render() {
   badge.hidden = !c.live; badge.classList.toggle('on', c.live > 0);
   renderLive();
   renderTable();
-  drawMap();
 }
 
 function renderLive() {
@@ -183,20 +200,19 @@ async function select(id) {
   selected = id;
   detail = null;
   renderLive(); renderTable();
-  if (id.startsWith('session/')) { renderDetail(); drawMap(); return; }
+  if (id.startsWith('session/')) { renderDetail(); drawMap(true); return; }
   await loadDetail(id, true);
 }
 
 async function loadDetail(id, fresh) {
-  if (id.startsWith('session/')) { renderDetail(); drawMap(); return; }
-  if (fresh) { detTitle.textContent = t('Loading…'); timeline.replaceChildren(); }
+  if (fresh) { detTitle.textContent = t('Loading…'); timeline.replaceChildren(); drawMap(true); }
   let r;
   try { r = await fetch(`/api/admin/runs/${id}`, { headers: headers(), cache: 'no-store' }); } catch { return; }
   if (r.status === 401 || r.status === 403) { notAvailable(); return; }
   if (selected !== id) return;
   detail = r.ok ? await r.json() : null;
   renderDetail();
-  drawMap();
+  drawMap(fresh);
 }
 
 function liveDevice(id) {
@@ -229,22 +245,18 @@ function renderDetail() {
     : [el('li', { className: 'muted', textContent: t('No key events in this run.') })]));
 }
 
-async function drawMap() {
+/** The selected run's path, its site's hotspots and the phone, or a live session phone, on the map; fit: frame it
+ *  (a new selection), else the camera only follows while nobody moved it. */
+async function drawMap(fit) {
   await ensureMap();
   if (!map) return;
-  const now = data.now;
-  const devices = [];
-  for (const x of data.live || []) {
-    const id = x.kind === 'run' ? x.id : `session/${x.session}/${x.device}`;
-    const p = x.kind === 'run' ? (x.pos && toData(x.site)(x.pos.lat, x.pos.lon)) : x.data_pos;
-    if (p) devices.push({ name: x.device, ...p, heading: x.kind === 'run' ? null : x.pos?.heading, acc_m: x.pos?.acc_m, stale: id !== selected && now - x.last > 20 });
-  }
-  const d = selected && !selected.startsWith('session/') ? detail : null;
-  const points = d ? trackPoints(d.track, toData(d.site)) : [];
-  const states = Object.fromEntries((d?.reached || []).map((h) => [String(h), 'arrived']));
-  map.set({ devices, tracks: points.length ? [{ points }] : [], states, selected: null });
-  mapNote.textContent = !d ? '' : !d.n_gps ? t('This run has no GPS fixes.')
-    : manifest?.sites?.[d.site] ? '' : t('Site "{site}" is not in the built-in results: the path is shown without its hotspots.', { site: d.site || '?' });
+  const dev = selected ? liveDevice(selected) : null; // the selected entry's own phone only, if it is live
+  const phone = dev?.pos && Number.isFinite(dev.pos.lat) && Number.isFinite(dev.pos.lon) ? dev.pos : null;
+  const d = selected && !selected.startsWith('session/') && detail?.id === selected ? detail : null;
+  map.set({ points: d ? trackPoints(d.track) : [], hotspots: d?.hotspots || null, phone }, fit);
+  mapNote.textContent = mapFailed || (selected?.startsWith('session/') ? (phone ? '' : t('This phone has not sent a position yet.'))
+    : !d ? '' : !d.n_gps ? t('This run has no GPS fixes.')
+      : d.hotspots ? '' : t('Site "{site}" is not in the built-in results: the path is shown without its hotspots.', { site: d.site || '?' }));
 }
 
 forget.onclick = (e) => { e.preventDefault(); notAvailable(); };

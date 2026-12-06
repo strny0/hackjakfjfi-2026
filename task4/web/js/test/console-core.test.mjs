@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { keyFromHash, dayStart, counts, selectRuns, fmtDuration, fmtDistance, age, trackPoints } from '../manage/console-core.js';
+import { keyFromHash, dayStart, counts, selectRuns, fmtDuration, fmtDistance, age, trackPoints, trailGeoJSON, boundsOf } from '../manage/console-core.js';
 
 test('keyFromHash: the key from #k=, other fragment parameters kept, nothing without k', () => {
   assert.deepEqual(keyFromHash('#k=s3cr%2Bt'), { key: 's3cr+t', rest: '' });
@@ -57,8 +57,27 @@ test('fmtDuration / fmtDistance / age', () => {
   assert.deepEqual(age(now - 3 * 86400, now), [3, 'd']);
 });
 
-test('trackPoints: drops broken points and maps the rest', () => {
-  const pts = trackPoints([[50, 14, 0, 5], [null, 14, 1], [50.1, 14.1, 2]], (lat, lon) => ({ lat: lat + 1, lon }));
-  assert.deepEqual(pts, [{ lat: 51, lon: 14 }, { lat: 51.1, lon: 14.1 }]);
+test('trackPoints: drops broken points, keeps the walked WGS84 positions', () => {
+  assert.deepEqual(trackPoints([[50, 14, 0, 5], [null, 14, 1], [50.1, 14.1, 2]]), [{ lat: 50, lon: 14 }, { lat: 50.1, lon: 14.1 }]);
   assert.deepEqual(trackPoints(undefined), []);
+});
+
+test('trailGeoJSON: line from two points, start and end markers as lon/lat', () => {
+  const fc = trailGeoJSON([{ lat: 50, lon: 14 }, { lat: 50.1, lon: 14.2 }, { lat: 50.2, lon: 14.3 }]);
+  assert.equal(fc.type, 'FeatureCollection');
+  assert.deepEqual(fc.features.map((f) => f.properties.kind), ['path', 'start', 'end']);
+  assert.deepEqual(fc.features[0].geometry.coordinates, [[14, 50], [14.2, 50.1], [14.3, 50.2]]);
+  assert.deepEqual(fc.features[1].geometry.coordinates, [14, 50]);
+  assert.deepEqual(fc.features[2].geometry.coordinates, [14.3, 50.2]);
+  assert.deepEqual(trailGeoJSON([{ lat: 50, lon: 14 }]).features.map((f) => f.properties.kind), ['start']);
+  assert.deepEqual(trailGeoJSON([]).features, []);
+  assert.deepEqual(trailGeoJSON(undefined).features, []);
+});
+
+test('boundsOf: box around the points, broken ones skipped, null when empty', () => {
+  assert.deepEqual(boundsOf([{ lat: 50.1, lon: 14.4 }, { lat: 50.2, lon: 14.3 }, { lat: NaN, lon: 1 }, null]),
+    { west: 14.3, south: 50.1, east: 14.4, north: 50.2 });
+  assert.deepEqual(boundsOf([{ lat: 50, lon: 14 }]), { west: 14, south: 50, east: 14, north: 50 });
+  assert.equal(boundsOf([]), null);
+  assert.equal(boundsOf(undefined), null);
 });

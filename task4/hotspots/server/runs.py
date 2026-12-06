@@ -6,8 +6,8 @@ one event a line, starting with {k: 'meta'} and {k: 'sync', wall}). summarise_ru
 downsampled GPS track and a timeline of key events; RunIndex caches the summaries by file mtime and size.
 
 GET /api/admin/runs (admin only: is_admin, the log token) lists every run without tracks plus the phones live right
-now (fresh live streams and dig-session devices); GET /api/admin/runs/<source>/<name> is one run with its track and
-timeline. Nothing here identifies a person: the device is the browser's user agent shortened to OS and browser.
+now (fresh live streams and dig-session devices); GET /api/admin/runs/<source>/<name> is one run with its track,
+timeline and its site's hotspots placed where the site is in the real world (null when the site is unknown). Nothing here identifies a person: the device is the browser's user agent shortened to OS and browser.
 """
 from __future__ import annotations
 
@@ -38,6 +38,14 @@ def _en(lat: float, lon: float, olat: float, olon: float) -> tuple[float, float]
     w = math.sqrt(1 - _E2 * s * s)
     rm, rn = _A * (1 - _E2) / (w * w * w), _A / w
     return (lon - olon) * _D2R * rn * math.cos(olat * _D2R), (lat - olat) * _D2R * rm
+
+
+def _ll(e: float, n: float, olat: float, olon: float) -> tuple[float, float]:
+    """Inverse of _en: metres east/north of (olat, olon) -> (lat, lon), the same as web/js/core/geo.js enuToLl."""
+    s = math.sin(olat * _D2R)
+    w = math.sqrt(1 - _E2 * s * s)
+    rm, rn = _A * (1 - _E2) / (w * w * w), _A / w
+    return olat + n / rm / _D2R, olon + e / (rn * math.cos(olat * _D2R)) / _D2R
 
 
 def dist_m(a: tuple[float, float], b: tuple[float, float]) -> float:
@@ -280,21 +288,51 @@ class SiteHotspots:
         except (OSError, ValueError, KeyError, TypeError):
             self._spots = []
 
-    def __call__(self, site: str):
+    def _site(self, site: str) -> dict | None:
         self._load()
         m = self._manifest
         s = (m or {}).get("sites", {}).get(site) if site else None
-        if not m or not self._spots or not isinstance(s, dict):
-            return None
+        return s if m and self._spots and isinstance(s, dict) else None
+
+    @staticmethod
+    def _frame(s: dict):
+        """The site's similarity transform: (to_data(lat, lon) -> (e, n) in the data frame, from_data(e, n) ->
+        (lat, lon) on the site, scale k: metres in the data -> metres on the site)."""
         th = (s.get("rotation_deg") or 0) * _D2R
         k = s["scale"] if isinstance(s.get("scale"), (int, float)) and s["scale"] > 0 else 1
         c, sn = math.cos(th), math.sin(th)
+        clat, clon = s["center_lat"], s["center_lon"]
 
         def to_data(lat: float, lon: float) -> tuple[float, float]:
-            e, n = _en(lat, lon, s["center_lat"], s["center_lon"])
+            e, n = _en(lat, lon, clat, clon)
             return (e * c - n * sn) / k, (e * sn + n * c) / k
 
-        return self._spots, to_data
+        def from_data(e: float, n: float) -> tuple[float, float]:
+            return _ll(k * (e * c + n * sn), k * (n * c - e * sn), clat, clon)
+
+        return to_data, from_data, k
+
+    def __call__(self, site: str):
+        s = self._site(site)
+        return (self._spots, self._frame(s)[0]) if s else None
+
+    def placed(self, site: str, reached=()) -> list[dict] | None:
+        """The hotspots where the site puts them in the real world: [{id, lat, lon, radius_m, reach_m, reached}]
+        (radius_m: the hotspot's radius on the site or None; reach_m: how close counts as reached, both scaled with
+        the site), or None when the site is not in the built-in results."""
+        s = self._site(site)
+        if not s:
+            return None
+        _, from_data, k = self._frame(s)
+        got = {str(x) for x in reached}
+        out = []
+        for h in self._spots:
+            lat, lon = from_data(h["e"], h["n"])
+            r = _num(h.get("radius_m"))
+            out.append({"id": h["id"], "lat": round(lat, 7), "lon": round(lon, 7),
+                        "radius_m": _r(r * k if r is not None else None, 2),
+                        "reach_m": round(max(REACH_MIN_M, r or 0) * k, 2), "reached": str(h["id"]) in got})
+        return out
 
 
 class RunIndex:
@@ -403,4 +441,5 @@ def add_runs_routes(app: FastAPI, index: RunIndex, is_admin: Callable[[Request],
         r = index.get(source, name)
         if r is None:
             raise HTTPException(404, "no such run")
-        return r
+        placed = getattr(index.hotspots, "placed", None)
+        return {**r, "hotspots": placed(r["site"], r["reached"]) if placed and r["site"] else None}

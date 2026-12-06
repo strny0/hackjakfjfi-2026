@@ -27,8 +27,31 @@
 .chip.bad { background: rgba(255, 69, 58, .2); color: var(--red); }
 .con-det-title { font-size: 16px; margin-bottom: 8px; overflow-wrap: anywhere; }
 .con-detail .chips { margin-bottom: 10px; }
-.con-map { height: 380px; }
-.con-map .desk-legend { left: 10px; right: auto; bottom: 10px; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; padding: 6px 10px; }
+/* run map: MapLibre (2D) and Cesium (3D) stacked in one box, view and basemap switch on top, legend below */
+.con-map-wrap { position: relative; height: 380px; border-radius: 12px; overflow: hidden; background: #14171c; }
+.con-map, .con-flat, .con-globe { position: absolute; inset: 0; }
+.con-flat { z-index: 0; } /* its own stacking context: the MapLibre controls stay under the 3D view */
+.con-globe { z-index: 1; }
+.con-globe[hidden] { display: none; }
+.con-map-tools { position: absolute; top: 8px; left: 8px; right: 8px; z-index: 3; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none; }
+.con-map-tools > * { pointer-events: auto; box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
+.con-view { background: var(--glass-strong, rgba(20, 23, 28, .85)); }
+.con-view span { min-height: 30px; min-width: 42px; font-size: 13px; }
+.con-map-tools .con-base { width: auto; min-height: 0; height: 34px; padding: 0 30px 0 10px; border: 0; border-radius: 10px; font-size: 13px; color: var(--fg); background-color: var(--glass-strong, rgba(20, 23, 28, .85)); background-position: right 6px center; background-size: 16px; }
+.con-base[hidden] { display: none; }
+.con-note3d { position: absolute; left: 8px; right: 8px; top: 50px; z-index: 3; padding: 4px 10px; border-radius: 8px; font-size: 12px; color: var(--fg2); background: rgba(11, 13, 16, .75); }
+.con-hs { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font: 700 12px var(--font, system-ui); color: #fff; background: rgba(255, 69, 58, .55); border: 2px solid #ff453a; box-shadow: 0 1px 4px rgba(0, 0, 0, .5); }
+.con-hs.reached { background: #64d2ff; border-color: #fff; color: #0b0d10; }
+.con-map .maplibregl-ctrl-attrib { font-size: 11px; }
+.con-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; font-size: 12px; color: var(--fg2); }
+.con-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.con-legend i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; }
+.con-legend .lg-start { box-shadow: inset 0 0 0 2.5px #30d158; background: #0b0d10; }
+.con-legend .lg-end { background: #ff453a; box-shadow: inset 0 0 0 1.5px #fff; }
+.con-legend .lg-path { width: 16px; height: 4px; border-radius: 2px; background: #ffd60a; box-shadow: 0 0 0 1.5px rgba(11, 13, 16, .7); }
+.con-legend .lg-hot { background: rgba(255, 69, 58, .55); box-shadow: inset 0 0 0 2px #ff453a; }
+.con-legend .lg-reached { background: #64d2ff; }
+.con-legend .lg-phone { background: #0a84ff; box-shadow: inset 0 0 0 2px #fff; }
 .con-detail .hint { margin: 8px 0 0; }
 .con-timeline { list-style: none; margin: 10px 0 0; padding: 0; max-height: 300px; overflow-y: auto; font-size: 13px; display: flex; flex-direction: column; gap: 2px; }
 .con-timeline li { display: flex; gap: 8px; align-items: baseline; padding: 4px 8px; border-radius: 8px; background: var(--tint); border-left: 3px solid var(--fill2); }
@@ -41,7 +64,7 @@
 @media (max-width: 900px) {
   .con-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "live" "detail" "runs"; grid-template-rows: none; }
   .con-detail { position: static; }
-  .con-map { height: 300px; }
+  .con-map-wrap { height: 300px; }
   .console .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .con-tbl td.con-wrap { min-width: 130px; }
 }
