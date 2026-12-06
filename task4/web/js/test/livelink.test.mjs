@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { gunzipSync } from 'node:zlib';
 import { startLiveLink } from '../ar/recorder.js';
+
+/** A request body as JSON: gunzipped when sent with Content-Encoding: gzip (recorder.js encodeBody). */
+const bodyJson = (init) => JSON.parse(init.headers?.['Content-Encoding'] === 'gzip' ? gunzipSync(Buffer.from(init.body)).toString() : init.body);
 
 function fakeRec() {
   let t = 1000;
@@ -10,7 +14,7 @@ function fakeFetch(failFirst = 0) {
   const calls = [];
   let n = 0;
   const f = async (url, opts) => {
-    calls.push({ url, token: opts.headers['X-Log-Token'], body: JSON.parse(opts.body) });
+    calls.push({ url, token: opts.headers['X-Log-Token'], body: bodyJson(opts), enc: opts.headers['Content-Encoding'] });
     return { ok: n++ >= failFirst, status: n > failFirst ? 200 : 503 };
   };
   f.calls = calls;
@@ -27,6 +31,7 @@ test('live link: meta + sync first, then only new events', async () => {
   await link.flush();
   assert.equal(fetch.calls[0].url, '/api/live/s1');
   assert.equal(fetch.calls[0].token, undefined); // no token needed
+  assert.equal(fetch.calls[0].enc, 'gzip'); // batches go gzipped
   assert.deepEqual(fetch.calls[0].body.events.map((e) => e.k), ['meta', 'sync', 'gps']);
   assert.equal(fetch.calls[0].body.events[1].wall, 5);
   await link.flush(); // nothing new: no POST

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { Calibrator, DEFAULTS } from '../core/calib.js';
 import { synthWalk } from '../sim/synth-walk.js';
 import { replayLog } from '../ar/replay.js';
-import { Recorder, initLogToken, listPendingLogs, uploadPendingLogs } from '../ar/recorder.js';
+import { gunzipSync } from 'node:zlib';
+import { Recorder, encodeBody, initLogToken, listPendingLogs, uploadPendingLogs } from '../ar/recorder.js';
 
 const truthT = { theta: 0.9, te: 12, tn: -7 };
 const L_PATH = [[10, 5], [40, 5], [40, 35]]; // 60 m L
@@ -172,7 +173,7 @@ test('recorder autosave: pending logs listed oldest first, evicted to fit, uploa
   assert.deepEqual(Object.keys(listeners), []);
 
   const posted = [];
-  const fetch = async (url, init) => { posted.push(JSON.parse(init.body).meta.startedAt); return { ok: posted.length !== 2, status: 500, json: async () => ({}) }; };
+  const fetch = async (url, init) => { posted.push(bodyJson(init).meta.startedAt); return { ok: posted.length !== 2, status: 500, json: async () => ({}) }; };
   const res = await uploadPendingLogs({ fetch, storage, exclude: live.key });
   assert.deepEqual(posted, [2000, 3000]);
   assert.deepEqual(res.map((r) => r.ok), [true, false]);
@@ -182,18 +183,18 @@ test('recorder autosave: pending logs listed oldest first, evicted to fit, uploa
   assert.equal(storage.getItem(live.key), null);
 });
 
-test('recorder: pose throttle to 10 Hz, other events kept, toJSON round-trip', () => {
+test('recorder: pose throttle to 2 Hz, other events kept, toJSON round-trip', () => {
   let now = 1000;
   const rec = new Recorder({ site: 's', mode: 'ar', ua: 'x', startedAt: 5 }, { clock: () => now });
   let kept = 0;
   for (let i = 0; i < 100; i++) { now = 1000 + i * 10; if (rec.push({ k: 'pose', p: [0, 0, 0], q: [0, 0, 0, 1], yaw: 0 })) kept++; }
-  assert.equal(kept, 10); // 1 s at 100 Hz -> 10
+  assert.equal(kept, 2); // 1 s at 100 Hz -> 2
   rec.push({ k: 'gps', lat: 1, lon: 2, acc: 3, e: 4, n: 5 });
   rec.push({ k: 'event', name: 'recalibrate' });
   const j = JSON.parse(JSON.stringify(rec));
   assert.equal(j.v, 1);
   assert.deepEqual(j.meta, { site: 's', mode: 'ar', ua: 'x', startedAt: 5 });
-  assert.equal(j.events.length, 12);
+  assert.equal(j.events.length, 4);
   assert.equal(j.events[0].t, 0);
   assert.ok(j.events.every((e, i, a) => i === 0 || e.t >= a[i - 1].t));
   assert.deepEqual(j.events.at(-1), { k: 'event', name: 'recalibrate', t: 990 });
@@ -214,7 +215,8 @@ test('recorder.save: POSTs with token; falls back to download on failure', async
   assert.equal(res.via, 'server');
   assert.equal(calls[0].url, '/api/logs');
   assert.equal(calls[0].init.headers['X-Log-Token'], 'abc');
-  assert.equal(JSON.parse(calls[0].init.body).meta.label, 'run 1');
+  assert.equal(calls[0].init.headers['Content-Encoding'], 'gzip');
+  assert.equal(bodyJson(calls[0].init).meta.label, 'run 1');
   assert.equal(downloaded, null);
   for (const bad of [async () => ({ ok: false, status: 401 }), async () => { throw new Error('offline'); }, null]) {
     res = await rec.save({ fetch: bad, storage, download });
@@ -280,4 +282,18 @@ test('hold: the drawn transform stays put while held, snaps still apply, release
   assert.deepEqual(c.step(0.5), before, 'held');
   assert.ok(c.drift().dDeg > 10, 'drift reports the gap');
   assert.notDeepEqual(c.step(0.5, { snap: true }), before, 'snap applies while held');
+});
+
+/** A request body as JSON: gunzipped when sent with Content-Encoding: gzip (recorder.js encodeBody). */
+const bodyJson = (init) => JSON.parse(init.headers?.['Content-Encoding'] === 'gzip' ? gunzipSync(Buffer.from(init.body)).toString() : init.body);
+
+test('encodeBody: gzip where CompressionStream exists (a third of a log or less), plain text otherwise', async () => {
+  const text = JSON.stringify({ events: Array.from({ length: 200 }, (_, i) => ({ k: 'pose', t: i * 500, p: [i / 7, 1.5, -i / 3], q: [0, 0.1, 0, 0.99], yaw: i })) });
+  const gz = await encodeBody(text);
+  assert.equal(gz.headers['Content-Encoding'], 'gzip');
+  assert.equal(gunzipSync(Buffer.from(gz.body)).toString(), text);
+  assert.ok(gz.body.byteLength < text.length / 3, `${gz.body.byteLength} of ${text.length}`);
+  assert.deepEqual(await encodeBody(text, null), { body: text, headers: {} });
+  class Broken { constructor() { throw new Error('no gzip'); } }
+  assert.deepEqual(await encodeBody(text, Broken), { body: text, headers: {} });
 });

@@ -3,7 +3,7 @@
 // Log format: {v: 1, meta, events}
 //   meta   {site, mode, ua, startedAt (epoch ms), truth?: {theta, te, tn}, label?}
 //   events (t = ms since the recorder started, every event has t and k):
-//     {t, k:'pose', p:[x,y,z], q:[x,y,z,w], yaw}            XR viewer pose, throttled to 10 Hz; yaw = deg
+//     {t, k:'pose', p:[x,y,z], q:[x,y,z,w], yaw}            XR viewer pose, throttled to 2 Hz; yaw = deg
 //     {t, k:'gps', lat, lon, acc, e, n}                      GPS fix, site ENU e/n (m), accuracy acc (m)
 //     {t, k:'heading', deg, yaw, src}                        compass heading (deg) with the XR yaw at that instant, throttled to 5 Hz
 //     {t, k:'hit', p:[x,y,z]}                                XR hit-test point on the ground
@@ -17,7 +17,22 @@
 const LS_TOKEN = 'hotspots.logToken';
 const LS_PENDING = 'hotspots.pendingLog.'; // + recorder id; logs not yet uploaded (autosave)
 const PENDING_MAX_CHARS = 3_000_000;       // all pending logs together (localStorage is ~5 M chars)
-const MIN_DT_MS = { pose: 100, heading: 200 }; // 10 Hz / 5 Hz
+const MIN_DT_MS = { pose: 500, heading: 200 }; // 2 Hz / 5 Hz (pose was most of a log's bytes at 10 Hz)
+
+/**
+ * A JSON text as a request body: gzipped (CompressionStream, Content-Encoding: gzip, about a third of the bytes)
+ * where the browser can, else the plain text. The server (app.py read_body) inflates it.
+ * @returns {Promise<{body: string|ArrayBuffer, headers: object}>}
+ */
+export async function encodeBody(text, CS = globalThis.CompressionStream) {
+  if (typeof CS === 'function') {
+    try {
+      const gz = new Blob([text]).stream().pipeThrough(new CS('gzip'));
+      return { body: await new Response(gz).arrayBuffer(), headers: { 'Content-Encoding': 'gzip' } };
+    } catch { /* no gzip here: plain */ }
+  }
+  return { body: text, headers: {} };
+}
 
 /**
  * Read ?logtoken= from a URL search string and persist it once, then drop it from the address bar
@@ -43,10 +58,11 @@ export function initLogToken(search = globalThis.location?.search ?? '', storage
 /** POST a log text to url with the stored X-Log-Token. */
 async function postLog(text, { fetch: fetchImpl, storage, url }) {
   try {
+    const { body, headers } = await encodeBody(text);
     const res = await fetchImpl(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Log-Token': storage?.getItem(LS_TOKEN) || '' },
-      body: text,
+      headers: { 'Content-Type': 'application/json', 'X-Log-Token': storage?.getItem(LS_TOKEN) || '', ...headers },
+      body,
     });
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
     let response = null;
@@ -104,7 +120,7 @@ export class Recorder {
     this.key = `${LS_PENDING}${String(this.meta.startedAt).padStart(15, '0')}-${Math.random().toString(36).slice(2, 8)}`;
   }
 
-  /** Append an event (evt.t is set here). Returns false when dropped by the pose 10 Hz / heading 5 Hz throttle. */
+  /** Append an event (evt.t is set here). Returns false when dropped by the pose 2 Hz / heading 5 Hz throttle. */
   push(evt) {
     const t = this.clock() - this.t0;
     const minDt = MIN_DT_MS[evt.k];
@@ -194,9 +210,10 @@ export function startLiveLink(rec, { name, from = rec.events.length, intervalMs 
     const head = first ? [{ k: 'meta', t: 0, meta: rec.meta }, sync] : [sync];
     busy = true;
     try {
+      const enc = await encodeBody(JSON.stringify({ events: [...head, ...events] }));
       const r = await fetch(`${url}/${name}`, {
-        method: 'POST', body: JSON.stringify({ events: [...head, ...events] }),
-        headers: { 'Content-Type': 'application/json' },
+        method: 'POST', body: enc.body,
+        headers: { 'Content-Type': 'application/json', ...enc.headers },
       });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       idx = end; first = false; sent += events.length; fails = 0;

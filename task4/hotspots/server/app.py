@@ -7,6 +7,7 @@ import os
 import re
 import threading
 import time
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -149,16 +150,34 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
         token = os.environ.get("HOTSPOTS_LOG_TOKEN")
         return bool(token) and hmac.compare_digest(request.headers.get("X-Log-Token", "").encode(), token.encode())
 
-    @app.post("/api/logs")
-    async def api_logs_write(request: Request):
-        check_token(request)
-        if int(request.headers.get("content-length") or 0) > MAX_LOG_BYTES:
-            raise HTTPException(413, "log too large")
+    async def read_body(request: Request, limit: int, too_large: str) -> bytes:
+        """The request body, at most limit bytes; Content-Encoding: gzip (recorder.js encodeBody) is inflated, and
+        the limit holds for the inflated bytes too, so a small bomb cannot get past it."""
+        if int(request.headers.get("content-length") or 0) > limit:
+            raise HTTPException(413, too_large)
         body = b""
         async for chunk in request.stream():
             body += chunk
-            if len(body) > MAX_LOG_BYTES:
-                raise HTTPException(413, "log too large")
+            if len(body) > limit:
+                raise HTTPException(413, too_large)
+        enc = request.headers.get("content-encoding", "").strip().lower()
+        if enc in ("", "identity"):
+            return body
+        if enc != "gzip":
+            raise HTTPException(415, "unsupported content encoding")
+        d = zlib.decompressobj(wbits=31)
+        try:
+            out = d.decompress(body, limit + 1)
+        except zlib.error:
+            raise HTTPException(400, "bad gzip body")
+        if len(out) > limit or d.unconsumed_tail:
+            raise HTTPException(413, too_large)
+        return out
+
+    @app.post("/api/logs")
+    async def api_logs_write(request: Request):
+        check_token(request)
+        body = await read_body(request, MAX_LOG_BYTES, "log too large")
         try:
             data = json.loads(body)
         except ValueError:
@@ -223,11 +242,7 @@ def create_app(cfg: Config, results_dir: Path, web_dir: Path,
         path = live_path(name)
         if live_mode(dotenv_path) == "off":
             raise HTTPException(403, "the live link is disabled on this server")
-        body = b""
-        async for chunk in request.stream():
-            body += chunk
-            if len(body) > MAX_LIVE_CHUNK:
-                raise HTTPException(413, "chunk too large")
+        body = await read_body(request, MAX_LIVE_CHUNK, "chunk too large")
         try:
             events = json.loads(body).get("events")
         except (ValueError, AttributeError):

@@ -791,3 +791,29 @@ def test_sessions_operator_key_and_private_positions(env, tmp_path, monkeypatch)
     assert c.get("/api/sessions/all", headers={"X-Hotspots-User": UID}).status_code == 403
     rows = c.get("/api/sessions/all", headers={"X-Log-Token": "s3cret"}).json()
     assert {x["id"] for x in rows} == {sid, other["id"]} and _json.dumps(rows).count(key) == 0
+
+
+def test_logs_and_live_accept_gzip_bodies(env, tmp_path, monkeypatch):
+    """recorder.js encodeBody sends Content-Encoding: gzip; the limits hold for the inflated bytes (no bombs)."""
+    import gzip
+
+    import hotspots.server.app as s
+    monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
+    monkeypatch.setenv("HOTSPOTS_LIVE", "auto")
+    c = logs_client(env, tmp_path)
+    gz = {"Content-Encoding": "gzip", "Content-Type": "application/json"}
+    log = {"v": 1, "meta": {"label": "gz run"}, "events": [{"k": "gps", "t": 1, "lat": 50.1, "lon": 14.4}]}
+    name = c.post("/api/logs", content=gzip.compress(json.dumps(log).encode()), headers=gz).json()["name"]
+    assert json.loads((tmp_path / "logs" / name).read_text()) == log  # stored inflated
+    ev = {"events": [{"k": "gps", "t": 1}, {"k": "pose", "t": 2}]}
+    assert c.post("/api/live/run-gz", content=gzip.compress(json.dumps(ev).encode()), headers=gz).json() == {"n": 2}
+    assert c.post("/api/logs", content=b"not gzip", headers=gz).status_code == 400
+    assert c.post("/api/logs", content=json.dumps(log).encode(),
+                  headers={"Content-Encoding": "br"}).status_code == 415
+    monkeypatch.setattr(s, "MAX_LOG_BYTES", 1000)
+    monkeypatch.setattr(s, "MAX_LIVE_CHUNK", 1000)
+    bomb = gzip.compress(json.dumps({"pad": "x" * 100_000}).encode())  # ~200 bytes, inflates to 100 KB
+    assert len(bomb) < 1000
+    c = logs_client(env, tmp_path)
+    assert c.post("/api/logs", content=bomb, headers=gz).status_code == 413
+    assert c.post("/api/live/run-gz", content=bomb, headers=gz).status_code == 413

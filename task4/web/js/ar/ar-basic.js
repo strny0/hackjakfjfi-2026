@@ -462,7 +462,7 @@ export async function startBasicAr(root, results, siteId, opts = {}) {
     const ll = enuToLl(display.e, display.n, mapper.origin);
     const headingDeg = quatHeadingDeg(q);
     pose = { lat: ll.lat, lon: ll.lon, e: display.e, n: display.n, headingDeg, groundM: 0, accuracyM: fp.accuracyM, t: now };
-    if (display.init && now - lastPoseLog >= 100) { // 10 Hz, the recorder's pose rate
+    if (display.init && now - lastPoseLog >= 500) { // 2 Hz, the recorder's pose rate
       lastPoseLog = now;
       rec.push({ k: 'pose', p: camera.position.toArray(), q: [q[0], q[1], q[2], q[3]], yaw: headingDeg, e: display.e, n: display.n, acc: fp.accuracyM });
     }
