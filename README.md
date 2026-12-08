@@ -1,5 +1,12 @@
 # Show Me the Hotspots
 
+**🏆 1st place, [HackFJFI](https://hackfjfi.com/) winter 2026** (team *dozimaxxers*: Jakub Strnad, Štěpán Pressl, Ondřej Baštař).
+HackFJFI is the hackathon of the Faculty of Nuclear Sciences and Physical Engineering, Czech Technical University in Prague (FJFI ČVUT),
+run with the student association Chi Tau Upsilon and SÚJB, the Czech nuclear safety authority. It is held twice a year. The winter 2026 edition ran 4–7 December 2026
+at Vector space in Prague: tasks were announced on Friday, solutions were due Saturday at 23:59, and teams presented to the commission on Monday.
+Teams of up to four picked one of the tasks set by the Department of Dosimetry and Application of Ionizing Radiation (KDAIZ) and partner companies;
+the prize pool was 50,000 CZK plus internships at partner companies.
+
 HackFJFI 2026, Task 4 ([assignment](assignments/4/ASSIGNMENT.md)). A Python pipeline for analyzing gamma-spectrometric survey data, paired with a browser-based AR viewer for field inspection.
 
 > **Hosted demo (no installation required):** **~~<https://kam-bagr.jastr.dev/web/>~~**
