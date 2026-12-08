@@ -3,7 +3,7 @@
 // - /results/ (maps, hotspots, manifest): same, in a separate cache
 // - pinned CDN libraries (three.js, JSZip): cache-first, the URLs are versioned and immutable
 // Never cached: /api, /logs, /splats, Cesium (the desk map needs online tiles anyway), other origins.
-const SHELL = 'hotspots-shell-v3';
+const SHELL = 'hotspots-shell-v4';
 const DATA = 'hotspots-data-v1';
 const LIBS = 'hotspots-libs-v1';
 const KEEP = [SHELL, DATA, LIBS];
