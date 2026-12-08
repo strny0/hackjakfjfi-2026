@@ -1,12 +1,12 @@
 # 3D site viewer from our own splat (`web/splat.html`)
 
 Tabletop (Level 4) view of the site as a Gaussian splat captured with a phone, with the survey
-results on it. Branch `basta-t4-splat`, experimental.
+results on it. Experimental. Page script: `web/js/sim/splat-view.js`.
 
 ## What it shows
 
 - **Dose painted onto the splat.** Each splat near the ground (up to 2 m by default, adjustable) is tinted
-  with the H*(10) colour ramp from `overlay-math.js`, using the same dose grid as the AR app. Because the
+  with the H*(10) colour ramp from `web/js/core/overlay-math.js`, using the same dose grid as the AR app. Because the
   colour sits on the splats themselves, it follows kerbs, lawns and walls, and buildings occlude it
   correctly. Nuclide rasters (`app/<nuclide>.png`) can be painted the same way.
 - **Overlays on top:** isolines, the survey-area outline, and hotspot markers (pole, bouncing arrow, ring
@@ -71,8 +71,8 @@ Start page → mode **3D site**, or `site3d.html?results=…&scenes=ntk-walk-dif
   by a custom shader (ground only, height slider) and the draped raster steps back. In Google mode the
   photogrammetry is clipped out under the capture route so the splat replaces it.
 - Data placement is read from the splat editor (`splat.html`, same localStorage key) or the `ntk` site.
-- Needs CesiumJS **1.148.1** (custom shaders on splat tilesets); the page loads it itself, the rest of the app
-  stays on 1.123. Reuses `cesium-scene.js` (`createViewer`, `addDataLayers`, `groundHeight`), `geo.js`, `guidance.js`.
+- Needs CesiumJS **1.148.1** (custom shaders on splat tilesets), the version every page loads. Reuses
+  `web/js/ui/cesium-scene.js` (`createViewer`, `addDataLayers`, `groundHeight`), `core/geo.js`, `core/guidance.js`.
 - Scene data: `data/splats/<id>/tiles/{tileset.json,splats.glb}` from
   `python splats/scripts/splat_to_3dtiles.py data/splats/<id> [max_splats]` (after `export_splatlab.py`).
   Cesium only renders splats as `KHR_gaussian_splatting` + `KHR_gaussian_splatting_compression_spz_2` and
@@ -86,9 +86,10 @@ Start page → mode **3D site**, or `site3d.html?results=…&scenes=ntk-walk-dif
 Scene folders are too big for git, so they are published to a public Hugging Face dataset:
 `https://huggingface.co/datasets/basta/hotspots-splats` (CORS `*`, `index.json` lists the scenes).
 
-    uv run --with huggingface_hub python splats/scripts/publish_splats.py basta/hotspots-splats <scene> [...]
+    .venv/Scripts/pip install huggingface_hub          # not a project dependency; needs an HF write token
+    .venv/Scripts/python splats/scripts/publish_splats.py basta/hotspots-splats <scene> [...]
 
-`web/js/sim/splat-source.js` resolves a scene: `?splats=<base>` → local `../splats/<id>/` (if the server has
+`web/js/ui/splat-source.js` resolves a scene: `?splats=<base>` → local `../splats/<id>/` (if the server has
 it) → the public dataset. So a deployed app with no `data/splats` loads the scenes from Hugging Face.
 
 ## AR table

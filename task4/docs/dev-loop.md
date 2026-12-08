@@ -65,7 +65,8 @@ Desktop: `?xrsim=1&site=room` (the posts are A and B). Logs are labelled `webxr-
 Repeatability: pick one hotspot, put a third tape mark where it lands and note its offset from that
 mark; Save log, reload, mark A and B again, measure again; repeat 3-5 times. The spread of the
 offsets is the session-to-session error; `node tools/replay.mjs <log>` shows each run's fit RMS
-and sigma (it replays with the logged calibrator options).
+and sigma (it replays with the logged calibrator options). `node tools/replay.mjs --synth[=seed]` replays a
+synthetic walk with known truth; with truth the output ends with `verdict: MET` or `MISSED` against < 2 m / < 5 deg.
 
 ## Session logs
 

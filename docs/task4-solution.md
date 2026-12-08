@@ -3,8 +3,8 @@
 > **Note (2026-12-08):** the hosted instance (kam-bagr.jastr.dev) and the file share (cloud.jastr.dev) were shut down after the hackathon. Crossed-out links below no longer work; run the app locally instead.
 
 Team dozimaxxers (Ondřej Baštař, Ondřej Jakub Strnad, Štěpán Pressl). This document walks through [assignments/4/ASSIGNMENT.md](../assignments/4/ASSIGNMENT.md) level by
-level and points to the code. Install and run instructions are in the [root README](../README.md). The full method
-reference is [task4/README.md](../task4/README.md), and the one-page result summary is
+level and points to the code. Install and run instructions are in the [root README](../README.md). The module map and
+how to run each part are in [task4/README.md](../task4/README.md), and the one-page result summary is
 [task4/results/REPORT.md](../task4/results/REPORT.md).
 
 Live app: ~~<https://kam-bagr.jastr.dev/web/>~~ (statue demo `?site=fjfi`, simulator `?mode=sim`).
@@ -80,7 +80,7 @@ pipeline.
 
 ## Level 4: tabletop 3D (`results/tabletop.mp4`)
 
-- `web/js/sim/simulator.js` and `web/js/sim/cesium-scene.js` (CesiumJS) put the layers on a 3D globe:
+- `web/js/sim/simulator.js` and `web/js/ui/cesium-scene.js` (CesiumJS) put the layers on a 3D globe:
   - over the ČÚZK orthophoto, OSM, or Google Photorealistic 3D Tiles when `GOOGLE_MAPS_API_KEY` is set;
   - `T` toggles the orbiting tabletop view;
   - WASD walks a person through the site, with the same guidance as in AR.
@@ -99,8 +99,8 @@ One PWA (`web/index.html`, `web/js/start.js`) picks the AR mode for the device:
 
 | Device | Mode | Code |
 |---|---|---|
-| Android, Chrome | WebXR immersive-ar on ARCore: world tracking, hit tests | `web/js/ar/ar-webxr.js`, `ar/xr-math.js`, `ar/xr-hud.js` |
-| iPhone, iPad | **Start AR** offers the free Needle Go App Clip, which opens the same page with WebXR over ARKit; or camera AR in Safari | `web/js/ar/ios-xr.js`, `ar/ar-basic.js` |
+| Android, Chrome | WebXR immersive-ar on ARCore: world tracking, hit tests | `web/js/ar/ar-webxr.js`, `core/xr-math.js`, `ar/xr-hud.js` |
+| iPhone, iPad | **Start AR** offers the free Needle Go App Clip, which opens the same page with WebXR over ARKit; or camera AR in Safari | `web/js/core/ios-xr.js`, `ar/ar-basic.js` |
 | anything else, or `?mode=basic` | camera AR: `<video>` plus DeviceOrientation, overlay drawn with three.js | `web/js/ar/ar-basic.js` |
 | desktop | simulator and `?xrsim=1` for XR logic without a phone | `web/js/sim/simulator.js` |
 
@@ -130,13 +130,19 @@ Each one only tightens the estimate:
    matched against it while you look around, which gives a heading that is independent of the magnetic compass. You
    can also align it by hand and lock it.
 
-Guidance (`web/js/ar/guidance.js`, `core/alara.js`, `ar/voice.js`, `ar/sonify.js`) leads to the next hotspot. It shows "Dig here"
+How good is it? `node task4/web/js/core/experiment.mjs` replays synthetic walks with known truth (GPS 3 m correlated
+over 20 s, compass bias 15°) through the calibrator. GPS and compass alone **miss** the < 2 m / < 5° target (median
+2.5 to 4.7 m at the user); two marked landmarks meet it (0.1 to 0.24 m, at most 0.5°). A recorded field log replays
+with `node task4/tools/replay.mjs <log.json>` (or `--synth[=seed]` for a synthetic walk), which ends with a
+`verdict: MET` or `MISSED` line.
+
+Guidance (`web/js/core/guidance.js`, `core/alara.js`, `ui/voice.js`, `ui/sonify.js`) leads to the next hotspot. It shows "Dig here"
 only when the position error fits inside the pit, and it warns (and vibrates on Android) inside the off-limits zone
 and its GPS-error buffer. Field-test protocol: [task4/docs/field-test.md](../task4/docs/field-test.md).
 
 ### Sync and sharing
 
-- **Dig sessions** (`hotspots/server/sessions.py`, `web/plan.html`, `web/ops.html`, `web/js/share/session*.js`): whoever plans the
+- **Dig sessions** (`hotspots/server/session_routes.py`, store in `server/sessions.py`; `web/manage.html`, `web/ops.html`, `web/js/share/session*.js`): whoever plans the
   dig makes an ordered list of hotspots and hands it to the excavator crew as a QR code. The crew's phones mark
   hotspots done or skipped and log readings. A supervisor watches the live status over Server-Sent Events. The
   session id is a capability: whoever has it can read the session and post status. Only the creator's secret edit key
@@ -153,7 +159,7 @@ and its GPS-error buffer. Field-test protocol: [task4/docs/field-test.md](../tas
   the ones you joined.
 - **Upload limit**: uploads and sessions count against `HOTSPOTS_UPLOAD_LIMIT_GB` (10 GB by default). An upload that
   would go over the limit first evicts the oldest uploaded sites, and the reply lists what was evicted.
-- **Site management** (`web/manage.html`, `web/js/manage*.js`, `hotspots/io/site_import.py`): upload a survey (the full
+- **Site management** (`web/manage.html`, `web/js/manage/`, `hotspots/io/site_import.py`): upload a survey (the full
   pipeline runs) or finished maps (GeoJSON, KML/KMZ, GeoTIFF, converted). Place the data anywhere (presets, three
   points, my location), then share it. **Export deliverables** downloads the assignment's files as a zip
   (`hotspots/report/deliverables.py`), still in the original coordinates.

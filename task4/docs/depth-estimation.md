@@ -74,9 +74,10 @@ surface area sources whenever spatial sampling and photopeak SNR resolve the pea
 
 ## Validation
 
-Validated with `examples/prototype/t4_make_variants.py` (which injects buried sources with
+Validated with `examples/prototype/t4_make_variants.py`, since removed (`git show
+eec73cb^:examples/prototype/t4_make_variants.py`). It injects buried sources with
 primary photopeak transmission $e^{-\mu d\sec\theta}$, soil-scattered continuum proportional
-to $(B_{\text{dose}} - 1)$, and dose rate $H^*(10)$ with ANS-6.4.3 buildup $B_{\text{dose}}$)
+to $(B_{\text{dose}} - 1)$, and dose rate $H^*(10)$ with ANS-6.4.3 buildup $B_{\text{dose}}$,
 across the original dataset, all 6 existing variants, and 3 known-depth buried variants:
 
 | Dataset | Target Hotspot | True Depth | Estimated `depth_m` | 68 % CI (`[lo, hi]`) | Surface/Original Hotspots |

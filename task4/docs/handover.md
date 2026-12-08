@@ -4,14 +4,14 @@ The survey team picks and orders the hotspots to dig, then hands the plan to the
 QR code. The crew's phones report progress, and a desk view shows everything live.
 
 ```
-plan.html ──POST /api/sessions──► server (task4/sessions/*.json) ◄──heartbeat── phone /web/?session=ID
-                                         │
-                                         └──SSE /api/sessions/ID/events──► ops.html?session=ID
+manage.html ──POST /api/sessions──► server (task4/sessions/*.json) ◄──heartbeat── phone /web/?session=ID
+                                           │
+                                           └──SSE /api/sessions/ID/events──► ops.html?session=ID
 ```
 
 ## Flow
 
-1. **Plan** (laptop): open `https://<host>/web/plan.html`.
+1. **Plan** (laptop): open `https://<host>/web/manage.html`.
    - Pick the hotspots by clicking them in the list or on the map, then order them with the arrows.
      The default is every hotspot, highest dose first.
    - Add a note per hotspot (depth, access, PPE), choose the site the crew digs on, and press
@@ -106,7 +106,7 @@ Hotspot states are `pending`, `arrived`, `digging`, `done` and `skipped`.
 ```sh
 cd task4
 .venv/Scripts/python -m hotspots serve --http --port 8770 --config config.yaml
-# laptop: http://localhost:8770/web/plan.html, create a session
+# laptop: http://localhost:8770/web/manage.html, create a session
 # phone stand-in: http://localhost:8770/web/?session=<id>&xrsim=1&site=room&device=Crew%20A
 # desk: http://localhost:8770/web/ops.html?session=<id>
 ```

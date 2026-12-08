@@ -267,8 +267,10 @@ Film in landscape, steady, in daylight. Log the file names.
        node task4/tools/replay.mjs task4/logs/<name>.json --json > out.json
 
    Output includes the final quality and source, sigma theta and sigma pos, time to good and
-   precise, and jitter (max and median m/s). Logs from the field have no `truth`, so the
-   error-at-user lines are `n/a`; the measured tape offsets from section 4 are the ground truth.
+   precise, and jitter (max and median m/s). Logs from the field have no `truth`, so there is
+   no error-at-user line and the verdict line reads `verdict: none`; the measured tape offsets from
+   section 4 are the ground truth. `node task4/tools/replay.mjs --synth` shows the full output on a synthetic
+   walk with known truth.
 
    Paste per run:
 
