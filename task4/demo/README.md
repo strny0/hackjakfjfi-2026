@@ -1,9 +1,11 @@
 # Demo (Level 5: AR on the real site)
 
+> **Note (2026-12-08):** the hosted instance (kam-bagr.jastr.dev) and the file share (cloud.jastr.dev) were shut down after the hackathon. Crossed-out links below no longer work; run the app locally instead.
+
 ## On-site video
 
 **[Watch the on-site video](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/ar-on-site.mp4)**, file in the repo: [`media/videos/ar-on-site.mp4`](../../media/videos/ar-on-site.mp4) (40 s, 1280x720, 9.1 MB). Full quality
-(1080p) and the two raw phone screen recordings: <https://cloud.jastr.dev/s/hackjakfjfi-upload>.
+(1080p) and the two raw phone screen recordings: ~~<https://cloud.jastr.dev/s/hackjakfjfi-upload>~~.
 
 What the video shows: the phone screen next to a second camera that shows where the user stands, with the hackathon
 survey data placed on a test site. In order: the app opens in the phone's browser, the whole survey on one map,
@@ -22,16 +24,16 @@ The recording is [`../results/tabletop.mp4`](../results/tabletop.mp4) ([watch](h
 
 ## Live app
 
-https://kam-bagr.jastr.dev/web/ (results of the provided dataset, nothing to install).
+~~https://kam-bagr.jastr.dev/web/~~ (results of the provided dataset, nothing to install).
 
 ## Reproduce the demo
 
-1. **Indoors, no GPS:** open https://kam-bagr.jastr.dev/web/?site=room on an Android phone with Chrome (the **Indoor test** card is selected), press **Start AR**.
+1. **Indoors, no GPS:** open ~~https://kam-bagr.jastr.dev/web/?site=room~~ on an Android phone with Chrome (the **Indoor test** card is selected), press **Start AR**.
    Put two tape marks 2 m apart, mark them with **Mark point** and the known points `A` and `B`. The data area (shrunk to 3 m) appears on the floor.
    Desktop check without a phone: `?xrsim=1&site=room`.
-2. **Outdoors, anywhere:** open https://kam-bagr.jastr.dev/web/?site=my-location while standing where the data should appear
+2. **Outdoors, anywhere:** open ~~https://kam-bagr.jastr.dev/web/?site=my-location~~ while standing where the data should appear
    (the data is centred on your GPS fix, rotation 0), press **Start AR**, walk, and mark two or more landmarks at least 5 m apart.
-3. **At the FJFI statue, Prague (default site):** open https://kam-bagr.jastr.dev/web/?site=fjfi and press **Start AR**.
+3. **At the FJFI statue, Prague (default site):** open ~~https://kam-bagr.jastr.dev/web/?site=fjfi~~ and press **Start AR**.
    Hotspot #1 (the maximum H\*(10), Co-60) is placed on the statue. Camera AR: **Align**, "I'm standing at" the statue,
    then aim the cross at the alternative anchor 8.8 m away to fix the heading. WebXR: **Mark point** walks you through
    the statue and the alternative anchor; the two points lock position and heading.

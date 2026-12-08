@@ -1,4 +1,4 @@
-// L4 deliverable recorder: node tools/record-tabletop.mjs "https://kam-bagr.jastr.dev/web/?mode=sim&site=original&view=tabletop" out 1280 720 30000 40000 tools/record-tabletop.steps.json
+// L4 deliverable recorder: node tools/record-tabletop.mjs "http://localhost:8000/web/?mode=sim&site=original&view=tabletop" out 1280 720 30000 40000 tools/record-tabletop.steps.json
 // then: ffmpeg -f concat -safe 0 -i out/list.ffconcat -vf "fps=30,format=yuv420p" -c:v libx264 -preset slow -crf 30 -movflags +faststart results/tabletop.mp4
 // Record a page via CDP screencast (headless Edge, GPU) -> frames + ffconcat with real timestamps.
 // Usage: node rec.mjs url outDir W H warmMs recMs [scriptJson]

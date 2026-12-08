@@ -6,10 +6,11 @@
 # Idempotent: re-running ships the new HEAD and only reruns the pipeline if its inputs changed.
 set -euo pipefail
 
-# Target server, public domain and SSH key: DEPLOY_HOST, DEPLOY_DOMAIN, DEPLOY_KEY (env), else the team's VM.
-# The domain is written into the Caddyfile and the unit's --public-host (both say kam-bagr.jastr.dev in git).
-HOST=${DEPLOY_HOST:-178.104.90.63}
-DOMAIN=${DEPLOY_DOMAIN:-kam-bagr.jastr.dev}
+# Target server, public domain and SSH key: DEPLOY_HOST, DEPLOY_DOMAIN, DEPLOY_KEY (env).
+# The team VM (kam-bagr.jastr.dev) was shut down after the hackathon, so host and domain have no default.
+# The domain replaces the kam-bagr.jastr.dev placeholder in the Caddyfile and the unit's --public-host.
+HOST=${DEPLOY_HOST:?set DEPLOY_HOST}
+DOMAIN=${DEPLOY_DOMAIN:?set DEPLOY_DOMAIN}
 KEY=${DEPLOY_KEY:-~/.ssh/hotspots_hetzner}
 KEY=${KEY/#\~/$HOME}
 SSH_OPTS=(-i "$KEY" -o StrictHostKeyChecking=accept-new)

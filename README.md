@@ -2,15 +2,15 @@
 
 HackFJFI 2026, Task 4 ([assignment](assignments/4/ASSIGNMENT.md)). A Python pipeline for analyzing gamma-spectrometric survey data, paired with a browser-based AR viewer for field inspection.
 
-> **Hosted demo (no installation required):** **<https://kam-bagr.jastr.dev/web/>**
+> **Hosted demo (no installation required):** **~~<https://kam-bagr.jastr.dev/web/>~~**
 >
-> The hosted instance will remain online during evaluation. For local deployment, see [Installation and usage](#installation-and-usage).
+> ~~The hosted instance will remain online during evaluation.~~ **The hosted instance and the cloud.jastr.dev file share were shut down after the hackathon (2026-12-08).** Run it locally, see [Installation and usage](#installation-and-usage).
 
 **Judges' walkthrough (3:32): how to check every level in the app.** [![Judges' walkthrough (20 s preview, click for the full 3:32 video): one-command run, Level 0-3 results, import a dataset, layers, export deliverables, share to a phone, Level 5 AR, Level 4 tabletop](media/videos/judges-walkthrough-preview.webp)](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/judges-walkthrough.mp4)
 
 *Click to watch the full 3:32 video ([1080p](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/judges-walkthrough-1080p.mp4)). Each step has a caption saying where to click or which URL to open.*
 
-**Videos:** [Judges' walkthrough](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/judges-walkthrough.mp4) (3:32, 9.2 MB) | [Level 5 AR on-site](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/ar-on-site.mp4) (0:40, 9.1 MB) | [App walkthrough](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/app-demo.mp4) (1:53, 6.5 MB) | [Level 4 tabletop](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/tabletop.mp4) (1:30, 7.4 MB). The links play in the browser (hosted on Hugging Face; copies are in the repo under `media/videos/` and `task4/results/`). Full-resolution exports and raw phone recordings are available at <https://cloud.jastr.dev/s/hackjakfjfi-upload>.
+**Videos:** [Judges' walkthrough](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/judges-walkthrough.mp4) (3:32, 9.2 MB) | [Level 5 AR on-site](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/ar-on-site.mp4) (0:40, 9.1 MB) | [App walkthrough](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/app-demo.mp4) (1:53, 6.5 MB) | [Level 4 tabletop](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/tabletop.mp4) (1:30, 7.4 MB). The links play in the browser (hosted on Hugging Face; copies are in the repo under `media/videos/` and `task4/results/`). Full-resolution exports and raw phone recordings are available at ~~<https://cloud.jastr.dev/s/hackjakfjfi-upload>~~.
 
 ## Where the submission files are
 
@@ -49,7 +49,7 @@ All files in `task4/results/` are generated in one pass by `python -m hotspots r
 | L2 Nuclides | [`summary_spectrum.png`](task4/results/summary_spectrum.png), [`nuclides.md`](task4/results/nuclides.md) | Cs-137 and Co-60 present; Co-57 and Ir-192 absent |
 | L3 Un-mixing | [`maps/<nuclide>_cps.tif` and `.geojson`](task4/results/maps/) | One Co-60 hotspot, two Cs-137 hotspots |
 | L4 Tabletop 3D | [`tabletop.mp4`](task4/results/tabletop.mp4) ([watch](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/tabletop.mp4)) | Survey layers rendered over Google Photorealistic 3D Tiles at the original site |
-| L5 AR on-site | Web app, [on-site video](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/ar-on-site.mp4), [task4/demo/](task4/demo/README.md) | <https://kam-bagr.jastr.dev/web/>, field-tested with survey data relocated to a test site |
+| L5 AR on-site | Web app, [on-site video](https://huggingface.co/datasets/basta/hotspots-media/resolve/main/ar-on-site.mp4), [task4/demo/](task4/demo/README.md) | ~~<https://kam-bagr.jastr.dev/web/>~~, field-tested with survey data relocated to a test site |
 
 ### Level 0: rough overview
 
@@ -100,7 +100,7 @@ The last scene is the same scan as an AR miniature, recorded on a phone in Chrom
 painted on it stands on a real floor and you walk around it. This is the "miniature of the site on a table in AR"
 option of the brief, with the data relocated to the NTK scan; the Google 3D part above is the view at the original site.
 
-Live views: <https://kam-bagr.jastr.dev/web/?mode=sim&site=original&view=tabletop> and <https://kam-bagr.jastr.dev/web/site3d.html>.
+Live views: ~~<https://kam-bagr.jastr.dev/web/?mode=sim&site=original&view=tabletop>~~ and ~~<https://kam-bagr.jastr.dev/web/site3d.html>~~.
 
 <img src="media/screenshots/sim-tabletop.jpg" width="400" alt="Simulator tabletop on the orthophoto"> <img src="media/screenshots/site3d-splat.jpg" width="400" alt="3D site: splat scan with the dose on the ground">
 

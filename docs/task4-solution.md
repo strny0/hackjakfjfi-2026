@@ -1,11 +1,13 @@
 # Task 4 solution, level by level
 
+> **Note (2026-12-08):** the hosted instance (kam-bagr.jastr.dev) and the file share (cloud.jastr.dev) were shut down after the hackathon. Crossed-out links below no longer work; run the app locally instead.
+
 Team dozimaxxers (Ondřej Baštař, Ondřej Jakub Strnad, Štěpán Pressl). This document walks through [assignments/4/ASSIGNMENT.md](../assignments/4/ASSIGNMENT.md) level by
 level and points to the code. Install and run instructions are in the [root README](../README.md). The full method
 reference is [task4/README.md](../task4/README.md), and the one-page result summary is
 [task4/results/REPORT.md](../task4/results/REPORT.md).
 
-Live app: <https://kam-bagr.jastr.dev/web/> (statue demo `?site=fjfi`, simulator `?mode=sim`).
+Live app: ~~<https://kam-bagr.jastr.dev/web/>~~ (statue demo `?site=fjfi`, simulator `?mode=sim`).
 
 ## Overview
 

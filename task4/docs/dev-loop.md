@@ -1,5 +1,7 @@
 # Dev loop
 
+> **Note (2026-12-08):** the hosted instance (kam-bagr.jastr.dev) and the file share (cloud.jastr.dev) were shut down after the hackathon. Crossed-out links below no longer work; run the app locally instead.
+
 All commands from `task4/`.
 
 ## Run the server
@@ -52,7 +54,7 @@ shows until both marks are set. WebXR only: camera AR refuses this site.
 
 1. Put two tape marks on the floor or a table, **A** and then **B** 2 m from A (`?roomab=<m>` for
    another distance). The data area is centred on the midpoint of A-B; grid east points from A to B.
-2. Open `https://kam-bagr.jastr.dev/web/?site=room` (or pick the **Indoor test** card), **Start AR**.
+2. Open ~~`https://kam-bagr.jastr.dev/web/?site=room`~~ (or pick the **Indoor test** card), **Start AR**.
 3. Guided steps: **Step 1 of 2** aim the cross at A, **Mark**; **Step 2 of 2** at B, **Mark**; "Done. The data
    is placed." Undo / Redo chips redo one mark; holding the bottom button (once a spot is marked) starts over
    with both. The fit locks at 1 m span (outdoor default 5 m) and the data lies
@@ -103,7 +105,7 @@ testing: its 3D view then uses open data instead of the Google tile quota.
 
 ## Hosting
 
-Live at https://kam-bagr.jastr.dev/ (Hetzner VM, Caddy for HTTPS, systemd unit `hotspots`).
+Live at ~~https://kam-bagr.jastr.dev/~~ (Hetzner VM, Caddy for HTTPS, systemd unit `hotspots`).
 Files are in `task4/deploy/`.
 
     bash task4/deploy/deploy.sh          # from Git Bash, repo root or anywhere inside
@@ -122,10 +124,10 @@ rollback (the script prints the command on failure). Splat scenes, `.env` and lo
   `/etc/hotspots.env` enables creating and deleting them (`/web/manage.html`).
 - Session logs live in `/srv/hotspots/logs` (survive deploys). The token is in `/etc/hotspots.env`
   on the VM and in the repo-root `.env` locally (`HOTSPOTS_LOG_TOKEN`); send it as `X-Log-Token`.
-  List: `curl -H "X-Log-Token: $T" https://kam-bagr.jastr.dev/api/logs`.
+  List: ~~`curl -H "X-Log-Token: $T" https://kam-bagr.jastr.dev/api/logs`~~.
 - Live link (`/api/live`): `HOTSPOTS_LIVE` in `/etc/hotspots.env` sets it, then
   `systemctl restart hotspots`. `off` (default): hidden, appends get 403.
   `optin`: only after the phone's "Start live link" button. `auto`: every WebXR AR run streams its log.
   Unless it is off, a phone can override with `?live=1` / `?live=0`. The oldest streams are dropped past 300 streams / 512 MB.
 - Logs and unit status: `ssh -i ~/.ssh/hotspots_hetzner root@178.104.90.63 journalctl -u hotspots -e`.
-- On a LAN with a lying DNS, test with `curl --resolve kam-bagr.jastr.dev:443:178.104.90.63 ...`.
+- On a LAN with a lying DNS, test with ~~`curl --resolve kam-bagr.jastr.dev:443:178.104.90.63 ...`~~.

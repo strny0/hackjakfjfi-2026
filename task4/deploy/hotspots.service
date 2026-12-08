@@ -1,3 +1,4 @@
+# kam-bagr.jastr.dev (the team VM) was shut down after the hackathon (2026-12-08); it stays here only as the placeholder deploy.sh replaces.
 [Unit]
 Description=Show Me the Hotspots (FastAPI)
 After=network.target

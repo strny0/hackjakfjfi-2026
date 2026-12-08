@@ -1,5 +1,7 @@
 # Field test checklist: on-site AR at NTK
 
+> **Note (2026-12-08):** the hosted instance (kam-bagr.jastr.dev) and the file share (cloud.jastr.dev) were shut down after the hackathon. Crossed-out links below no longer work; run the app locally instead.
+
 Saturday 2026-12-05, daylight (sunset ~16:00), pedestrian area in front of NTK, Prague.
 Goal: a measured anchoring error (metres, with a method) and a non-expert result. Both go into
 the Level 5 video. A properly tested negative result counts.
@@ -22,7 +24,7 @@ Handing the dig plan to an excavator crew (QR code, live ops view): `docs/handov
 - [ ] "Google Play Services for AR" installed and up to date on both (Play Store). Check:
       Chrome on the phone, open the site, the start screen line `AR mode:` must read
       `WebXR AR (ARCore tracking)`. Otherwise see section 7.
-- [ ] Open https://kam-bagr.jastr.dev/ once on **mobile data** (Wi-Fi off) on every device. Confirm the
+- [ ] Open ~~https://kam-bagr.jastr.dev/~~ once on **mobile data** (Wi-Fi off) on every device. Confirm the
       start screen loads, site list shows `ntk`, results load. Then start AR once on the field site and
       exit. This warms the offline cache (app, three.js, maps, hotspots), so AR still opens with no signal.
 - [ ] Install to the home screen (Chrome menu, Add to Home screen) on the S24.
@@ -31,7 +33,7 @@ Handing the dig plan to an excavator crew (QR code, live ops view): `docs/handov
       The app stores it in localStorage and removes it from the address bar.
       If a later "Save log" says `Downloaded (HTTP 401)`, the token is missing or wrong: open the site
       with `?logtoken=<token>` again.
-- [ ] Check the server accepts logs: `curl -H "X-Log-Token: $T" https://kam-bagr.jastr.dev/api/logs`
+- [ ] Check the server accepts logs: ~~`curl -H "X-Log-Token: $T" https://kam-bagr.jastr.dev/api/logs`~~
       returns a JSON list (not 401).
 - [ ] iPad: open the site, start screen must say `camera AR: iOS Safari has no WebXR`. Start AR once,
       grant camera, location and motion permissions, confirm the overlay shows. This is the fallback
@@ -233,7 +235,7 @@ Film in landscape, steady, in daylight. Log the file names.
 | Symptom | Fix |
 |---|---|
 | `AR mode:` says no WebXR / no ARCore | Update "Google Play Services for AR" and Chrome, restart Chrome. If still not: continue with `?mode=basic` (camera AR) and record that the S24 or Nothing fell back. Compare with the iPad. |
-| `camera AR: not https` | You are on a LAN or http URL. Use https://kam-bagr.jastr.dev/ instead. |
+| `camera AR: not https` | You are on a LAN or http URL. Use ~~https://kam-bagr.jastr.dev/~~ instead. |
 | Start fails with a WebXR error | The app falls back to camera AR automatically; reload and retry once, else `?mode=basic`. |
 | Banner "Tracking lost, move slowly, point at the ground" | Point at textured ground (paving, not a blank wall or sky), move slowly, wait. The overlay freezes and resumes. After 8 s the XR frame is not trusted: hold the pill (recalibrate) and re-mark landmarks. |
 | Overlay drifts or sits in the wrong place | Hold the pill (or **Recalibrate** in the sheet, tap twice), walk a few steps, mark 2+ landmarks 5 m or more apart. Notice "GPS disagrees": recalibrate. |
@@ -254,8 +256,8 @@ Film in landscape, steady, in daylight. Log the file names.
 2. **Pull the logs** to the laptop (the token comes from the repo-root `.env`; do not print it):
 
        T=$(grep ^HOTSPOTS_LOG_TOKEN= .env | cut -d= -f2-)
-       curl -H "X-Log-Token: $T" https://kam-bagr.jastr.dev/api/logs
-       curl -H "X-Log-Token: $T" -o task4/logs/<name> https://kam-bagr.jastr.dev/logs/<name>
+       curl -H "X-Log-Token: $T" https://<host>/api/logs
+       curl -H "X-Log-Token: $T" -o task4/logs/<name> https://<host>/logs/<name>
 
    (From `task4/`, or any directory with the right relative paths. `GET /logs/<name>` also needs
    the header when the token is set.) Files downloaded to the phone: copy over USB or `adb pull`.

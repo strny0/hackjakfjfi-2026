@@ -1,5 +1,7 @@
 # Show Me the Hotspots: gamma survey analysis and on-site AR
 
+> **Note (2026-12-08):** the hosted instance (kam-bagr.jastr.dev) and the file share (cloud.jastr.dev) were shut down after the hackathon. Crossed-out links below no longer work; run the app locally instead.
+
 HackFJFI 2026, Task 4. A Python pipeline turns a gamma-spectrometric survey (1 m grid, H\*(10) rate plus a
 1024-channel NaI(Tl) spectrum per point) into dose maps, isolines, nuclide verdicts and per-nuclide count-rate
 maps. A browser app (no install, no build step) shows those files over a 3D globe or in AR on a phone, and
@@ -202,7 +204,7 @@ python -m hotspots serve --config config.yaml --results results_hidden
 
 ### 2. The public site and "Open zip"
 
-Open https://kam-bagr.jastr.dev/web/ (it shows the results of the provided dataset). To look at **your**
+Open ~~https://kam-bagr.jastr.dev/web/~~ (it shows the results of the provided dataset). To look at **your**
 results there without running a server, pack the output folder into a zip with `manifest.json` at the root:
 
 ```sh
@@ -217,7 +219,7 @@ read in the browser, nothing is uploaded.
 
 ### 3. `?results=` URL parameter
 
-`https://kam-bagr.jastr.dev/web/?results=<URL>` loads a results folder (a URL ending in `/`) or a
+~~`https://kam-bagr.jastr.dev/web/?results=<URL>`~~ (or `http://localhost:8000/web/?results=<URL>` locally) loads a results folder (a URL ending in `/`) or a
 `manifest.json` URL directly. The same field is **Developer options > Results > Load** (`?dev=1`). The server holding the results must
 allow cross-origin requests (or be the same origin as the viewer). The default is `../results/`, relative to `web/`.
 
@@ -347,7 +349,7 @@ shows the live status. See `docs/handover.md`.
 the live camera using GPS and the device compass only, with a manual **Align** (drag to shift and rotate). It is less
 stable while walking. Force it on any device with `?mode=basic`.
 
-**Indoor demo, no GPS needed (WebXR only):** `https://kam-bagr.jastr.dev/web/?site=room` (or the **Indoor test** card).
+**Indoor demo, no GPS needed (WebXR only):** ~~`https://kam-bagr.jastr.dev/web/?site=room`~~ (or the **Indoor test** card).
 The whole data area is shrunk to 3 m. The app guides two steps: mark a first spot (e.g. a tape mark on the floor), then
 a second spot 2 m away, done. Holding the bottom button starts over with both marks. Only the two marks place the data; the minimap shows your GPS position if there is a fix
 and hides otherwise. Camera AR (iPad) cannot run it: it has no position tracking. Desktop test: `?xrsim=1&site=room`. Table-top miniature for a meeting room: `?site=room&roomsize=1&roomab=0.6` (data area 1 m, marks 0.6 m apart).
