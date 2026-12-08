@@ -1,16 +1,5 @@
-"""Uploaded sites that the spectra pipeline cannot run on, and the file recognition behind POST /api/sites.
-
-plan_site(input_dir, kind, crs) looks at every uploaded file (what it is, what it can be used for) and picks
-  kind "dataset"  measured data: a survey CSV (X, Y, H10 [+ spectra]) and / or a dose-rate GeoTIFF
-  kind "results"  finished layers: GeoJSON / KML / KMZ (isolines, per-nuclide contours, hotspot points,
-                  KMZ ground overlays) and GeoTIFF rasters (dose rate, per-nuclide maps)
-and the job mode: "pipeline" (CSV with the 1024 spectrum channels: the full pipeline, then fix_crs when the
-CRS is not EPSG:3045) or "convert" (everything else, in this module: no nuclide analysis).
-
-`python -m hotspots.io.site_import <site dir>` is the job step (server/sites.py runs it in a subprocess, the output is
-the site's job.log): convert writes <site>/results.tmp in the layout the AR viewer reads (manifest.json,
-WGS84 GeoJSON, app/*.png, app/dose_grid.json); for a pipeline site it runs fix_crs on the pipeline output.
-"""
+"""Uploaded sites the spectra pipeline cannot run on. plan_site recognises the files (kind dataset or results, mode
+pipeline or convert); `python -m hotspots.io.site_import <site dir>` is the job step server/sites.py runs."""
 from __future__ import annotations
 
 import json

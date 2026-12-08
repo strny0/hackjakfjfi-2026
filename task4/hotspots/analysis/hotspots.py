@@ -15,11 +15,8 @@ from ..io.survey import Survey
 from .isolines import smooth_nan
 
 MIN_NUCLIDE_FRACTION = 0.10  # fallback share when no L3 error map or noise estimate exists
-# Dose-vs-spectrum consistency gates (log10(H10_uSv_h / total_cps) vs site-wide median):
-# flag one-sided high-dose excesses where H*(10) far exceeds what the spectrometer count rate
-# explains. The site median is dominated by background and Cs-137; a high-energy source (Co-60)
-# legitimately sits far above it, so an excess is only an anomaly when no present nuclide has a
-# significant local net signal at the hotspot.
+# Dose-vs-spectrum gates on log10(H10 / total_cps) against the site median: a high-energy source (Co-60) sits far
+# above it legitimately, so an excess is an anomaly only when no present nuclide has a local net signal there.
 SPECTRUM_CONSISTENCY_K = 8.0         # robust sigma (1.4826 * MAD in log10 ratio) threshold
 SPECTRUM_CONSISTENCY_MIN_FOLD = 5.0  # minimum H*(10)/cps excess over site median to flag
 SPECTRUM_CONSISTENCY_HARD_FOLD = 10.0  # physical ceiling even when anomaly tails inflate MAD

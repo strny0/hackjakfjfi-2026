@@ -102,15 +102,9 @@ def nuclide_mdl_overlay(cps_tif: Path, err_tif: Path, path: Path,
                         gamma: float = 1.0,
                         h10_per_net_cps: float | None = None,
                         dose_defensible: str = "no") -> dict:
-    """Semi-transparent diagonal-hatch grey PNG marking cells with net cps < cell Currie L_D.
+    """Grey hatch PNG over cells whose net cps is below their own Currie L_D ("not proven clean").
 
-    Every valid cell where smoothed net cps is below that cell's own Currie detection limit
-    (`k = 1.645`, `alpha = beta = 0.05`, count-quantum variance `q * N` via `err_tif`) is
-    hatched in grey ("not proven clean"); cells where the nuclide is detected (`cps >= L_D`)
-    or missing (`NaN`) are transparent. No dose-equivalent floor is applied so the mask stays
-    consistent for nuclides whose H*(10) conversion is approximate or omitted; darkness and
-    opacity increase smoothly with local L_D so higher-uncertainty zones stand out.
-    """
+    No dose floor, so the mask is the same for nuclides without an H*(10) conversion; opacity grows with L_D."""
     with rasterio.open(cps_tif) as ds:
         cps = np.flipud(ds.read(1).astype(float))  # row 0 = south
     with rasterio.open(err_tif) as ds:
@@ -239,11 +233,8 @@ def write_manifest(cfg: Config, survey: Survey, l1: dict, l2: dict, l3: dict,
               {"id": "offlimits-band", "title": "Off-limits uncertainty band", "kind": "lines",
                "file": "offlimits_band.geojson", "property": "band",
                "colors": {"inner": "#d7191c", "outer": "#ffae42"}, "visible": False}]
-    # No 'dose-err' raster layer: the input survey carries no per-cell
-    # H*(10) uncertainty column or dosimeter noise model. Spectrum Poisson noise (~0.9 %)
-    # understates the H*(10) scatter (~4 %) and fails at H*(10)/spectrum anomalies; the
-    # off-limits band uses one scatter estimated from the field (analysis.isolines.h10_field_noise),
-    # which is a single number, not a per-cell map.
+    # No 'dose-err' raster: the survey has no per-cell H*(10) error, and spectrum Poisson noise (~0.9 %) understates
+    # the field scatter (~4 %), so the off-limits band uses one field-wide estimate (isolines.h10_field_noise).
     for i, name in enumerate(cfg.nuclides):
         present = bool(l3.get(name, {}).get("present", l2.get(name, {}).get("present", False)))
         color = NUCLIDE_COLORS[i % len(NUCLIDE_COLORS)]

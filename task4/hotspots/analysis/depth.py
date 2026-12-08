@@ -1,40 +1,5 @@
-"""Burial-depth estimation per hotspot from L3 unmixed photopeak spatial profiles.
-
-Physics model
--------------
-A point (or small, R << d + h) gamma source buried at depth `d >= 0` below soil of
-bulk density `rho` (default 1.6 g/cm^3), viewed by a handheld ~2"x2" NaI(Tl) detector
-at height `h` above ground (from CSV `Z`, typically 1.05 m), produces an unscattered
-full-energy photopeak rate at horizontal offset `r` given by:
-
-    I(r) = S * [sum_k w_k exp(-mu(E_k, rho) * d * sec(theta))]
-               / [sum_k w_k exp(-mu(E_k, rho) * d)]
-             * (d + h)^2 / (r^2 + (d + h)^2) + b,
-
-with `sec(theta) = sqrt(r^2 + (d + h)^2) / (d + h)`. Because Compton scattering in soil
-lowers photon energy out of the full-energy photopeak, the L3 unmixed photopeak map
-measures unscattered primary photons (`B_peak = 1`), whereas total dose rate `H*(10)`
-includes the full soil dose buildup factor `B_dose(E, mu * d * sec(theta))`. For an
-upright 2"x2" cylindrical crystal (1:1 aspect ratio) the angular response is nearly
-isotropic (`A_ang ≈ 1`).
-
-Soil self-collimation (`exp(-mu * d * (sec(theta) - 1))`) narrows the spatial profile
-and exponentially suppresses off-axis tails relative to a surface point source (`d = 0`,
-Lorentzian `h^2 / (r^2 + h^2)`). By contrast, any non-negative extended surface source
-(convolution with `1 / (r^2 + h^2)`) can only broaden the profile beyond `HWHM = h`.
-
-Uncertainty
------------
-Confidence intervals `[depth_lo_m, depth_hi_m]` (68 %, `Delta chi^2_eff = 1`) are
-computed via profile likelihood over `(x0, y0, S, b)` and a Gaussian nuisance prior on
-soil bulk density (`rho ~ N(rho_0, (0.15 * rho_0)^2)`), with data chi^2 rescaled by
-`max(1.0, chi2_red)` when overdispersed. Depth is reported as `null` (unconstrained)
-whenever:
-- the hotspot nuclide is unknown, SNR is too low, or the patch is boundary-clipped;
-- a surface point source (`d = 0`) or an extended surface source (broader Lorentzian
-  `he >= h` or uniform surface disk `R >= 0`) fits within `Delta chi^2_eff < 4.0` (2 sigma);
-- the 68 % profile-likelihood upper bound hits the observable ceiling (`d_hi` unbounded).
-"""
+"""Burial depth per hotspot from its L3 photopeak profile (soil narrows it below a surface source's Lorentzian).
+Model, uncertainty and rejection gates: docs/depth-estimation.md."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -42,9 +7,8 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.optimize import minimize, minimize_scalar
 
-from ..config import Config
+from ..config import DEFAULT_LINE_INTENSITY as LINE_INTENSITY, Config
 from ..io.survey import Survey
-from .nuclides import LINE_INTENSITY
 from .unmix import _net_var, line_net, map_lines
 from .spectra import count_quantum
 
@@ -58,13 +22,6 @@ _SOIL_MU_RHO = np.array([
     0.330, 0.258, 0.200, 0.175, 0.141, 0.126, 0.107, 0.0956,
     0.0872, 0.0806, 0.0707, 0.0636, 0.0569, 0.0518, 0.0445, 0.0363,
 ])
-
-# Approximate ANS-6.4.3 / Berger dose buildup parameters B(E, tau) = 1 + a * tau * exp(b * tau)
-# in concrete/soil. The depth fit needs none (photopeak counts are unscattered, B_peak = 1);
-# the tests use it to model soil-scattered dose.
-_BERGER_E_KEV = np.array([100.0, 150.0, 200.0, 300.0, 500.0, 661.7, 1000.0, 1250.0, 2000.0])
-_BERGER_A = np.array([1.25, 1.50, 1.65, 1.60, 1.38, 1.20, 0.96, 0.85, 0.65])
-_BERGER_B = np.array([0.02, 0.04, 0.06, 0.07, 0.06, 0.05, 0.03, 0.02, 0.01])
 
 # Statistical / geometric gates
 DCHI2_REJECT = 4.0           # 2-sigma rejection required vs surface (d=0) and extended models
@@ -121,17 +78,6 @@ def soil_mu_m(e_kev: float, rho_g_cm3: float = 1.6) -> float:
     e = float(np.clip(e_kev, _SOIL_E_KEV[0], _SOIL_E_KEV[-1]))
     mu_rho = float(np.exp(np.interp(np.log(e), np.log(_SOIL_E_KEV), np.log(_SOIL_MU_RHO))))
     return mu_rho * float(rho_g_cm3) * 100.0
-
-
-def soil_dose_buildup(e_kev: float, tau: np.ndarray | float) -> np.ndarray | float:
-    """Approximate ANS-6.4.3 / Berger dose buildup factor B(E, tau) in soil."""
-    e = float(np.clip(e_kev, _BERGER_E_KEV[0], _BERGER_E_KEV[-1]))
-    le = np.log(e)
-    lgrid = np.log(_BERGER_E_KEV)
-    a = float(np.interp(le, lgrid, _BERGER_A))
-    b = float(np.interp(le, lgrid, _BERGER_B))
-    t = np.maximum(tau, 0.0)
-    return 1.0 + a * t * np.exp(b * np.minimum(t, 20.0))
 
 
 def buried_point_profile(r2: np.ndarray, d: float, h: float,

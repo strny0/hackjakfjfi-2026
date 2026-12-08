@@ -171,17 +171,10 @@ def _slug(text: str) -> str:
 
 def export_n42_spectra(out_dir: Path, survey: Survey, hotspots: list[dict],
                        cfg: Config) -> list[Path]:
-    """Write ANSI N42.42-2012 XML spectra to `<out_dir>/` (one file per hotspot).
+    """Write ANSI N42.42-2012 spectra to `<out_dir>/`, one file per hotspot (background.n42 when there is none).
 
-    Each hotspot `.n42` file contains two `RadMeasurement` blocks:
-    - `Foreground`: sum of spectra over cells within the hotspot radius, with
-      RealTimeDuration = LiveTimeDuration = n_hot * cfg.live_time_s.
-    - `Background`: sum of spectra over cold background cells, with
-      RealTimeDuration = LiveTimeDuration = n_cold * cfg.live_time_s (so InterSpec
-      rate-based background subtraction uses the exact cold/background mean spectrum).
-
-    When no hotspots are detected, writes `background.n42` if any valid cells exist.
-    """
+    Foreground = the summed cells within the hotspot radius, Background = the summed cold cells, each with its
+    live time, so InterSpec's rate-based background subtraction uses the cold mean."""
     spec_dir = Path(out_dir)
     spec_dir.mkdir(parents=True, exist_ok=True)
     for old in spec_dir.glob("*.n42"):

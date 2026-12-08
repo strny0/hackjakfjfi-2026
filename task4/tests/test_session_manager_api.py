@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from pyproj import Transformer
 
 import hotspots.server.readings as hr
+import hotspots.server.session_routes as sr
 import hotspots.server.sessions as hs
 from hotspots.config import Config
 from hotspots.io.readings import FORMULA_START
@@ -272,12 +273,12 @@ def test_export_session_and_import_it(c):
 
 
 def test_full_grid_fits_one_session(c, tmp_path, monkeypatch):
-    monkeypatch.setattr(hs, "SSE_POLL_S", 0.01)
-    monkeypatch.setattr(hs, "SSE_MAX_S", 1.0)
+    monkeypatch.setattr(sr, "SSE_POLL_S", 0.01)
+    monkeypatch.setattr(sr, "SSE_MAX_S", 1.0)
     assert hs.MAX_MEASUREMENTS == hr.MAX_READINGS == 20000 and hs.MAX_SPOTS == 300
     grid = [meas(i, note="", lat=50.09 + (i % 200) * 1e-6, lon=14.41 + (i // 200) * 1e-6) for i in range(20000)]
     body = {"title": "Full grid", "measurements": grid}
-    assert len(json.dumps(body)) < hs.MAX_CREATE_BYTES and len(json.dumps(body)) < hs.MAX_PATCH_BYTES
+    assert len(json.dumps(body)) < sr.MAX_CREATE_BYTES and len(json.dumps(body)) < sr.MAX_PATCH_BYTES
     sid, key = create(c, body)
     assert c.get("/api/my/sessions", headers={"X-Hotspots-User": UID}).json()[0]["n_measurements"] == 20000
     # a PATCH upsert of the whole grid, and one measurement too many
@@ -354,8 +355,8 @@ def sse(c, url, **headers) -> list[dict]:
 
 
 def test_sse_delta_and_resume(c, monkeypatch):
-    monkeypatch.setattr(hs, "SSE_POLL_S", 0.01)
-    monkeypatch.setattr(hs, "SSE_MAX_S", 0.2)
+    monkeypatch.setattr(sr, "SSE_POLL_S", 0.01)
+    monkeypatch.setattr(sr, "SSE_MAX_S", 0.2)
     sid, key = create(c, {"title": "Live", "measurements": [meas(i) for i in range(3)]})
     h = {"X-Edit-Key": key}
     assert c.patch(f"/api/sessions/{sid}?slim=1", headers=h,

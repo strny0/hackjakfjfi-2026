@@ -356,7 +356,7 @@ def test_h10_field_noise_recovers_reading_scatter():
     """4 % lognormal scatter on a background with a point source: the estimate (lower half
     of the field, residual against the 8-neighbour mean) recovers it; the source gradient
     does not inflate it."""
-    from hotspots.l1_isolines import h10_field_noise
+    from hotspots.analysis.isolines import h10_field_noise
     rng = np.random.default_rng(4)
     yy, xx = np.mgrid[:60, :60].astype(float)
     truth = 0.2 + 30.0 * 1.05**2 / ((yy - 30) ** 2 + (xx - 30) ** 2 + 1.05**2)

@@ -183,8 +183,8 @@ def test_logs_slug_sanitized_and_capped(env, tmp_path, monkeypatch):
 
 def test_logs_rejects_non_json_and_oversize(env, tmp_path, monkeypatch):
     monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
-    import hotspots.server.app as s
-    monkeypatch.setattr(s, "MAX_LOG_BYTES", 100)
+    import hotspots.server.logs as logs
+    monkeypatch.setattr(logs, "MAX_LOG_BYTES", 100)
     c = logs_client(env, tmp_path)
     assert c.post("/api/logs", content=b"not json").status_code == 400
     assert c.post("/api/logs", json={"pad": "x" * 200}).status_code == 413
@@ -311,6 +311,7 @@ def test_sessions_create_get_and_capability_id(env, tmp_path, monkeypatch):
 def test_sessions_reject_bad_bodies(env, tmp_path, monkeypatch):
     monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
     import hotspots.server.sessions as hs
+    import hotspots.server.session_routes as sr
     c = sess_client(env, tmp_path)
     assert c.post("/api/sessions", content=b"nope").status_code == 400
     assert c.post("/api/sessions", json=[1]).status_code == 400
@@ -318,9 +319,9 @@ def test_sessions_reject_bad_bodies(env, tmp_path, monkeypatch):
     assert c.post("/api/sessions", json={"hotspots": ["a b"]}).status_code == 400
     assert c.post("/api/sessions", json={"hotspots": list(range(hs.MAX_HOTSPOTS + 1))}).status_code == 400
     assert c.post("/api/sessions", json={"landmarks": [{"lat": "x"}]}).status_code == 400
-    monkeypatch.setattr(hs, "MAX_CREATE_BYTES", 50)
+    monkeypatch.setattr(sr, "MAX_CREATE_BYTES", 50)
     assert c.post("/api/sessions", json={"title": "x" * 100}).status_code == 413
-    monkeypatch.setattr(hs, "MAX_CREATE_BYTES", 64 * 1024)
+    monkeypatch.setattr(sr, "MAX_CREATE_BYTES", 64 * 1024)
     r = c.post("/api/sessions", json={"title": "a\x00b" + "c" * 500})
     assert r.status_code == 200
     title = c.get(f"/api/sessions/{r.json()['id']}").json()["title"]
@@ -375,6 +376,7 @@ def test_sessions_status_heartbeat_and_events(env, tmp_path, monkeypatch):
 def test_sessions_caps(env, tmp_path, monkeypatch):
     monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
     import hotspots.server.sessions as hs
+    import hotspots.server.session_routes as sr
     monkeypatch.setattr(hs, "MAX_EVENTS", 5)
     monkeypatch.setattr(hs, "MAX_DEVICES", 2)
     c = sess_client(env, tmp_path)
@@ -391,7 +393,7 @@ def test_sessions_caps(env, tmp_path, monkeypatch):
     assert "c" in c.get(f"/api/sessions/{sid}").json()["devices"]
     monkeypatch.setattr(hs, "MAX_SESSIONS", 1)
     assert c.post("/api/sessions", json=SESSION).status_code == 507
-    monkeypatch.setattr(hs, "MAX_STATUS_BYTES", 100)
+    monkeypatch.setattr(sr, "MAX_STATUS_BYTES", 100)
     assert c.post(f"/api/sessions/{sid}/status", json={"device": "a", "pad": "x" * 200}).status_code == 413
 
 
@@ -422,9 +424,9 @@ def test_sessions_sse_stream(env, tmp_path, monkeypatch):
     monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
     import json as _json
 
-    import hotspots.server.sessions as hs
-    monkeypatch.setattr(hs, "SSE_POLL_S", 0.01)
-    monkeypatch.setattr(hs, "SSE_MAX_S", 0.2)
+    import hotspots.server.session_routes as sr
+    monkeypatch.setattr(sr, "SSE_POLL_S", 0.01)
+    monkeypatch.setattr(sr, "SSE_MAX_S", 0.2)
     c = sess_client(env, tmp_path)
     created = c.post("/api/sessions", json=SESSION).json()
     sid = created["id"]
@@ -540,6 +542,7 @@ def test_sessions_patch_fields_spots_measurements(env, tmp_path, monkeypatch):
 def test_sessions_spot_limits(env, tmp_path, monkeypatch):
     monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
     import hotspots.server.sessions as hs
+    import hotspots.server.session_routes as sr
     monkeypatch.setattr(hs, "MAX_SPOTS", 2)
     monkeypatch.setattr(hs, "MAX_MEASUREMENTS", 1)
     c = sess_client(env, tmp_path)
@@ -551,7 +554,7 @@ def test_sessions_spot_limits(env, tmp_path, monkeypatch):
                                                             "delete": ["S2"]}).status_code == 200
     assert c.patch(f"/api/sessions/{sid}", headers=h, json={"measurements": [MEAS, {**MEAS, "id": "M2"}]}).status_code == 400
     assert c.post("/api/sessions", json={"spots": [SPOT] * 3}).status_code == 400
-    monkeypatch.setattr(hs, "MAX_PATCH_BYTES", 100)
+    monkeypatch.setattr(sr, "MAX_PATCH_BYTES", 100)
     assert c.patch(f"/api/sessions/{sid}", headers=h, json={"title": "x" * 200}).status_code == 413
 
 
@@ -593,8 +596,8 @@ def test_my_sessions_by_uid(env, tmp_path, monkeypatch):
 
 def test_sessions_create_rate_limited(env, tmp_path, monkeypatch):
     monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
-    import hotspots.server.sessions as hs
-    monkeypatch.setattr(hs, "CREATE_RATE", (2, 3600.0))
+    import hotspots.server.session_routes as sr
+    monkeypatch.setattr(sr, "CREATE_RATE", (2, 3600.0))
     c = sess_client(env, tmp_path)
     assert [c.post("/api/sessions", json=SESSION).status_code for _ in range(3)] == [200, 200, 429]
 
@@ -614,9 +617,9 @@ def test_sessions_qr_is_operator_link(env, tmp_path, monkeypatch):
 
 def test_sessions_sse_hides_secrets(env, tmp_path, monkeypatch):
     monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
-    import hotspots.server.sessions as hs
-    monkeypatch.setattr(hs, "SSE_POLL_S", 0.01)
-    monkeypatch.setattr(hs, "SSE_MAX_S", 0.1)
+    import hotspots.server.session_routes as sr
+    monkeypatch.setattr(sr, "SSE_POLL_S", 0.01)
+    monkeypatch.setattr(sr, "SSE_MAX_S", 0.1)
     c = sess_client(env, tmp_path)
     sid, key = create_owned(c)
     text = c.get(f"/api/sessions/{sid}/events").text
@@ -720,9 +723,9 @@ def test_live_link_server_setting(env, tmp_path, monkeypatch):
 def test_live_link_drops_oldest_streams_when_full(env, tmp_path, monkeypatch):
     import os
     import time
-    import hotspots.server.app as srv
+    import hotspots.server.live as live
     monkeypatch.setenv("HOTSPOTS_LIVE", "auto")
-    monkeypatch.setattr(srv, "MAX_LIVE_STREAMS", 2)
+    monkeypatch.setattr(live, "MAX_LIVE_STREAMS", 2)
     cfg, res, web = env
     c = TestClient(create_app(cfg, res, web, logs_dir=tmp_path / "logs", dotenv_path=res.parent / "none.env"))
     for i, name in enumerate(["a", "b"]):
@@ -741,9 +744,9 @@ def test_sessions_operator_key_and_private_positions(env, tmp_path, monkeypatch)
     monkeypatch.setenv("HOTSPOTS_LOG_TOKEN", "s3cret")
     import json as _json
 
-    import hotspots.server.sessions as hs
-    monkeypatch.setattr(hs, "SSE_POLL_S", 0.01)
-    monkeypatch.setattr(hs, "SSE_MAX_S", 0.1)
+    import hotspots.server.session_routes as sr
+    monkeypatch.setattr(sr, "SSE_POLL_S", 0.01)
+    monkeypatch.setattr(sr, "SSE_MAX_S", 0.1)
     seen = []
     import qrcode
     real = qrcode.make
@@ -797,7 +800,8 @@ def test_logs_and_live_accept_gzip_bodies(env, tmp_path, monkeypatch):
     """recorder.js encodeBody sends Content-Encoding: gzip; the limits hold for the inflated bytes (no bombs)."""
     import gzip
 
-    import hotspots.server.app as s
+    import hotspots.server.live as live
+    import hotspots.server.logs as logs
     monkeypatch.delenv("HOTSPOTS_LOG_TOKEN", raising=False)
     monkeypatch.setenv("HOTSPOTS_LIVE", "auto")
     c = logs_client(env, tmp_path)
@@ -810,8 +814,8 @@ def test_logs_and_live_accept_gzip_bodies(env, tmp_path, monkeypatch):
     assert c.post("/api/logs", content=b"not gzip", headers=gz).status_code == 400
     assert c.post("/api/logs", content=json.dumps(log).encode(),
                   headers={"Content-Encoding": "br"}).status_code == 415
-    monkeypatch.setattr(s, "MAX_LOG_BYTES", 1000)
-    monkeypatch.setattr(s, "MAX_LIVE_CHUNK", 1000)
+    monkeypatch.setattr(logs, "MAX_LOG_BYTES", 1000)
+    monkeypatch.setattr(live, "MAX_LIVE_CHUNK", 1000)
     bomb = gzip.compress(json.dumps({"pad": "x" * 100_000}).encode())  # ~200 bytes, inflates to 100 KB
     assert len(bomb) < 1000
     c = logs_client(env, tmp_path)

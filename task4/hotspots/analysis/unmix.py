@@ -1,45 +1,5 @@
-"""Level 3: per-nuclide net count-rate maps with interference handling.
-
-For every candidate nuclide (present or not) the net count rate of its main
-line is mapped over the grid:
-
-1. **Net counts.** At every point, the area of a Gaussian of the NaI FWHM
-   calibrated by Level 2, at the calibrated line position, is fitted on a
-   quadratic continuum (`spectra.joint_line_weights`, a fixed linear
-   filter). Unlike a straight line through two side windows, the quadratic
-   follows the curved scatter continuum (backscatter peak, multiple-scatter
-   hump) of strong higher-energy sources. Lines emitted in (nearly) every
-   decay (intensity >= 90 % of the main line: Co-60 1173 + 1332) are fitted
-   jointly in one region and their areas summed: fitted one by one, each
-   region holds the other line and its down-scatter, which read Co-60
-   1.2x (core) to 2x (tails) too high. Natural lines resolved from the
-   target (> 1 FWHM) get their own Gaussian, so a non-uniform natural
-   background is not mapped as the nuclide.
-2. **Stripping.** What is left of another present nuclide P in the target
-   map (Compton continuum of a higher line, multiple scatter, or a weak line
-   of a lower-energy nuclide) is proportional to P. The ratios k_P are
-   fitted per cell, T = sum k_P * P + const, by weighted least squares over
-   the cells where some P is >= STRIP_MASK_FRACTION of its maximum; each
-   significant k_P (> significance_sigma standard errors) is refitted with
-   0 <= k_P <= STRIP_MAX and k_P * map_P subtracted. (A hot-minus-ring
-   template, used before, cancels most of the leak itself, as the ring is
-   P-dominated too: it saw the Cs-137 leak into Co-57 at 2.9 sigma and
-   0.13 % instead of 0.5 %, so nothing was stripped and a weak Co-57 source
-   was mapped onto the Cs-137 hotspots.) P is not stripped when T itself
-   shows a significant, well-centred, detector-width peak in P's template
-   (co-located sources), so a real line is not removed.
-3. **Natural contribution.** Natural lines inside the fit region (Bi-214 609
-   under Cs-137, K-40 near Co-60 1332, ...) are spatially near-uniform; the
-   median net cps over the cold area (H10 <= P`cold_percentile`) is
-   subtracted; its error is a correlated offset added to every cell's error.
-4. **Map.** Raw map = clip(net, 0); smoothed map = clip(Gaussian(net), 0).
-   Contours at 10/25/50/75 % of the smoothed maximum are drawn only for
-   nuclides that Level 2 found present, and only through cells significant
-   at `significance_sigma` (Poisson error, scaled by the count quantum of
-   the data, propagated through filter, stripping and smoothing). An absent
-   nuclide therefore gets an empty FeatureCollection; its GeoTIFFs and PNG
-   are still written so the residual can be inspected.
-"""
+"""Level 3: per-nuclide net count-rate maps. Per cell the line area is fitted on a quadratic continuum, leaks of
+other present nuclides are stripped and the natural median subtracted; contours only through significant cells."""
 from __future__ import annotations
 
 import json
@@ -57,7 +17,7 @@ from scipy.stats import spearmanr  # noqa: E402
 from ..config import Config  # noqa: E402
 from ..io.survey import Survey  # noqa: E402
 from .isolines import contour_polygons, polygon_feature, smooth_nan  # noqa: E402
-from .nuclides import LINE_INTENSITY, WIDTH_DCHI2, WIDTH_MAX  # noqa: E402
+from .peak_test import WIDTH_DCHI2, WIDTH_MAX  # noqa: E402
 from ..io.raster import write_geotiff  # noqa: E402
 from .spectra import (NATURAL_LINES, count_quantum, fit_peak, fwhm_kev,  # noqa: E402
                       joint_line_weights)
@@ -205,18 +165,9 @@ def _strip_coefficients(t: str, cps: dict, var: dict, valid: np.ndarray, templat
                         present: list[str], cfg: Config) -> tuple[list[str], np.ndarray]:
     """Sources P to strip from T's map and their leak ratios k_P >= 0.
 
-    Every present P (higher or lower in energy: lower-energy nuclides have weak
-    lines inside higher windows, e.g. Ir-192 588-612 keV under Cs-137) is a
-    candidate. P is skipped when T is present and its own photopeak shows in
-    P's template (co-located sources), unless P has a known line within
-    0.5 FWHM of T's line: then the peak is attributed to P, as NaI cannot
-    separate the two. The ratios are fitted per cell, T = sum k_P P + c, by
-    weighted least squares over the cells where some P is >= STRIP_MASK_FRACTION
-    of its smoothed maximum (the constant takes T's local background). Ratios
-    above significance_sigma standard errors (scaled by sqrt(chi2_red) when > 1)
-    are refitted jointly with 0 <= k_P <= STRIP_MAX; a negative leak only pulls
-    the map down and is left alone.
-    """
+    T = sum k_P P + c is fitted over the cells where some P is strong; significant ratios are refitted with
+    0 <= k_P <= STRIP_MAX. P is skipped when T's own peak shows in P's template (co-located sources), unless P has
+    a line within 0.5 FWHM of T's (NaI cannot separate them)."""
     e_t = cfg.nuclides[t][0]
     half = 0.5 * fwhm_kev(e_t, cfg.fwhm_rel_662, cfg.fwhm_power)
     src = []

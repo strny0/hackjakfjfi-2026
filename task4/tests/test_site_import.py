@@ -1,6 +1,8 @@
 """site_import helpers, fix_crs and the readings formats it adds (KML, KMZ, GeoTIFF)."""
 import io
 import json
+import subprocess
+import sys
 import zipfile
 
 import numpy as np
@@ -128,3 +130,8 @@ def test_readings_geotiff_cells_in_another_crs_thinned():
     assert small["count"] == 3 and small["skipped"] == 0 and small["every"] == 1
     with pytest.raises(ValueError, match="not a readable GeoTIFF"):
         parse_readings(b"II*\x00garbage", "x.tif")
+
+
+def test_runs_as_a_module():
+    r = subprocess.run([sys.executable, "-W", "error", "-m", "hotspots.io.site_import"], capture_output=True, text=True)
+    assert r.returncode == 2 and "usage: python -m hotspots.io.site_import" in r.stderr + r.stdout

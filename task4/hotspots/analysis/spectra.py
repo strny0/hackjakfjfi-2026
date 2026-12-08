@@ -92,16 +92,8 @@ def net_counts(spec: np.ndarray, e_kev: float, cfg: Config,
                exclude: tuple[float, ...] = ()) -> tuple[np.ndarray, np.ndarray]:
     """Net peak counts and 1-sigma error, vectorised over leading axes.
 
-    Continuum under the peak is a straight line through the mean per-channel
-    counts of the two side windows (at their centres), summed over the peak
-    channels. `var` is the per-channel variance (default: quantum x spec, i.e.
-    Poisson events each recorded as `quantum` counts, see `count_quantum`);
-    pass it explicitly for derived spectra such as hot-minus-cold means.
-    Side-window channels inside the peak window of an `exclude` line (another
-    line of the same nuclide, e.g. Co-60 1332 next to 1173) are dropped, as they
-    hold that peak, not continuum; a side window left empty is replaced by the
-    other one alone (flat continuum).
-    """
+    Continuum: a straight line through the two side-window means. `var` defaults to quantum x spec (pass it for
+    derived spectra); side channels inside an `exclude` line's window are dropped, an emptied side uses the other."""
     spec = np.asarray(spec, dtype=float)
     var = quantum * spec if var is None else np.asarray(var, dtype=float)
     sp = channel_slice(peak_window(e_kev, cfg))
@@ -147,19 +139,9 @@ def currie_limits(sigma0_counts: float, q_eff: float = 1.0, gamma: float = 1.0,
                   k_beta: float = CURRIE_K_95) -> tuple[float, float]:
     """Decision threshold L_C and detection limit L_D (Currie 1968 / ISO 11929) in cps.
 
-    For a linear net-peak estimator S_hat = w . y with null standard deviation
-    `sigma0_counts` [counts] and signal variance `Var(S_hat | S) = sigma0^2 + q_eff * gamma * S`
-    (where `q_eff` is the effective count quantum per averaged measurement, e.g. `q` for a
-    single cell or `q / n_hot` for an `n_hot`-cell mean, and `gamma = sum(w_i^2 * g_i)` for
-    a unit-area peak template `g`):
-
-        L_C = k_alpha * sigma0
-        L_D = L_C + 0.5 * k_beta^2 * c + k_beta * sqrt(sigma0^2 + c * L_C + 0.25 * k_beta^2 * c^2)
-
-    with `c = q_eff * gamma`. When `k_alpha = k_beta = k`, this reduces identically to
-    `L_D = k^2 * q_eff * gamma + 2 * k * sigma0` (Currie 1968: `2.71 + 3.29 * sigma0` for
-    `k = 1.645, q_eff = 1, gamma = 1`). Returns `(L_C / live_time_s, L_D / live_time_s)`.
-    """
+    For a linear estimator with null sigma0 [counts] and Var(S_hat | S) = sigma0^2 + c * S, c = q_eff * gamma:
+    L_C = k_alpha * sigma0; L_D = L_C + 0.5 k_beta^2 c + k_beta sqrt(sigma0^2 + c L_C + 0.25 k_beta^2 c^2).
+    Returns (L_C, L_D) / live_time_s."""
     s0 = max(float(sigma0_counts), 0.0)
     c = max(float(q_eff) * float(gamma), 0.0)
     ka, kb = max(float(k_alpha), 0.0), max(float(k_beta), 0.0)
@@ -271,15 +253,8 @@ def observed_energy(e_kev, ecal=()):
 def joint_line_weights(targets, cfg: Config, nuisance=(), ecal=()) -> np.ndarray:
     """Per-channel weights of the summed area of `targets`, fitted jointly; length N_CH.
 
-    One fit region spans all target lines (min - 2.5 FWHM ... max + 2.5 FWHM), so lines
-    of the same nuclide inside each other's region (Co-60 1173 / 1332) get their own
-    Gaussian instead of being read twice. `nuisance` lines (natural background) inside
-    the region and more than 1 FWHM from every target get a free Gaussian too, so a
-    spatially varying natural line is not read as signal; closer ones cannot be
-    separated by NaI and are left to the continuum and the cold-median offset.
-    Continuum: quadratic. `ecal` maps a table energy to the observed peak position
-    (`observed_energy`). A fixed linear filter, mapped over every grid point.
-    """
+    One region spans all targets (Co-60 1173 + 1332 are not read twice); natural lines > 1 FWHM from every target
+    get a free Gaussian, closer ones are left to the quadratic continuum. A fixed linear filter."""
     f = lambda e: fwhm_kev(e, cfg.fwhm_rel_662, cfg.fwhm_power)  # noqa: E731
     obs = [observed_energy(e, ecal) for e in targets]
     lo, hi = min(obs) - FIT_HALF_FWHM * f(min(obs)), max(obs) + FIT_HALF_FWHM * f(max(obs))
@@ -324,17 +299,9 @@ def fit_peak(spec: np.ndarray, var: np.ndarray, e_kev: float, cfg: Config,
              multiplet: tuple[tuple[float, float], ...] = ()) -> PeakFit:
     """Weighted least-squares Gaussian/multiplet fit on a quadratic continuum near e (1-D).
 
-    The peak position is scanned over e +- 1 FWHM (1 keV steps); the position
-    with the largest amplitude is returned as `centroid_kev` (the caller checks
-    it lies close to e). Amplitude and error, the decision statistic, are taken
-    at the best position within e +- DECISION_TOL_FWHM. When a high-statistics
-    positive peak fits poorly at nominal FWHM (`chi2_red > 2`), the width is
-    allowed to adjust within the valid photopeak range `WIDTH_FIT_GRID` if that
-    improves chi2 by > WIDTH_REFIT_DCHI2, so a narrow detector FWHM mismatch
-    cannot crush a strong real peak via sqrt(chi2_red) inflation. The error is
-    scaled by sqrt(chi2_red) when > 1 so un-modelled continuum shapes inflate
-    uncertainty instead of faking a peak.
-    """
+    The position is scanned over e +- 1 FWHM; amplitude and error come from the best position within
+    DECISION_TOL_FWHM. A poor fit of a strong peak may refit its width, so a FWHM mismatch cannot crush a real peak;
+    the error is scaled by sqrt(chi2_red) > 1, so an un-modelled continuum inflates it instead of faking a peak."""
     spec = np.asarray(spec, dtype=float)
     var = np.asarray(var, dtype=float)
     f = fwhm_kev(e_kev, cfg.fwhm_rel_662, cfg.fwhm_power)
@@ -421,13 +388,6 @@ def calibrate_fwhm(cold_spec: np.ndarray, cold_var: np.ndarray,
         return rel, pwr
     rels = [cfg.fwhm_rel_662 * p[2] for p in pts]
     return float(np.clip(np.median(rels), *FWHM_REL_BOUNDS)), cfg.fwhm_power
-
-
-def calibrate_fwhm_rel(cold_spec: np.ndarray, cold_var: np.ndarray,
-                       diff_spec: np.ndarray, diff_var: np.ndarray,
-                       cfg: Config) -> float:
-    """Fit NaI resolution rel_662 from strong peaks in the data."""
-    return calibrate_fwhm(cold_spec, cold_var, diff_spec, diff_var, cfg)[0]
 
 
 def _best_width(y: np.ndarray, w_inv: np.ndarray, e_kev: float, centre: float, cfg: Config,

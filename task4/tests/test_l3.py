@@ -304,7 +304,7 @@ def test_co60_lines_fitted_jointly():
     """Each Co-60 line lies inside the other's fit region: fitted one by one, a unit
     area in both lines read ~2.35 (each fit takes part of the other line); fitted
     jointly the map reads 2, and a lone line reads 1."""
-    from hotspots.l3_unmix import line_net
+    from hotspots.analysis.unmix import line_net
     cfg = Config(name="t", input="in.csv", out_dir="o")
     both = _gauss(1173.2, 1.0) + _gauss(1332.5, 1.0)
     assert line_net(both, "Co-60", cfg) == pytest.approx(2.0, rel=0.02)
@@ -317,7 +317,7 @@ def test_co60_lines_fitted_jointly():
 def test_energy_calibration_moves_the_filter():
     """With the peak at 667 keV (+5.3 keV, as in the hackathon data) a filter at
     661.7 keV loses area; the calibrated filter recovers it."""
-    from hotspots.l3_unmix import line_net
+    from hotspots.analysis.unmix import line_net
     cfg = Config(name="t", input="in.csv", out_dir="o", fwhm_rel_662=0.068)
     peak = _gauss(667.0, 1.0, rel=0.068)
     assert line_net(peak, "Cs-137", cfg, ((661.7, 5.3),)) == pytest.approx(1.0, rel=0.01)

@@ -1,15 +1,4 @@
-"""A site's assignment deliverables (assignments/4/ASSIGNMENT.md, "What to submit") as one zip:
-
-  GET /api/sites/<id>/deliverables      what the zip holds and what is missing, and why (JSON)
-  GET /api/sites/<id>/deliverables.zip  the zip, streamed: results/rough.png (L0), results/isolines_total.geojson
-                                        (+ isolines.md, L1), results/summary_spectrum.png + results/nuclides.md
-                                        (L2), results/maps/<nuclide>_cps.geojson + .tif (L3), results/tabletop.mp4
-                                        (L4, when one was recorded) and README.txt
-
-<id> is "ntk" (the server's own results directory) or an uploaded site whose job is done. Read-only, the same
-access as /results. The files are copied as the run wrote them (GeoJSON in WGS 84, GeoTIFF in the survey's CRS): an
-export run (server/deliverables.py) moves them to the site's placement, the served results are in original coordinates.
-"""
+"""A site's assignment deliverables (L0-L4 results and README.txt) as one zip, the files as the run wrote them."""
 from __future__ import annotations
 
 import json

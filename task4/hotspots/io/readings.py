@@ -1,12 +1,5 @@
-"""Dose-rate readings from uploaded files (POST /api/readings/parse) and the readings exports of a session.
-
-Formats read: the hackathon survey CSV (X, Y = EPSG:3045 metres, H10 = Sv/h), a CSV with X/Y in EPSG:3045 and
-any dose column, a CSV with lat/lon and a dose column (the readings CSV this server exports is one), a
-GeoJSON FeatureCollection of Points with a dose property, KML / KMZ Placemark points (a dose in ExtendedData, or
-a value with its unit in the name or description, e.g. "0.35 uSv/h") and a GeoTIFF dose map (one reading per
-cell centre, thinned on a regular 2-D step to the limit; no CRS in the file = EPSG:3045). Parsing stores
-nothing; the web app adds the readings to a session as measurements.
-"""
+"""Dose-rate readings from uploaded files (survey CSV, lat/lon CSV, GeoJSON, KML/KMZ, GeoTIFF) for
+POST /api/readings/parse, and the readings exports of a session."""
 from __future__ import annotations
 
 import csv

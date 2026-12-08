@@ -13,7 +13,8 @@ from .analysis.hotspots import append_consistency_reports, find_hotspots, write_
 from .io.survey import cross_check_geotiff, load_survey, resolve_input, validate_live_time
 from .analysis.dose import render_rough
 from .analysis.isolines import run_l1
-from .analysis.nuclides import estimate_injection_recovery, response_calibration, run_l2
+from .analysis.injection import estimate_injection_recovery
+from .analysis.nuclides import response_calibration, run_l2
 from .analysis.unmix import append_low_energy_report, map_low_energy_excess, run_l3
 from .io.n42 import export_n42_spectra
 from .report.report import write_report

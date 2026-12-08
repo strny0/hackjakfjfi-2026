@@ -1,14 +1,5 @@
-"""AR run summaries for the admin console (web/console.html).
-
-An AR run is a recorder log (web/js/ar/recorder.js, format {v, meta, events}) that reached the server either as an
-upload (POST /api/logs -> <logs>/<name>.json) or as a live-link stream (POST /api/live/<name> -> <live>/<name>.jsonl,
-one event a line, starting with {k: 'meta'} and {k: 'sync', wall}). summarise_run turns one into a table row plus a
-downsampled GPS track and a timeline of key events; RunIndex caches the summaries by file mtime and size.
-
-GET /api/admin/runs (admin only: is_admin, the log token) lists every run without tracks plus the phones live right
-now (fresh live streams and dig-session devices); GET /api/admin/runs/<source>/<name> is one run with its track,
-timeline and its site's hotspots placed where the site is in the real world (null when the site is unknown). Nothing here identifies a person: the device is the browser's user agent shortened to OS and browser.
-"""
+"""AR run summaries for the admin console: uploaded logs and live streams -> a table row, a downsampled track and
+a timeline (RunIndex caches them by file mtime and size)."""
 from __future__ import annotations
 
 import json

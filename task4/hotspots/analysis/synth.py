@@ -1,13 +1,5 @@
-"""Synthetic survey: a real survey's statistics moved to another place with chosen sources.
-
-Each spectrum is Poisson(background) + sum over sources of Poisson(template x net
-counts), where the nuclide templates come from the source survey (hot minus cold
-mean, kept near the lines and below) or, for nuclides absent there, from a
-Gaussian-peak + flat Compton-shelf model. Counts keep the source survey's count
-quantum (the provided data are multiples of 6), so the pipeline sees the same
-statistics. Dose rate = sampled background + calibrated dose per net cps x
-the same distance falloff.
-"""
+"""Synthetic survey: a real survey's background statistics moved to another place, plus chosen Poisson sources
+(templates from the survey, or a Gaussian peak and Compton shelf for nuclides absent there)."""
 from __future__ import annotations
 
 import zipfile
@@ -18,10 +10,9 @@ import pandas as pd
 from scipy.ndimage import gaussian_filter1d
 from scipy.optimize import nnls
 
-from ..config import Config
+from ..config import DEFAULT_LINE_INTENSITY as LINE_INTENSITY, Config
 from ..geo import from_wgs84
 from ..io.survey import CH_WIDTH_KEV, N_CH, Grid, Survey
-from .nuclides import LINE_INTENSITY
 from .unmix import _line_in_template, _template, line_net
 from ..io.raster import write_geotiff
 from .spectra import count_quantum, fwhm_kev

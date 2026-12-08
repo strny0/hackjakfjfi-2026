@@ -64,20 +64,11 @@ def _disk_footprint(radius_cells: int) -> np.ndarray:
 
 
 def classify_off_limits_cells(survey: Survey, cfg: Config) -> dict:
-    """Classify each grid cell against `cfg.off_limits_uSv_h` with dose + positional uncertainty.
+    """Classify each grid cell against `cfg.off_limits_uSv_h` with dose and positional uncertainty.
 
-    Per-cell relative uncertainty combines:
-      - the random scatter of the H*(10) readings themselves (`h10_field_noise`; the spectrum
-        counts are not used: they understate it, ~0.9 % against ~4 % on the provided data, and
-        at an H*(10)/spectrum anomaly they do not carry the dose at all). Only when it cannot be
-        estimated, Poisson statistics of the total spectrum counts (quantum `q`:
-        sqrt(q / N_tot)) stand in, and
-      - `cfg.dose_cal_rel_uncertainty` (1-sigma dosimeter calibration/response uncertainty)
-    in quadrature, expanded by `cfg.off_limits_band_k` (default k = 2).
-    Positional uncertainty is applied via 1-cell morphological erosion (`minimum_filter` on the
-    lower bound) for the inner "certainly above" zone and dilation (`maximum_filter` on the
-    upper bound) for the outer "possibly above" zone.
-    """
+    Relative error: the H*(10) field scatter (spectrum Poisson noise only when it cannot be estimated) and the
+    dosimeter calibration in quadrature, times off_limits_band_k; position: 1-cell erosion (inner) and dilation
+    (outer)."""
     raw = survey.h10 * 1e6  # uSv/h
     valid = np.isfinite(raw)
     q = float(count_quantum(survey.spectra))

@@ -1,45 +1,5 @@
-"""Site management: uploaded files + a placement -> a job -> a results set the AR app opens with
-?results=/results/sites/<id>/.
-
-Two kinds of site (site_import.plan_site recognises the files and picks one when `kind` is not given):
-  dataset  a survey CSV (X, Y, H10 [+ 1024 spectrum channels]) and / or a dose GeoTIFF. With spectra the job is
-           the pipeline (plus site_import.fix_crs when the CRS is not EPSG:3045); without, site_import converts
-           the dose map (isolines, dose peaks, no nuclides).
-  results  finished layers (GeoJSON, KML, KMZ, GeoTIFF) converted by site_import, no pipeline run.
-
-Storage, one directory per site in sites_dir (outside the deployed app tree, so it survives deploys):
-  <id>/site.json     name, placement, nuclides, kind, mode, crs, per-file report, job state
-                     (queued|running|done|failed), times, error
-  <id>/input/        the validated upload, flattened (allowed suffixes only)
-  <id>/config.yaml   the server's config with input / out_dir / sites / nuclides overridden
-  <id>/job.log       the job's stdout + stderr
-  <id>/results/      the output (written to results.tmp, renamed when the job succeeds)
-Only results/ is served (GET /results/sites/<id>/<path>). The built-in "ntk" site is the server's own results
-directory. Anyone may create a site (no token; at most CREATE_RATE uploads per client address, the admin token
-is not limited; MAX_SITES and the upload limit evict the oldest). One pipeline run at a time (a queue, one worker thread, a subprocess per run).
-
-Per-device ownership, no login: site.json records owner = the uploading device's anonymous uid (sessions.uid_of:
-X-Hotspots-User header or hs_uid cookie; a random id, nothing personal). The owner device or the admin token may
-delete a site; the owner uid is never sent out (listings say mine: true/false). GET /api/me lists the caller's sites
-and sessions with their bytes on disk.
-
-Share key: each uploaded site has one, HMAC(server secret in <sites_dir>/.share-secret, id + share_nonce); site.json
-holds the nonce and the key's sha256, never the key. The owner or the admin reads it (GET /api/sites/<id>/share: the
-key and the QR link carrying it) or rotates it (POST .../share/rotate: earlier links stop working). A device that
-presents it (POST /api/sites/<id>/join) is added to the site's editors (uids, never sent out): it sees the site as
-shared: true and may edit it (check_edit). Only the owner or the admin deletes or rotates.
-
-Listing: GET /api/sites shows a device the built-in site, its own sites and the ones it joined; the admin token
-sees all. An unlisted site stays readable by URL (/results/sites/<id>/, its job, QR, deliverables), so a new id
-ends in 48 random bits (<name slug>-<12 hex>) to keep that URL from being guessed.
-
-Disk limit: uploaded sites (every file in <id>/, results included) count against HOTSPOTS_UPLOAD_LIMIT_GB
-(default 10). Session files do not (anyone may create a session, so they must not push sites out); sessions.py
-caps them on its own (MAX_SESSIONS, the per-request size limits). used_bytes still reports both. An upload that
-would go over it, or over MAX_SITES, first deletes the oldest uploaded sites (by upload time; never the built-in one
-or a running one), and again after its run when its results grew past it. The evicted ids are logged and listed in
-the upload reply and in the site's job (`evicted`).
-"""
+"""Site management: an upload (survey data or finished layers) -> a queued job -> /results/sites/<id>/.
+Ownership by anonymous device uid, HMAC share keys for editors, oldest sites evicted past the disk limit."""
 from __future__ import annotations
 
 import base64

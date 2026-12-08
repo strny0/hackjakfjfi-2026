@@ -1,22 +1,4 @@
-"""A site's deliverables (what goes in the zip: hotspots.report.deliverables), made fresh by an export run:
-
-  POST /api/sites/<id>/deliverables/run  queue a pipeline run for the site (202, its job); while one is queued or
-                                         running, the same job (one export run per site); at most EXPORT_RATE runs
-                                         per client address (the admin token is not limited)
-  GET  /api/sites/<id>/deliverables/run  that job: state (queued|running|done|failed or null), log tail, error
-  GET  /api/sites/<id>/deliverables      what the zip holds and what is missing, and why (JSON; `run`: the job)
-  GET  /api/sites/<id>/deliverables.zip  the zip
-
-An export run writes to its own directory, never to the results the AR app is served: <sites_dir>/<id>/export/ for
-an uploaded site (its stored input, its config.yaml with out_dir moved, the same steps as its first run) and
-<sites_dir>/.builtin-export/ for the built-in site, <sites_dir>/.builtin-export-<id>/ for each of its named
-placements (the server's own config and dataset, at that placement).
-The results land in export/results.tmp, renamed to export/results when the run succeeds; the listing and the zip
-come from export/results when there is one, else from the site's results. A failed run keeps the earlier ones.
-A results-only site (finished layers, no analysis) has nothing to run (409). The last step moves the results to the
-site's placement (hotspots.report.place: GeoJSON, GeoTIFF and rough.png at the site, the survey moved rigidly); a
-site at its original place is left as it is. The served results stay in original coordinates.
-"""
+"""Export runs for a site's deliverables zip; a run writes to its own export/ directory, never to the served results."""
 from __future__ import annotations
 
 import json

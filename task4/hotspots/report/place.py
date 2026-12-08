@@ -1,13 +1,5 @@
-"""Move an export run's results to the site's placement (the manifest's default_site), in place:
-
-  python -m hotspots.report.place <results dir> [config.yaml]
-
-The survey is moved rigidly (shift + rotation, no scaling) the way the AR app places a site (web/js/core/geo.js
-siteMapper): local east/north about the grid centre, rotated clockwise by rotation_deg, put at the site's centre.
-Every *.geojson (WGS 84) and *.tif (any CRS: a new, rotated geotransform) is rewritten; rough.png is drawn again over
-the placed site's basemap (needs config.yaml, the run's input). A site at "original" is left as it is. manifest.json
-gets "placed_files": true (what README.txt says); the rest of it (grid, layers) is not moved.
-"""
+"""`python -m hotspots.report.place <results dir> [config.yaml]`: move an export run's results rigidly (shift +
+rotation) to the site's placement, the way the AR app's siteMapper places a site."""
 from __future__ import annotations
 
 import json
@@ -112,6 +104,9 @@ def place_results(out: Path, config: Path | None = None) -> bool:
 
 
 def main(argv: list[str]) -> int:
+    if len(argv) not in (1, 2):
+        print("usage: python -m hotspots.report.place <results dir> [config.yaml]", file=sys.stderr)
+        return 2
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     out = Path(argv[0])
     moved = place_results(out, Path(argv[1]) if len(argv) > 1 else None)

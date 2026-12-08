@@ -1,5 +1,6 @@
 import io
 import json
+import subprocess
 import sys
 import time
 import zipfile
@@ -437,3 +438,8 @@ def test_each_builtin_placement_has_its_own_export(fresh):
     assert confs["ntk"] == {"lat": 50.1, "lon": 14.39, "rotation_deg": -90.9}  # default_site ntk of the manifest
     assert confs["mentor"] == {"lat": 50.103, "lon": 14.403, "rotation_deg": -155.7}
     assert [s["id"] for s in c.get("/api/sites").json()["sites"]].count("mentor") <= 1  # export dirs are no sites
+
+
+def test_place_runs_as_a_module():
+    r = subprocess.run([sys.executable, "-W", "error", "-m", "hotspots.report.place"], capture_output=True, text=True)
+    assert r.returncode == 2 and "usage: python -m hotspots.report.place" in r.stderr

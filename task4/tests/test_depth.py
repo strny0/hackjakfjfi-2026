@@ -17,7 +17,6 @@ from hotspots.analysis.depth import (
     buried_point_profile,
     estimate_hotspot_depths,
     fit_buried_depth,
-    soil_dose_buildup,
     soil_mu_m,
 )
 from hotspots.analysis.hotspots import find_hotspots, write_hotspots_geojson
@@ -26,6 +25,21 @@ from hotspots.analysis.unmix import run_l3
 from hotspots.analysis.spectra import fwhm_kev
 
 E = 3.0 * np.arange(1024) + 1.5
+
+# Approximate ANS-6.4.3 / Berger dose buildup B(E, tau) = 1 + a * tau * exp(b * tau) in soil: the depth fit needs
+# none (photopeak counts are unscattered), the synthetic surveys here use it for the soil-scattered dose.
+_BERGER_E_KEV = np.array([100.0, 150.0, 200.0, 300.0, 500.0, 661.7, 1000.0, 1250.0, 2000.0])
+_BERGER_A = np.array([1.25, 1.50, 1.65, 1.60, 1.38, 1.20, 0.96, 0.85, 0.65])
+_BERGER_B = np.array([0.02, 0.04, 0.06, 0.07, 0.06, 0.05, 0.03, 0.02, 0.01])
+
+
+def soil_dose_buildup(e_kev: float, tau):
+    e = float(np.clip(e_kev, _BERGER_E_KEV[0], _BERGER_E_KEV[-1]))
+    lgrid = np.log(_BERGER_E_KEV)
+    a = float(np.interp(np.log(e), lgrid, _BERGER_A))
+    b = float(np.interp(np.log(e), lgrid, _BERGER_B))
+    t = np.maximum(tau, 0.0)
+    return 1.0 + a * t * np.exp(b * np.minimum(t, 20.0))
 
 
 def _gauss(e0: float, area: float, rel: float = 0.07) -> np.ndarray:

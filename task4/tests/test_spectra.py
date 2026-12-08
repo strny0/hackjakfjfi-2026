@@ -238,7 +238,7 @@ def test_constant_h10_falls_back(tmp_path):
 def test_count_quantum_scales_significance(tmp_path, monkeypatch):
     """Counts recorded as 6 x Poisson events: same verdicts and significances as the
     raw Poisson survey; ignoring the quantum would inflate side-band z by sqrt(6)."""
-    import hotspots.analysis.nuclides as l2
+    import hotspots.analysis.peak_test as peak_test
     from hotspots.analysis.spectra import count_quantum
     co57 = _source([(122.1, 400), (136.5, 50)])
     extra = {(iy, ix): (co57, 1.5) for iy in (3, 4, 5) for ix in (3, 4, 5)}
@@ -253,7 +253,7 @@ def test_count_quantum_scales_significance(tmp_path, monkeypatch):
         assert r6[name]["significance"] == pytest.approx(r1[name]["significance"], rel=1e-6)
         assert r6[name]["sideband_sigma"] == pytest.approx(r1[name]["sideband_sigma"], rel=1e-6)
     assert r6["Co-57"]["present"] and r6["Cs-137"]["present"]
-    monkeypatch.setattr(l2, "count_quantum", lambda spec: 1.0)
+    monkeypatch.setattr(peak_test, "count_quantum", lambda spec: 1.0)
     naive = run_l2(six, _cfg(tmp_path / "c"))
     for name in ("Co-57", "Cs-137"):  # global set: no thinning involved
         honest, wrong = (r[name]["by_hot_set"]["global"]["sideband_sigma"] for r in (r6, naive))
@@ -331,7 +331,7 @@ def test_narrow_high_stats_co57_doublet_passes_local_fit(tmp_path):
 def test_control_energies_exclude_candidate_fit_windows(tmp_path):
     """No control energy's fit window may overlap a candidate photopeak
     (specifically 743.9 keV must not leak the Cs-137 661.7 keV peak tail)."""
-    from hotspots.analysis.nuclides import control_energies
+    from hotspots.analysis.peak_test import control_energies
     from hotspots.analysis.spectra import FIT_HALF_FWHM
 
     cfg = _cfg(tmp_path)
@@ -372,10 +372,10 @@ def test_ir192_at_several_strengths_keeps_co57_absent(tmp_path, area, seed):
     assert res["Co-57"]["present"] is False, res["Co-57"]["by_hot_set"]
 
 
-def test_calibrate_fwhm_rel_recovers_detector_resolution(tmp_path):
+def test_calibrate_fwhm_recovers_detector_resolution(tmp_path):
     """Data-driven FWHM calibration from K-40, Cs-137, and Co-60 recovers a
     non-default NaI resolution without relying on the 0.07 config default."""
-    from hotspots.analysis.spectra import calibrate_fwhm_rel
+    from hotspots.analysis.spectra import calibrate_fwhm
 
     cfg = _cfg(tmp_path)  # nominal fwhm_rel_662 = 0.07
     true_rel = 0.088
@@ -383,7 +383,7 @@ def test_calibrate_fwhm_rel_recovers_detector_resolution(tmp_path):
     diff = (_gauss(661.7, 80_000, rel=true_rel)
             + _gauss(1173.2, 30_000, rel=true_rel)
             + _gauss(1332.5, 30_000, rel=true_rel))
-    cal = calibrate_fwhm_rel(cold, np.maximum(cold, 1.0), diff, np.maximum(cold + diff, 1.0), cfg)
+    cal = calibrate_fwhm(cold, np.maximum(cold, 1.0), diff, np.maximum(cold + diff, 1.0), cfg)[0]
     assert cal == pytest.approx(true_rel, abs=0.004)
 
 
@@ -429,8 +429,8 @@ def test_width_refit_propagates_width_uncertainty(tmp_path):
 
 
 def test_stripping_coefficients_clamped_non_negative(tmp_path):
-    """_strip_diff and _strip_map never apply negative stripping coefficients."""
-    from hotspots.analysis.nuclides import _strip_diff, _strip_map
+    """strip_diff and strip_map never apply negative stripping coefficients."""
+    from hotspots.analysis.local_scan import LineMap, strip_diff, strip_map
 
     cfg = _cfg(tmp_path)
     # Template for Cs-137 with a positive 661.7 keV peak and a negative dip at 316.5 keV
@@ -438,21 +438,18 @@ def test_stripping_coefficients_clamped_non_negative(tmp_path):
     tmpl_v = np.ones_like(tmpl_d)
     templates = {"Cs-137": (tmpl_d, tmpl_v)}
 
-    # _strip_diff: negative Cs-137 amplitude in l_diff must yield alpha = 0 (unchanged spectrum)
+    # strip_diff: negative Cs-137 amplitude in l_diff must yield alpha = 0 (unchanged spectrum)
     l_diff = -_gauss(661.7, 20_000) + _gauss(316.5, 1_000)
     l_var = np.ones_like(l_diff)
-    sd, sv = _strip_diff(l_diff, l_var, ["Cs-137"], templates, cfg)
+    sd, sv = strip_diff(l_diff, l_var, ["Cs-137"], templates, cfg)
     np.testing.assert_allclose(sd, l_diff)
     np.testing.assert_allclose(sv, l_var)
 
-    # _strip_map: negative leak at target energy must yield k = 0 (unchanged net map)
+    # strip_map: negative leak at target energy must yield k = 0 (unchanged net map)
     t_amp = np.full((4, 4), 10.0)
     t_var = np.ones((4, 4))
-    amp_maps = {"Cs-137": np.full((4, 4), 500.0)}
-    var_maps = {"Cs-137": np.ones((4, 4))}
-    meds = {"Cs-137": 0.0}
-    net, nvar, k = _strip_map(316.5, (), (), t_amp, t_var, 0.0, ["Cs-137"],
-                              templates, amp_maps, var_maps, meds, cfg)
+    maps = {"Cs-137": LineMap(np.full((4, 4), 500.0), np.ones((4, 4)), 0.0)}
+    net, nvar, k = strip_map(316.5, (), (), LineMap(t_amp, t_var, 0.0), ["Cs-137"], templates, maps, cfg)
     assert k.shape == (1,) and k[0] == 0.0
     np.testing.assert_allclose(net, t_amp)
     np.testing.assert_allclose(nvar, t_var)
@@ -461,7 +458,7 @@ def test_stripping_coefficients_clamped_non_negative(tmp_path):
 def test_local_only_confirmation_does_not_cascade_to_templates(tmp_path, monkeypatch):
     """Only globally confirmed nuclides are turned into stripping templates; local-only
     confirmations must not cascade into stripping for later nuclides."""
-    import hotspots.analysis.nuclides as l2
+    import hotspots.analysis.local_scan as local_scan
 
     cfg = _cfg(tmp_path)
     n = 16
@@ -477,7 +474,7 @@ def test_local_only_confirmation_does_not_cascade_to_templates(tmp_path, monkeyp
     survey = Survey(grid=grid, h10=h10, spectra=rng.poisson(lam).astype(np.float32),
                     e_lo=3.0 * np.arange(1024))
 
-    orig_make = l2._make_template
+    orig_make = local_scan.make_template
     template_calls = 0
 
     def spy_make(*args, **kwargs):
@@ -485,20 +482,20 @@ def test_local_only_confirmation_does_not_cascade_to_templates(tmp_path, monkeyp
         template_calls += 1
         return orig_make(*args, **kwargs)
 
-    monkeypatch.setattr(l2, "_make_template", spy_make)
-    res = l2.run_l2(survey, cfg)
+    monkeypatch.setattr(local_scan, "make_template", spy_make)
+    res = run_l2(survey, cfg)
     assert res["Cs-137"]["by_hot_set"]["global"]["passes"] is True
     assert res["Ir-192"]["by_hot_set"]["global"]["passes"] is False
     assert res["Ir-192"]["present"] is True
     assert res["Ir-192"]["hot_set"] == "local"
-    # _make_template must have been called only for globally confirmed nuclides (Cs-137)
+    # make_template must have been called only for globally confirmed nuclides (Cs-137)
     g_count = sum(1 for r in res.values() if r["by_hot_set"]["global"]["passes"])
     assert template_calls == g_count
 
 
 def test_null_calibration_at_least_100_trials_and_reports_fp_rate(tmp_path):
     """Null calibration runs >= 100 trials per nuclide and reports empirical FP rates."""
-    from hotspots.analysis.nuclides import NULL_CALIBRATION_TRIALS
+    from hotspots.analysis.local_scan import NULL_CALIBRATION_TRIALS
 
     assert NULL_CALIBRATION_TRIALS >= 100
     cfg = _cfg(tmp_path)
@@ -602,7 +599,7 @@ def test_run_l2_currie_detection_limits_and_quantum_invariance(tmp_path):
 
 def test_injection_recovery_strong_detected_zero_matches_null_fp(tmp_path):
     """Strong point-source injection is always detected; zero amplitude matches the null FP rate."""
-    from hotspots.analysis.nuclides import estimate_injection_recovery
+    from hotspots.analysis.injection import estimate_injection_recovery
 
     cfg = _cfg(tmp_path)
     survey = _survey({(7, 7): (_cs137(), 50.0), (7, 8): (_cs137(20000), 25.0)})
@@ -662,7 +659,7 @@ def test_net_counts_excludes_same_nuclide_line_from_side_bands(tmp_path):
 
 
 def test_observed_energy_interpolates_and_holds_measured_shifts():
-    from hotspots.spectra import observed_energy
+    from hotspots.analysis.spectra import observed_energy
     ecal = ((661.7, 5.0), (1173.2, -3.0), (1332.5, -5.0))
     assert observed_energy(661.7, ecal) == pytest.approx(666.7)
     assert observed_energy(917.45, ecal) == pytest.approx(918.45)  # halfway: +1 keV
