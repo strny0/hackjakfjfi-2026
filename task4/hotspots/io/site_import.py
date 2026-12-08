@@ -745,14 +745,18 @@ def site_sites(cfg, center_wgs84) -> tuple[dict, str]:
 def write_dose_layers(out: Path, ref: RefGrid, uSv: np.ndarray, layers: list, cfg, isolines=None,
                       hotspots=None) -> tuple[list, list]:
     """Dose raster (PNG + dose grid) and, unless given, isolines and dose-peak hotspots. uSv: north-up."""
-    from ..report.export_app import dose_grid, dose_overlay
+    from ..report.export_app import dose_grid, dose_overlay, dose_textures
     from .survey import Survey
     grid = ref.grid()
     south = uSv[::-1]
     survey = Survey(grid=grid, h10=south * 1e-6, spectra=np.zeros((0,), np.float32), e_lo=np.zeros(0))
-    layers.append({"id": "dose", "title": "H*(10) rate", "kind": "raster", "file": "app/dose.png", "unit": "µSv/h",
-                   "legend": dose_overlay(survey, out / "app" / "dose.png"),
-                   "data": dose_grid(survey, out / "app" / "dose_grid.json"), "visible": True})
+    dose = {"id": "dose", "title": "H*(10) rate", "kind": "raster", "file": "app/dose.png", "unit": "µSv/h",
+            "legend": dose_overlay(survey, out / "app" / "dose.png"),
+            "data": dose_grid(survey, out / "app" / "dose_grid.json"), "visible": True}
+    g = ref.manifest_grid()
+    dose["textures"] = dose_textures(out / dose["data"]["file"], dose["legend"], g["corners_wgs84"],
+                                     g["center_wgs84"], out / "app")
+    layers.append(dose)
     if isolines is None:
         isolines = dose_isolines(south, grid, ref.to_wgs, cfg)
     if hotspots is None:
@@ -1027,6 +1031,11 @@ def fix_crs(out: Path, src) -> None:
     g["corners_wgs84"] = [list(fn(*c)) for c in g["corners_wgs84"]]
     g["convergence_deg"] = convergence(src, *g["center_wgs84"])
     g["bounds"], g["center"] = g.get("bounds_3045"), g.get("center_3045")
+    from ..report.export_app import dose_textures
+    for layer in m.get("layers", []):  # the splat dose texture is laid out on the corners, which just moved
+        if layer.get("textures"):
+            layer["textures"] = dose_textures(out / layer["data"]["file"], layer["legend"], g["corners_wgs84"],
+                                              g["center_wgs84"], out / "app")
     for s in m.get("sites", {}).values():  # sites at the data centre move with it; placed ones stay
         if abs(s["center_lat"] - old_center[1]) < 1e-9 and abs(s["center_lon"] - old_center[0]) < 1e-9:
             s["center_lon"], s["center_lat"] = g["center_wgs84"]

@@ -75,7 +75,12 @@
         "file": "app/dose_grid.json",
         "encoding": "log10-json"
       },
-      "visible": true
+      "visible": true,
+      "textures": {
+        "sim": "app/dose_sim.png",
+        "splat_512": "app/dose_splat_512.png",
+        "splat_256": "app/dose_splat_256.png"
+      }
     },
     {
       "id": "isolines",

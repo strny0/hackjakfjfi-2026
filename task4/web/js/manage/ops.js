@@ -28,27 +28,32 @@ feedCard.append(feed);
 side.append(listCard, devBox, feedCard);
 
 let session = null, sid = new URLSearchParams(location.search).get('session'), es = null, pollTimer = 0;
+let ages = []; // [{el, d, stale}] of the last render: the 1 s tick rewrites only these labels
 
 // "seen" is server epoch seconds; the desk and the server are assumed to share a clock (NTP).
 const age = (t) => Math.max(0, Date.now() / 1000 - t);
 const fmtAge = (s) => (s < 60 ? `${Math.round(s)} s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`);
 const hsName = (id) => { const p = info.get(String(id)); return p ? `#${id} ${hotspotName(p, '')}`.trim() : `#${id}`; };
 const accClass = (a) => (a == null ? '' : a <= 0.5 ? 'good' : a <= 2 ? 'ok' : 'bad');
+const ageText = (d) => `seen ${fmtAge(age(d.seen))}${d.calib?.source ? ` · ${d.calib.source}` : ''}${d.site ? ` · ${d.site}` : ''}`;
 
 function render() {
   if (!session) return;
   sub.textContent = `${session.title}${session.site ? ` · site ${session.site}` : ''} · ${session.hotspots.length} hotspots`;
   const states = aggregateStates(session);
   const devs = Object.values(session.devices || {});
+  ages = [];
   devBox.replaceChildren(...(devs.length ? devs.sort((a, b) => b.seen - a.seen).map((d) => {
-    const s = age(d.seen);
+    const stale = age(d.seen) > STALE_S;
+    const ageEl = el('div', { className: `age ${stale ? 'stale' : ''}` }, ageText(d));
+    ages.push({ el: ageEl, d, stale });
     const ids = session.hotspots.length ? session.hotspots : Object.keys(d.hotspots || {});
     const done = ids.filter((id) => d.hotspots?.[id] === 'done' || d.hotspots?.[id] === 'skipped').length;
     const acc = d.calib?.acc_m;
     return el('section', { className: 'card dev' },
       el('div', { className: 'dev-top' }, el('strong', { textContent: d.name || d.device }),
         el('span', { className: `pill-acc ${accClass(acc)}`, textContent: acc == null ? 'not calibrated' : `±${acc < 10 ? acc.toFixed(2) : Math.round(acc)} m${d.calib.acc_deg != null ? ` / ${d.calib.acc_deg.toFixed(1)}°` : ''}` })),
-      el('div', { className: `age ${s > STALE_S ? 'stale' : ''}` }, `seen ${fmtAge(s)}${d.calib?.source ? ` · ${d.calib.source}` : ''}${d.site ? ` · ${d.site}` : ''}`),
+      ageEl,
       el('div', { className: 'dev-now', textContent: d.current ? `Now: ${hsName(d.current)} · ${d.hotspots?.[d.current] ?? 'pending'}` : 'No current hotspot' }),
       el('div', { className: 'prog' }, el('span', { style: `width:${ids.length ? (done / ids.length) * 100 : 0}%` })),
       el('div', { className: 'chips' }, ...ids.map((id) => {
@@ -130,5 +135,9 @@ async function listSessions() {
 
 if (sid) watch(sid);
 listSessions();
-// Ages tick every second without a server update.
-setInterval(() => { if (session) render(); }, 1000);
+// Ages tick every second without a server update: relabel only; a phone going stale (or back) changes its card
+// and its map marker, so that re-renders.
+setInterval(() => {
+  if (ages.some((a) => (age(a.d.seen) > STALE_S) !== a.stale)) render();
+  else for (const a of ages) a.el.textContent = ageText(a.d);
+}, 1000);

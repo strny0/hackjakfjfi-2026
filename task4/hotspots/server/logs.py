@@ -11,19 +11,15 @@ from typing import Callable
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
+from .sessions import read_body as read_raw_body
+
 MAX_LOG_BYTES = 25 * 1024 * 1024
 
 
 async def read_body(request: Request, limit: int, too_large: str) -> bytes:
     """At most limit bytes; Content-Encoding: gzip (recorder.js encodeBody) is inflated under the same limit,
     so a small bomb cannot get past it."""
-    if int(request.headers.get("content-length") or 0) > limit:
-        raise HTTPException(413, too_large)
-    body = b""
-    async for chunk in request.stream():
-        body += chunk
-        if len(body) > limit:
-            raise HTTPException(413, too_large)
+    body = await read_raw_body(request, limit, too_large)
     enc = request.headers.get("content-encoding", "").strip().lower()
     if enc in ("", "identity"):
         return body

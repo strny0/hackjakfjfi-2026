@@ -586,19 +586,19 @@ def dig_ids(s: dict) -> list[str]:
     return list(s.get("hotspots") or []) + [p["id"] for p in s.get("spots") or [] if p.get("kind") in ("pit", "source")]
 
 
-async def read_body(request: Request, limit: int) -> bytes:
-    """The request body; 413 beyond limit bytes (checked before and while reading)."""
+async def read_body(request: Request, limit: int, too_large: str = "body too large") -> bytes:
+    """The request body; 413 (too_large) beyond limit bytes (checked before and while reading)."""
     try:
         declared = int(request.headers.get("content-length") or 0)
     except ValueError:
         raise HTTPException(400, "bad Content-Length")
     if declared > limit:
-        raise HTTPException(413, "body too large")
+        raise HTTPException(413, too_large)
     body = bytearray()  # += on bytes would copy the whole body per chunk
     async for chunk in request.stream():
         body += chunk
         if len(body) > limit:
-            raise HTTPException(413, "body too large")
+            raise HTTPException(413, too_large)
     return bytes(body)
 
 

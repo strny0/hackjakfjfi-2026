@@ -64,6 +64,110 @@ def dose_grid(survey: Survey, path: Path) -> dict:
     return {"file": f"app/{path.name}", "encoding": "log10-json"}
 
 
+# Mirrors web/js/core/overlay-math.js (DOSE_RAMP, DOSE_ALPHA_MAX, rampColor, doseT, doseAlpha, makeDoseSampler) and
+# geo.js llToEnu, so dose_textures() writes the images the browser would otherwise build (sim/sim-core.js doseRgba,
+# sim/splat-tiles.js doseTexture). tests/test_dose_textures.py checks them against the JS.
+DOSE_RAMP = [(0.00, "#1d4e89"), (0.28, "#1fa2a6"), (0.50, "#7ed6a5"), (0.66, "#f5d76e"),
+             (0.80, "#f6923a"), (0.92, "#ef3e5c"), (1.00, "#ffe4ec")]
+DOSE_ALPHA_MAX = 0.8
+SPLAT_TEXTURE_WIDTHS = (512, 256)  # site3d.js (desktop) and sim-splat.js on a phone
+
+
+def _ramp_rgb(t: np.ndarray) -> np.ndarray:
+    """rampColor: (..., 3) float in 0..1, piecewise linear between DOSE_RAMP stops."""
+    t = np.clip(t, 0.0, 1.0)
+    stops = np.array([s for s, _ in DOSE_RAMP])
+    cols = np.array([[int(c[k:k + 2], 16) / 255 for k in (1, 3, 5)] for _, c in DOSE_RAMP])
+    i = np.clip(np.searchsorted(stops, t, side="left"), 1, len(stops) - 1)  # first stop >= t, as the JS loop
+    t0, t1 = stops[i - 1], stops[i]
+    f = np.where(t1 > t0, np.clip((t - t0) / (t1 - t0), 0.0, 1.0), 0.0)
+    a, b = cols[i - 1], cols[i]
+    return a + (b - a) * f[..., None]
+
+
+def _dose_alpha(t: np.ndarray) -> np.ndarray:
+    s = np.clip((t - 0.15) / (0.85 - 0.15), 0.0, 1.0)
+    return DOSE_ALPHA_MAX * (s * s * (3 - 2 * s))
+
+
+def _dose_t(uSv: np.ndarray, vmin: float, vmax: float) -> np.ndarray:
+    if not (vmax > vmin and vmin > 0):
+        return np.zeros_like(uSv)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        t = (np.log10(uSv) - np.log10(vmin)) / (np.log10(vmax) - np.log10(vmin))
+    return np.where(uSv > 0, np.clip(t, 0.0, 1.0), 0.0)
+
+
+def _js_round(x: np.ndarray) -> np.ndarray:
+    return np.floor(x + 0.5)
+
+
+def _ll_to_enu(lat: float, lon: float, olat: float, olon: float) -> tuple[float, float]:
+    a, e2, d2r = 6378137.0, 0.00669437999014, np.pi / 180
+    s = np.sin(olat * d2r)
+    w = np.sqrt(1 - e2 * s * s)
+    rm, rn = a * (1 - e2) / (w * w * w), a / w
+    return (lon - olon) * d2r * rn * np.cos(olat * d2r), (lat - olat) * d2r * rm
+
+
+def dose_textures(grid_json: Path, legend: dict, corners_wgs84: list, center_wgs84: list, out: Path) -> dict:
+    """The dose images the browser would compute from dose_grid.json, precomputed (north-up PNGs in `out`):
+    dose_sim.png = doseRgba(grid, legend.min, legend.max, 4) for the sim ground, dose_splat_<W>.png =
+    doseTexture(results, cornersG, W).tex for the splat paint shader. Returns the manifest "textures" entry."""
+    grid = json.loads(Path(grid_json).read_text())
+    nx, ny = grid["nx"], grid["ny"]
+    raw = np.array([np.nan if v is None else v for v in grid["values"]], dtype=float).reshape(ny, nx)[::-1]  # row 0 = south
+    mask = np.isfinite(raw)
+    lo = float(raw[mask].min()) if mask.any() else -3.0
+    value = np.where(mask, raw, lo).astype(np.float32).astype(float)  # decodeDoseGrid keeps a Float32Array
+    vmin = legend["min"] if legend.get("min", 0) > 0 else 10 ** lo
+    vmax = legend["max"] if legend.get("max", 0) > vmin else 10 ** float(raw[mask].max() if mask.any() else lo)
+    out.mkdir(parents=True, exist_ok=True)
+    textures = {}
+
+    # doseRgba, up = 4: bilinear in log dose, LUT colour; image row 0 = north.
+    up = 4
+    lut_t = np.arange(256) / 255
+    lut = np.concatenate([_js_round(_ramp_rgb(lut_t) * 255), _js_round(_dose_alpha(lut_t) * 255)[:, None]], axis=1)
+    gy = np.clip(ny - (np.arange(ny * up) + 0.5) / up - 0.5, 0, ny - 1)[:, None]
+    gx = np.clip((np.arange(nx * up) + 0.5) / up - 0.5, 0, nx - 1)[None, :]
+    y0, x0 = np.minimum(ny - 2, np.floor(gy)).astype(int), np.minimum(nx - 2, np.floor(gx)).astype(int)
+    fy, fx = gy - y0, gx - x0
+    near = mask[_js_round(gy).astype(int), _js_round(gx).astype(int)]
+    lg = ((value[y0, x0] * (1 - fx) + value[y0, x0 + 1] * fx) * (1 - fy)
+          + (value[y0 + 1, x0] * (1 - fx) + value[y0 + 1, x0 + 1] * fx) * fy)
+    k = _js_round(255 * _dose_t(10.0 ** lg, vmin, vmax)).astype(int)
+    rgba = np.where(near[..., None], lut[k], 0).astype(np.uint8)
+    _png(rgba[::-1], out / "dose_sim.png")  # built north-first; _png flips row 0 = south
+    textures["sim"] = "app/dose_sim.png"
+
+    # doseTexture: nearest cell of the rotated grid over its grid-ENU bounding box; row 0 = south (ext.n0).
+    clon, clat = center_wgs84
+    cg = [_ll_to_enu(la, lo_, clat, clon) for lo_, la in corners_wgs84]
+    (sw, se, _, nw) = cg
+    ux, uy, vx, vy = se[0] - sw[0], se[1] - sw[1], nw[0] - sw[0], nw[1] - sw[1]
+    uu, vv = ux * ux + uy * uy, vx * vx + vy * vy
+    e0, e1 = min(p[0] for p in cg), max(p[0] for p in cg)
+    n0, n1 = min(p[1] for p in cg), max(p[1] for p in cg)
+    tmin = legend["min"] if legend.get("min") is not None else 0.1
+    tmax = legend["max"] if legend.get("max") is not None else 100
+    for tw in SPLAT_TEXTURE_WIDTHS:
+        th = max(16, int(_js_round(tw * (n1 - n0) / (e1 - e0))))
+        e = e0 + (np.arange(tw) + 0.5) / tw * (e1 - e0)
+        n = (n0 + (np.arange(th) + 0.5) / th * (n1 - n0))[:, None]
+        u = ((e - sw[0]) * ux + (n - sw[1]) * uy) / uu
+        v = ((e - sw[0]) * vx + (n - sw[1]) * vy) / vv
+        inside = (u >= 0) & (u < 1) & (v >= 0) & (v < 1)
+        r = np.where(inside, np.floor(v * ny), 0).astype(int)
+        c = np.where(inside, np.floor(u * nx), 0).astype(int)
+        ok = inside & mask[r, c]
+        t = _dose_t(np.where(ok, 10.0 ** value[r, c], 1.0), tmin, tmax)
+        px = np.concatenate([_ramp_rgb(t), (_dose_alpha(t) / DOSE_ALPHA_MAX)[..., None]], axis=-1) * 255
+        _png(np.where(ok[..., None], np.trunc(px), 0).astype(np.uint8), out / f"dose_splat_{tw}.png")
+        textures[f"splat_{tw}"] = f"app/dose_splat_{tw}.png"
+    return textures
+
+
 def nuclide_overlay(tif: Path, color: str, path: Path) -> dict:
     """Constant colour, alpha proportional to the smoothed net cps (0 -> transparent)."""
     with rasterio.open(tif) as ds:
@@ -185,6 +289,7 @@ def pack_results(out_dir: str | Path, zip_path: str | Path | None = None) -> Pat
         data = layer.get("data")
         if isinstance(data, dict) and data.get("file"):
             required.append(str(data["file"]))
+        required.extend(str(f) for f in (layer.get("textures") or {}).values())
     if manifest.get("hotspots"):
         required.append(str(manifest["hotspots"]))
     if manifest.get("report"):
@@ -221,9 +326,11 @@ def write_manifest(cfg: Config, survey: Survey, l1: dict, l2: dict, l3: dict,
 
     interp = cfg.isoline_interpolation
     other_interp = "linear" if interp == "log" else "log"
-    layers = [{"id": "dose", "title": "H*(10) rate", "kind": "raster", "file": "app/dose.png",
-               "unit": "µSv/h", "legend": dose_overlay(survey, out / "app" / "dose.png"),
-               "data": dose_grid(survey, out / "app" / "dose_grid.json"), "visible": True},
+    dose = {"id": "dose", "title": "H*(10) rate", "kind": "raster", "file": "app/dose.png",
+            "unit": "µSv/h", "legend": dose_overlay(survey, out / "app" / "dose.png"),
+            "data": dose_grid(survey, out / "app" / "dose_grid.json"), "visible": True}
+    dose["textures"] = dose_textures(out / dose["data"]["file"], dose["legend"], corners, [clon, clat], out / "app")
+    layers = [dose,
               {"id": "isolines", "title": f"Isolines ({interp} interp.)", "kind": "lines",
                "file": "isolines_total.geojson", "property": "level_uSv_h",
                "colors": ISO_COLORS, "visible": True},
