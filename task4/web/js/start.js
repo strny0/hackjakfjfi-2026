@@ -1,26 +1,23 @@
+// Start page (index.html): pick a site or session, then start AR (ar/boot.js) or the simulator.
 import { loadResults, loadResultsZip, resultsUrlFromLocation } from './core/data.js';
-import { chooseArMode } from './core/xr-math.js';
 import { initLogToken, uploadPendingLogs } from './share/recorder.js';
 import { hereSite, hereYaml, bestFix } from './ar/here.js';
 import { roomSite } from './ar/room.js';
 import { storageKey } from './ar/calib-ui.js';
 import { fetchSession, sessionIdFromSearch } from './share/session.js';
 import { fmtBuild, loadedBuild, watchBuild } from './app-version.js';
-import { el, haptic, icon } from './ui/glass.js';
-import { allSettled, permissionStates, requestArSession, showPermissionGuide } from './ar/permissions.js';
+import { el, haptic } from './ui/glass.js';
+import { addExitButton, setNewerBuild } from './ui/exit-button.js';
+import { allSettled, permissionStates, showPermissionGuide } from './ar/permissions.js';
+import { bootAr, detectAr, primeLocation, showClipPrompt } from './ar/boot.js';
 import { roleFromSearch } from './share/identity.js';
 import { arModeText, isDesktop, noDataResults, presetSite, presetTitle, searchWithoutSession, sessionSite, siteMeta, siteName, siteTitle, uploadedResultsUrl, uploadedSiteId } from './core/site-picker.js';
 import { chooserUrl } from './share/open-core.js';
 import { track } from './share/analytics.js';
 import { scanForSite, site3dHref } from './core/site3d-core.js';
 import { listScenes } from './ui/splat-source.js';
-import { appClipHref, clipPageUrl, isAppleMobile } from './core/ios-xr.js';
+import { appClipHref, clipPageUrl } from './core/ios-xr.js';
 import { t, tn } from './i18n/i18n.js';
-
-/** Ask for location now (from a tap), so the permission prompt cannot appear inside the AR session. */
-function primeLocation() {
-  try { navigator.geolocation?.getCurrentPosition(() => {}, () => {}, { maximumAge: 60000, timeout: 30000 }); } catch { /* no gesture */ }
-}
 
 function startToast(text, ms = 4000) {
   const t = Object.assign(document.createElement('div'), { className: 'start-toast', textContent: text });
@@ -34,9 +31,8 @@ const params = new URLSearchParams(location.search);
 // replaces the three choices with the session's card and Start.
 const sessionId = sessionIdFromSearch(location.search);
 let digSession = null;
-// What Start loads (js/core/site-picker.js): the site a link names (kind 'preset': ?site=<id> from Site management's Open
-// in AR or a share link, an uploaded site's ?results=), the sandbox (AR at the GPS fix without data, test markers:
-// js/ar/sandbox.js) or the indoor room test; a ?session= link loads its session. Nothing picked (kind ''): Start waits.
+// What Start loads (core/site-picker.js): 'preset' (the site a link names), 'none' (the sandbox), 'room' (indoor test)
+// or 'session'. Nothing picked (''): Start waits.
 let pick = sessionId ? { kind: 'session', id: sessionId } : { kind: '' };
 let siteOverride = null, siteParam = null; // ?site=<id>: wins over the pick's site
 let siteNamed = false; // a site card is shown: the link named a site (or a session that did not load fell back to one)
@@ -82,8 +78,8 @@ if (params.get('mode') === 'ar' && !params.has('back')) {
   $('launch-back').hidden = false;
 }
 const modeNow = () => document.querySelector('input[name=mode]:checked')?.value ?? 'ar';
-// A PC: the AR picks and Start AR are shown off under "Open on a phone or tablet" (they stay visible, so the AR modes
-// can be seen on a PC too); a PC is for Site management. The simulator (?mode=sim), ?xrsim=1 and ?dev=1 keep them.
+// A PC is for Site management: the AR picks stay visible but under "Open on a phone or tablet" (not with ?mode=sim,
+// ?xrsim=1 or ?dev=1).
 const pcOnly = isDesktop({ ua: navigator.userAgent, touch: navigator.maxTouchPoints, coarse: !!globalThis.matchMedia?.('(pointer: coarse)').matches })
   && !devOn && !params.has('xrsim') && params.get('mode') !== 'sim';
 const START_TEXT = { ar: 'Start AR', sim: 'Start simulator' };
@@ -285,11 +281,9 @@ $('zip-file').onchange = async (e) => {
 $('gkey').value = fetchStored('googleKey') || '';
 $('gkey').onchange = () => store('googleKey', $('gkey').value.trim() || null);
 
-// AR flavour: WebXR (ARCore) when available, else camera AR (ar-basic.js). Decided before Start is
-// pressed, because the WebXR session must be requested synchronously inside the click.
+// AR flavour (WebXR, else camera AR) is decided before Start: the WebXR session must be requested inside the click.
 let arChoice = { mode: 'basic', reason: 'camera AR (still checking WebXR support)' };
 let forceBasic = false; // set after a WebXR start failed
-const isIosUa = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 // iOS Safari (no WebXR): a button to Needle's App Clip, which has it (js/core/ios-xr.js). ?fakeios=1 shows it on a desktop (dev).
 function syncClip() {
   const btn = $('clip');
@@ -300,39 +294,12 @@ function syncClip() {
   $('clip-btn').href = appClipHref(clipPageUrl(location.href, { site }));
 }
 let clipDeclined = false; // "Camera AR in Safari" was chosen: Start goes straight on from then on
-function showClipPrompt() {
+function askClip() {
   syncClip();
-  const room = launchPlan().siteId === 'room';
-  const d = document.createElement('dialog');
-  d.className = 'clip-prompt';
-  d.innerHTML = `<h2>${t('Open in the App Clip')}</h2>
-    <p>${t("On iPhone and iPad, full AR (the data stays put on the ground, like on Android) runs in Needle's free App Clip. Nothing to install.")}</p>
-    <a class="clip-btn" target="_blank" rel="noopener">${t('Open the App Clip')}</a>
-    ${room ? `<p class="clip-note">${t('The indoor test needs it: camera AR in Safari cannot track your position.')}</p>`
-      : `<button type="button" class="clip-alt" data-k="safari">${t('Camera AR in Safari instead')}</button>`}
-    <button type="button" class="clip-alt" data-k="cancel">${t('Cancel')}</button>`;
-  d.querySelector('a').href = $('clip-btn').href;
-  d.querySelector('a').addEventListener('click', () => d.close());
-  d.querySelector('[data-k=safari]')?.addEventListener('click', () => { clipDeclined = true; d.close(); startApp(); });
-  d.querySelector('[data-k=cancel]').addEventListener('click', () => d.close());
-  d.addEventListener('close', () => d.remove());
-  document.body.append(d);
-  d.showModal();
+  showClipPrompt({ href: $('clip-btn').href, room: launchPlan().siteId === 'room', onSafari: () => { clipDeclined = true; startApp(); } });
 }
-async function detectAr() {
-  // An App Clip (Needle Go) may add navigator.xr after the page's scripts ran: wait for it a little on Apple devices.
-  const apple = isAppleMobile();
-  for (let t = 0; !navigator.xr && apple && t < 3000; t += 250) await new Promise((r) => setTimeout(r, 250));
-  let xrSupported = false; // null: the check did not answer in time
-  if (navigator.xr?.isSessionSupported) {
-    xrSupported = await Promise.race([
-      navigator.xr.isSessionSupported('immersive-ar').catch(() => false),
-      new Promise((r) => setTimeout(() => r(null), 4000)),
-    ]);
-  }
-  arChoice = chooseArMode({ params, hasXr: !!navigator.xr, xrSupported, secure: globalThis.isSecureContext !== false,
-    ios: isIosUa() && !xrSupported, tryXr: apple });
-  clipEligible = params.get('fakeios') === '1' || (apple && !navigator.xr); // inside the clip navigator.xr exists
+async function checkAr() {
+  ({ choice: arChoice, clipEligible } = await detectAr(params));
   syncClip();
   showArMode();
 }
@@ -350,28 +317,20 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) refr
 async function startApp() {
   const mode = modeNow();
   // iOS Safari: full AR (WebXR) runs in Needle's App Clip, so Start asks to open it first; Safari keeps camera AR.
-  if (mode === 'ar' && clipEligible && !clipDeclined) { showClipPrompt(); return; }
+  if (mode === 'ar' && clipEligible && !clipDeclined) { askClip(); return; }
+  const ar = mode === 'ar' ? (forceBasic ? 'basic' : arChoice.mode) : null;
   // The indoor test's two marks need WebXR position tracking and hit tests; camera AR has neither.
-  if (mode === 'ar' && (forceBasic || arChoice.mode === 'basic') && launchPlan().siteId === 'room') {
-    // say why WebXR AR is off here and what fixes it (a Chromium build without ARCore, no Play Services for AR, a failed start)
+  if (ar === 'basic' && launchPlan().siteId === 'room') {
     const why = forceBasic ? t('camera AR (WebXR failed to start)') : arChoice.reason;
     say($('start-msg'), `${t('The indoor test needs WebXR AR (Android with ARCore). Camera AR cannot track your position indoors.')} ${t('Here: {why}.', { why })} ${t('Check the site settings for this page (the icon left of the address, Site settings): Motion sensors and Augmented reality must be allowed, then reload.')} ${t('Open this page in Google Chrome (other Chromium browsers often lack WebXR AR) and install or update Google Play Services for AR.')}`, true);
     return;
   }
   // Permissions first, each from its own tap (permissions.js): a prompt raised by this click would end up
   // under the WebXR session. The guide's last button calls startApp again with a fresh gesture.
-  if (mode === 'ar' && !permsWalked && (forceBasic || arChoice.mode !== 'xrsim') && params.get('perm') !== 'skip'
-      && !allSettled(perms ?? {})) {
+  if (ar && ar !== 'xrsim' && !permsWalked && params.get('perm') !== 'skip' && !allSettled(perms ?? {})) {
     showPermissionGuide({ states: perms ?? {}, onStart: () => { permsWalked = true; startApp(); } });
     return;
   }
-  // iOS: DeviceOrientationEvent.requestPermission() only works synchronously inside the click handler,
-  // i.e. before the first await below. The promise is handed to the AR module.
-  let orientationPermission = null;
-  if (mode === 'ar' && typeof globalThis.DeviceOrientationEvent?.requestPermission === 'function') {
-    try { orientationPermission = DeviceOrientationEvent.requestPermission(); orientationPermission.catch(() => {}); } catch { /* no gesture */ }
-  }
-  const ar = mode === 'ar' ? (forceBasic ? 'basic' : arChoice.mode) : null;
   const plan = launchPlan();
   if (plan.siteId === HERE || plan.siteId === GPS_SITE) {
     if (!gpsFix) { say($('start-msg'), t('No GPS fix yet.'), true); return; }
@@ -379,45 +338,26 @@ async function startApp() {
   }
   const opts = {
     results: plan.res, siteId: plan.siteId, googleKey: $('gkey').value.trim() || null, root: $('start'),
-    view: params.get('view'), ionToken: params.get('ion') || fetchStored('ionToken') || null, orientationPermission,
+    view: params.get('view'), ionToken: params.get('ion') || fetchStored('ionToken') || null,
     digSession: plan.session, editKey: plan.session ? role.editKey : null,
   };
-  // WebXR: the session request needs the click's user activation, so it happens here, before any await.
-  // Its DOM-overlay root becomes the AR app container (HUD, minimap, calibration UI).
-  let overlayRoot = null;
-  if (ar === 'webxr') {
-    overlayRoot = document.createElement('div');
-    overlayRoot.className = 'app ar xr';
-    document.body.append(overlayRoot);
-    try { opts.xrSession = requestArSession(overlayRoot); } catch (e) { opts.xrSession = Promise.reject(e); }
-    opts.xrSession.catch(() => {});
-    primeLocation(); // after the session request, which needs the click's activation first
-    opts.overlayRoot = overlayRoot;
-  } else if (ar === 'xrsim') opts.sim = true;
-  let mod;
-  try {
-    // AR: WebXR (ar-webxr.js, also ?xrsim=1) or camera + GPS/compass (ar-basic.js).
-    mod = await import(mode === 'sim' ? './sim/simulator.js' : ar === 'basic' ? './ar/ar-basic.js' : './ar/ar-webxr.js');
-  } catch (e) {
-    // Only a missing/unloadable module means "not available"; runtime errors are reported as such below.
-    overlayRoot?.remove();
-    opts.xrSession?.then((s) => s.end()).catch(() => {});
-    say($('start-msg'), t(mode === 'sim' ? 'Simulator not available ({err}).' : 'AR not available ({err}).', { err: e.message || e }), true);
-    console.warn(e);
-    return;
-  }
   $('start-btn').disabled = true;
   say($('start-msg'), t('Starting…'));
   try {
-    await mod.start(opts);
+    // bootAr before any await: the WebXR session request needs the click's user activation.
+    const { overlayRoot, xrSession } = ar ? await bootAr(ar, opts) : await startSimulator(opts);
     track('mode_start', { session: plan.session?.id, props: { mode, ar, site: opts.siteId, role: role.role || 'none', pick: pick.kind } });
     say($('start-msg'), '');
-    addExitButton(overlayRoot || document.querySelector('.app'), opts.xrSession);
+    addExitButton(overlayRoot || document.querySelector('.app'), xrSession);
   } catch (e) {
-    // If the app view is already up, its HUD shows the error; otherwise go back to the start screen.
-    if (overlayRoot && !overlayRoot.childElementCount) overlayRoot.remove();
-    if (!document.querySelector('.app')) $('start').hidden = false;
     $('start-btn').disabled = false;
+    if (e.unavailable) {
+      say($('start-msg'), t(mode === 'sim' ? 'Simulator not available ({err}).' : 'AR not available ({err}).', { err: e.message || e }), true);
+      console.warn(e);
+      return;
+    }
+    // If the app view is already up, its HUD shows the error; otherwise go back to the start screen.
+    if (!document.querySelector('.app')) $('start').hidden = false;
     if (ar === 'webxr' && !document.querySelector('.app')) {
       forceBasic = true; // next Start uses camera AR
       showArMode();
@@ -426,58 +366,25 @@ async function startApp() {
     console.error(e);
   }
 }
+
+async function startSimulator(opts) {
+  let mod;
+  try { mod = await import('./sim/simulator.js'); } catch (e) { throw Object.assign(e, { unavailable: true }); }
+  await mod.start(opts);
+  return {};
+}
 $('start-btn').onclick = startApp;
 
-// Back to the start page + "new version deployed"
-// Leaving reloads the page: the start screen comes back with the same ?site= and the newest build.
-let newerBuild = null;
-const exitButtons = new Set();
-function leaveToStart(xrSession) {
-  const go = () => { const u = new URL(location.href); u.searchParams.set('back', '1'); location.replace(u); };
-  // Ending the session saves the run (recorder autosave covers a cut-off upload); give the upload a moment.
-  if (xrSession) xrSession.then((s) => s.end()).catch(() => {}).finally(() => setTimeout(go, 800));
-  else go();
-}
-function addExitButton(app, xrSession) {
-  if (!app) return;
-  const b = el('button', { type: 'button', className: 'round-btn glass exit-btn', 'aria-label': t('Back to the start page') }, icon('home'));
-  const tip = el('div', { className: 'exit-tip glass', hidden: true });
-  let armed = 0;
-  b.addEventListener('click', () => {
-    if (Date.now() - armed < 3000) { haptic(15); tip.textContent = t('Leaving…'); leaveToStart(xrSession); return; }
-    armed = Date.now();
-    haptic(8);
-    b.classList.add('armed');
-    tip.textContent = t(newerBuild ? 'Tap again: leave and load the new version' : 'Tap again to leave AR');
-    tip.hidden = false;
-    setTimeout(() => { if (Date.now() - armed >= 2900) { b.classList.remove('armed'); tip.hidden = true; } }, 3000);
-  });
-  const slot = app.querySelector('.xr-top-right');
-  const box = el('div', { className: slot ? 'exit-box' : 'exit-box exit-float' }, tip, b);
-  (slot || app).append(box);
-  exitButtons.add({ b, tip });
-  if (newerBuild) markNewer();
-}
-function markNewer() {
-  for (const { b, tip } of exitButtons) {
-    b.classList.add('has-update');
-    b.setAttribute('aria-label', t('Back to the start page. A new version is available'));
-    tip.textContent = t('New version available · tap ⌂ twice to load it');
-    tip.hidden = false;
-    setTimeout(() => { if (!b.classList.contains('armed')) tip.hidden = true; }, 8000);
-  }
-}
 {
   const line = $('app-version');
   const b = loadedBuild();
   line.textContent = b ? t('Version {v}', { v: fmtBuild(b) }) : '';
   watchBuild((d) => {
-    newerBuild = d;
     line.replaceChildren(
       el('span', { textContent: `${t('New version {v} is available', { v: fmtBuild(d) })} ` }),
       el('button', { type: 'button', className: 'chip-btn chip-primary', textContent: t('Reload'), onclick: () => location.reload() }));
     line.classList.add('has-update');
-    markNewer();
+    setNewerBuild(d);
   });
 }
 
@@ -540,17 +447,16 @@ async function loadSession(id) {
 }
 
 async function init() {
-  const detected = detectAr();
+  const detected = checkAr();
   // ?logtoken= is stored once and dropped from the URL; with a token, upload logs left from earlier runs.
   if (initLogToken()) {
     uploadPendingLogs()
       .then((rs) => { const n = rs.filter((r) => r.ok).length; if (n) startToast(tn(n, '{n} log uploaded', '{n} logs uploaded')); })
       .catch(() => {});
   }
-  // /api/config: {googleMapsApiKey, cesiumIonToken, resultsUrl}; absent when the app is served statically. The
-  // server's Google key wins over a stored one except in the ?dev=1 options (where it can be typed).
+  // /api/config is absent on static hosting. The server's Google key stays in memory (older versions stored it:
+  // dropped) and wins over a stored one except under ?dev=1, where a typed key is stored.
   const c = await fetch('/api/config').then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  // The server's key stays in memory (older versions stored it: dropped); only a key typed under ?dev=1 is stored.
   if (c?.googleMapsApiKey && fetchStored('googleKey') === c.googleMapsApiKey) store('googleKey', null);
   if (c?.googleMapsApiKey && !(devOn && fetchStored('googleKey'))) $('gkey').value = c.googleMapsApiKey;
   // The server's ion token replaces a stored one (an old token kept from an earlier visit fails silently).

@@ -1,21 +1,11 @@
-// The simulator's "3D photo scan" layer: the Gaussian-splat scan of the site (3D Tiles, splat-tiles.js) drawn
-// natively in the simulator's Cesium scene, so it lines up with the map and the survey layers and the camera
-// (first person and tabletop) needs no syncing. The dose is painted onto the splat by the shared custom shader.
-//
-// Which scan: the first one in the splat index (splat-source.js listScenes) whose capture lies within ~60 m of
-// the site's data area (site3d-core.js scanNearSite). The splat sits where it was captured, lifted onto the map
-// ground; when the splat editor saved a placement for these results and this site (site3d-core.js placementFor)
-// the splat is moved so that the data sit on it as saved. While on, the map's own 3D tiles (OSM buildings) are
-// hidden, or in Google mode (no globe underneath) the Google mesh is cut out under the scan.
-//
-// sim = globalThis.hotspotsSim = { Cs, viewer, tiles, siteId, manifest, resultsBase, layersEl, requestRender,
-//   results? }; ?splat=1 turns the layer on at start.
-
+// The simulator's 3D photo scan layer: the scan near the site as a splat tileset in the simulator's own Cesium scene.
+// sim = globalThis.hotspotsSim (simulator.js); ?splat=1 turns it on at start.
 import { groundHeight } from '../ui/cesium-scene.js';
 import { llToEnu, siteMapper } from '../core/geo.js';
 import { listScenes } from '../ui/splat-source.js';
 import { cesiumAtLeast, placementFor, scanNearSite } from '../core/site3d-core.js';
 import { clipMap, doseShader, doseTexture, loadScan, mapTilesets } from './splat-tiles.js';
+import { scanArea } from './scan-core.js';
 import { t } from '../i18n/i18n.js';
 
 const D2R = Math.PI / 180;
@@ -155,14 +145,6 @@ export async function initSimSplat(sim) {
   globalThis.simSplat = api;
   if (new URLSearchParams(location.search).get('splat') === '1') await api.setOn(true);
   return api;
-}
-
-/** The scan's crop box (scene.json bounds_enu, scene ENU metres) as a polygon, or null. */
-function scanArea(sc) {
-  const b = sc?.bounds_enu;
-  if (!Array.isArray(b?.min) || !Array.isArray(b?.max)) return null;
-  const [e0, n0] = b.min, [e1, n1] = b.max;
-  return [e0, n0, e1, n1].every(Number.isFinite) ? [[e0, n0], [e1, n0], [e1, n1], [e0, n1]] : null;
 }
 
 function isPhone() {

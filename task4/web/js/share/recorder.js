@@ -1,5 +1,5 @@
-// Session recorder: collects timestamped sensor / calibration events and ships them to the server.
-//
+// Session recorder: timestamped sensor and calibration events, shipped to the server.
+
 // Log format: {v: 1, meta, events}
 //   meta   {site, mode, ua, startedAt (epoch ms), truth?: {theta, te, tn}, label?}
 //   events (t = ms since the recorder started, every event has t and k):

@@ -1,8 +1,5 @@
-// Where the Gaussian-splat scenes live. They are too big for git (~40 MB each), so:
-//   1. ?splats=<base URL>            explicit (e.g. a mirror), base/<id>/scene.json
-//   2. ../splats/<id>/               local copy next to the app (data/splats, served by the task4 server)
-//   3. SPLATS_PUBLIC                 public Hugging Face dataset (CORS *), what a deployed app uses
-// Published with splats/scripts/publish_splats.py; index.json at the base lists the scenes.
+// Where the Gaussian-splat scenes live (too big for git): ?splats=<base URL>, else ../splats/<id>/ served by the
+// task4 server, else the public Hugging Face dataset (SPLATS_PUBLIC). index.json at the base lists the scenes.
 
 export const SPLATS_PUBLIC = 'https://huggingface.co/datasets/basta/hotspots-splats/resolve/main/';
 

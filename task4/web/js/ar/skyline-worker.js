@@ -1,7 +1,5 @@
-// Skyline work off the main thread (skyline.js workerCall):
-//   {id, op: 'seg', rgba, w, h}          -> {id, r: {ok, reason, rows}}  (sky segmentation of a camera frame)
-//   {id, op: 'match', obs, model, opts}  -> {id, r: matchProfiles(...)}
-// Errors come back as {id, error}.
+// Skyline work off the main thread (skyline.js workerCall): {op: 'seg'} sky segmentation, {op: 'match'} matchProfiles;
+// replies {id, r} or {id, error}.
 import { matchProfiles, segmentSky } from '../core/skyline-core.js';
 
 self.onmessage = (e) => {

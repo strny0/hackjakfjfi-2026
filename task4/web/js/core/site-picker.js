@@ -1,6 +1,5 @@
-// What the on-site worker loads (start screen, js/start.js): the site a link names (Site management's Open in AR, a
-// share link: all its hotspots and layers), the sandbox (AR at the GPS fix without data, js/ar/sandbox.js test markers), the indoor room test,
-// or the dig session of a ?session= link. DOM-free (node tests).
+// What the on-site worker loads (start screen): a linked or preset site, the sandbox (AR at the GPS fix, no data),
+// the indoor room test, or a ?session= dig session. DOM-free.
 
 import { t } from '../i18n/i18n.js';
 

@@ -1,6 +1,4 @@
-// Site management tutorial (manage.html "? Tutorial"): a few steps, each highlighting a part of the page (the first
-// visible element of its selector list; none: the card stands alone in the middle) with Back / Next / Skip.
-// Offered once on the first visit (localStorage). Only i18n.js; the step logic is DOM-free (node tests).
+// manage.html "? Tutorial": steps highlighting parts of the page, offered once. The step logic is DOM-free.
 import { t } from '../i18n/i18n.js';
 
 export const TUTORIAL_KEY = 'hotspots.manage.tutorialSeen';

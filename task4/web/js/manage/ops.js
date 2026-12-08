@@ -1,8 +1,5 @@
-// ops.html: live dig-session dashboard (jury / supervisor view). ?session=ID watches one session with the
-// capability id alone; without it the session list needs the server token (GET /api/sessions). Updates come
-// over Server-Sent Events (/api/sessions/{id}/events), with polling as the fallback. The phones' positions come
-// only to the session's managers: this browser's edit key (?key= on the stream), the creator's uid cookie or the
-// server token (a header, so a token-only view polls).
+// ops.html: live dig-session dashboard. ?session=ID watches one session over SSE (polling as the fallback);
+// the session list and the phones' positions need the server token or this browser's edit key.
 import { loadResults, resultsUrlFromLocation } from '../core/data.js';
 import { initLogToken } from '../share/recorder.js';
 import { el } from '../ui/glass.js';

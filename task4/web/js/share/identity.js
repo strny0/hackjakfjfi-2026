@@ -1,8 +1,5 @@
-// Anonymous identity and the sessions this browser manages. DOM-free apart from the optional cookie (node tests).
-//
-// hotspots.uid: a random id (crypto.randomUUID) in localStorage, mirrored to the cookie hs_uid so it survives a
-// localStorage clear and the server sees it on plain requests; sent as X-Hotspots-User. No personal data.
-// hotspots.mySessions: {id: {editKey, title, updated}}; edit keys only ever live here (and in manager links).
+// Anonymous identity (random hotspots.uid in localStorage, mirrored to the hs_uid cookie, sent as X-Hotspots-User)
+// and the sessions this browser manages (their edit keys only live here and in manager links).
 
 const UID_KEY = 'hotspots.uid';
 const MINE_KEY = 'hotspots.mySessions';

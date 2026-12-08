@@ -1,4 +1,5 @@
 // Frame-time profiler for the AR loop: no allocations per frame, a summary every windowMs for the recorder.
+
 //   perf.begin(t)        at the top of the animation callback (t = rAF / XR frame time)
 //   perf.lap('section')  after each stage: adds the ms since the previous lap (or begin) to that section
 //   perf.end()           after the last stage

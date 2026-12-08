@@ -1,9 +1,10 @@
-// Simulator mode: first-person WASD walker over Cesium (Google 3D tiles or open data), data on the ground,
-// hotspot guidance, 3D minimap, tabletop orbit view (T).
+// Desktop simulator: first-person WASD walker over Cesium (Google 3D tiles or open data) with the survey layers on
+// the ground, hotspot guidance, a 3D minimap and a tabletop orbit view (T).
 import { siteMapper, enuToLl, llToEnu } from '../core/geo.js';
 import { guidance, nearestFirst, bufferRadiusM, offLimitsProximity, featuresToSite, hotspotsFromGeojson } from '../core/guidance.js';
 import { createViewer, addSessionMarks, groundHeight } from '../ui/cesium-scene.js';
-import { addSimLayers, labelsLayer, simLegendResults } from './sim-layers.js';
+import { addSimLayers, labelsLayer } from './sim-layers.js';
+import { isClear, simLegendResults, startCandidates } from './sim-core.js';
 import { sessionHotspots } from '../share/session.js';
 import { followSession } from '../share/manager-bar.js';
 import { createMinimap } from '../ui/minimap.js';
@@ -22,7 +23,7 @@ const D2R = Math.PI / 180;
 
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
 
-/** Entry point used by start.js. */
+/** Entry point of start.js (index.html?mode=sim) and sim-app.js (sim.html). */
 export async function start({ results, siteId, googleKey = null, root = null, view = null, ionToken = null, digSession = null, editKey = null }) {
   if (root) root.hidden = true;
   if (new URLSearchParams(location.search).get('google') === '0') googleKey = null; // open data (tests, no tile quota)
@@ -109,9 +110,8 @@ export async function startSimulator(root, results, siteId, opts = {}) {
 
     // Walker state (site ENU).
     const s = { e: 0, n: minN - 6, headingDeg: 0, pitchDeg: -12, groundM: 0, groundTarget: 0, centerGroundM: 0 };
-    // ?at=lat,lon[,heading] (WGS84, heading in degrees from true north) starts the walker there, e.g. from
-    // site3d.html's "Open in simulator". Read here because start.js passes no start position.
-    // A stale ?at= of another site (the start page keeps the query) is ignored: ?at= counts with its own ?site=.
+    // ?at=lat,lon[,heading deg] starts the walker there (site3d.html's "Open in simulator"); a stale ?at= of another
+    // ?site= is ignored.
     const q = new URLSearchParams(location.search);
     const at = !q.get('site') || q.get('site') === siteId ? parseAt(q.get('at')) : null;
     if (at) {
@@ -137,31 +137,21 @@ export async function startSimulator(root, results, siteId, opts = {}) {
       return ok.length ? Math.min(...ok) : null; // min: ignore poles / tree crowns / car roofs next to the user
     }
 
-    /** A start {e, n, headingDeg} on open ground 14 or 22 m from hotspot h, facing it, or null. Open: the 3D scene
-     *  (Google tiles, or ion terrain plus OSM buildings) is within 1 m of the cleaned ground lattice at the spot and on
-     *  the way to the hotspot, so no wall, tree crown or roof is over or in front of the walker. South first. */
+    /** A start {e, n, headingDeg} on open ground 14 or 22 m from hotspot h, facing it, or null: the 3D scene is within
+     *  1 m of the cleaned ground lattice at the spot and on the way to the hotspot. */
     async function openStart(h) {
       if (!scene.sampleHeightSupported) return null;
-      const c = llToEnu(h.lat, h.lon, mapper.origin), cands = [];
-      for (const r of [14, 22]) {
-        for (const a of [180, 150, 210, 120, 240, 90, 270, 60, 300, 30, 330, 0]) {
-          const e = c.e + r * Math.sin(a * D2R), n = c.n + r * Math.cos(a * D2R);
-          const pts = [0, 0.2, 0.4, 0.6, 0.8].map((f) => ({ e: e + f * (c.e - e), n: n + f * (c.n - n) }));
-          if (pts.every((p) => layers.groundAt(p.e, p.n) != null)) cands.push({ e, n, a, pts });
-        }
-      }
-      // A few candidates per pick (each point is a render pass and a pixel read-back): the first clear one wins,
-      // usually in the first batch.
+      const cands = startCandidates(llToEnu(h.lat, h.lon, mapper.origin), layers.groundAt);
+      // Each point is a render pass and a pixel read-back, so a few candidates per pick; the first batch usually wins.
       for (let b = 0; b < cands.length; b += 3) {
         const batch = cands.slice(b, b + 3);
         const cartos = batch.flatMap((k) => k.pts.map((p) => { const ll = enuToLl(p.e, p.n, mapper.origin); return Cs.Cartographic.fromDegrees(ll.lon, ll.lat); }));
-        const hit = await scene.sampleHeightMostDetailed(cartos, exclude(), 0.2);
+        const hit = (await scene.sampleHeightMostDetailed(cartos, exclude(), 0.2)).map((c) => c?.height);
         let i0 = 0;
         for (const k of batch) {
-          const base = i0;
+          const heights = hit.slice(i0, i0 + k.pts.length);
           i0 += k.pts.length;
-          const clear = k.pts.every((p, j) => { const z = hit[base + j]?.height; return !Number.isFinite(z) || z < layers.groundAt(p.e, p.n) + 1; });
-          if (clear) return { e: k.e, n: k.n, headingDeg: (k.a + 180) % 360 };
+          if (isClear(k.pts, heights, layers.groundAt)) return { e: k.e, n: k.n, headingDeg: k.headingDeg };
         }
       }
       return null;
@@ -443,23 +433,13 @@ export async function startSimulator(root, results, siteId, opts = {}) {
     const api = {
       viewer,
       onPose(cb) { listeners.add(cb); return () => listeners.delete(cb); },
-      getPose: () => pose,
-      get minimap() { return mini; },
       setTabletop,
-      setTarget(hs) { target = hs; mini?.setTarget(hs); listDirty = true; },
-      teleport(lat, lon, headingDeg = s.headingDeg) {
-        const p = llToEnu(lat, lon, mapper.origin);
-        if (!Number.isFinite(p.e) || !Number.isFinite(p.n)) return; // NaN would hang the ground sampling
-        s.e = p.e; s.n = p.n; if (Number.isFinite(headingDeg)) s.headingDeg = headingDeg;
-      },
-      hotspots,
     };
-    globalThis.hsSim = api; // automation hook (video recording, debugging)
 
     if (opts.view === 'tabletop') setTabletop(true, at ? s : { e: 0, n: 0 });
 
     if (opts.digSession) {
-      api.session = followSession({
+      followSession({
         session: opts.digSession, editKey: opts.editKey, manifest: m, siteId, getPose: () => pose, parent: app, via: 'sim',
         onSession: (sess) => {
           marks?.update(sess);

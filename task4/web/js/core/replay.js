@@ -1,13 +1,13 @@
 // Replay a recorded / synthetic session log through the calib.js Calibrator and measure the result.
 // Events are fed in time order; estimate() and step() run at tickHz (default 2 Hz) like the app does.
 
-import { applyT, invApplyT, xrToUv, R2D, wrap180 } from '../core/calib.js';
+import { applyT, invApplyT, xrToUv, R2D, wrap180 } from './calib.js';
 
 const median = (xs) => (xs.length ? [...xs].sort((a, b) => a - b)[xs.length >> 1] : null);
 
 /**
  * @param {{meta, events}} log
- * @param {new (o?) => import('../core/calib.js').Calibrator} CalibratorClass
+ * @param {new (o?) => import('./calib.js').Calibrator} CalibratorClass
  * @param {{tickHz?: number, calibOpts?: object}} [opts]
  * @returns metrics: {final, errUserM, errOriginM, headingErrDeg, timeToGoodS, timeToPreciseS, jitter, series, truth}
  *   errors are null when meta.truth is absent.

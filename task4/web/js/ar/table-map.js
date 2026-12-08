@@ -1,6 +1,5 @@
-// Tabletop base map (ar-webxr.js, table mode): the imagery of the site under the data grid, laid in the grid's own
-// frame just below the dose layers. ČÚZK orthophoto tiles (the simulator's open-data imagery), OpenStreetMap for a
-// tile ČÚZK does not serve; a tile neither serves stays blank. Also the 3D buildings mesh (osm-buildings.js).
+// Tabletop base map under the data grid: ČÚZK orthophoto tiles, OSM where ČÚZK has none, laid in the grid frame just
+// below the dose layers; also the 3D buildings mesh (osm-buildings.js).
 import * as THREE from 'three';
 import { enuToLl, llToEnu } from '../core/geo.js';
 import { CUZK_URL, OSM_URL } from '../ui/cesium-scene.js';

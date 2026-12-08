@@ -1,32 +1,22 @@
-// WebXR AR (Android Chrome + ARCore): the phone's visual-inertial tracking holds the overlay still while
-// calib.js estimates the XR -> site transform from compass, GPS-while-walking and marked landmarks.
-// The overlay group (three-ENU: x = e, y = up, z = -n) is placed each frame with enuToXrMatrix(shown T,
-// ground height). Tracking comes from a pluggable provider {kind, start(ctx), onFrame(cb), stop(),
-// startSensors(handlers)}:
-//   createWebXrProvider(session)  immersive-ar session (local-floor, hit-test, dom-overlay)
-//   createSimProvider(...)        ?xrsim=1: walker + simulated XR tracking, GPS and compass (desktop)
-// Frames passed to onFrame: {t (ms, frame time on the performance.now clock), pose: {p, q, emulated} | null, hit: {p, q} | null,
-// reset?: true when the XR reference space was reset}.
+// WebXR AR (and its ?xrsim=1 desktop stand-in): the provider's tracking holds the overlay still while calib.js
+// estimates the XR -> site transform from compass, GPS-while-walking and marked landmarks.
 import * as THREE from 'three';
 import * as ov from './overlay.js';
+import { setSessionMarks, setSigmaRing } from './marks.js';
 import { pitRadius } from '../core/overlay-math.js';
 import { fmtRoute, routeTracker } from '../core/alara.js';
 import { siteMapper, llToEnu, enuToLl } from '../core/geo.js';
 import { basicSigmaAt, bufferRadiusM, digSigmaEff, digSpotControlled, guidance, nearestFirst, offLimitsProximity, featuresToSite, hotspotsFromGeojson } from '../core/guidance.js';
 import { createXrHud } from './xr-hud.js';
 import { t as tr } from '../i18n/i18n.js';
-import { haptic, icon, idleDimmer, section } from '../ui/glass.js';
-import { createMinimap } from '../ui/minimap.js';
+import { haptic, idleDimmer, section } from '../ui/glass.js';
 import { quatHeadingDeg } from '../core/fusion.js';
-import { startSensors } from './sensors.js';
-import { Calibrator, R2D, applyT, enuToXrMatrix, estimateSigmaAt, invApplyT, residuals, wrap180, wrap360, xrToUv } from '../core/calib.js';
+import { Calibrator, R2D, applyT, enuToXrMatrix, estimateSigmaAt, xrToUv } from '../core/calib.js';
 import { FRAME_RULE, STORE_KEY, deviceTier, frameReasons, nextStored, probeRenderer, readStored } from '../core/device-tier.js';
 import { Recorder } from '../share/recorder.js';
 import { createLiveLinkUi } from './live-link-ui.js';
-import { DRAG_DEG_PER_PX, WALK_KEYS, stepWalk } from '../core/walker.js';
-import { createTouchControls, wantTouchControls } from './touchpad.js';
 import {
-  GroundEstimator, HitSmoother, cameraHeadingFromOrientation, floorHit, gauss, isFloorHit, makeAr1, simXrPose, userPoseFromT,
+  GroundEstimator, HitSmoother, isFloorHit, userPoseFromT,
 } from '../core/xr-math.js';
 import { buildPins, createCalibUi, loadSaved, logLabel, nextRunName, persistSaved } from './calib-ui.js';
 import { sessionHotspots } from '../share/session.js';
@@ -35,10 +25,11 @@ import { attachSession } from '../share/session-ui.js';
 import { createSkyline } from './skyline.js';
 import { createFramePerf } from '../core/perf.js';
 import { createSandbox } from './sandbox.js';
-import { clampZoom, faceFromQuat, gridFrame, roomSteps, tableLayout, tableZoom, zoomStep } from './room.js';
-import { addTableBuildings, addTableMap } from './table-map.js';
-import { loadOsmBuildings } from './osm-buildings.js';
-import { isAppleMobile } from '../core/ios-xr.js';
+import { faceFromQuat, roomSteps } from './room.js';
+import { createTable } from './xr-table.js';
+import { createXrMinimap } from './xr-minimap.js';
+import { createSimProvider, createWebXrProvider } from './xr-providers.js';
+import { gpsConflict, landmarkFit, simError } from './xr-fit.js';
 
 // Frame-time profile of the AR loop (sections: xr, pose, overlay, hud, slow, skyline, render, skylineXr); a summary
 // goes to the recorder every 15 s as a 'perf' event.
@@ -52,196 +43,6 @@ const TRACKING_RESET_MS = 8000;   // tracking lost this long -> the XR frame is 
 const DEFAULT_DECLINATION_DEG = 5.0; // Czech Republic, magnetic east of true north
 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
-const vec = (v) => [v.x, v.y, v.z];
-const quat = (q) => [q.x, q.y, q.z, q.w];
-
-// Providers
-
-/** WebXR immersive-ar. The session must already be granted (requested inside the Start click). */
-export function createWebXrProvider(session) {
-  let cb = null, renderer = null, hitSrc = null, ended = false, pendingReset = false;
-  let afterRender = null; // skyline.js: camera image readback (valid only inside the XR frame)
-  return {
-    kind: 'webxr',
-    async start({ renderer: r, scene, camera, view, onEnd }) {
-      renderer = r;
-      renderer.xr.enabled = true;
-      // iOS WebXR wrappers draw the XR frames into the page's own canvas, composited over the native camera view:
-      // it has to be in the page, full screen, under the HUD. Chrome on Android uses its own XR layer instead.
-      if (isAppleMobile() && view && !renderer.domElement.isConnected) {
-        Object.assign(renderer.domElement.style, { width: '100%', height: '100%', display: 'block' });
-        view.append(renderer.domElement);
-      }
-      renderer.xr.setReferenceSpaceType('local-floor');
-      // iOS WebXR wrappers (XR Browser, Needle App Clip) draw the camera natively behind a transparent web view: the
-      // page's own backgrounds must be see-through while the session runs (css/app.css html.xr-session).
-      document.documentElement.classList.add('xr-session');
-      session.addEventListener('end', () => { ended = true; document.documentElement.classList.remove('xr-session'); renderer.setAnimationLoop(null); onEnd?.(); });
-      await renderer.xr.setSession(session);
-      // iOS wrappers lay out their camera layer on a resize (seen on iPad: the camera only appeared after resizing
-      // the app): nudge them a few times once the session runs. Harmless elsewhere (resize() skips XR sizing).
-      if (isAppleMobile()) for (const ms of [0, 250, 1000, 2500]) setTimeout(() => dispatchEvent(new Event('resize')), ms);
-      const refSpace = renderer.xr.getReferenceSpace();
-      // The UA re-centred the space (tracking recovered elsewhere): the XR frame jumped. iOS WebXR wrappers (XR Browser,
-      // the Needle App Clip) give reference spaces without addEventListener: no reset event there.
-      try {
-        if (typeof refSpace?.addEventListener === 'function') refSpace.addEventListener('reset', () => { pendingReset = true; });
-        else if (refSpace && 'onreset' in refSpace) refSpace.onreset = () => { pendingReset = true; };
-      } catch (e) { console.warn('reference space reset event unavailable', e); }
-      try {
-        const viewer = await session.requestReferenceSpace('viewer');
-        hitSrc = await session.requestHitTestSource({ space: viewer });
-      } catch (e) { console.warn('hit-test unavailable', e); }
-      renderer.setAnimationLoop((time, frame) => {
-        if (!frame) return;
-        framePerf.begin(time);
-        const vp = frame.getViewerPose(refSpace);
-        const pose = vp ? { p: vec(vp.transform.position), q: quat(vp.transform.orientation), emulated: !!vp.emulatedPosition } : null;
-        let hit = null;
-        if (hitSrc && vp) {
-          let hp = null;
-          try { hp = frame.getHitTestResults(hitSrc)[0]?.getPose(refSpace); } catch { /* wrapper without hit results this frame */ }
-          if (hp) hit = { p: vec(hp.transform.position), q: quat(hp.transform.orientation) };
-        }
-        const reset = pendingReset;
-        pendingReset = false;
-        framePerf.lap('xr');
-        cb?.({ t: time, pose, hit, reset });
-        framePerf.lap('rest');
-        renderer.render(scene, camera);
-        framePerf.lap('render');
-        afterRender?.(frame, refSpace, renderer, session);
-        framePerf.lap('skylineXr');
-        framePerf.end();
-      });
-      return {
-        hitTest: !!hitSrc,
-        domOverlay: session.domOverlayState?.type ?? null,
-        features: session.enabledFeatures ?? null,
-      };
-    },
-    onFrame(f) { cb = f; },
-    onAfterRender(f) { afterRender = f; },
-    startSensors({ onGps, onCameraHeading, onError, permission }) {
-      return startSensors({
-        onGps, onError, permission,
-        // The view direction of the camera, not the phone's top edge: from the full absolute orientation.
-        onOrientation: (o) => { const h = cameraHeadingFromOrientation(o); if (h != null) onCameraHeading(h, o.t, 'compass'); },
-      });
-    },
-    stop() {
-      renderer?.setAnimationLoop(null);
-      hitSrc?.cancel?.();
-      if (!ended) session.end().catch(() => {});
-    },
-  };
-}
-
-/**
- * ?xrsim=1: desktop stand-in for WebXR. A walker (WASD/arrows/QE, touch stick, drag to look) moves through
- * the true site; its XR pose is the true pose under a hidden transform truthT (XR origin at the start,
- * rotated by ?xrsimtheta, default 35°). Floor hits come from the camera ray, GPS has correlated noise
- * (?simgps=sigma_m, default 3) and the compass a bias + noise (?simcompass=bias,sigma, default 5,4).
- * Keys: L toggles a tracking loss, R fires a reference-space reset.
- */
-export function createSimProvider({ startEn, params, pins = [], declinationDeg = 0 }) {
-  const thetaDeg = Number(params.get('xrsimtheta') ?? 35);
-  const truthT = { theta: (Number.isFinite(thetaDeg) ? thetaDeg : 35) / R2D, te: startEn[0], tn: startEn[1] };
-  const gpsSigma = Math.max(0, Number(params.get('simgps') ?? 3) || 0);
-  const [cBias, cSigma] = (params.get('simcompass') ?? '5,4').split(',').map(Number);
-  const s = { e: startEn[0], n: startEn[1], headingDeg: 0, pitchDeg: -25 };
-  const keys = new Set();
-  let cb = null, renderer = null, running = false, lost = false, pendingReset = false, touch = null;
-  const stops = [];
-  const listen = (target, type, fn, o) => { target.addEventListener(type, fn, o); stops.push(() => target.removeEventListener(type, fn, o)); };
-  const pose = () => simXrPose(s, truthT);
-
-  return {
-    kind: 'xrsim',
-    truthT,
-    async start({ renderer: r, scene, camera, view, app }) {
-      renderer = r;
-      renderer.setClearColor(0x26303b, 1);
-      view.append(renderer.domElement);
-      // XR-frame scenery: floor grid and true positions of the known points (posts).
-      const grid = new THREE.GridHelper(400, 400, 0x4a5a6c, 0x34414f);
-      scene.add(grid);
-      const postMat = new THREE.MeshBasicMaterial({ color: 0xff4fd8 });
-      for (const p of pins) {
-        const [u, v] = invApplyT(truthT, p.en);
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.2, 12), postMat);
-        post.position.set(u, 0.6, -v);
-        scene.add(post);
-      }
-      listen(window, 'keydown', (e) => {
-        if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target?.tagName)) return;
-        if (WALK_KEYS.test(e.code)) { keys.add(e.code); e.preventDefault(); }
-        if (e.code === 'KeyL' && !e.repeat) lost = !lost;
-        if (e.code === 'KeyR' && !e.repeat) pendingReset = true;
-      });
-      listen(window, 'keyup', (e) => keys.delete(e.code));
-      listen(window, 'blur', () => keys.clear());
-      if (wantTouchControls(params)) { touch = createTouchControls(app); app.classList.add('touch'); }
-      const cv = renderer.domElement;
-      cv.style.touchAction = 'none';
-      let drag = null;
-      listen(cv, 'pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); });
-      listen(cv, 'pointermove', (e) => {
-        if (!drag) return;
-        s.headingDeg = (s.headingDeg - (e.clientX - drag.x) * DRAG_DEG_PER_PX + 360) % 360;
-        s.pitchDeg = Math.max(-89, Math.min(60, s.pitchDeg + (e.clientY - drag.y) * DRAG_DEG_PER_PX));
-        drag = { x: e.clientX, y: e.clientY };
-      });
-      listen(cv, 'pointerup', () => { drag = null; });
-      listen(cv, 'pointercancel', () => { drag = null; });
-
-      running = true;
-      let last = performance.now();
-      renderer.setAnimationLoop((t) => {
-        if (!running) return;
-        framePerf.begin(t);
-        const dt = Math.min(0.1, Math.max(0, t - last) / 1000);
-        last = t;
-        stepWalk(s, keys, dt, touch?.stick);
-        const ps = pose();
-        camera.position.set(...ps.p);
-        camera.quaternion.set(...ps.q);
-        const h = floorHit(ps.p, ps.q, 0);
-        const reset = pendingReset;
-        pendingReset = false;
-        framePerf.lap('xr');
-        cb?.({ t, pose: lost ? null : { ...ps, emulated: false }, hit: !lost && h ? { p: h, q: [0, 0, 0, 1] } : null, reset });
-        framePerf.lap('rest');
-        renderer.render(scene, camera);
-        framePerf.lap('render');
-        framePerf.end();
-      });
-      return { hitTest: true, domOverlay: 'sim', truthT };
-    },
-    onFrame(f) { cb = f; },
-    /** Simulated sensors with the real callbacks' contract; GPS in true site ENU -> lat/lon via origin. */
-    startSensors({ onGps, onCameraHeading, origin }) {
-      const ne = makeAr1(gpsSigma, 20, gauss), nn = makeAr1(gpsSigma, 20, gauss);
-      const fix = () => {
-        const { lat, lon } = enuToLl(s.e + ne(1), s.n + nn(1), origin);
-        onGps({ lat, lon, accuracyM: Math.max(1, gpsSigma * 1.3), t: performance.now() });
-      };
-      const comp = () => {
-        if (lost) return;
-        // Magnetic heading: true heading minus the declination calib.js adds back, plus bias and noise.
-        const h = s.headingDeg - declinationDeg + (cBias || 0) + (cSigma || 0) * gauss();
-        onCameraHeading(wrap360(h), performance.now(), 'sim');
-      };
-      const a = setInterval(fix, 1000), b = setInterval(comp, 200);
-      return () => { clearInterval(a); clearInterval(b); };
-    },
-    stop() {
-      running = false;
-      renderer?.setAnimationLoop(null);
-      for (const f of stops.splice(0)) f();
-    },
-  };
-}
 
 // App
 
@@ -402,36 +203,12 @@ export async function startXrAr(app, results, siteId, opts) {
 
   // Calibration state
   const provider = opts.sim
-    ? createSimProvider({ startEn, params, pins: table ? [] : calibPoints, declinationDeg }) // tabletop: no site posts, any corners do
-    : createWebXrProvider(opts.session);
+    ? createSimProvider({ startEn, params, pins: table ? [] : calibPoints, declinationDeg, framePerf }) // tabletop: no site posts, any corners do
+    : createWebXrProvider(opts.session, framePerf);
   const calOpts = { declinationDeg, ...(site.lock_span_m > 0 ? { lockSpanM: site.lock_span_m } : {}) };
   const cal = new Calibrator(calOpts);
   const rec = new Recorder({ site: siteId, mode: provider.kind, calib: calOpts, ...(provider.truthT ? { truth: provider.truthT } : {}) });
   const stopAutosave = rec.enableAutosave(); // the browser may kill the tab without warning
-  // Tabletop: the data grid's frame (fit and base map), the base map under the data, the view direction at each mark.
-  const tableGrid = table ? gridFrame(cornersEnu) : null;
-  const tableFaces = new Map(), tableScale = new THREE.Matrix4();
-  // tableBase: the fit between the corners; tableFit: that fit zoomed by tableZoomK (room.js tableZoom), as drawn.
-  let tableBase = null, tableFit = null, tableKey = '', tableMapSrc = null, tableZoomK = 1, tableBld = null;
-  const bldAbort = typeof AbortController === 'function' ? new AbortController() : null;
-  if (table && overlay) {
-    addTableMap(overlay, { grid: tableGrid, origin: mapper.origin, scale: mapper.scale, px: lowTier ? 1024 : 2048 })
-      .then((src) => { tableMapSrc = src; statusDirty = true; rec.push({ k: 'event', name: 'table-map', src }); })
-      .catch((e) => { console.error(e); note('table-map', `base map: ${e.message || e}`, false); });
-    // 3D buildings (osm-buildings.js): Cesium OSM Buildings with an ion token, else none (no notice). ?buildings=0: off.
-    if (params.get('buildings') !== '0') {
-      loadOsmBuildings({ ionToken: opts.ionToken, grid: tableGrid, origin: mapper.origin, scale: mapper.scale, signal: bldAbort?.signal })
-        .then((b) => {
-          rec.push({ k: 'event', name: 'table-buildings', n: b?.buildings ?? 0, tiles: b?.tiles ?? 0, bytes: b?.bytes ?? 0 });
-          if (!b || ended) return;
-          tableBld = addTableBuildings(overlay, b);
-          bldBtn.hidden = false;
-          bldBtn.classList.add('on');
-          statusDirty = true;
-        })
-        .catch((e) => { if (e?.name !== 'AbortError') { console.warn('table buildings', e); rec.push({ k: 'event', name: 'table-buildings', error: String(e?.message || e) }); } });
-    }
-  }
   framePerf.reset();
   // Frame check on the first perf window that starts after the warm-up (warmedAt; the start-up frames include shader
   // links, the Cesium minimap build and the skyline viewer): see judgeFrames.
@@ -474,19 +251,11 @@ export async function startXrAr(app, results, siteId, opts) {
     const est = cal.estimate(t);
     if (est) {
       const dr = cal.drift();
-      // Landmark fit check: each landmark's residual under the estimate (a mis-marked point stands out) and
-      // the mean residual of the recent GPS fixes (landmarks vs GPS disagreement).
-      const lmRes = est.nLandmarks ? [...cal.landmarks].map(([id, l]) => {
-        const [de, dn] = residuals(est.T, [{ p: l.p, q: l.q }])[0];
-        return { id, r: Math.round(Math.hypot(de, dn) * 100) / 100 };
-      }) : undefined;
-      const g = cal.gps.slice(-10);
-      const gpsResM = est.nLandmarks && g.length ? residuals(est.T, g).reduce((a, [de, dn]) => a + Math.hypot(de, dn), 0) / g.length : undefined;
-      const accs = g.map((x) => x.acc).filter(Number.isFinite).sort((a, b) => a - b);
-      lastGpsRes = gpsResM === undefined ? null : { m: gpsResM, accM: accs.length ? accs[accs.length >> 1] : 5, n: g.length };
+      const fit = est.nLandmarks ? landmarkFit(est.T, cal.landmarks, cal.gps.slice(-10)) : null;
+      lastGpsRes = fit?.gps ?? null;
       rec.push({ k: 'calib', T: est.T, sigmaThetaDeg: est.sigmaThetaDeg, sigmaPosM: est.sigmaPosM, source: est.source, quality: est.quality,
         shown: cal.shown, held: cal.held, driftM: dr?.dM, driftDeg: dr?.dDeg, nGps: est.nGps, nLm: est.nLandmarks,
-        rms: est.rms, lmRes, gpsResM,
+        rms: est.rms, lmRes: fit?.lmRes, gpsResM: fit?.gps?.m,
         compassSpreadDeg: est.compass?.spreadDeg, compassIgnored: est.compassIgnored, skylineIgnored: est.skyline?.ignored });
     }
     ui.update(est, cal);
@@ -516,7 +285,7 @@ export async function startXrAr(app, results, siteId, opts) {
     steps: room ? roomSteps(calibPoints, site.room_ab_m, table) : undefined, // indoor test: spot 1, then spot 2, no map
     noMark: !!results.noData,
     onLandmark({ id, xrPoint, en, sigma, label }) {
-      if (table && lastPose) tableFaces.set(id, faceFromQuat(lastPose.q));
+      if (tbl && lastPose) tbl.faces.set(id, faceFromQuat(lastPose.q));
       // Diagnostics: where the drawn overlay put this ground point before the mark (preErrM = how far off it
       // was), and how far from the phone it was hit-tested (hit-test error grows with distance).
       const pre = cal.shown ? applyT(cal.shown, xrToUv(xrPoint)) : null;
@@ -533,7 +302,7 @@ export async function startXrAr(app, results, siteId, opts) {
       // A wrong pin or map spot is taken as truth (sigma 0.3-1 m) and drags the whole overlay: say so when
       // the recent GPS fixes disagree with the new fit far beyond their accuracy.
       const gr = lastGpsRes;
-      if (gr && gr.n >= 3 && gr.m > Math.max(12, 3 * gr.accM)) {
+      if (gpsConflict(gr)) {
         rec.push({ k: 'event', name: 'landmark-gps-conflict', id, gpsResM: gr.m, accM: gr.accM });
         return `“${label}” puts you ${Math.round(gr.m)} m from where GPS does: wrong spot? Remove it in the sheet if so.`;
       }
@@ -644,11 +413,11 @@ export async function startXrAr(app, results, siteId, opts) {
       getCalib: () => (cal.last ? { acc_m: cal.last.sigmaPosM, acc_deg: cal.last.sigmaThetaDeg, source: cal.last.source, quality: cal.last.quality } : null),
       selectTarget, pitRadiusM: (hs) => pitRadius(hs, mapper),
     });
-    if (overlay) ov.setSessionMarks(overlay, opts.digSession);
+    if (overlay) setSessionMarks(overlay, opts.digSession);
     sess.follow = followSession({
       session: opts.digSession, editKey: opts.editKey, manifest: m, siteId, getPose: () => pose, parent: app, via: 'ar', toast: ui.toast,
       onSession: (s) => {
-        if (overlay) ov.setSessionMarks(overlay, s);
+        if (overlay) setSessionMarks(overlay, s);
         hotspots = sessionHotspots(allHs, s, mapper);
         for (const hs of hotspots) hs.controlled ??= digSpotControlled(hs, offLoaded ? offFeatures : null, offLevel);
         target = hotspots.find((h) => h.id === target?.id) || hotspots[0] || null;
@@ -664,90 +433,11 @@ export async function startXrAr(app, results, siteId, opts) {
     ? createSandbox({ THREE, root: overlay, mount: (node) => app.querySelector('.calib-ui').append(node), getPose: () => pose, getXrPose: () => lastPose, rec, isShown: () => overlay.visible })
     : null;
 
-  // Tabletop fit: once both corners are marked (again after a redo), the map scaled into their rectangle.
-  const tableText = () => (tableFit
-    ? tr('Map 1:{n} · {mw} × {mh} m on the table', {
-      n: Math.round(1 / (mapper.scale * tableFit.f)),
-      mw: (tableGrid.w * tableFit.f).toFixed(2), mh: (tableGrid.h * tableFit.f).toFixed(2) })
-    : tr('Mark two opposite corners of the table'));
-  function tableFitNow() {
-    const ids = calibPoints.slice(0, 2).map((p) => p.id);
-    const ls = ids.map((id) => cal.landmarks.get(id));
-    if (ls.length < 2 || ls.some((l) => !l)) {
-      if (tableFit) statusDirty = true;
-      tableBase = tableFit = null; tableKey = '';
-      if (zoomBtns) zoomBtns.hidden = true;
-      return null;
-    }
-    const key = ls.map((l) => l.p.join()).join(';');
-    if (key === tableKey) return tableFit;
-    const face = ids.map((id) => tableFaces.get(id) || [0, 0])
-      .reduce((a, v) => { const L = Math.hypot(v[0], v[1]) || 1; return [a[0] + v[0] / L, a[1] + v[1] / L]; }, [0, 0]);
-    tableKey = key;
-    tableBase = tableLayout(ls[0].p, ls[1].p, face, tableGrid);
-    tableFit = tableZoom(tableBase, tableGrid, tableZoomK);
-    rec.push({ k: 'event', name: 'table-fit', f: tableBase.f, zoom: tableZoomK, rect: tableBase.rect, size: tableBase.size, phiDeg: tableBase.phi * R2D });
-    if (zoomBtns) zoomBtns.hidden = false;
-    ui.toast(tableText());
-    statusDirty = true;
-    return tableFit;
-  }
-  // Tabletop zoom: − / + (√2 steps), back to the fit, a two-finger pinch on the free screen; the map grows or
-  // shrinks about the table centre (and runs past the table when zoomed in). Buildings on / off when there are some.
-  function setTableZoom(k, toast = true) {
-    tableZoomK = clampZoom(k);
-    if (tableBase) tableFit = tableZoom(tableBase, tableGrid, tableZoomK);
-    zoomLabel.textContent = `${tableZoomK < 1 ? tableZoomK.toFixed(2).replace(/0$/, '') : Number(tableZoomK.toFixed(1))}×`;
-    statusDirty = true;
-    if (!toast) return;
-    rec.push({ k: 'event', name: 'table-zoom', zoom: tableZoomK, how: 'button' });
-    if (tableFit) ui.toast(tableText());
-  }
-  const zoomLabel = el('span', { className: 'table-zoom-k' });
-  const roundBtn = (label, ico, fn) => {
-    const b = el('button', { type: 'button', className: 'round-btn', 'aria-label': label, title: label }, typeof ico === 'string' ? icon(ico) : ico);
-    b.addEventListener('click', () => { haptic(8); fn(); });
-    return b;
-  };
-  const bldBtn = table ? roundBtn(tr('3D buildings on / off'), 'buildings', () => {
-    if (!tableBld) return;
-    tableBld.visible = !tableBld.visible;
-    bldBtn.classList.toggle('on', tableBld.visible);
-    rec.push({ k: 'event', name: 'table-buildings-shown', on: tableBld.visible });
+  const tbl = table ? createTable({
+    cornersEnu, ids: calibPoints.slice(0, 2).map((p) => p.id), cal, rec, ui, app, view, overlay, mapper,
+    px: lowTier ? 1024 : 2048, ionToken: opts.ionToken, buildings: params.get('buildings') !== '0', note,
+    onChange: () => { statusDirty = true; }, isEnded: () => ended,
   }) : null;
-  const zoomBtns = table ? el('div', { className: 'table-zoom', hidden: true },
-    roundBtn(tr('Zoom in'), 'plus', () => setTableZoom(zoomStep(tableZoomK, 1))),
-    roundBtn(tr('Zoom out'), 'minus', () => setTableZoom(zoomStep(tableZoomK, -1))),
-    roundBtn(tr('Fit to the table'), zoomLabel, () => setTableZoom(1)),
-    bldBtn) : null;
-  if (zoomBtns) {
-    bldBtn.hidden = true;
-    ui.topRight.append(zoomBtns);
-    setTableZoom(1, false);
-    // Pinch: two fingers on the camera view (not on a control or a sheet) scale the zoom by their spread.
-    // touch-action none on the full-screen view: the browser must not take the two-finger gesture (pointercancel).
-    view.style.touchAction = 'none';
-    const touches = new Map();
-    let pinch0 = null;
-    const free = (e) => !e.target.closest?.('button, input, select, textarea, a, .sheet, .glass, [role=dialog]');
-    const spread = () => { const [a, b] = [...touches.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
-    app.addEventListener('pointerdown', (e) => {
-      if (!tableBase || !free(e)) return;
-      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (touches.size === 2) pinch0 = { d: Math.max(1, spread()), k: tableZoomK };
-    });
-    app.addEventListener('pointermove', (e) => {
-      if (!touches.has(e.pointerId)) return;
-      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (pinch0 && touches.size === 2) setTableZoom(pinch0.k * (spread() / pinch0.d), false);
-    });
-    const lift = (e) => {
-      if (!touches.delete(e.pointerId)) return;
-      if (pinch0 && touches.size < 2) { pinch0 = null; rec.push({ k: 'event', name: 'table-zoom', zoom: tableZoomK, how: 'pinch' }); if (tableFit) ui.toast(tableText()); }
-    };
-    app.addEventListener('pointerup', lift);
-    app.addEventListener('pointercancel', lift);
-  }
 
   // Sensors
   const onGps = ({ lat, lon, accuracyM, t }) => {
@@ -779,61 +469,17 @@ export async function startXrAr(app, results, siteId, opts) {
   navigator.wakeLock?.request?.('screen').catch(() => {});
 
   // Minimap (failure must not stop AR)
-  // Diagnostics every 15 s and on context loss / Google fallback: tile counters, mode, ground height (grey-map reports).
   let lastMiniDiag = 0;
-  const logMiniDiag = (why = 'tick') => { try { rec.push({ k: 'event', name: 'minimap', why, ...mini.diag() }); } catch { /* diagnostics only */ } };
-  // Disposed when AR ends (minimap.js: its own render loop would keep ticking and could rebuild a context).
-  const miniAbort = typeof AbortController === 'function' ? new AbortController() : null;
-  const disposeMini = () => { try { miniAbort?.abort(); mini?.dispose?.(); } catch { /* best effort */ } };
-  // Room test: a plain map (no data, no site points: they are at the NTK grid, not here) at the phone's real
-  // GPS position. Geolocation feeds only this map, never the calibration or the pose; the map stays hidden
-  // until a fix arrives (denied / unavailable / no fix: no minimap).
-  function roomMinimap() {
-    miniEl.hidden = true;
-    const geo = globalThis.navigator?.geolocation;
-    if (!globalThis.Cesium || !geo?.watchPosition) return;
-    let rm = null, building = false, lastLl = null, fixes = 0;
-    const say = (state, extra) => rec.push({ k: 'event', name: 'room-minimap', state, ...extra });
-    const t15 = setTimeout(() => { if (!fixes) say('hidden', { why: 'no fix in 15 s' }); }, 15000);
-    const onFix = ({ coords: c }) => {
-      lastLl = { lat: c.latitude, lon: c.longitude, headingDeg: Number.isFinite(c.heading) ? c.heading : 0, groundM: 0 };
-      if (!fixes++) say('fix', { accM: Math.round(c.accuracy) });
-      miniEl.hidden = false;
-      if (rm) { try { rm.update(lastLl); } catch (e) { console.error(e); } return; }
-      if (building) return;
-      building = true;
-      createMinimap(miniEl, results, mapper, { googleKey: opts.googleKey, ionToken: opts.ionToken, plain: true, signal: miniAbort?.signal })
-        .then((mm) => { rm = mm; rm.update(lastLl, true); })
-        .catch((e) => { if (e?.name === 'AbortError') return; miniEl.hidden = true; say('failed', { error: String(e?.message || e) }); });
-    };
-    const onErr = (e) => { if (e?.code === 3) return; clearTimeout(t15); miniEl.hidden = true; say('hidden', { why: e?.code === 1 ? 'denied' : 'unavailable' }); };
-    const id = geo.watchPosition(onFix, onErr, { enableHighAccuracy: true, maximumAge: 10000 });
-    miniAbort?.signal.addEventListener('abort', () => { clearTimeout(t15); geo.clearWatch(id); rm?.dispose?.(); }, { once: true });
-  }
-  if (table) miniEl.hidden = true; // tabletop: the map is on the table
-  else if (room) roomMinimap();
-  else if (globalThis.Cesium) {
-    createMinimap(miniEl, results, mapper, { googleKey: opts.googleKey, ionToken: opts.ionToken, hotspots, signal: miniAbort?.signal })
-      .then((mm) => {
-        mini = mm;
-        // minimap.js rebuilds itself after a lost context: clear the note when it is back, or say it gave up.
-        mm.onRebuilt = (r) => {
-          logMiniDiag(r?.ok ? 'rebuilt' : 'rebuild-failed');
-          if (r?.ok) clear('minimap');
-          else if (r?.gaveUp) note('minimap', tr('Minimap unavailable (graphics busy). Reopen AR to restore it'), false);
-        };
-        logMiniDiag();
-        if (mm.viewer.hsInfo) {
-          mm.viewer.hsInfo.onContextLost = () => { logMiniDiag('context-lost'); note('minimap', tr('Minimap lost its graphics context (GPU busy), restoring…'), false); };
-          const prev = mm.viewer.hsInfo.onChange;
-          mm.viewer.hsInfo.onChange = (i) => { prev?.(i); logMiniDiag('fallback'); };
-        }
-        for (const [name, ids] of Object.entries(LAYER_IDS)) for (const id of ids) mm.setVisible(id, hud.prefs[name] !== false);
-        mm.setTarget(target);
-        syncPins();
-      })
-      .catch((e) => { if (e?.name === 'AbortError') return; miniEl.hidden = true; note('minimap', `minimap: ${e.message || e}`); console.error(e); });
-  } else miniEl.hidden = true;
+  const minimap = createXrMinimap({
+    miniEl, results, mapper, hotspots, rec, note, clear, googleKey: opts.googleKey, ionToken: opts.ionToken,
+    kind: table ? 'table' : room ? 'room' : 'site',
+    onReady(mm) {
+      mini = mm;
+      for (const [name, ids] of Object.entries(LAYER_IDS)) for (const id of ids) mm.setVisible(id, hud.prefs[name] !== false);
+      mm.setTarget(target);
+      syncPins();
+    },
+  });
 
   // Frame loop
   const setTracking = (state, t) => {
@@ -877,13 +523,12 @@ export async function startXrAr(app, results, siteId, opts) {
       if (cal.last) snapNext = false;
       if (shown) {
         // Room test: the data lies on the surface the marks were set on (floor or table), not the floor median.
-        const lmY = room ? [...cal.landmarks.values()].map((l) => l.y) : [];
-        const groundY = lmY.length ? lmY.reduce((a, b) => a + b) / lmY.length : ground.value(t) ?? 0;
-        const fit = table ? tableFitNow() : null;
-        if (fit) overlay.matrix.fromArray(enuToXrMatrix(fit.T, groundY)).multiply(tableScale.makeScale(fit.f, fit.f, fit.f));
-        else overlay.matrix.fromArray(enuToXrMatrix(shown, groundY));
+        let sumY = 0, nY = 0;
+        if (room) for (const l of cal.landmarks.values()) { sumY += l.y; nY++; }
+        const groundY = nY ? sumY / nY : ground.value(t) ?? 0;
+        if (tbl) overlay.visible = tbl.place(overlay, groundY); // tabletop: only once both corners are marked
+        else { overlay.matrix.fromArray(enuToXrMatrix(shown, groundY)); overlay.visible = true; }
         overlay.matrixWorldNeedsUpdate = true;
-        overlay.visible = !table || !!fit; // tabletop: only once both corners are marked
       }
     }
     framePerf.lap('overlay');
@@ -893,9 +538,10 @@ export async function startXrAr(app, results, siteId, opts) {
     // HUD pose: calibrated XR pose, else GPS + compass until the first estimate.
     if (table) {
       // Tabletop: site metres from the fit (applyT / f); no pose until both corners are marked.
-      if (tableFit && lastPose) {
-        const up = userPoseFromT(tableFit.T, lastPose.p, lastPose.yaw, mapper.origin);
-        const e = up.e / tableFit.f, n = up.n / tableFit.f;
+      const fit = tbl?.fit();
+      if (fit && lastPose) {
+        const up = userPoseFromT(fit.T, lastPose.p, lastPose.yaw, mapper.origin);
+        const e = up.e / fit.f, n = up.n / fit.f;
         pose = { ...up, e, n, ...enuToLl(e, n, mapper.origin), groundM: 0, accuracyM: cal.last?.sigmaPosM, t };
       } else pose = null;
     } else if (cal.shown && lastPose) {
@@ -925,7 +571,7 @@ export async function startXrAr(app, results, siteId, opts) {
         } catch (e) { console.error(e); routeOn = false; ov.setRoute(overlay, null); hud.setRoute(null); } // fail off, keep AR running
       }
       if (mini && t - lastMini > 100) { lastMini = t; try { mini.update(pose); } catch (e) { console.error(e); } }
-      if (mini && t - lastMiniDiag > 15000) { lastMiniDiag = t; logMiniDiag(); }
+      if (mini && t - lastMiniDiag > 15000) { lastMiniDiag = t; minimap.logDiag(); }
     } else if (results.noData) hud.setSandbox(NaN);
     framePerf.lap('hud');
     if (t - lastSlow > 250 || listDirty || statusDirty) {
@@ -937,7 +583,7 @@ export async function startXrAr(app, results, siteId, opts) {
       }
       // Same radius and test as the "Dig here" gate (digCue): 2 sigma, or the fit RMS when larger.
       const ringM = digSigmaEff(targetSigmaM, cal.last?.rms);
-      ov.setSigmaRing(overlay, target, ringM, target ? ringM < pitRadius(target, mapper) : false);
+      setSigmaRing(overlay, target, ringM, target ? ringM < pitRadius(target, mapper) : false);
       listDirty = false;
       if (statusDirty || t - (lastFix?.t ?? t) > 5000) updateStatus(t);
     }
@@ -949,24 +595,19 @@ export async function startXrAr(app, results, siteId, opts) {
 
   function updateStatus(t) {
     if (ui.sheet.isOpen()) renderHold();
-    if (table) tableFitNow();
+    tbl?.fitNow();
     const msgs = [...messages.values()];
     const tracking = tr('Tracking: {v}', { v: `${provider.kind === 'xrsim' ? 'simulated XR' : 'WebXR'}${trackingState === 'ok' ? '' : ` (${trackingState})`}` });
     const stale = lastFix && t - lastFix.t > 5000 ? tr('GPS fix {s} s old', { s: Math.round((t - lastFix.t) / 1000) }) : null;
     let simErr = null;
     if (provider.truthT && cal.shown && lastPose) {
-      const uv = [lastPose.p[0], -lastPose.p[2]];
-      const a = applyT(cal.shown, uv), b = applyT(provider.truthT, uv);
-      const dth = Math.abs(wrap180((cal.shown.theta - provider.truthT.theta) * R2D));
-      simErr = `sim error ${Math.hypot(a[0] - b[0], a[1] - b[1]).toFixed(1)} m / ${dth.toFixed(1)}° (L: lose tracking, R: reset)`;
+      const e = simError(cal.shown, provider.truthT, lastPose.p);
+      simErr = `sim error ${e.m.toFixed(1)} m / ${e.deg.toFixed(1)}° (L: lose tracking, R: reset)`;
     }
     const gps = lastFix ? `GPS ±${lastFix.accuracyM < 10 ? lastFix.accuracyM.toFixed(1) : Math.round(lastFix.accuracyM)} m` : null;
     hud.setStatus({
       notices: [...msgs, ...(stale ? [{ text: stale, error: false }] : [])],
-      lines: [tracking, table ? tableText() : null,
-        tableMapSrc === 'cuzk' ? tr('Imagery: ČÚZK orthophoto') : tableMapSrc === 'osm' ? tr('Imagery: © OpenStreetMap contributors') : null,
-        tableBld ? tr('3D buildings: Cesium OSM Buildings, © OpenStreetMap contributors') : null,
-        gps, simErr].filter(Boolean),
+      lines: [tracking, ...(tbl?.statusLines() ?? []), gps, simErr].filter(Boolean),
     });
     statusDirty = false;
   }
@@ -986,8 +627,8 @@ export async function startXrAr(app, results, siteId, opts) {
         sess?.destroy();
         skyline?.dispose();
         sandbox?.dispose();
-        disposeMini();
-        bldAbort?.abort();
+        minimap.dispose();
+        tbl?.dispose();
         rec.push({ k: 'event', name: 'final', T: cal.shown });
         liveUi.stop();
         // Upload; when that fails keep it as a pending log (no file download after the session).
@@ -1063,7 +704,7 @@ export async function startXrAr(app, results, siteId, opts) {
     session: () => sess,
     getPose: () => pose,
     setTarget: selectTarget,
-    stop() { framePerf.onSummary = null; provider.stop(); stopSensors?.(); stopAutosave(); dimmer.dispose(); skyline?.dispose(); sandbox?.dispose(); disposeMini(); bldAbort?.abort(); hud?.destroy(); sess?.follow?.stop(); sess?.destroy(); removeEventListener('resize', resize); screen.orientation?.removeEventListener?.('change', resize); },
+    stop() { framePerf.onSummary = null; provider.stop(); stopSensors?.(); stopAutosave(); dimmer.dispose(); skyline?.dispose(); sandbox?.dispose(); minimap.dispose(); tbl?.dispose(); hud?.destroy(); sess?.follow?.stop(); sess?.destroy(); removeEventListener('resize', resize); screen.orientation?.removeEventListener?.('change', resize); },
   };
   globalThis.hsAr = api; // automation / debugging
   return api;

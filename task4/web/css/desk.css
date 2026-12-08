@@ -1,4 +1,4 @@
-/* Desk pages (plan.html, ops.html): sidebar + map, built for a laptop or a projector. Tokens from app.css. */
+/* Desk pages (manage, ops, admin, console): sidebar + map for a laptop or a projector. Tokens from app.css. */
 html, body { height: 100%; }
 body.desk { margin: 0; display: grid; grid-template-columns: minmax(340px, 420px) 1fr; grid-template-rows: auto 1fr; height: 100vh; overflow: hidden; background: radial-gradient(1200px 700px at 70% 30%, var(--bg-glow), var(--bg)); color: var(--fg); font-family: var(--font); }
 .desk-head { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; padding: 14px 20px; border-bottom: 1px solid var(--hair); }

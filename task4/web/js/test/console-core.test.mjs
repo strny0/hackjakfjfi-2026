@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { keyFromHash, dayStart, counts, selectRuns, fmtDuration, fmtDistance, age, trackPoints, trailGeoJSON, boundsOf } from '../manage/console-core.js';
+import { keyFromHash, dayStart, counts, selectRuns, fmtDuration, fmtDistance, age, trackPoints, trailGeoJSON } from '../manage/console-core.js';
+import { boundsOf } from '../manage/manage-core.js';
 
 test('keyFromHash: the key from #k=, other fragment parameters kept, nothing without k', () => {
   assert.deepEqual(keyFromHash('#k=s3cr%2Bt'), { key: 's3cr+t', rest: '' });
@@ -74,7 +75,7 @@ test('trailGeoJSON: line from two points, start and end markers as lon/lat', () 
   assert.deepEqual(trailGeoJSON(undefined).features, []);
 });
 
-test('boundsOf: box around the points, broken ones skipped, null when empty', () => {
+test('boundsOf (manage-core) on run points: box around the points, broken ones skipped, null when empty', () => {
   assert.deepEqual(boundsOf([{ lat: 50.1, lon: 14.4 }, { lat: 50.2, lon: 14.3 }, { lat: NaN, lon: 1 }, null]),
     { west: 14.3, south: 50.1, east: 14.4, north: 50.2 });
   assert.deepEqual(boundsOf([{ lat: 50, lon: 14 }]), { west: 14, south: 50, east: 14, north: 50 });

@@ -1,8 +1,5 @@
-// Dig session on the phone (?session=ID, server: hotspots/sessions.py). DOM-free (node tests):
-// the hotspot state machine, the heartbeat snapshot and an offline-tolerant event queue.
-//
-// Hotspot states: pending -> arrived (inside the pit radius) -> digging -> done; skipped from any open state;
-// reopen puts done/skipped back to pending. done and skip move `current` to the next open hotspot.
+// Dig session on the phone (?session=ID): hotspot states pending -> arrived -> digging -> done (or skipped), the
+// heartbeat snapshot and an offline-tolerant event queue. DOM-free.
 import { llToEnu, enuToLl } from '../core/geo.js';
 import { apiHeaders, editKeyFor, roleFromSearch } from './identity.js';
 

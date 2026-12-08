@@ -1,6 +1,5 @@
-// Optional "Geiger click" sound. The clicks are SYNTHESISED from the dose rate the survey MAP gives at the user's
-// position: they are not a detector reading. The toggle labels say so (SOUND_LABEL / SOUND_HINT).
-// clickRate / nextIntervals are pure (node-tested); createMapClicks is the Web Audio player.
+// Optional "Geiger click" sound SYNTHESISED from the survey map's dose rate at the user: not a detector reading,
+// which the toggle labels say (SOUND_LABEL / SOUND_HINT).
 
 export const SOUND_LABEL = 'Map clicks';
 export const SOUND_HINT = 'from the survey map, not a detector';

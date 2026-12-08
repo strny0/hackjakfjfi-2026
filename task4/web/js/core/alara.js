@@ -1,7 +1,5 @@
-// ALARA walking route over the decoded dose grid (decodeDoseGrid): Dijkstra on the 8-connected cell graph,
-// edge cost = walking time x (mean dose rate of the two cells + H0). Pure module (no DOM, no three.js).
-// Cells in the off-limits zone are x1000 (avoided unless there is no other way), except around the goal pit.
-// No-data cells are walkable at the grid minimum (unknown, assumed background).
+// ALARA walking route on the dose grid: Dijkstra, edge cost = walking time x (mean dose rate + H0). Off-limits cells
+// cost x1000 (except around the goal pit); no-data cells count as the grid minimum. Pure.
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 

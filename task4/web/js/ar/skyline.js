@@ -1,10 +1,5 @@
-// Skyline heading calibration (look-around): a world-locked line of the 3D-model skyline (skyline-model.js) drawn
-// ~150 m out, a manual align (drag sideways, Lock) and an auto align (turn in a circle: camera frames -> sky
-// segmentation -> observed profile -> matchProfiles, skyline-core.js). Works for WebXR ('xr'), the desktop
-// simulator ('xrsim', synthetic frames from the model under the hidden truth) and camera AR ('basic', <video>).
-// The host passes an adapter (see createSkyline); the line theta is the frame yaw of ENU north: a model azimuth a
-// is drawn at frame yaw a + theta. Background auto (WebXR / sim): while nothing else is open, camera frames are
-// collected as the user looks around and a confirmed match is applied without any action (see bgFrame).
+// Skyline heading calibration: a world-locked line of the model skyline (skyline-model.js), aligned by hand (drag, Lock)
+// or automatically from camera frames (skyline-core matchProfiles), also in the background while the user looks around.
 import * as THREE from 'three';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
@@ -126,7 +121,7 @@ const runMatch = (obs, model, opts) => workerCall({ op: 'match', obs, model, opt
 const runSeg = ({ rgba, w, h }) => workerCall({ op: 'seg', rgba, w, h }, () => segmentSky(rgba, w, h), [rgba.buffer]);
 
 /** Line segments (three-ENU, eye at the origin) between consecutive bins with data, LINE_DIST_M out, raised elOff deg. */
-export function linePositions(profile, elOff = 0) {
+function linePositions(profile, elOff = 0) {
   const pt = (az, elDeg) => {
     const a = az * D2R, e = (elDeg + elOff) * D2R;
     return [LINE_DIST_M * Math.cos(e) * Math.sin(a), LINE_DIST_M * Math.sin(e), -LINE_DIST_M * Math.cos(e) * Math.cos(a)];

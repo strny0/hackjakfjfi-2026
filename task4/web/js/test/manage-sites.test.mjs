@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BUILTIN_ID, shapeSites, siteOfSession, sessionsOfSite, siteStateText, siteArLink, checkDatasetFiles, parseCrs,
-  parseNuclides, validateWizard, firstInvalidStep, wizardFields, jobView, siteViewLinks, siteViewReason, planReport, makeFrame, framedMap, manifestSite,
+  parseNuclides, validateWizard, wizardFields, jobView, siteViewLinks, siteViewReason, planReport, makeFrame, framedMap, manifestSite,
   siteShareUrl, PLACEMENT_PRESETS, presetPlacement, centroid, siteFootprint, inRing, siteAt, sitesBounds, sceneNear,
   siteOpenLink, siteScan, deliverablesZipUrl, deliverablesView, deliverablesRunUrl, exportRunView, filterSites, evictedNotice, startSiteRows,
 } from '../manage/manage-sites.js';
@@ -181,8 +181,6 @@ test('validateWizard: per step', () => {
   assert.deepEqual(Object.keys(e).sort(), ['crs', 'lat', 'nuclides', 'rotation']);
   assert.ok(validateWizard('place', { ...v, lat: '50' }).errors.lon, 'one of lat / lon alone is not enough');
   assert.equal(validateWizard('place', { ...v, lat: '50.1', lon: '14.39', rotation: '-90' }).ok, true);
-  assert.equal(firstInvalidStep(v), -1);
-  assert.equal(firstInvalidStep({ ...v, name: '' }), 1);
 });
 
 test('wizardFields: the POST /api/sites form', () => {

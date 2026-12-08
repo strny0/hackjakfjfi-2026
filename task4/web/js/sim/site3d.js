@@ -1,24 +1,13 @@
-// 3D site view: map -> splat. From far away a Cesium map (OSM / ČÚZK orthophoto or Google 3D tiles) with the
-// survey layers and a pin per captured scene; as the camera comes close to a scene its Gaussian splat
-// (3D Tiles + KHR_gaussian_splatting, made by splats/scripts/splat_to_3dtiles.py) fades in and the dose is
-// painted onto it by a Cesium custom shader. Needs CesiumJS >= 1.148 (custom shaders on splat tilesets).
-//
-// Frames: the survey grid (ENU about manifest.grid.center_wgs84) is placed at `placement` {lat, lon, rot}:
-// scene ENU = R(-rot) · grid ENU + offset, the same convention as geo.siteMapper and splat.html, and the
-// placement is shared with splat.html through localStorage.
-//
-// Any site: ?results=<results URL>&site=<id> (default: the manifest's default site). Scans come from ?scenes=
-// or, without it, from the splat index (splat-source.js listScenes: ?splats= or the public Hugging Face
-// dataset): those within ~1 km of the site, one per place. Each scan loads from splat-source.js sceneBase
-// (?splats=, a local ../splats/<id>/, else Hugging Face). With no scan the page is the map plus the survey
-// layers, and "Walk on site" walks the map.
-
+// site3d.html: Cesium map with the survey layers; near a scan its Gaussian splat (3D Tiles) fades in with the dose
+// painted on, and "Walk on site" walks it. Placement shared with splat.html (scan-core.js sceneToGrid).
 import { createViewer, addDataLayers, groundHeight } from '../ui/cesium-scene.js';
 import { loadResults, resultsUrlFromLocation } from '../core/data.js';
 import { listScenes } from '../ui/splat-source.js';
 import { llToEnu, siteMapper } from '../core/geo.js';
 import { hotspotsFromGeojson } from '../core/guidance.js';
 import { fmtDose } from '../core/overlay-math.js';
+import { el } from '../ui/glass.js';
+import { routeStartPose, scanArea, sceneToGrid } from './scan-core.js';
 import { clipMap, doseShader, doseTexture, loadScan, mapTilesets, orthoPlate } from './splat-tiles.js';
 import { backHref, parseAt, parsePlace, pickScenes, pickSiteId, placementFor, simBackHref } from '../core/site3d-core.js';
 import { t, tn } from '../i18n/i18n.js';
@@ -29,7 +18,6 @@ const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const on = (id) => document.getElementById(id)?.checked !== false;   // missing toggle (stale cached HTML) = on
 const say = (text) => { $('status').textContent = text; };
-const D2R = Math.PI / 180;
 const store = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 
 // Splat fade: fully shown below NEAR m from the scene, hidden beyond FAR m (camera distance).
@@ -132,18 +120,8 @@ function pinSvg() {
     '<path d="M11 21l4-7h6l4 7z M13 22h10v5H13z" fill="white"/></svg>');
 }
 
-/** The scan's crop box (scene.json bounds_enu, scene ENU metres) as a polygon: where the splat replaces the map. */
-function scanArea(sc) {
-  const b = sc?.bounds_enu;
-  if (!Array.isArray(b?.min) || !Array.isArray(b?.max)) return null;
-  const [e0, n0] = b.min, [e1, n1] = b.max;
-  return [e0, n0, e1, n1].every(Number.isFinite) ? [[e0, n0], [e1, n0], [e1, n1], [e0, n1]] : null;
-}
-
-// ground heights (Google mode: splat at 0 m otherwise)
-// Google mode: the ground is the photogrammetry surface (~300 m ellipsoid height in Prague), sampled once its
-// tiles have loaded; until then (or if sampling fails) the splat would sit at 0 m, i.e. far underground.
-// Retries until it gets a height; the dz slider adds a manual offset on top.
+// Google mode: the ground is the photogrammetry surface (~300 m ellipsoid height in Prague), sampled once its tiles are
+// in; until then the splat would sit at 0 m, far underground. The dz slider adds a manual offset on top.
 let dz = Number(params.get('dz') || 0);
 async function settleHeights() {
   let missing = 0;
@@ -262,10 +240,8 @@ function flyToMap(duration = 2.5) {
 }
 
 
-// walk mode (first person at eye height)
-// Splats only look right from where the phone was, so close in we walk the capture route instead of orbiting.
-// Enter: "Walk" button, clicking a scene pin, or zooming below AUTO_WALK_H over a scene (auto-walk on).
-// Drag = look, WASD / arrows = move (Shift = run), wheel = step, Q/E = up/down, Esc = back up to the map.
+// Walk mode: splats only look right from where the phone was, so close in we walk the capture route instead of
+// orbiting. Entered by the Walk button, a scene pin, or zooming below AUTO_WALK_H over a scene.
 const EYE = 1.6, AUTO_WALK_H = 14, WALK_SPEED = 1.6, RUN = 3.5;
 const WALK_LABEL = `🚶 ${t('Walk on site')}`;
 const walk = { on: false, scene: null, h: EYE, keys: new Set(), heading: 0, pitch: 0, flying: false, last: 0, drag: null };
@@ -279,12 +255,7 @@ function toENU(s, p) { return Cs.Matrix4.multiplyByPoint(Cs.Matrix4.inverseTrans
 /** Start pose: the route point nearest to `near` (scene ENU) or the route start, looking along the route. */
 function startPose(s, near = null) {
   if (!s.sc.route?.length && near) return { e: near.x, n: near.y, heading: 0 };   // no scan: right below the camera
-  const r = s.sc.route?.length ? s.sc.route : [[0, 0], [0, 1]];
-  let i = 0;
-  if (near) { let best = Infinity; r.forEach(([e, n], k) => { const d = Math.hypot(e - near.x, n - near.y); if (d < best) { best = d; i = k; } }); }
-  const j = Math.min(r.length - 1, i + 6), k0 = j === i ? Math.max(0, i - 6) : i, k1 = j === i ? i : j;
-  const heading = Math.atan2(r[k1][0] - r[k0][0], r[k1][1] - r[k0][1]);   // from north, clockwise
-  return { e: r[i][0], n: r[i][1], heading };
+  return routeStartPose(s.sc.route, near);
 }
 
 function enterWalk(s, { from = 'auto', at = null } = {}) {
@@ -438,10 +409,8 @@ $('back').onclick = () => { if (walk.on || walk.flying) { if (walk.fov0) viewer.
 $('strength').oninput = (e) => { paint.strength = Number(e.target.value); shader.setUniform('u_paint', new Cs.Cartesian2(on('showData') ? paint.strength : 0, paint.height)); };
 $('height').oninput = (e) => { paint.height = Number(e.target.value); $('heightV').textContent = paint.height.toFixed(1); shader.setUniform('u_paint', new Cs.Cartesian2(on('showData') ? paint.strength : 0, paint.height)); };
 for (const l of m.layers.filter((x) => layers.sources.has(x.id))) {
-  const lab = document.createElement('label');
-  lab.innerHTML = `<input type="checkbox" id="lyr-${l.id}" ${l.visible !== false ? 'checked' : ''}> ${l.title || l.id}`;
-  lab.querySelector('input').onchange = (e) => layers.setVisible(l.id, e.target.checked);
-  $('layers').append(lab);
+  const cb = el('input', { type: 'checkbox', id: `lyr-${l.id}`, checked: l.visible !== false, onchange: (e) => layers.setVisible(l.id, e.target.checked) });
+  $('layers').append(el('label', {}, cb, ` ${l.title || l.id}`));
 }
 for (const h of [...hotspots].sort((a, b) => (b.peak_uSv_h ?? 0) - (a.peak_uSv_h ?? 0))) {
   const b = Object.assign(document.createElement('button'), { textContent: `#${h.id} ${h.nuclide ?? '?'} · ${fmtDose(h.peak_uSv_h)}` });
@@ -467,11 +436,12 @@ handler.setInputAction((ev) => {
   if (!p) return;
   const c = Cs.Cartographic.fromCartesian(p);
   const lat = Cs.Math.toDegrees(c.latitude), lon = Cs.Math.toDegrees(c.longitude);
-  const pe = llToEnu(lat, lon, placement), th = placement.rot * D2R;
-  const ge = pe.e * Math.cos(th) - pe.n * Math.sin(th), gn = pe.e * Math.sin(th) + pe.n * Math.cos(th);
+  const pe = llToEnu(lat, lon, placement);
+  const [ge, gn] = sceneToGrid(pe.e, pe.n, placement.rot);
   const v = doseAt(ge, gn);
-  $('readout').innerHTML = v == null ? `${lat.toFixed(6)}, ${lon.toFixed(6)} · ${t('outside survey')}` :
-    `<b>${fmtDose(v)}</b><br><span class="mut">${lat.toFixed(6)}, ${lon.toFixed(6)}</span>`;
+  const where = `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
+  if (v == null) $('readout').textContent = `${where} · ${t('outside survey')}`;
+  else $('readout').replaceChildren(el('b', {}, fmtDose(v)), el('br'), el('span', { className: 'mut' }, where));
 }, Cs.ScreenSpaceEventType.LEFT_CLICK);
 
 // Layer separation toggles: base map / splat / survey overlays.

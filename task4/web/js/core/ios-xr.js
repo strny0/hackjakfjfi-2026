@@ -1,8 +1,5 @@
-// iOS Safari has no WebXR immersive-ar. Needle's free App Clip ("Needle Go", no install) runs any public https page
-// with WebXR over ARKit. DOM-free (node tests).
-// The link is Apple's App Clip URL, the one Needle's own launch button goes to: Safari opens the App Clip card
-// straight away. Needle's web page (appclip.needle.tools/ar?url=) sniffs /iPad|iPhone/ in the user agent, so an
-// iPad (desktop user agent by default) and every other device get a QR code there instead.
+// iOS Safari has no WebXR immersive-ar: links to Needle's App Clip (no install), which runs a page with WebXR over
+// ARKit. Apple's App Clip URL opens its card at once; Needle's own page shows a QR code to iPads (desktop UA).
 export const APPCLIP_BASE = 'https://appclip.apple.com/id?p=tools.needle.launch-app.Clip';
 
 /** The App Clip link that opens pageUrl with WebXR. */

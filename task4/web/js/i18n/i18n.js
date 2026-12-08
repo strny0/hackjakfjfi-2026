@@ -1,9 +1,5 @@
-// English / Czech UI text. The English text is the key: t('Start AR') is 'Start AR' in English and the Czech
-// dictionary's entry (js/i18n/i18n-cs.js) in Czech, falling back to the English. {name} placeholders are filled from
-// vars. Static HTML is translated the same way on load (localizeDom: text nodes, title / aria-label /
-// placeholder; translate="no" opts out). Data from the server (manifest titles, site names) is not translated.
-// Language: ?lang=cs|en (kept in localStorage, ?lang=auto forgets it), else the browser's languages (cs or sk:
-// Czech; en: English), else English. Node (tests) is English unless setLang() says otherwise.
+// English / Czech UI text. The English text is the key (t('Start AR')), the Czech is in i18n-cs.js, {name} placeholders
+// come from vars. Language: ?lang=cs|en (stored, ?lang=auto forgets), else the browser's (cs, sk: Czech), else English.
 import { CS } from './i18n-cs.js';
 
 export const LANGS = ['en', 'cs'];

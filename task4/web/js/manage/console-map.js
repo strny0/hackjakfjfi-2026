@@ -1,11 +1,8 @@
-// Run map of the admin console (console.html): a real-world map with a 2D | 3D switch. 2D is MapLibre with the
-// keyless raster basemaps of the manage page (manage-map.js: OpenStreetMap, Esri satellite, ČÚZK orthophoto), 3D is
-// the manage page's Cesium view (manage-3d.js: Google 3D tiles when /api/config has a key, else open data), loaded
-// only when 3D is first chosen. Both draw the walked GPS path (dark casing, yellow line), start (green ring) and end
-// (red dot), the site's hotspots as numbered marks with their reach ring (reached ones cyan) and the phone.
-// Everything is WGS84 as walked. The 2D map also keeps the camera for 3D: a fit is done there and handed over.
+// Run map of console.html: MapLibre 2D or the manage page's Cesium 3D (loaded on first use) with the walked path,
+// start / end, the site's hotspots with reach rings and the phone. The 2D map keeps the camera for 3D.
 import { loadMapLibre, basemapStyle, circleRing, BASEMAPS } from './manage-map.js';
-import { trailGeoJSON, boundsOf } from './console-core.js';
+import { trailGeoJSON } from './console-core.js';
+import { boundsOf } from './manage-core.js';
 import { t } from '../i18n/i18n.js';
 
 const EMPTY = { type: 'FeatureCollection', features: [] };

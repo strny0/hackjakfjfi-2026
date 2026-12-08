@@ -1,14 +1,8 @@
-// Synthetic session log with known truth (same format as Recorder.toJSON()), for replaying the calibrator.
-//
-// A walker follows ENU waypoints at constant speed. The XR frame is consistent with calib.js:
-//   XR uv = invApplyT(truthT, enu) * (1 + scaleErr), x = u, z = -v;   XR yaw = enu heading + theta (deg) + drift.
-// GPS: truth position (lagged by latencyS) + AR(1) noise per axis (sigmaM, time constant tauS) at 1 Hz.
-// Compass: true heading + biasDeg + white noise sigmaDeg at rateHz.
-// Landmarks: XR point = truth inverse of the map point + 0.15 m noise, event at atS.
-
-import { invApplyT, R2D, wrap360 } from '../core/calib.js';
-import { enuToLl } from '../core/geo.js';
-import { yawQuaternion } from '../core/fusion.js';
+// Synthetic session log with known truth (Recorder.toJSON() format) for replaying the calibrator: waypoint walk,
+// XR frame per calib.js, GPS with lag and AR(1) noise, compass bias and noise, landmarks.
+import { invApplyT, R2D, wrap360 } from './calib.js';
+import { enuToLl } from './geo.js';
+import { yawQuaternion } from './fusion.js';
 
 /** Seeded N(0,1) generator (mulberry32 + Box-Muller). */
 export function gaussRng(seed) {

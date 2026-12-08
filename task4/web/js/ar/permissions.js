@@ -1,12 +1,10 @@
-// AR permission walkthrough (start.js). Location, motion & orientation and camera are each asked for from
-// their own tap, before AR starts: a browser prompt raised during the Start tap ends up under the WebXR
-// session (Brave Android asks for motion sensors there and the prompt cannot be answered). Denied steps
-// show how to undo the denial on this platform; returning from the settings re-checks.
+// AR permission walkthrough: location, motion and camera each from their own tap before AR starts, since a prompt raised
+// during the Start tap ends up under the WebXR session where it cannot be answered.
 import { el, haptic, icon } from '../ui/glass.js';
 import { t } from '../i18n/i18n.js';
 
-export const XR_REQUIRED = ['local-floor'];
-export const XR_OPTIONAL = ['hit-test', 'dom-overlay', 'camera-access']; // camera-access: skyline auto align (skyline.js)
+const XR_REQUIRED = ['local-floor'];
+const XR_OPTIONAL = ['hit-test', 'dom-overlay', 'camera-access']; // camera-access: skyline auto align (skyline.js)
 
 /** Must be called synchronously inside a user gesture (click): immersive sessions need transient activation. */
 export function requestArSession(overlayRoot) {
@@ -28,7 +26,7 @@ export function platform(nav = globalThis.navigator ?? {}, win = globalThis) {
   return { ios, android: /Android/.test(ua), brave, standalone, browser };
 }
 
-export const STEPS = [
+const STEPS = [
   { id: 'location', title: 'Location', why: 'GPS places the hotspots around you.', button: 'Allow location' },
   { id: 'motion', title: 'Motion & orientation', why: 'The compass turns the overlay with the phone.', button: 'Allow motion sensors' },
   { id: 'camera', title: 'Camera', why: 'The AR view draws over the camera picture.', button: 'Allow camera' },
@@ -96,7 +94,7 @@ function markMotionOk() { try { sessionStorage.setItem(MOTION_OK_KEY, '1'); } ca
 export const allSettled = (st) => STEPS.every((s) => st[s.id] === 'granted' || st[s.id] === 'unsupported');
 
 /** Ask for one permission. Call synchronously from a click (iOS needs the gesture). Resolves to the new state. */
-export function askPermission(id) {
+function askPermission(id) {
   if (id === 'location') {
     return new Promise((resolve) => navigator.geolocation.getCurrentPosition(
       () => resolve('granted'),

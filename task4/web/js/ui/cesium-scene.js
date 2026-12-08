@@ -3,6 +3,7 @@
 
 import { rasterPlacement } from '../core/geo.js';
 import { doseT, hotspotName, rampColor } from '../core/overlay-math.js';
+import { SPOT_COLORS } from '../core/palette.js';
 import { t } from '../i18n/i18n.js';
 import { watchOpenBuildings } from './open-buildings.js';
 
@@ -292,7 +293,6 @@ export async function addDataLayers(viewer, results, mapper, { hotspots = [], li
   };
 }
 
-const SPOT_CSS = { source: '#ff375f', pit: '#bf5af2', note: '#e5e5ea' }; // = desk-map.js SPOT_COLORS
 const MEAS_CSS = '#5ac8fa';
 const MEAS_ENTITY_MAX = 500; // above: one PointPrimitiveCollection (addSessionMarks)
 const MEAS_DOMAIN = [0.1, 100]; // µSv/h, log colour scale = overlay.js / manage-core.js
@@ -353,7 +353,7 @@ export async function addSessionMarks(viewer, mapper) {
     dropPoints();
     const run = ++pointsRun;
     for (const p of session?.spots || []) {
-      const s = mapper.toSite(p.lat, p.lon), color = SPOT_CSS[p.kind] || SPOT_CSS.pit;
+      const s = mapper.toSite(p.lat, p.lon), color = SPOT_COLORS[p.kind] || SPOT_COLORS.pit;
       const r = Number(p.radius_m) > 0 ? Number(p.radius_m) * (mapper.scale || 1) : 1, k = 111320 * Math.cos(s.lat * Math.PI / 180);
       const ring = [];
       for (let i = 0; i <= 48; i++) { const a = (i / 48) * 2 * Math.PI; ring.push(s.lon + (r * Math.sin(a)) / k, s.lat + (r * Math.cos(a)) / 110574); }

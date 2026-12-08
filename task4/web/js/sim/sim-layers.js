@@ -1,26 +1,19 @@
-// Simulator ground layers (Cesium): the data lie on a ground heightfield instead of being draped over everything.
-//
-// Draping (ClassificationType.BOTH on Google Photorealistic 3D Tiles) paints trees, cars and walls with the dose and
-// clampToGround polylines are expensive. Here the ground is sampled once on a lattice over the survey grid
-// (sim-core cleanHeights drops crowns / roofs), rasters are textured meshes a hand above it (the dose in the AR
-// colours with the AR fade, so low doses are see-through), lines are plain polylines, hotspots are a ring and a
-// light beam in their dose colour, and their labels are HTML (crisp at any devicePixelRatio) in #sim-labels.
+// Simulator ground layers (Cesium): the data lie on a sampled ground lattice instead of being draped over trees,
+// cars and walls (ClassificationType.BOTH on Google tiles did that, and clampToGround polylines are expensive).
 import { enuToLl, llToEnu } from '../core/geo.js';
-import { DOSE_RAMP, decodeDoseGrid, doseT, fmtDose, hotspotName, pitRadius, rampColor } from '../core/overlay-math.js';
-import { cleanHeights, doseRgba, gridPoint, gridUv, heightAt, rampStops } from './sim-core.js';
+import { decodeDoseGrid, doseT, fmtDose, hotspotName, pitRadius, rampColor } from '../core/overlay-math.js';
+import { GROUND_N, clampN, declutter, doseRgba, gridPoint, gridSize, latticeN, latticeUv, lineParts, makeGround } from './sim-core.js';
 import { t } from '../i18n/i18n.js';
 
-const GROUND_N = 25;      // first ground lattice (per side) over the grid plus MARGIN: quick, so the walker can start
 const FINE_CELL_M = 2.5;  // then a finer lattice (this cell size, GROUND_N..FINE_N_MAX per side) so the layers hug the
 const FINE_N_MAX = 61;    // ground next to the walker
 const FINE_N_MAX_PICK = 41; // Google tiles: every sample is a pick render, so fewer
-const MARGIN = 0.25;      // lattice margin, fraction of the grid size, so the walker's start (south of the grid) is on it
 const MESH_CELL_M = 1;    // raster mesh cell (m), MESH_N_MIN..MESH_N_MAX vertices per side
 const MESH_N_MIN = 33, MESH_N_MAX = 129;
 const LIFT_M = 0.12;      // rasters above the ground
 const LINE_LIFT_M = 0.22; // lines and rings above the ground
 const BEAM_M = 2.6;       // hotspot beam height (the label sits on top)
-export const SIM_PICK_ID = { simLayer: true }; // id of every primitive here: exclude it from height sampling
+const SIM_PICK_ID = { simLayer: true }; // id of every primitive here: exclude it from height sampling
 
 function loadImage(src) {
   return new Promise((resolve, reject) => {
@@ -32,19 +25,6 @@ function loadImage(src) {
   });
 }
 
-function lineParts(geometry) {
-  switch (geometry?.type) {
-    case 'LineString': return [geometry.coordinates];
-    case 'MultiLineString': case 'Polygon': return geometry.coordinates;
-    case 'MultiPolygon': return geometry.coordinates.flat();
-    default: return [];
-  }
-}
-
-/** Grid side (m): the larger of its two edges. */
-const gridSize = (c) => Math.max(Math.hypot(c[1].e - c[0].e, c[1].n - c[0].n), Math.hypot(c[3].e - c[0].e, c[3].n - c[0].n));
-const clampN = (x, lo, hi) => Math.max(lo, Math.min(hi, Math.round(x)));
-
 /** Raw ground heights (ellipsoid m) on an n x n lattice, or null where unknown. Google: picks against the tiles; ion:
  *  terrain; open data: 0. `exclude`: objects to ignore when picking. */
 async function sampleLattice(viewer, mapper, cornersEnu, exclude, n) {
@@ -52,7 +32,7 @@ async function sampleLattice(viewer, mapper, cornersEnu, exclude, n) {
   const cartos = [];
   for (let j = 0; j < n; j++) {
     for (let i = 0; i < n; i++) {
-      const p = gridPoint(cornersEnu, -MARGIN + (1 + 2 * MARGIN) * i / (n - 1), -MARGIN + (1 + 2 * MARGIN) * j / (n - 1));
+      const p = gridPoint(cornersEnu, latticeUv(i, n), latticeUv(j, n));
       const ll = enuToLl(p.e, p.n, mapper.origin);
       cartos.push(Cs.Cartographic.fromDegrees(ll.lon, ll.lat));
     }
@@ -69,26 +49,6 @@ async function sampleLattice(viewer, mapper, cornersEnu, exclude, n) {
     return out.map((c) => (Number.isFinite(c?.height) ? c.height : null));
   }
   return cartos.map(() => 0);
-}
-
-/** Ground over the site from n x n raw heights: {at(e, n) -> m or null off the lattice, uv(u, v) -> m}. The clean-up
- *  works in metres whatever n is: an opening about 12 m wide, and steps capped at a 30 degree slope (no walls). */
-function makeGround(heights, cornersEnu, n = GROUND_N, bare = false) {
-  const span = 1 + 2 * MARGIN, cell = (span * gridSize(cornersEnu)) / (n - 1);
-  // Ion terrain is bare earth already: the clean-up (for the Google mesh's trees, cars and roofs) would flatten a
-  // slope and put the walker inside the hill. Only holes are filled there.
-  const g = bare ? cleanHeights(heights, n, { above: Infinity, r: 0 })
-    : cleanHeights(heights, n, { r: Math.max(1, Math.round(6 / cell)), maxRise: 0.58 * cell });
-  const lat = (u) => (u + MARGIN) / span;
-  return {
-    heights: g, n,
-    uv: (u, v) => heightAt(g, n, lat(u), lat(v)),
-    at(e, nn) {
-      const { u, v } = gridUv(cornersEnu, e, nn);
-      const a = lat(u), b = lat(v);
-      return a >= 0 && a <= 1 && b >= 0 && b <= 1 ? heightAt(g, n, a, b) : null;
-    },
-  };
 }
 
 /** Textured mesh over the survey grid following the ground. image: canvas or image, row 0 = north, grid-aligned. */
@@ -165,20 +125,8 @@ function doseCanvas(grid, legend) {
 
 const css = (rgb, a = 1) => `rgba(${rgb.map((x) => Math.round(x * 255)).join(',')},${a})`;
 
-/** The simulator's HUD legend for the dose layer: the AR ramp (what the ground shows) instead of the PNG's colours. */
-export function simLegendResults(results) {
-  const m = results.manifest;
-  const layers = m.layers.map((l) => (l.kind === 'raster' && l.data?.file && l.legend?.min > 0 && l.legend?.max > l.legend.min
-    ? { ...l, legend: { ...l.legend, scale: 'log', stops: rampStops(DOSE_RAMP, l.legend.min, l.legend.max) } } : l));
-  return { noData: results.noData, manifest: { ...m, layers } }; // createHud reads only these
-}
-
-/**
- * addSimLayers(viewer, results, mapper, {hotspots, lineWidth, labelsEl, exclude}) -> {setVisible(id, on), errors,
- * groundAt(e, n), ready (Promise: the sampled ground is in), labels: {update(), setTarget(id)}, exclude: [ids]}.
- * Built at once on a flat ground at `baseHeight`, rebuilt on the sampled ground when it arrives (and on a Google ->
- * open data switch: rebuild()). hotspots: mapped list [{id, lat, lon, peak_uSv_h, radius_m, ...}] (site coords).
- */
+/** Built at once on flat ground at baseHeight, rebuilt on the sampled ground when it arrives and on rebuild() (Google ->
+ *  open data switch). hotspots: mapped [{id, lat, lon, peak_uSv_h, radius_m, ...}] (site coords). */
 export async function addSimLayers(viewer, results, mapper, { hotspots = [], lineWidth = 3, labelsEl = null, baseHeight = 0 } = {}) {
   const Cs = globalThis.Cesium, scene = viewer.scene, m = results.manifest;
   const cornersEnu = m.grid.corners_wgs84.map(([lon, lat]) => mapper.toEnu(lat, lon));
@@ -274,15 +222,11 @@ export async function addSimLayers(viewer, results, mapper, { hotspots = [], lin
   // Sample the real ground, then rebuild on it: a quick coarse lattice first (`ready`: the walker can start), then a
   // fine one in the background so the layers hug the ground next to the walker. Our own primitives are excluded by
   // their pick id, the 3D photo scan (sim-splat.js) by its tilesets.
-  const fineN = () => clampN((1 + 2 * MARGIN) * gridSize(cornersEnu) / FINE_CELL_M + 1, GROUND_N,
-    viewer.hsInfo?.mode === 'google' ? FINE_N_MAX_PICK : FINE_N_MAX);
-  const passMs = [];
+  const fineN = () => latticeN(cornersEnu, FINE_CELL_M, GROUND_N, viewer.hsInfo?.mode === 'google' ? FINE_N_MAX_PICK : FINE_N_MAX);
   const splatSets = () => { const sc = globalThis.simSplat?.state?.scan; return sc ? [sc.ts, sc.haze].filter(Boolean) : []; };
   let gen = 0;
   async function samplePass(n, g) {
-    const t0 = performance.now();
     const raw = await sampleLattice(viewer, mapper, cornersEnu, [SIM_PICK_ID, ...splatSets()], n);
-    passMs.push([n, Math.round(performance.now() - t0)]);
     if (g !== gen) return false; // a rebuild() started over
     ground = makeGround(raw, cornersEnu, n, viewer.hsInfo?.mode === 'ion');
     sampled = true;
@@ -305,10 +249,6 @@ export async function addSimLayers(viewer, results, mapper, { hotspots = [], lin
     exclude: [SIM_PICK_ID],
     /** Ground height (ellipsoid m) at site ENU (e, n) from the sampled lattice, null off it or before it is in. */
     groundAt: (e, n) => (sampled ? ground.at(e, n) : null),
-    /** Ground lattice size per side (25 first, then the fine one). */
-    get groundN() { return ground.n; },
-    /** [[lattice n, ms]] of the ground sampling passes so far (diagnostics). */
-    get groundPasses() { return passMs.slice(); },
     rebuild: () => { sampled = false; ground = makeGround(new Array(GROUND_N * GROUND_N).fill(0), cornersEnu); build(); return resample(); },
     /** Lift all layers by m metres (0: on the sampled ground). Cheap: no rebuild. */
     setLift(m) {
@@ -329,7 +269,7 @@ export async function addSimLayers(viewer, results, mapper, { hotspots = [], lin
 /** HTML labels over the viewer, placed each rendered frame (call update() from scene.postRender). */
 function makeLabels(viewer, el, hotspots, hot) {
   const Cs = globalThis.Cesium, scene = viewer.scene;
-  if (!el) return { place() {}, update() {}, setTarget() {}, show() {} };
+  if (!el) return { place() {}, update() {}, setFrom() {}, show() {} };
   const toWin = Cs.SceneTransforms.worldToWindowCoordinates || Cs.SceneTransforms.wgs84ToWindowCoordinates;
   const items = hotspots.map((h) => {
     const div = document.createElement('div');
@@ -352,7 +292,6 @@ function makeLabels(viewer, el, hotspots, hot) {
   const win = new Cs.Cartesian2(), rel = new Cs.Cartesian3();
   return {
     place(list) { for (const it of items) it.pos = list.find((p) => p.id === it.id)?.pos ?? null; },
-    setTarget(id) { for (const it of items) it.div.classList.toggle('target', it.id === id); },
     show(v) { on = v; el.hidden = !v; },
     /** Distances from this point (the walker in the tabletop view); null: from the camera. */
     setFrom(pos) { from = pos ? Cs.Cartesian3.clone(pos, from || undefined) : null; },
@@ -375,28 +314,16 @@ function makeLabels(viewer, el, hotspots, hot) {
         if (!it.w || it.shown !== true) { it.w = it.div.offsetWidth; it.h = it.div.offsetHeight + 6; }
         vis.push(it);
       }
-      // Declutter: the label nearest the bottom of the screen keeps its spot, the others move up past any label
-      // they would overlap; a stem then joins a moved label to its hotspot.
-      vis.sort((a, b) => b.ay - a.ay);
-      const boxes = [];
-      for (const it of vis) {
-        // Close up the beam top is above the screen: keep the label in view, under the status pills.
-        let y = Math.max(it.ay, it.h + 64);
-        for (let moved = true; moved;) {
-          moved = false;
-          for (const b of boxes) {
-            if (Math.abs(it.ax - b.x) < (it.w + b.w) / 2 + 4 && y > b.top - 4 && y - it.h < b.y) { y = b.top - 4; moved = true; }
-          }
-        }
-        boxes.push({ x: it.ax, y, w: it.w, top: y - it.h });
-        const stem = it.ay - y;
+      const ys = declutter(vis, 64); // 64: under the status pills when the beam top is above the screen
+      vis.forEach((it, k) => {
+        const y = ys[k], stem = it.ay - y;
         if (it.ax !== it.x || y !== it.y) {
           it.div.style.transform = `translate(${it.ax}px, ${y}px) translate(-50%, -100%)`;
           it.div.style.setProperty('--stem', `${stem}px`);
           it.div.classList.toggle('moved', stem > 0);
           it.x = it.ax; it.y = y;
         }
-      }
+      });
       for (const it of items) if (it.ok !== it.shown) { it.div.style.visibility = it.ok ? '' : 'hidden'; it.shown = it.ok; }
     },
   };
@@ -417,7 +344,6 @@ export function labelsLayer(viewEl) {
 #sim-labels .sim-label b { color: var(--hot); margin-right: 6px; font-weight: 700; }
 #sim-labels .sim-label-dose { font-weight: 700; }
 #sim-labels .sim-label-dist { margin-left: 8px; color: rgba(235, 235, 245, .74); font-weight: 500; font-size: 12.5px; }
-#sim-labels .sim-label.target { background: rgba(16, 18, 24, .9); box-shadow: 0 0 0 2px var(--hot), 0 2px 12px rgba(0, 0, 0, .4); }
 #sim-labels .sim-label::after { content: ''; position: absolute; left: 50%; bottom: -6px; margin-left: -6px; border: 6px solid transparent;
   border-bottom: 0; border-top-color: rgba(16, 18, 24, .78); }
 #sim-labels .sim-label.moved::after { display: none; }

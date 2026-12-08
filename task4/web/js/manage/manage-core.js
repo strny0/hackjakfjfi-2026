@@ -1,6 +1,4 @@
-// Pure helpers for the dig session manager (manage.html): dose colour scale, imported-reading ids, request
-// chunking, session-list merging / filtering, client-side export files and the flat-map <-> 3D camera maths.
-// DOM-free (node tests).
+// Pure logic of the site manager (manage.html) and the desk pages: DOM-free, node-tested.
 import { DOSE_RAMP, rampColor, doseT } from '../core/overlay-math.js';
 import { t } from '../i18n/i18n.js';
 
@@ -64,24 +62,6 @@ export function withoutIds(items, have) {
   return items.filter((it) => !ids.has(String(it.id)));
 }
 
-const ITEM_ID_RE = /^[A-Za-z0-9_.-]{1,32}$/;
-const inRange = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
-/**
- * Spots or measurements the server accepts (hotspots/sessions.py _item_base / clean_measurement): an id of
- * [A-Za-z0-9_.-]{1,32} (or an integer), numeric lat / lon in range and, for measurements, 0 <= uSv_h <= 1e7.
- * -> {items, dropped}.
- */
-export function validItems(list, { measurement = true } = {}) {
-  const items = [];
-  for (const it of Array.isArray(list) ? list : []) {
-    if (!it || typeof it !== 'object' || it.id == null || typeof it.id === 'boolean' || !ITEM_ID_RE.test(String(it.id))) continue;
-    if (!inRange(it.lat, -90, 90) || !inRange(it.lon, -180, 180)) continue;
-    if (measurement && !inRange(it.uSv_h, 0, 1e7)) continue;
-    items.push(it);
-  }
-  return { items, dropped: (Array.isArray(list) ? list.length : 0) - items.length };
-}
-
 /** Every n-th item (n >= 1), starting with the first. */
 export function thinEvery(items, n) {
   const k = Math.max(1, Math.floor(Number(n) || 1));
@@ -115,8 +95,8 @@ export function sameItems(a, b) {
 /** {south, west, north, east} of items with lat/lon, or null. */
 export function boundsOf(items) {
   let s = Infinity, w = Infinity, n = -Infinity, e = -Infinity;
-  for (const it of items) {
-    const la = Number(it?.lat), lo = Number(it?.lon);
+  for (const it of items || []) {
+    const la = Number(it?.lat ?? NaN), lo = Number(it?.lon ?? NaN);
     if (!Number.isFinite(la) || !Number.isFinite(lo)) continue;
     if (la < s) s = la; if (la > n) n = la; if (lo < w) w = lo; if (lo > e) e = lo;
   }
@@ -170,7 +150,7 @@ export const csvCell = (v) => {
 };
 
 /** CSV of measurements with the server's columns (hotspots/readings.py READINGS_CSV_COLS); t in unix seconds. */
-export const READINGS_CSV_COLS = ['id', 'lat', 'lon', 'uSv_h', 't', 'note', 'by'];
+const READINGS_CSV_COLS = ['id', 'lat', 'lon', 'uSv_h', 't', 'note', 'by'];
 export function readingsCsv(measurements) {
   const rows = measurements.map((m) => READINGS_CSV_COLS.map((k) => csvCell(m[k])).join(','));
   return `${[READINGS_CSV_COLS.join(','), ...rows].join('\n')}\n`;
@@ -193,24 +173,86 @@ export function sessionFile(s) {
   };
 }
 
-/**
- * Parse an exported session file -> {body, measurements}: body for POST /api/sessions (without measurements, so
- * it stays small) and the measurements to add afterwards in chunks. Accepts {session: {...}} wrappers.
- */
-export function parseSessionFile(text) {
-  let raw;
-  try { raw = JSON.parse(text); } catch { throw new Error(t('not a JSON file')); }
-  if (raw && typeof raw === 'object' && raw.session && typeof raw.session === 'object' && !Array.isArray(raw.session)) raw = raw.session;
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error(t('not a session file (expected a JSON object)'));
-  if (!('spots' in raw || 'measurements' in raw || 'hotspots' in raw || 'title' in raw)) throw new Error(t('not a session file (no title, spots or measurements)'));
-  const arr = (v) => (Array.isArray(v) ? v : []);
-  const body = {
-    title: String(raw.title || 'Imported session').slice(0, 120), site: typeof raw.site === 'string' ? raw.site : '',
-    description: String(raw.description || '').slice(0, 2000), created_by: String(raw.created_by || '').slice(0, 60),
-    hotspots: arr(raw.hotspots), notes: raw.notes && typeof raw.notes === 'object' && !Array.isArray(raw.notes) ? raw.notes : {},
-    landmarks: arr(raw.landmarks), spots: arr(raw.spots),
-  };
-  return { body, measurements: arr(raw.measurements) };
+export const MAX_READINGS = 20000; // per session: hotspots/sessions.py MAX_MEASUREMENTS
+
+/** Stored map preferences over the defaults. A stored basemap / iso / hotspots counts only when the user picked it
+ *  (chosen): older stores saved every value on any change. */
+export function readPrefs(read, basemaps) {
+  const d = { basemap: 'ortho', overlays: { dose: false, iso: true, hotspots: true, landmarks: false }, side: true, site: null };
+  try {
+    const p = JSON.parse(read() || '{}');
+    const chosen = p.chosen && typeof p.chosen === 'object' ? p.chosen : {};
+    const r = { ...d, ...p, overlays: { ...d.overlays, ...p.overlays }, chosen };
+    if (!chosen.basemap || !basemaps[r.basemap]) r.basemap = d.basemap;
+    for (const k of ['iso', 'hotspots']) if (!chosen[k]) r.overlays[k] = d.overlays[k];
+    return r;
+  } catch { return { ...d, overlays: { ...d.overlays }, chosen: {} }; }
+}
+
+export const r7 = (v) => Math.round(v * 1e7) / 1e7;
+export const slug = (s) => String(s || 'session').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'session';
+/** Download name of a session export: "<title slug>-<id prefix><suffix>.<ext>". */
+export const exportName = (title, id, suffix, ext) => `${slug(title)}-${String(id).slice(0, 8)}${suffix}.${ext}`;
+
+/** 1st, 2nd, 3rd, 4th, 11th… in the UI language. */
+export function nth(n) {
+  const h = n % 100, u = n % 10;
+  return h >= 11 && h <= 13 ? t('{n}th', { n }) : u === 1 ? t('{n}st', { n }) : u === 2 ? t('{n}nd', { n }) : u === 3 ? t('{n}rd', { n }) : t('{n}th', { n });
+}
+
+/** Readings as the list shows them: filtered by text and minimum dose, sorted 'added' | 'dose' | 'dose-asc'. */
+export function listItems(items, { q = '', minDose = 0, sort = 'added' } = {}) {
+  let out = filterItems(items, q);
+  if (minDose > 0) out = out.filter((m) => m.uSv_h >= minDose);
+  if (sort !== 'added') out = [...out].sort((a, b) => (sort === 'dose' ? b.uSv_h - a.uSv_h : a.uSv_h - b.uSv_h));
+  return out;
+}
+
+/** {type: 'spot' | 'reading', it} with id (a string) in session s, or null. */
+export function findItem(s, id) {
+  if (id == null) return null;
+  const sp = (s.spots || []).find((p) => String(p.id) === id);
+  if (sp) return { type: 'spot', it: sp };
+  const m = (s.measurements || []).find((p) => String(p.id) === id);
+  return m ? { type: 'reading', it: m } : null;
+}
+
+/** Dig order with hotspot hid moved by d places, or null when it cannot move. */
+export function movePlan(order, hid, d) {
+  const o = order.map(String), a = o.indexOf(hid), b = a + d;
+  if (a < 0 || b < 0 || b >= o.length) return null;
+  [o[a], o[b]] = [o[b], o[a]];
+  return o;
+}
+/** Dig order with hotspot hid added at the end or taken out. */
+export function togglePlan(order, hid) {
+  const o = order.map(String);
+  return o.includes(hid) ? o.filter((x) => x !== hid) : [...o, hid];
+}
+
+/** Spot edited from the detail form (input strings): an empty, negative or out-of-range dose / radius is dropped. */
+export function editSpot(spot, { label, kind, note, value, radius }) {
+  const v = value === '' ? NaN : Number(value), r = radius === '' ? NaN : Number(radius);
+  const next = { ...spot, label: label.trim(), kind, note };
+  delete next.uSv_h; delete next.radius_m;
+  if (Number.isFinite(v) && v >= 0) next.uSv_h = v;
+  if (Number.isFinite(r) && r >= 0.1 && r <= 50) next.radius_m = r;
+  return next;
+}
+
+/** Mean point {lat, lon} of a closed [[lon, lat]…] ring. */
+export function ringMid(r) {
+  const n = r.length - 1;
+  return { lat: r.slice(0, n).reduce((a, p) => a + p[1], 0) / n, lon: r.slice(0, n).reduce((a, p) => a + p[0], 0) / n };
+}
+
+/** Pixel offset [x, 0] from the map centre to the middle of the widest map strip a dialog rect d leaves free in the
+ *  map rect m; [0, 0] without a dialog or when it covers most of the map (a phone). */
+export function clearOffset(d, m) {
+  if (!d || !m || d.width >= m.width * 0.8) return [0, 0];
+  const left = Math.max(0, d.left - m.left), right = Math.max(0, m.right - d.right);
+  const mid = left > right ? m.left + left / 2 : d.right + right / 2;
+  return [Math.round(mid - (m.left + m.width / 2)), 0];
 }
 
 // camera: MapLibre (center, zoom, bearing, pitch) <-> Cesium (target, range, heading, pitch)

@@ -1,9 +1,5 @@
-// Sandbox (start screen "Freeroam AR": no session, no data): test markers to check whether a measurement
-// placed in AR stays put. "Drop test marker" puts a fake reading (random 0.1–5 µSv/h, labelled TEST) on the
-// ground 2–4 m ahead of the user, slightly off the line of sight. Markers are fixed in the site's ENU frame, in
-// the overlay group like real session measurements: with good tracking and calibration they stay where they
-// were dropped, and any tracking or calibration drift moves them visibly. Used by ar-webxr.js and ar-basic.js.
-// THREE comes from the caller (no bare 'three' import here: the helpers are node-tested).
+// Freeroam sandbox (no data): "Drop test marker" puts a fake reading 2-4 m ahead, fixed in the site frame, so tracking or
+// calibration drift shows as a moving marker. THREE comes from the caller (node-tested, no 'three' import).
 import { el, haptic } from '../ui/glass.js';
 import { doseT, rampColor } from '../core/overlay-math.js';
 import { t } from '../i18n/i18n.js';

@@ -1,18 +1,16 @@
-// Site management (manage.html), DOM-free parts (node tests): the site list from GET /api/sites (built-in site
-// first, always there, also when the server has no /api/sites), which site a session belongs to, the New site
-// wizard's checks and request fields, the pipeline job view, and the map frame: the manager draws a site's data
-// where the site is placed (manifest sites[id]: centre + rotation), while sessions keep their spots and readings in
-// the survey-data frame (session.js, geo.js siteMapper), so map input goes back through toData.
+// Site management, DOM-free: the site list, the wizard's checks and request fields, the job view, and the map
+// frame (data is drawn where the site is placed; sessions stay in the survey-data frame, so map input goes through toData).
 import { llToEnu, enuToLl, distanceM } from '../core/geo.js';
 import { site3dHref, atParam, scanNearSite } from '../core/site3d-core.js';
 import { chooserUrl } from '../share/open-core.js';
 import { t } from '../i18n/i18n.js';
 
 export const BUILTIN_ID = 'ntk';
-export const BUILTIN_NAME = t('NTK site'); // display only
-export const MAX_UPLOAD_BYTES = 300 * 1024 * 1024; // server limit (POST /api/sites)
+const BUILTIN_NAME = t('NTK site'); // display only
+const MAX_UPLOAD_BYTES = 300 * 1024 * 1024; // server limit (POST /api/sites)
 export const ADMIN_TOKEN_KEY = 'hotspots.siteAdminToken'; // sessionStorage only
-export const JOB_STATES = ['queued', 'running', 'done', 'failed'];
+export const PLACEMENT_TEXT = { fjfi: 'FJFI statue site', ntk: 'NTK site', room: 'Room test (indoor)', original: 'Survey coordinates (original)' };
+const JOB_STATES = ['queued', 'running', 'done', 'failed'];
 
 /** What each import takes (shown in the sidebar and the wizard). */
 export const FORMATS = {
@@ -24,7 +22,6 @@ export const FORMATS = {
   readings: 'Readings (into a session): CSV or GeoJSON of measured dose rates with positions (lat/lon or '
     + 'EPSG:3045 x/y), KML / KMZ points, or a GeoTIFF (cells become readings). Drop the file on the map or use '
     + '“Import readings…” in a session.',
-  session: 'Session file (a whole plan): the JSON that “Export ▾ › Session file” writes.',
 };
 
 const num = (v) => (v === '' || v == null ? NaN : Number(v));
@@ -391,11 +388,6 @@ export function validateWizard(step, v) {
     if (parseNuclides(v.nuclides) === null) errors.nuclides = t('Nuclides like Cs-137, Co-60, Am-241, separated by commas.');
   }
   return { ok: !Object.keys(errors).length, errors };
-}
-
-/** First wizard step that does not pass (index), or -1 when all do. */
-export function firstInvalidStep(v) {
-  return WIZARD_STEPS.findIndex((s) => !validateWizard(s.id, v).ok);
 }
 
 /** Form fields for POST /api/sites (the files go as files[]). kind: the detected one (dataset / results). */

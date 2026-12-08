@@ -1,7 +1,4 @@
-// Share QR landing page (open.html), also Site management's Open in AR: the shared site or dig session with a short
-// preview, and two choices: on this device in AR (the start page's launch screen, as the QR code opened before), Tabletop (open-core.js tabletopPlan: the site map fitted
-// between two marked table corners in AR, else the simulator's tabletop view), or Cancel. A link with
-// the site's share key (?key=) adds this device to the site's editors and offers a fourth choice: site management.
+// Share link landing page (open.html): a preview of the shared site or dig session and the choices from open-core.js.
 import { t, tn } from '../i18n/i18n.js';
 import { loadResults } from '../core/data.js';
 import { siteMapper } from '../core/geo.js';

@@ -1,11 +1,8 @@
-// 3D buildings for the AR tabletop (ar-webxr.js, table mode): Cesium OSM Buildings (Cesium ion asset 96188, the
-// same buildings the simulator and minimap show with an ion token), read straight from its 3D Tiles. Only the
-// tiles over the data grid are fetched (region culling, refine ADD: every level adds its own buildings), their
-// b3dm / glTF meshes are moved into the site frame and the buildings are cut to the grid's rectangle. No
-// ion token (the no-keys instance): no buildings. Never Google tiles. DOM-free, no three.js (node tests).
+// Tabletop 3D buildings: Cesium OSM Buildings (ion asset 96188) tiles over the data grid, moved into the site frame and
+// cut to the grid. No ion token: no buildings; never Google tiles. DOM- and three-free (node tests).
 import { enuToLl } from '../core/geo.js';
 
-export const OSM_BUILDINGS_ASSET = 96188;
+const OSM_BUILDINGS_ASSET = 96188;
 const ION_API = 'https://api.cesium.com';
 const A = 6378137.0, E2 = 0.00669437999014, D2R = Math.PI / 180;
 const MAX_TILES = 48, MAX_BYTES = 40 * 1024 * 1024;

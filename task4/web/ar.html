@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Hotspots · AR</title>
+<!-- AR without the start screen: ?xrsim=1 (desktop) ?site=<id>|room ?results=<url> ?sandbox ?ion=<token>; see js/ar/README.md -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.148.1/Build/Cesium/Widgets/widgets.css">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/session.css">
+<link rel="stylesheet" href="css/sandbox.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+  "jszip": "https://cdn.jsdelivr.net/npm/jszip@3.10.1/+esm"
+} }
+</script>
+<script>window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.148.1/Build/Cesium/';</script>
+<script src="https://cdn.jsdelivr.net/npm/cesium@1.148.1/Build/Cesium/Cesium.js"></script>
+</head>
+<body>
+<script type="module" src="js/ar/ar-app.js"></script>
+</body>
+</html>

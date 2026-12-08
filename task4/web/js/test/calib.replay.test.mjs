@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Calibrator, DEFAULTS } from '../core/calib.js';
-import { synthWalk } from '../sim/synth-walk.js';
-import { replayLog } from '../ar/replay.js';
+import { synthWalk } from '../core/synth-walk.js';
+import { replayLog } from '../core/replay.js';
 import { gunzipSync } from 'node:zlib';
 import { Recorder, encodeBody, initLogToken, listPendingLogs, uploadPendingLogs } from '../share/recorder.js';
 

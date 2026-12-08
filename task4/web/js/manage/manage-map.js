@@ -1,10 +1,7 @@
-// Flat map of the dig session manager (manage.html): MapLibre GL JS from the CDN (loaded on first use), raster
-// basemaps without keys (OpenStreetMap, Esri World Imagery, ČÚZK orthophoto over Czechia), session readings
-// as one GPU circle layer coloured by dose (log scale), spots as draggable HTML markers by kind with a dashed
-// ring at radius_m, an import preview, and optional analysis overlays (dose raster, isolines, pipeline
-// hotspots, site landmarks). Wheel / drag / right-drag (rotate + tilt) / double-click / keyboard come from
-// MapLibre. Coordinates are the session's survey-data lat/lon.
+// Flat map of manage.html: MapLibre (CDN, loaded on first use), keyless raster basemaps, readings as one GPU
+// circle layer coloured by dose, spots as draggable markers, analysis overlays. Coordinates: survey-data lat/lon.
 import { doseColorExpr, DEFAULT_DOMAIN } from './manage-core.js';
+import { SPOT_COLORS } from '../core/palette.js';
 import { fmtValue } from '../ui/hud.js';
 import { t } from '../i18n/i18n.js';
 
@@ -12,7 +9,6 @@ const ML_URL = 'https://cdn.jsdelivr.net/npm/maplibre-gl@6.21.0/dist/maplibre-gl
 let mlLoad = null;
 export const loadMapLibre = () => (mlLoad ??= import(ML_URL));
 
-export const SPOT_COLORS = { source: '#ff375f', pit: '#bf5af2', note: '#e5e5ea' };
 export const BASEMAPS = {
   osm: { name: 'Map', layers: ['bm-osm'] },
   sat: { name: 'Satellite', layers: ['bm-sat'] },
@@ -150,7 +146,10 @@ export async function createFlatMap(container, handlers = {}) {
   };
   const readingPopup = (f, lngLat) => {
     const v = Number(f.properties.v);
-    pop.setLngLat(lngLat).setHTML(`<b>${fmtValue(v)} µSv/h</b><br><code>${String(f.properties.id).replace(/[<&>]/g, '')}</code>`).addTo(map);
+    const box = document.createElement('div'), b = document.createElement('b'), code = document.createElement('code');
+    b.textContent = `${fmtValue(v)} µSv/h`; code.textContent = String(f.properties.id);
+    box.append(b, document.createElement('br'), code);
+    pop.setLngLat(lngLat).setDOMContent(box).addTo(map);
   };
 
   map.on('click', (e) => {

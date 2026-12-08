@@ -1,7 +1,5 @@
-// Live link controls shared by WebXR (ar-webxr.js) and camera AR (ar-basic.js): stream the run's recorder log to
-// the server (recorder.js startLiveLink) so a developer can follow a field test as it happens.
-// Server setting HOTSPOTS_LIVE (GET /api/config liveLink): off (default) hides it, optin waits for the button, auto
-// starts it for every run. On a server that allows it, ?live=1 / ?live=0 override on this phone. No token needed to append.
+// Live link controls (WebXR and camera AR): stream the run's recorder log to the server so a developer can follow a field
+// test. Server HOTSPOTS_LIVE: off (default), optin (button) or auto; ?live=1 / ?live=0 override on a server that allows it.
 
 import { el, haptic, section } from '../ui/glass.js';
 import { t } from '../i18n/i18n.js';

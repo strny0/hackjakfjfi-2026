@@ -1,10 +1,5 @@
-/**
- * Asynchronous WebGL2 pixel readback: readPixels into a PIXEL_PACK_BUFFER plus a fence, collected on a later frame
- * once the GPU has passed the fence. A synchronous readPixels into client memory waits for the GPU to finish all
- * queued work (the XR camera blit and the scene render), which on a weak phone costs a frame or more.
- *
- * Pure of DOM and three.js; `g` is any WebGL2-like context (a fake one in the tests).
- */
+// Async WebGL2 readback (PIXEL_PACK_BUFFER + fence, collected on a later frame): a synchronous readPixels stalls a weak
+// phone for a frame or more. DOM- and three-free; `g` is any WebGL2-like context.
 
 /** True when the context has everything the async path needs (WebGL2 PBO + sync objects). */
 export function canReadAsync(g) {

@@ -1,11 +1,5 @@
-// Share a site's or a session's QR code: download it (PNG / SVG), hand it to the device's share sheet (the image plus
-// the link where the browser can share files, else the link), an email draft, or copy the link. The QR image is the
-// server's /api/sites/{id}/qr.svg or /api/sessions/{id}/qr.svg (it encodes the open.html chooser link).
-//
-// The pure helpers (qrFilename, mailtoHref, shareMessage, withWhiteBackground) need no DOM (node tests).
-//
-// navigator.share needs the tap's user activation, which an await on a fetch can use up (iOS Safari): render the
-// file when the share dialog opens (makeQrFile) and pass it to shareQr from the tap.
+// Share a site's or session's QR code (server /api/{sites,sessions}/{id}/qr.svg): download, share sheet, email, copy.
+// navigator.share needs the tap's user activation, which an awaited fetch can spend (iOS): build the file beforehand.
 import { t } from '../i18n/i18n.js';
 
 const PNG_PX = 1024;

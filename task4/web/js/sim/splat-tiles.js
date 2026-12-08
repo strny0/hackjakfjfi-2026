@@ -1,6 +1,5 @@
-// Photo scans as Cesium 3D Tiles (Gaussian splats, KHR_gaussian_splatting) with the dose painted on by a
-// custom shader: shared by site3d.html and the simulator's "3D photo scan" layer (sim-splat.js).
-// Needs CesiumJS >= 1.135 for splat tilesets and >= 1.148 for custom shaders on them.
+// Photo scans as Cesium 3D Tiles (KHR_gaussian_splatting) with the dose painted on by a custom shader (CesiumJS >= 1.148),
+// shared by site3d.js and sim-splat.js.
 
 import { DOSE_ALPHA_MAX, decodeDoseGrid, doseAlpha, doseT, makeDoseSampler, rampColor } from '../core/overlay-math.js';
 import { sceneBase } from '../ui/splat-source.js';

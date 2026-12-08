@@ -1,9 +1,7 @@
-// Czech UI text, keyed by the English (js/i18n/i18n.js). A count text is [one, few, many] under the English one form
-// (tn). Terms: příkon H*(10) (ambient dose equivalent rate), izolinie, hotspot, radionuklid, čistá četnost impulzů,
-// zakázaná zóna (off-limits), lokalita (site), zóna (zone), relace výkopu / relace (dig session). Units, nuclide
-// names and product names (Hotspots AR, App Clip, Needle, Cesium) stay as they are. No em dashes.
+// Czech UI text keyed by the English (i18n.js); a count text is [one, few, many]. Terms: příkon H*(10), izolinie,
+// zakázaná zóna, lokalita, relace (výkopu); units, nuclide and product names stay as they are. No em dashes.
 export const CS = {
-  // Start page (index.html, js/start.js, js/core/site-picker.js, js/core/xr-math.js)
+  // Start page
   'Replay the guided tour': 'Znovu spustit průvodce',
   'Tour': 'Průvodce',
   'Walk the site and see the survey results on the ground: hotspots, isolines and radionuclides.': 'Projděte lokalitu a uvidíte výsledky průzkumu přímo na zemi: hotspoty, izolinie a radionuklidy.',
@@ -14,9 +12,7 @@ export const CS = {
   'Full AR with the App Clip': 'Plné AR v App Clip',
   "Opens Needle's free App Clip (no install) for world-tracked AR like on Android. Safari alone gets camera AR.": 'Otevře bezplatný App Clip od Needle (bez instalace) s AR sledujícím prostor jako na Androidu. Samotné Safari umí jen AR přes kameru.',
   'Checking AR support…': 'Zjišťuji podporu AR…',
-  'More': 'Další',
   'Site management': 'Správa lokalit',
-  'Add sites from survey files, plan dig sessions, open a site in the simulator or in 3D.': 'Přidávejte lokality ze souborů průzkumu, plánujte výkopy, otevřete lokalitu v simulátoru nebo ve 3D.',
   'View Photoscan': 'Zobrazit Fotosken',
   'View the photo scan of the site (its Back link returns here)': 'Zobrazit fotosken lokality (odkaz Zpět vede sem)',
   'View the photo scan of the site': 'Zobrazit fotosken lokality',
@@ -50,7 +46,6 @@ export const CS = {
   'Tabletop': 'Na stole',
   'default': 'výchozí',
   'Enter AR mode and load site information later.': 'Spustí AR a data lokality načtete později.',
-  'Dataset hotspots adapted to a location near where the hackathon takes place.': 'Hotspoty z datové sady přenesené na místo poblíž konání hackathonu.',
   'Enter AR mode, calibrated to work indoors.': 'Spustí AR kalibrované pro práci v interiéru.',
   'waiting for GPS…': 'čekám na GPS…',
   'at your GPS position': 'na vaší poloze GPS',
@@ -74,7 +69,6 @@ export const CS = {
   'The indoor test needs it: camera AR in Safari cannot track your position.': 'Test v interiéru ho vyžaduje: AR přes kameru v Safari nesleduje vaši polohu.',
   'Camera AR in Safari instead': 'Raději AR přes kameru v Safari',
   'Cancel': 'Zrušit',
-  'AR mode: {mode}': 'Režim AR: {mode}',
   'camera AR (WebXR failed to start)': 'AR přes kameru (WebXR se nespustilo)',
   'camera AR forced by ?mode=basic': 'AR přes kameru vynucené parametrem ?mode=basic',
   'WebXR flow with simulated tracking (?xrsim=1)': 'WebXR se simulovaným sledováním (?xrsim=1)',
@@ -119,7 +113,7 @@ export const CS = {
   'Press Start to enter WebXR AR.': 'Stiskněte Spustit pro vstup do WebXR AR.',
   'Site "{site}" is not in these results; shown on {fallback}.': 'Lokalita „{site}“ v těchto výsledcích není; zobrazeno na {fallback}.',
 
-  // Tour (js/tour-core.js, js/tour.js)
+  // Tour
   'Skip': 'Přeskočit',
   'Back': 'Zpět',
   'Next': 'Další',
@@ -142,7 +136,7 @@ export const CS = {
   'Tour skipped. Replay it any time with the Tour button.': 'Průvodce přeskočen. Kdykoli ho spustíte znovu tlačítkem Průvodce.',
   'That is the tour. Replay it any time with the Tour button.': 'To je celý průvodce. Kdykoli ho spustíte znovu tlačítkem Průvodce.',
 
-  // Permission guide (js/ar/permissions.js)
+  // Permission guide
   'Location': 'Poloha',
   'GPS places the hotspots around you.': 'GPS rozmístí hotspoty kolem vás.',
   'Allow location': 'Povolit polohu',
@@ -178,7 +172,7 @@ export const CS = {
   'Try again': 'Zkusit znovu',
   'Start AR anyway': 'Přesto spustit AR',
 
-  // AR HUD (js/ui/hud.js, js/core/guidance.js, js/core/overlay-math.js, js/ui/sonify.js labels)
+  // AR HUD
   'Inside off-limits zone (≥ {v} µSv/h, site plan). Step back': 'Jste v zakázané zóně (≥ {v} µSv/h, plán lokality). Ustupte',
   'Within GPS ±{d} of the off-limits zone. Step back': 'Do {d} (přesnost GPS) od zakázané zóny. Ustupte',
   'Near the off-limits zone. Step back.': 'Blízko zakázané zóny. Ustupte.',
@@ -221,7 +215,7 @@ export const CS = {
   'unknown nuclide': 'neznámý radionuklid',
   '(not confirmed by spectrum)': '(spektrum nepotvrzuje)',
 
-  // Voice guidance (js/ui/voice.js), spoken
+  // Voice guidance (spoken)
   'ahead': 'rovně',
   'slightly right': 'mírně vpravo',
   'slightly left': 'mírně vlevo',
@@ -241,7 +235,7 @@ export const CS = {
   'cobalt 57': 'kobalt 57',
   'iridium 192': 'iridium 192',
 
-  // AR session (js/ar/ar-webxr.js, js/ar/xr-hud.js, js/ar/calib-ui.js, js/share/session-ui.js, js/ar/room.js, js/ar/live-link-ui.js)
+  // AR session
   'WebXR AR could not start: {msg}': 'WebXR AR se nepodařilo spustit: {msg}',
   'Starting AR…': 'Spouštím AR…',
   'Grid corner {c}': 'Roh mřížky {c}',
@@ -434,7 +428,7 @@ export const CS = {
   'flagged: tell the developer what you saw': 'označeno: řekněte vývojáři, co jste viděli',
   'Live link': 'Živé spojení',
 
-  // Camera AR, sandbox, skyline (js/ar/ar-basic.js, js/ar/sandbox.js, js/ar/skyline.js)
+  // Camera AR, sandbox, skyline
   'Starting camera and sensors…': 'Spouštím kameru a senzory…',
   'Camera unavailable ({reason})': 'Kamera není k dispozici ({reason})',
   'permission denied': 'přístup zamítnut',
@@ -504,7 +498,7 @@ export const CS = {
   'Show skyline line': 'Zobrazit čáru panoramatu',
   'Lock heading automatically': 'Zamykat směr automaticky',
 
-  // Site management (js/manage/manage.js, manage.html)
+  // Site management
   'Close': 'Zavřít',
   'Export deliverables': 'Exportovat výstupy',
   'Export deliverables of “{name}”': 'Export výstupů lokality „{name}“',
@@ -525,7 +519,7 @@ export const CS = {
   'The pipeline run finished: the files below are fresh.': 'Zpracování skončilo: soubory níže jsou čerstvé.',
   'The pipeline run failed: {err}': 'Zpracování selhalo: {err}',
   'The pipeline run failed.': 'Zpracování selhalo.',
-  // manage.html
+  // Site management page
   'Tutorial: how sites and sessions work': 'Průvodce: jak fungují lokality a relace',
   'Tutorial': 'Průvodce',
   'Hide the sidebar': 'Skrýt postranní panel',
@@ -540,7 +534,7 @@ export const CS = {
   'Live ops': 'Živý provoz',
   'App tour': 'Prohlídka aplikace',
   'Admin': 'Administrace',
-  // display maps (manage-map.js BASEMAPS, manage-sites.js, manage.js PLACEMENT_TEXT)
+  // display maps
   'Satellite': 'Satelit',
   'Orthophoto CZ': 'Ortofoto ČR',
   'Built in · default': 'Vestavěná · výchozí',
@@ -559,7 +553,6 @@ export const CS = {
     'Hotové výsledky (bez zpracování, např. od jiného týmu nebo export z GIS): GeoJSON (izolinie, hotspoty, mapy jednotlivých radionuklidů), KML / KMZ, rastry GeoTIFF (dávka nebo jednotlivé radionuklidy). Server je převede pro AR.',
   'Readings (into a session): CSV or GeoJSON of measured dose rates with positions (lat/lon or EPSG:3045 x/y), KML / KMZ points, or a GeoTIFF (cells become readings). Drop the file on the map or use “Import readings…” in a session.':
     'Měření (do relace): CSV nebo GeoJSON s naměřenými příkony a polohami (lat/lon nebo EPSG:3045 x/y), body KML / KMZ, nebo GeoTIFF (z buněk se stanou měření). Přetáhněte soubor na mapu nebo v relaci použijte „Importovat měření…“.',
-  'Session file (a whole plan): the JSON that “Export ▾ › Session file” writes.': 'Soubor relace (celý plán): JSON, který zapíše „Export ▾ › Soubor relace“.',
   // sidebar: list
   'The map could not load ({msg}). Check the network connection and reload.': 'Mapu se nepodařilo načíst ({msg}). Zkontrolujte připojení k síti a načtěte stránku znovu.',
   'Search title…': 'Hledat název…',
@@ -588,7 +581,6 @@ export const CS = {
   'Open 3D simulator here': 'Otevřít 3D simulátor zde',
   'Hide': 'Skrýt',
   'Hide until the next zoom in': 'Skrýt do dalšího přiblížení',
-  '{name} in Hotspots AR': '{name} v Hotspots AR',
   'Address the phone uses': 'Adresa, kterou telefon použije',
   'QR code: {name} in Hotspots AR': 'QR kód: {name} v Hotspots AR',
   'Copy link': 'Kopírovat odkaz',
@@ -596,7 +588,6 @@ export const CS = {
   'No QR code from this server: copy the link instead.': 'Tento server QR kód neposkytuje: zkopírujte raději odkaz.',
   'Share {name}': 'Sdílet {name}',
   'Share “{name}”': 'Sdílet „{name}“',
-  'Scan with another phone, or send the link. It opens the start page with this site picked: tap Start AR. No login, no install.': 'Naskenujte jiným telefonem, nebo pošlete odkaz. Otevře úvodní stránku s touto lokalitou: klepněte na Spustit AR. Bez přihlášení, bez instalace.',
   'Share…': 'Sdílet…',
   'Phone opens (change to the LAN or public address)': 'Telefon otevře (změňte na adresu v LAN nebo veřejnou)',
   // site cards
@@ -753,23 +744,10 @@ export const CS = {
   '{n}rd': '{n}.',
   '{n}th': '{n}.',
   '{msg} ({done} of {total} were added)': '{msg} (přidáno {done} z {total})',
-  'Importing {file}…': 'Importuji {file}…',
-  'Import failed: {msg}': 'Import selhal: {msg}',
-  'Importing {file}… {done} / {total} readings': 'Importuji {file}… {done} / {total} měření',
-  'Adding readings failed': 'Přidání měření selhalo',
-  'Readings {from}–{to} of {total} were not added: {msg}': 'Měření {from}–{to} z {total} nebyla přidána: {msg}',
-  'Skip these {n}': 'Přeskočit těchto {n}',
-  'Stop here': 'Zde skončit',
-  '{n} invalid items left out': 'vynecháno neplatných položek: {n}',
-  '{n} readings over the limit left out': 'vynecháno měření nad limit: {n}',
-  '{n} readings not added after an error': 'nepřidáno měření po chybě: {n}',
-  'Imported “{title}”': 'Importováno „{title}“',
-  ' with {n} readings': ' s {n} měřeními',
   'Drop to import readings (CSV, GeoJSON, KML / KMZ, GeoTIFF)': 'Pusťte pro import měření (CSV, GeoJSON, KML / KMZ, GeoTIFF)',
   'Open a session you can edit to import readings into it.': 'Pro import měření otevřete relaci, kterou můžete upravovat.',
   // session share
   'QR code: operator link': 'QR kód: odkaz pro operátora',
-  'Copy operator link': 'Kopírovat odkaz pro operátora',
   'Copy manager link': 'Kopírovat odkaz pro vedoucího',
   'Share session': 'Sdílet relaci',
   'The crew scans this with the phone camera. Operators see the plan and report progress; they cannot change it.': 'Četa to naskenuje fotoaparátem telefonu. Operátoři vidí plán a hlásí postup; měnit ho nemohou.',
@@ -779,13 +757,13 @@ export const CS = {
   'Take the tour': 'Spustit prohlídku',
   'Not now': 'Teď ne',
 
-  // Share helpers (js/share/share-qr.js)
+  // Share helpers
   'Hotspots AR: {name}': 'Hotspots AR: {name}',
   'Hotspots AR': 'Hotspots AR',
   'Open {name} in Hotspots AR: walk the site in AR, or place the 3D map on a table.': 'Otevřete {name} v Hotspots AR: projděte lokalitu v AR, nebo položte 3D mapu na stůl.',
   'Open the site in Hotspots AR: walk the site in AR, or place the 3D map on a table.': 'Otevřete lokalitu v Hotspots AR: projděte ji v AR, nebo položte 3D mapu na stůl.',
 
-  // Shared site page (js/share/open.js)
+  // Shared site page
   'Join the dig session at the site: the dig plan and the survey results on the ground.': 'Připojte se k relaci výkopu na lokalitě: plán výkopu a výsledky průzkumu přímo na zemi.',
   'Shared site': 'Sdílená lokalita',
   'Opens in the App Clip.': 'Otevře se v App Clip.',
@@ -808,9 +786,8 @@ export const CS = {
   'Mark two opposite corners of a table: the site map with the dose, isolines and hotspots fills the rectangle between them.': 'Označte dva protilehlé rohy stolu: mapa lokality s dávkou, izoliniemi a hotspoty vyplní obdélník mezi nimi.',
   'No AR on this device: a 3D model of the site with the results, to turn on the screen.': 'Na tomto zařízení není AR: 3D model lokality s výsledky, který lze otáčet na obrazovce.',
 
-  // Site model, New site checks (js/manage/manage-sites.js)
+  // Site model, New site checks
   'NTK forecourt': 'Předprostor NTK',
-  'Where the built-in site is: the forecourt of the National Technical Library, Dejvice. Same placement and landmarks.': 'Tam, kde je vestavěná lokalita: předprostor Národní technické knihovny, Dejvice. Stejné umístění i orientační body.',
   'Dejvice: in front of Stavárna': 'Dejvice: před Stavárnou',
   'FSv ČVUT, Thákurova 7: 50.10412, 14.38811. Centre of the data there, not turned.': 'FSv ČVUT, Thákurova 7: 50.10412, 14.38811. Střed dat tam, bez otočení.',
   'Three points': 'Tři body',
@@ -851,7 +828,7 @@ export const CS = {
   'Failed: {err}': 'Selhalo: {err}',
   'Failed.': 'Selhalo.',
 
-  // New site wizard (js/manage/manage-wizard.js)
+  // New site wizard
   'the upload failed (network error)': 'nahrání selhalo (chyba sítě)',
   'e.g. Campus north field': 'např. Kampus, severní pole',
   "dataset's own": 'z datové sady',
@@ -921,18 +898,15 @@ export const CS = {
   'Job status: HTTP {status}': 'Stav úlohy: HTTP {status}',
   'Job status not reachable ({msg}); retrying…': 'Stav úlohy není dostupný ({msg}); zkouším znovu…',
 
-  // Site map, 3D view, session files (js/manage/manage-map.js, manage-3d.js, manage-core.js)
+  // Site map, 3D view, session files
   'Spot {name}': 'Místo {name}',
   'Where the new site goes': 'Kam přijde nová lokalita',
   'Show {name}': 'Zobrazit {name}',
   'landmark': 'orientační bod',
   'Cesium could not be loaded (offline or CDN blocked)': 'Cesium se nepodařilo načíst (offline nebo blokované CDN)',
   'Loading 3D…': 'Načítání 3D…',
-  'not a JSON file': 'není to soubor JSON',
-  'not a session file (expected a JSON object)': 'není to soubor relace (očekáván objekt JSON)',
-  'not a session file (no title, spots or measurements)': 'není to soubor relace (chybí název, místa i měření)',
 
-  // Manage tutorial (js/manage/manage-tutorial.js)
+  // Manage tutorial
   '1 · Pick a site': '1 · Vyberte lokalitu',
   "A site is one dataset's results and where they are shown. The NTK site is always there; sites you upload appear below it. Click a site to centre the map on it.": 'Lokalita jsou výsledky jedné datové sady a místo, kde se zobrazují. Lokalita NTK je tu vždy; nahrané lokality se objeví pod ní. Kliknutím na lokalitu na ni vycentrujete mapu.',
   '2 · View a site, then walk it in 3D': '2 · Prohlédněte si lokalitu a projděte ji ve 3D',
@@ -947,7 +921,7 @@ export const CS = {
   '“+ New site” uploads survey data (Dataset.zip, or the GeoTIFF in Sv/h and / or the spectra CSV: the server runs the hotspot pipeline) or finished results (GeoJSON, KML / KMZ, GeoTIFF: shown as they are), and places the site on the map. When it is done, open it in AR or plan a session on it.': '„+ Nová lokalita“ nahraje data průzkumu (Dataset.zip, nebo GeoTIFF v Sv/h a / nebo CSV se spektry: server spustí zpracování hotspotů) nebo hotové výsledky (GeoJSON, KML / KMZ, GeoTIFF: zobrazí se tak, jak jsou) a umístí lokalitu na mapu. Až bude hotová, otevřete ji v AR nebo na ní naplánujte relaci.',
   'Replay the guided tour of the whole app': 'Znovu spustit prohlídku celé aplikace',
 
-  // Manager toolbar in the field views (js/share/manager-bar.js)
+  // Manager toolbar in the field views
   'Spot kind': 'Druh místa',
   'Spot label': 'Popisek místa',
   'Dose rate, µSv/h (optional)': 'Příkon, µSv/h (nepovinné)',
@@ -965,7 +939,7 @@ export const CS = {
   'Manager tools': 'Nástroje vedoucího',
   'Manager': 'Vedoucí',
 
-  // 3D site page (site3d.html, js/sim/site3d.js; placement sources from js/core/site3d-core.js)
+  // 3D site page
   'Hotspots · 3D site (map → splat)': 'Hotspots · 3D lokalita (mapa → splat)',
   'collapse': 'sbalit',
   'loading…': 'načítání…',
@@ -985,7 +959,6 @@ export const CS = {
   'Show': 'Zobrazit',
   'Base map (orthophoto / Google 3D)': 'Podkladová mapa (ortofoto / Google 3D)',
   'Gaussian splat': 'Gaussovský splat',
-  'Haze / gap-fill splats (fewer holes, more fog)': 'Splaty mlhy / výplně mezer (méně děr, víc mlhy)',
   'Survey overlays (dose, isolines, hotspots)': 'Vrstvy průzkumu (příkon, izolinie, hotspoty)',
   'Map layers': 'Mapové vrstvy',
   'Splat height': 'Výška splatu',
@@ -1012,7 +985,7 @@ export const CS = {
   'outside survey': 'mimo průzkum',
   '{n} 3D scan': ['{n} 3D sken', '{n} 3D skeny', '{n} 3D skenů'],
 
-  // Simulator HUD (js/sim/simulator.js, sim-layers.js, sim-splat.js, cesium-scene.js, minimap.js)
+  // Simulator HUD
   'Simulator failed: {err}': 'Simulátor selhal: {err}',
   'Loading 3D scene…': 'Načítání 3D scény…',
   'Sampling ground height…': 'Zjišťování výšky terénu…',
@@ -1039,10 +1012,10 @@ export const CS = {
   'Google tiles failed ({err})': 'Dlaždice Google selhaly ({err})',
   'Hold to drop the point': 'Podržením umístíte bod',
   'Simulated GPS noise (σ {m} m)': 'Simulovaný šum GPS (σ {m} m)',
-  // One-tap anchor on calibration points (js/ar/ar-basic.js)
+  // One-tap anchor on calibration points
   "I'm standing at {name}": 'Stojím na: {name}',
   'Aim the cross at {name}, then tap': 'Namiřte kříž na: {name} a klepněte',
-  // Site management: Import dataset, own / joined sites, sharing with the QR code, the upload limit; start page columns
+  // Site management: import, own / joined sites, QR sharing, upload limit; start page columns
   'Upload limit {gb} GB reached: removed the oldest uploads {names}.': 'Dosažen limit nahrávání {gb} GB: odstraněna nejstarší nahrání {names}.',
   '+ Import dataset': '+ Importovat data',
   'Which sites': 'Které lokality',
@@ -1073,7 +1046,7 @@ export const CS = {
   'Turn survey files into a site: hotspots, isolines and the dose map, ready for AR.': 'Z naměřených souborů vytvoří lokalitu: hotspoty, izolinie a mapu dávky, připravené pro AR.',
   'Pick a site and open it in AR. Import, edit and share sites.': 'Vyberte lokalitu a otevřete ji v AR. Importujte, upravujte a sdílejte lokality.',
   'Pick a site or an AR mode above': 'Výše vyberte lokalitu nebo režim AR',
-  // Site titles (fjfi default, ntk), plain AR mode line, EN | CS switch
+  // Site titles, AR mode line, EN | CS switch
   'FJFI statue site': 'Lokalita u sochy na FJFI',
   "Dataset hotspots around the statue near FJFI, the organizer's demo site.": 'Hotspoty z datové sady kolem sochy u FJFI, ukázková lokalita organizátorů.',
   'Dataset hotspots on the forecourt of the National Technical Library, Dejvice.': 'Hotspoty z datové sady na předprostoru Národní technické knihovny v Dejvicích.',
@@ -1083,7 +1056,7 @@ export const CS = {
   'Uses full AR tracking (WebXR)': 'Používá plné sledování AR (WebXR)',
   "The forecourt of the National Technical Library, Dejvice, with the NTK site's placement and landmarks.": 'Předprostor Národní technické knihovny v Dejvicích, s umístěním a orientačními body lokality NTK.',
   'Language': 'Jazyk',
-  // Admin console (console.html)
+  // Admin console
   'Console': 'Konzole',
   'Forget key': 'Zapomenout klíč',
   'Not available': 'Není k dispozici',

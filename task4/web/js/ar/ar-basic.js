@@ -1,16 +1,14 @@
-// Camera AR without WebXR (iOS Safari, any Android browser): rear camera video behind a transparent
-// three.js canvas. Orientation from DeviceOrientation (gyro-stable), yaw anchored to the compass,
-// position from GPS through a Kalman filter (fusion.js); manual "Align" corrections on top.
-// Desktop testing: ?fakegps=lat,lon&fakeheading=deg[&fakenoise=sigma_m] feeds the same fusion path.
+// Camera AR without WebXR: rear camera video behind a transparent canvas, DeviceOrientation yaw anchored to the compass and
+// GPS through a Kalman filter (fusion.js). Desktop: ?fakegps=lat,lon&fakeheading=deg[&fakenoise=sigma_m].
 import * as THREE from 'three';
-import { buildOverlay, setLayer, setLayerVisible, setLineResolution, setRoute, setSigmaRing } from './overlay.js';
+import { buildOverlay, setLayer, setLayerVisible, setLineResolution, setRoute } from './overlay.js';
 import { fmtRoute, routeTracker } from '../core/alara.js';
 import { pitRadius } from '../core/overlay-math.js';
 import { siteMapper, llToEnu, enuToLl } from '../core/geo.js';
 import { basicSigmaAt, digSigmaEff, digSpotControlled, guidance, nearestFirst, bufferRadiusM, offLimitsProximity, featuresToSite, hotspotsFromGeojson } from '../core/guidance.js';
 import { createHud, fmtDist } from '../ui/hud.js';
 import { sessionHotspots } from '../share/session.js';
-import { setSessionMarks } from './overlay.js';
+import { setSessionMarks, setSigmaRing } from './marks.js';
 import { followSession } from '../share/manager-bar.js';
 import { attachSession } from '../share/session-ui.js';
 import { createSkyline } from './skyline.js';
@@ -46,7 +44,7 @@ export async function start({ results, siteId, googleKey = null, root = null, io
 }
 
 /** Parses ?fakegps=lat,lon&fakeheading=deg[&fakenoise=m&fakepitch=deg&fakeeye=m] (desktop testing). */
-export function fakeParams(search) {
+function fakeParams(search) {
   const p = new URLSearchParams(search);
   const g = p.get('fakegps')?.split(',').map(Number);
   const heading = p.has('fakeheading') ? Number(p.get('fakeheading')) : null;
@@ -110,7 +108,7 @@ async function startCamera(video) {
 }
 
 /** startBasicAr(root, results, siteId, {googleKey, ionToken, orientationPermission, search}) */
-export async function startBasicAr(root, results, siteId, opts = {}) {
+async function startBasicAr(root, results, siteId, opts = {}) {
   const m = results.manifest;
   const mapper = siteMapper(m, siteId);
   const eye = Number(m.eye_height_m) || 1.6;

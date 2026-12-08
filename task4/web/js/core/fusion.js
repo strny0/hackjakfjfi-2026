@@ -1,7 +1,5 @@
-// Pure sensor fusion (Node-importable, no DOM / THREE): GPS + compass -> smoothed ENU pose,
-// plus the device-orientation quaternion maths used by camera AR.
-// Frames: ENU metres (e east, n north); three.js world x = e, y = up, z = -n; camera looks along -z.
-// Times are milliseconds (Geolocation timestamps / performance.now()).
+// Pure sensor fusion: GPS + compass -> smoothed ENU pose, and the device-orientation quaternion maths of camera AR.
+// three.js world x = e, y = up, z = -n; times in ms.
 
 const D2R = Math.PI / 180;
 const MAX_EXTRAPOLATE_S = 2;   // pose(t) never runs ahead of the last fix by more than this

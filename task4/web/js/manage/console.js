@@ -1,11 +1,5 @@
-// Admin console (console.html, unlisted): AR runs (uploaded logs and live streams), who ran them (device as OS and
-// browser), what they did (timeline) and where they walked (GPS path on a real-world map, 2D or 3D: console-map.js),
-// plus the phones live now.
-// Open it as console.html#k=<HOTSPOTS_LOG_TOKEN>: the key stays in the fragment (never sent to the server, no
-// Referer), is moved to sessionStorage and removed from the address bar, and goes out as X-Log-Token. Without a key
-// the server accepts, the page says "Not available" and shows nothing.
-// Data: GET /api/admin/runs (list, live now) every POLL_MS, GET /api/admin/runs/<source>/<name> (track, timeline).
-// All server text goes in through textContent (el()).
+// Admin console (console.html#k=<HOTSPOTS_LOG_TOKEN>): AR runs, their timeline and walked path, live phones.
+// The key moves from the fragment to sessionStorage and goes out as X-Log-Token; server text goes in as text.
 import { el } from '../ui/glass.js';
 import { t, lang } from '../i18n/i18n.js';
 import { createRunMap } from './console-map.js';

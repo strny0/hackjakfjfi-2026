@@ -1,12 +1,5 @@
-// The share QR code's landing page (open.html, js/share/open.js) without the DOM (node tests): what the link carries and
-// where each choice goes. The QR codes (hotspots/sites.py, sessions.py chooser_url) carry the start page's link with
-// open.html in place of the folder, so the query is the start page's own: ?site=, ?results=, ?session=&role=.
-//   On this device   the start page with that query and ?mode=ar: its launch screen starts AR on the shared site or
-//                    session (camera AR at once, WebXR from the Start AR tap the session request needs)
-//   Tabletop         the site's map on a table in AR, else the simulator's 3D view (tabletopPlan)
-//   Site management  manage.html with the site selected, once the link's share key (?key=) added this device to
-//                    the site's editors (POST /api/sites/<id>/join, joinOutcome); no key or a rejected one: view only
-//   Cancel           the start page with nothing picked
+// The share link's landing page (open.html) without the DOM: what a link carries and where each choice goes
+// (this device in AR, Tabletop, Site management with a ?key= share key, Cancel).
 import { t } from '../i18n/i18n.js';
 import { appClipHref } from '../core/ios-xr.js';
 import { sessionIdFromSearch } from './session.js';
@@ -29,7 +22,7 @@ export function parseShare(search) {
     key: key && KEY_RE.test(key) ? key : null };
 }
 
-/** "View / edit in site management": the sites page with this site selected (manage.js reads ?site=). */
+/** "View / edit in site management": the sites page with this site selected (manage-list.js reads ?site=). */
 export const manageHref = (siteId) => `manage.html?site=${encodeURIComponent(siteId)}`;
 
 /** The join call's answer (HTTP status, JSON body; status 0: no answer) -> {edit, reason}: edit access on this device,

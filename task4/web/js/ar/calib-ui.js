@@ -1,8 +1,5 @@
-// Calibration UI for WebXR AR (ar-webxr.js): status pill (accuracy dot + value; tap = details sheet, hold =
-// recalibrate), the floating primary button (Mark point / Next hotspot), compass check, tracking-lost card,
-// the "Mark point" flow (aim at the ground -> hold the same spot on the minimap or pick a known point), the
-// guided flow of the indoor test (opts.steps: mark spot 1, then spot 2, no map) and a bottom sheet with the
-// landmarks and their residuals. Plain DOM; the helpers at the top are DOM-free (tests).
+// Calibration UI for WebXR AR: status pill, Mark point flow (aim at the ground, then a known point or a minimap spot),
+// the indoor test's guided steps, compass check and the landmark sheet. Plain DOM; the helpers at the top are DOM-free.
 import { residuals } from '../core/calib.js';
 import { snapToPin } from '../core/xr-math.js';
 import { createSheet, el, firstRunHint, haptic, icon, pressable, section } from '../ui/glass.js';
@@ -11,10 +8,10 @@ import { t, tn } from '../i18n/i18n.js';
 const COMPASS_SPREAD_DEG = 25;     // circular spread of theta samples that triggers the compass check
 const COMPASS_MIN_N = 10;
 const COMPASS_SNOOZE_MS = 60000;
-export const PIN_SNAP_M = 2.5;     // a map tap this close to a known point uses the point
-export const PIN_SIGMA_M = 0.3;    // landmark sigma: surveyed calibration point / saved landmark
-export const TAP_SIGMA_M = 0.4;    // ... free tap on the minimap
-export const MAX_PIN_BUTTONS = 6;  // known-point buttons in the map step (nearest first)
+const PIN_SNAP_M = 2.5;     // a map tap this close to a known point uses the point
+const PIN_SIGMA_M = 0.3;    // landmark sigma: surveyed calibration point / saved landmark
+const TAP_SIGMA_M = 0.4;    // ... free tap on the minimap
+const MAX_PIN_BUTTONS = 6;  // known-point buttons in the map step (nearest first)
 const RUN_KEY = 'hotspots.runN';
 
 // DOM-free helpers

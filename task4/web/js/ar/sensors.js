@@ -1,6 +1,5 @@
-// Browser sensors for camera AR: GPS (watchPosition) + compass/device orientation (iOS and Android).
-// Error codes passed to onError(code, message): insecure-context, no-geolocation, permission-denied,
-// position-unavailable, orientation-permission, needs-gesture, no-compass.
+// Browser sensors for camera AR: GPS (watchPosition) and compass / device orientation. onError codes: insecure-context,
+// no-geolocation, permission-denied, position-unavailable, orientation-permission, needs-gesture, no-compass.
 
 const NO_COMPASS_AFTER_MS = 3000;
 // Android: Chromium only fires deviceorientation when an angle changes by more than ~0.1 deg, so a silent
@@ -9,7 +8,7 @@ const NO_COMPASS_AFTER_MS = 3000;
 const REL_MAX_AGE_MS = 30000;
 const REL_MOVED_DEG = 0.5; // trust the relative alpha only once it has moved (no-gyro devices may report a constant)
 
-export const isIos = () => typeof DeviceOrientationEvent !== 'undefined'
+const isIos = () => typeof DeviceOrientationEvent !== 'undefined'
   && typeof DeviceOrientationEvent.requestPermission === 'function';
 
 /** Current screen rotation in degrees (0, 90, 180, 270). */
@@ -31,7 +30,7 @@ function deniedMessage() {
 let permissionPromise = null;
 /** iOS 13+: must be called synchronously inside a user-gesture handler (click/touchend).
  *  Returns Promise<'granted'|'denied'|'not-required'>; repeated calls reuse a granted result. */
-export function requestOrientationPermission() {
+function requestOrientationPermission() {
   if (!isIos()) return Promise.resolve('not-required');
   if (permissionPromise) return permissionPromise;
   const p = DeviceOrientationEvent.requestPermission().catch((e) => {

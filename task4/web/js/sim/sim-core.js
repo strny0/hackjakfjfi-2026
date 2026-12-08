@@ -1,6 +1,9 @@
-// Pure helpers for the simulator's ground layers (sim-layers.js): ground heightfield clean-up and lookup, the dose
-// texture (AR colours and alpha) and the grid lattice. No DOM / Cesium, so node tests can import it.
-import { doseAlpha, doseT, rampColor } from '../core/overlay-math.js';
+// Pure helpers of the simulator (ground lattice, dose texture, labels, start spot). No DOM / Cesium: node-tested.
+import { DOSE_RAMP, doseAlpha, doseT, rampColor } from '../core/overlay-math.js';
+
+export const GROUND_N = 25;   // first ground lattice per side: quick, so the walker can start
+const MARGIN = 0.25;          // lattice margin, fraction of the grid size, so the walker's start (south of the grid) is on it
+const D2R = Math.PI / 180;
 
 /** Point (u, v) in [0, 1]^2 of the survey grid in site ENU. cornersEnu: [{e, n}] x4, order SW SE NE NW. */
 export function gridPoint(cornersEnu, u, v) {
@@ -132,3 +135,88 @@ export function rampStops(ramp, min, max) {
   const a = Math.log10(min), b = Math.log10(max);
   return ramp.map(([t, c]) => [10 ** (a + t * (b - a)), c]);
 }
+
+/** Grid side (m): the larger of its two edges. */
+export const gridSize = (c) => Math.max(Math.hypot(c[1].e - c[0].e, c[1].n - c[0].n), Math.hypot(c[3].e - c[0].e, c[3].n - c[0].n));
+export const clampN = (x, lo, hi) => Math.max(lo, Math.min(hi, Math.round(x)));
+
+/** Grid u or v of lattice index i of n (the lattice covers the grid plus MARGIN on each side). */
+export const latticeUv = (i, n) => -MARGIN + (1 + 2 * MARGIN) * i / (n - 1);
+
+/** Ground lattice cells per side for a cell size (m), within [lo, hi]. */
+export const latticeN = (cornersEnu, cellM, lo, hi) => clampN((1 + 2 * MARGIN) * gridSize(cornersEnu) / cellM + 1, lo, hi);
+
+/** Ground over the site from n x n raw heights: {heights, n, at(e, n) -> m or null off the lattice, uv(u, v) -> m}.
+ *  The clean-up works in metres whatever n is: an opening about 12 m wide, steps capped at a 30 degree slope.
+ *  bare (ion terrain, bare earth already): holes filled only, so a slope is not flattened under the walker. */
+export function makeGround(heights, cornersEnu, n = GROUND_N, bare = false) {
+  const span = 1 + 2 * MARGIN, cell = (span * gridSize(cornersEnu)) / (n - 1);
+  const g = bare ? cleanHeights(heights, n, { above: Infinity, r: 0 })
+    : cleanHeights(heights, n, { r: Math.max(1, Math.round(6 / cell)), maxRise: 0.58 * cell });
+  const lat = (u) => (u + MARGIN) / span;
+  return {
+    heights: g, n,
+    uv: (u, v) => heightAt(g, n, lat(u), lat(v)),
+    at(e, nn) {
+      const { u, v } = gridUv(cornersEnu, e, nn);
+      const a = lat(u), b = lat(v);
+      return a >= 0 && a <= 1 && b >= 0 && b <= 1 ? heightAt(g, n, a, b) : null;
+    },
+  };
+}
+
+/** GeoJSON geometry -> list of [lon, lat] paths (polygon rings as lines). */
+export function lineParts(geometry) {
+  switch (geometry?.type) {
+    case 'LineString': return [geometry.coordinates];
+    case 'MultiLineString': case 'Polygon': return geometry.coordinates;
+    case 'MultiPolygon': return geometry.coordinates.flat();
+    default: return [];
+  }
+}
+
+/** The HUD legend for the dose layer: the AR ramp the ground shows instead of the PNG's colours. */
+export function simLegendResults(results) {
+  const m = results.manifest;
+  const layers = m.layers.map((l) => (l.kind === 'raster' && l.data?.file && l.legend?.min > 0 && l.legend?.max > l.legend.min
+    ? { ...l, legend: { ...l.legend, scale: 'log', stops: rampStops(DOSE_RAMP, l.legend.min, l.legend.max) } } : l));
+  return { noData: results.noData, manifest: { ...m, layers } }; // createHud reads only these
+}
+
+/** Label stacking: the label nearest the bottom of the screen keeps its spot (no higher than minY below its own
+ *  height), the others move up past any label they would overlap. items [{ax, ay, w, h}] -> y per item. */
+export function declutter(items, minY) {
+  const order = items.map((_, i) => i).sort((a, b) => items[b].ay - items[a].ay);
+  const ys = new Array(items.length), boxes = [];
+  for (const i of order) {
+    const it = items[i];
+    let y = Math.max(it.ay, it.h + minY);
+    for (let moved = true; moved;) {
+      moved = false;
+      for (const b of boxes) {
+        if (Math.abs(it.ax - b.x) < (it.w + b.w) / 2 + 4 && y > b.top - 4 && y - it.h < b.y) { y = b.top - 4; moved = true; }
+      }
+    }
+    boxes.push({ x: it.ax, y, w: it.w, top: y - it.h });
+    ys[i] = y;
+  }
+  return ys;
+}
+
+/** Start spots 14 or 22 m from the hotspot at site ENU c, south first: {e, n, headingDeg (facing c), pts: 5 points on
+ *  the way to c}. Only spots whose way lies on the ground lattice (groundAt(e, n) != null). */
+export function startCandidates(c, groundAt) {
+  const out = [];
+  for (const r of [14, 22]) {
+    for (const a of [180, 150, 210, 120, 240, 90, 270, 60, 300, 30, 330, 0]) {
+      const e = c.e + r * Math.sin(a * D2R), n = c.n + r * Math.cos(a * D2R);
+      const pts = [0, 0.2, 0.4, 0.6, 0.8].map((f) => ({ e: e + f * (c.e - e), n: n + f * (c.n - n) }));
+      if (pts.every((p) => groundAt(p.e, p.n) != null)) out.push({ e, n, headingDeg: (a + 180) % 360, pts });
+    }
+  }
+  return out;
+}
+
+/** True when the scene heights over the points (null: nothing hit) stay within 1 m of the ground: no wall, crown or roof. */
+export const isClear = (pts, heights, groundAt) =>
+  pts.every((p, j) => { const z = heights[j]; return !Number.isFinite(z) || z < groundAt(p.e, p.n) + 1; });

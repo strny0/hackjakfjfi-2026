@@ -1,14 +1,10 @@
-// 2D north-up map of the survey area for the desk pages (manage.html, ops.html, admin.html): the dose PNG on the grid,
-// isolines (red at or above off-limits), hotspots coloured by dig state, phones with heading wedges and
-// accuracy circles, field readings. Everything is drawn in the survey-data frame (metres east/north of the
-// grid centre), so phones on relocated sites appear where they are in the data (they report data_pos).
+// 2D north-up canvas map of the survey area for manage, ops and admin: dose PNG, isolines, hotspots by dig state,
+// phones, readings. Drawn in the survey-data frame (metres east/north of the grid centre).
 import { llToEnu, enuToLl } from '../core/geo.js';
+import { SPOT_COLORS, MEAS_COLOR } from '../core/palette.js';
 
 export const STATE_COLORS = { pending: '#8e8e93', arrived: '#64d2ff', digging: '#ff9f0a', done: '#30d158', skipped: '#48484a' };
 const MARGIN_PX = 48; // keeps edge markers clear of the legend and the scale bar
-/** Custom spot colours (diamonds) by kind; measurements are small teal dots. */
-export const SPOT_COLORS = { source: '#ff375f', pit: '#bf5af2', note: '#e5e5ea' };
-export const MEAS_COLOR = '#5ac8fa';
 const RANK = { done: 4, digging: 3, arrived: 2, skipped: 1, pending: 0 };
 
 /** One state per hotspot over all devices of a session (done > digging > arrived > skipped > pending). */
@@ -67,7 +63,7 @@ export async function createDeskMap(canvas, results, features) {
     fit(w, h);
     const { x, y, s } = view;
     // grid outline + dose PNG (row 0 = north edge NW->NE, column 0 = west edge)
-    const [sw, se, ne, nw] = corners;
+    const [sw, , ne, nw] = corners;
     g.save();
     g.beginPath(); for (const c of corners) g.lineTo(x(c.e), y(c.n)); g.closePath();
     g.fillStyle = 'rgba(255,255,255,0.04)'; g.fill();

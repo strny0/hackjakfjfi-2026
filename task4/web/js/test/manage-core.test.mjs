@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   doseDomain, doseColor, doseColorExpr, decadeTicks, importBase, importMeasurements, thinEvery, chunkItems, boundsOf,
-  doseRange, mergeSessionRows, filterSessions, filterItems, readingsCsv, csvCell, validItems, withoutIds, readingsGeoJSON, sessionFile, parseSessionFile,
+  doseRange, mergeSessionRows, filterSessions, filterItems, readingsCsv, csvCell, withoutIds, readingsGeoJSON, sessionFile,
+  readPrefs, r7, slug, exportName, nth, listItems, findItem, movePlan, togglePlan, editSpot, ringMid, clearOffset,
   metersPerPixel, rangeForZoom, zoomForRange, toCesiumPitch, fromCesiumPitch, DEFAULT_DOMAIN, sameItems,
 } from '../manage/manage-core.js';
 import { DOSE_RAMP } from '../core/overlay-math.js';
@@ -129,34 +130,76 @@ test('csvCell: formula injection guarded on text, numbers untouched', () => {
   assert.equal(csvCell(null), '');
 });
 
-test('validItems: drops what the server would reject', () => {
-  const ok = { id: 'a-1', lat: 50, lon: 14, uSv_h: 0 };
-  const { items, dropped } = validItems([ok, { ...ok, id: 'bad id' }, { ...ok, id: 'x'.repeat(33) }, { ...ok, lat: 91 }, { ...ok, lon: '14' },
-    { ...ok, uSv_h: -1 }, { ...ok, uSv_h: 2e7 }, { ...ok, id: true }, null, { ...ok, id: 7 }]);
-  assert.deepEqual(items.map((m) => m.id), ['a-1', 7]);
-  assert.equal(dropped, 8);
-  assert.equal(validItems([{ id: 's1', lat: 1, lon: 2 }], { measurement: false }).items.length, 1);
-  assert.deepEqual(validItems('nope'), { items: [], dropped: 0 });
-});
-
 test('withoutIds: a retried import sends only what has not landed', () => {
   const ms = [{ id: 'imp-1' }, { id: 'imp-2' }, { id: 'imp-3' }];
   assert.deepEqual(withoutIds(ms, ['imp-2', 'x']).map((m) => m.id), ['imp-1', 'imp-3']);
   assert.deepEqual(withoutIds(ms, new Set()).map((m) => m.id), ['imp-1', 'imp-2', 'imp-3']);
 });
 
-test('sessionFile round-trips through parseSessionFile', () => {
-  const s = { id: 'x', edit_key_hash: 'h', title: 'T', site: 'ntk', spots: [{ id: 'S1' }], measurements: [{ id: 'M1' }], hotspots: ['1'], devices: {} };
-  const { body, measurements } = parseSessionFile(JSON.stringify(sessionFile(s)));
-  assert.equal(body.title, 'T'); assert.equal(body.site, 'ntk');
-  assert.deepEqual(body.spots, [{ id: 'S1' }]);
-  assert.equal('measurements' in body, false);
-  assert.deepEqual(measurements, [{ id: 'M1' }]);
-  assert.equal('devices' in body, false);
-  assert.equal(parseSessionFile(JSON.stringify({ session: { title: 'W' } })).body.title, 'W');
-  assert.throws(() => parseSessionFile('nope'), /JSON/);
-  assert.throws(() => parseSessionFile('[1]'), /session file/);
-  assert.throws(() => parseSessionFile('{"a":1}'), /session file/);
+test('sessionFile: the plan fields with defaults, no server-only keys', () => {
+  const f = sessionFile({ id: 'x', edit_key_hash: 'h', title: 'T', site: 'ntk', spots: [{ id: 'S1' }], hotspots: ['1'], devices: {} });
+  assert.deepEqual(f, { title: 'T', site: 'ntk', description: '', created_by: '', hotspots: ['1'], notes: {}, landmarks: [], spots: [{ id: 'S1' }], measurements: [] });
+});
+
+test('readPrefs: defaults, stored values only where the user chose them, bad JSON', () => {
+  const bm = { ortho: {}, osm: {} };
+  const d = readPrefs(() => null, bm);
+  assert.equal(d.basemap, 'ortho'); assert.equal(d.overlays.iso, true); assert.deepEqual(d.chosen, {});
+  const old = readPrefs(() => JSON.stringify({ basemap: 'osm', overlays: { iso: false, dose: true } }), bm);
+  assert.equal(old.basemap, 'ortho', 'not chosen: default'); assert.equal(old.overlays.iso, true); assert.equal(old.overlays.dose, true);
+  const p = readPrefs(() => JSON.stringify({ basemap: 'osm', overlays: { iso: false }, chosen: { basemap: 1, iso: 1 } }), bm);
+  assert.equal(p.basemap, 'osm'); assert.equal(p.overlays.iso, false);
+  assert.equal(readPrefs(() => JSON.stringify({ basemap: 'gone', chosen: { basemap: 1 } }), bm).basemap, 'ortho');
+  assert.equal(readPrefs(() => '{bad', bm).basemap, 'ortho');
+  assert.equal(readPrefs(() => { throw new Error('storage off'); }, bm).side, true);
+});
+
+test('exportName / slug / r7 / nth', () => {
+  assert.equal(exportName('Pátek: NTK run!', 'abcdef123456', '-readings', 'csv'), 'patek-ntk-run-abcdef12-readings.csv');
+  assert.equal(slug(''), 'session'); assert.equal(slug('***'), 'session');
+  assert.equal(r7(14.123456789), 14.1234568);
+  assert.deepEqual([1, 2, 3, 4, 11, 12, 13, 21, 102, 111].map(nth), ['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '102nd', '111th']);
+});
+
+test('listItems / findItem', () => {
+  const ms = [{ id: 'a', uSv_h: 2, note: 'wall' }, { id: 'b', uSv_h: 0.5 }, { id: 'c', uSv_h: 9 }];
+  assert.deepEqual(listItems(ms).map((m) => m.id), ['a', 'b', 'c']);
+  assert.deepEqual(listItems(ms, { sort: 'dose' }).map((m) => m.id), ['c', 'a', 'b']);
+  assert.deepEqual(listItems(ms, { sort: 'dose-asc', minDose: 1 }).map((m) => m.id), ['a', 'c']);
+  assert.deepEqual(listItems(ms, { q: 'wall' }).map((m) => m.id), ['a']);
+  assert.deepEqual(ms.map((m) => m.id), ['a', 'b', 'c'], 'input untouched');
+  const s = { spots: [{ id: 'S1' }], measurements: [{ id: 7 }] };
+  assert.equal(findItem(s, 'S1').type, 'spot');
+  assert.equal(findItem(s, '7').type, 'reading');
+  assert.equal(findItem(s, 'x'), null); assert.equal(findItem(s, null), null); assert.equal(findItem({}, 'S1'), null);
+});
+
+test('movePlan / togglePlan', () => {
+  assert.deepEqual(movePlan([1, 2, 3], '2', -1), ['2', '1', '3']);
+  assert.deepEqual(movePlan(['1', '2', '3'], '2', 1), ['1', '3', '2']);
+  assert.equal(movePlan(['1', '2'], '1', -1), null);
+  assert.equal(movePlan(['1', '2'], '2', 1), null);
+  assert.equal(movePlan(['1'], '9', 1), null);
+  assert.deepEqual(togglePlan([1, 2], '3'), ['1', '2', '3']);
+  assert.deepEqual(togglePlan([1, 2], '1'), ['2']);
+});
+
+test('editSpot: trimmed label, dose and radius only when valid', () => {
+  const sp = { id: 'S1', label: 'x', kind: 'note', uSv_h: 3, radius_m: 2, lat: 1 };
+  assert.deepEqual(editSpot(sp, { label: ' Pit ', kind: 'pit', note: 'n', value: '4.5', radius: '10' }),
+    { id: 'S1', label: 'Pit', kind: 'pit', note: 'n', uSv_h: 4.5, radius_m: 10, lat: 1 });
+  const e = editSpot(sp, { label: '', kind: 'note', note: '', value: '', radius: '60' });
+  assert.equal('uSv_h' in e, false); assert.equal('radius_m' in e, false);
+  assert.equal('uSv_h' in editSpot(sp, { label: '', kind: 'note', note: '', value: '-1', radius: '0.05' }), false);
+});
+
+test('ringMid / clearOffset', () => {
+  assert.deepEqual(ringMid([[0, 0], [2, 0], [2, 4], [0, 4], [0, 0]]), { lat: 2, lon: 1 });
+  const m = { left: 0, right: 1000, width: 1000 };
+  assert.deepEqual(clearOffset(null, m), [0, 0]);
+  assert.deepEqual(clearOffset({ left: 100, right: 900, width: 800 }, m), [0, 0], 'a dialog over most of the map');
+  assert.deepEqual(clearOffset({ left: 600, right: 1000, width: 400 }, m), [-200, 0], 'free strip on the left');
+  assert.deepEqual(clearOffset({ left: 0, right: 400, width: 400 }, m), [200, 0], 'free strip on the right');
 });
 
 test('camera maths: zoom <-> range round trip, pitch mapping', () => {

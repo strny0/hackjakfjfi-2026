@@ -1,6 +1,4 @@
-// Optional spoken guidance (Web Speech API): "Hotspot 2, caesium 137, 12 metres, slightly right".
-// Hands-free for someone in gloves. Off by default. guidancePhrase / createVoiceGate are pure (node-tested);
-// createVoice is the speechSynthesis player.
+// Optional spoken guidance (Web Speech API), hands-free for someone in gloves. Off by default.
 
 import { lang, t, tn } from '../i18n/i18n.js';
 

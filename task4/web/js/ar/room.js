@@ -1,13 +1,5 @@
-// "Room test (indoor)" site: the data area shrunk to a few metres for debugging WebXR AR and the
-// calibration at night, without GPS or compass. DOM-free.
-//
-// Layout: two tape marks on the floor (or a table), A and then B at abM metres from A. The site origin
-// (data-area centre) is the midpoint of A-B and grid east points from A to B, so the area spans sizeM
-// metres around the marks. Only local metres matter; lat/lon are about the grid centre.
-//
-// Tabletop (?table=<site id>, tableSite): the same two-mark flow, but the marks are two opposite corners of a table
-// and the site's map (base map, dose, isolines, hotspots) is scaled to fit that rectangle and centred in it
-// (tableLayout), then zoomed about its centre with the on-screen controls (tableZoom). No minimap.
+// "Room test" and tabletop sites (DOM-free): two marks A, B on the floor or opposite table corners; the site origin is
+// their midpoint, grid east points A -> B, and on a table the map is scaled into the rectangle (tableLayout, tableZoom).
 import { enuToLl, llToEnu } from '../core/geo.js';
 import { t } from '../i18n/i18n.js';
 
@@ -120,7 +112,7 @@ export function tableLayout(a, b, face, grid, margin = 0.95) {
 }
 
 /** Tabletop zoom: a factor on the fitted scale, 0.25x to 8x, in steps of √2 (buttons) or free (pinch). */
-export const TABLE_ZOOM = { min: 0.25, max: 8 };
+const TABLE_ZOOM = { min: 0.25, max: 8 };
 export const clampZoom = (k) => Math.min(TABLE_ZOOM.max, Math.max(TABLE_ZOOM.min, Number(k) > 0 ? Number(k) : 1));
 /** The next √2 step from zoom k: dir +1 in, -1 out (snapped to the √2 ladder, clamped). */
 export const zoomStep = (k, dir) => clampZoom(2 ** ((Math.round(Math.log2(clampZoom(k)) * 2) + Math.sign(dir)) / 2));

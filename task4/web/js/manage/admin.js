@@ -1,9 +1,9 @@
-// Admin overview (admin.html): unique users, sessions, spots and measurements, recent usage events and a map of
-// every session's spots. GET /api/admin/stats with the log token (HOTSPOTS_LOG_TOKEN, same key as ops.html).
-// All user text goes in through textContent (el()).
+// Admin overview (admin.html): users, sessions, recent events and a map of every session's spots.
+// GET /api/admin/stats with the log token (same key as ops.html).
 import { el } from '../ui/glass.js';
 import { loadResults, resultsUrlFromLocation } from '../core/data.js';
 import { createDeskMap } from './desk-map.js';
+import { SPOT_COLORS, MEAS_COLOR } from '../core/palette.js';
 import { operatorLink } from '../share/session-edit.js';
 import { track } from '../share/analytics.js';
 
@@ -77,8 +77,8 @@ function render(d) {
 
   const canvas = el('canvas', { 'aria-label': 'Spots of all sessions' });
   const mapBox = el('div', { className: 'admin-map desk-map' }, canvas, el('div', { className: 'desk-legend' },
-    ...[['#ff375f', 'source'], ['#bf5af2', 'pit'], ['#e5e5ea', 'note']].map(([c, k]) => el('span', {}, el('i', { className: 'dia', style: `background:${c}` }), k)),
-    el('span', {}, el('i', { style: 'background:#5ac8fa' }), 'measurement')));
+    ...Object.entries(SPOT_COLORS).map(([k, c]) => el('span', {}, el('i', { className: 'dia', style: `background:${c}` }), k)),
+    el('span', {}, el('i', { style: `background:${MEAS_COLOR}` }), 'measurement')));
 
   main.replaceChildren(kpis,
     el('div', { className: 'admin-grid' },

@@ -1,8 +1,5 @@
-// WebXR AR HUD (ar-webxr.js): status notices under the pill, the layers button + popover (dose, contours,
-// dig pits, labels, opacity, nuclide maps, dose legend), the hotspot guidance card (nuclide, dose, distance,
-// direction arrow, one prioritised dig cue inside the pit radius: controlled area > position too uncertain >
-// "Dig here"), off-limits warning, the hotspot list and the "Before digging" safety detail in the sheet.
-// Same contract as ui.js createHud where ar-webxr.js uses it (setStatus, setHotspots, setGuidance, setOffLimits).
+// WebXR AR HUD: status notices, the layers popover, the hotspot guidance card with one dig cue, the off-limits warning,
+// the hotspot list and the safety sheet. Same setStatus / setHotspots / setGuidance / setOffLimits contract as ui/hud.js.
 import { el, haptic, icon, pressable, createPopover, section, switchRow } from '../ui/glass.js';
 import { fmtDist, fmtValue } from '../ui/hud.js';
 import { SIGMA_RING_MAX_M, fmtLen, hotspotName, rampCss } from '../core/overlay-math.js';
@@ -12,7 +9,7 @@ import { VOICE_HINT, VOICE_LABEL, createVoice, loadVoicePref, saveVoicePref } fr
 import { t } from '../i18n/i18n.js';
 
 const LAYER_KEY = 'hotspots.layers.v1';
-export const VIEW_LAYERS = [
+const VIEW_LAYERS = [
   { id: 'dose', title: 'Dose rate', sub: 'colour map on the ground' },
   { id: 'contours', title: 'Contours', sub: 'isolines, red = off-limits' },
   { id: 'pits', title: 'Dig pits', sub: 'where to dig' },

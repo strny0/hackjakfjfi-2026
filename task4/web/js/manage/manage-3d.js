@@ -1,10 +1,8 @@
-// Optional 3D view of the dig session manager (manage.html): Cesium (CDN, loaded on first use) through
-// cesium-scene.js createViewer, so Google Photorealistic 3D Tiles when /api/config has a key, else Cesium ion /
-// open data. Readings are one PointPrimitiveCollection coloured like the flat map; spots are diamonds with
-// labels. The camera starts where the flat map looks and hands its view back on the way out.
+// Optional 3D view of manage.html: Cesium via cesium-scene.js createViewer; readings as points coloured like the
+// flat map, spots as diamonds. The camera starts where the flat map looks and hands its view back on the way out.
 import { createViewer, groundHeight } from '../ui/cesium-scene.js';
 import { doseColor, rangeForZoom, zoomForRange, toCesiumPitch, fromCesiumPitch } from './manage-core.js';
-import { SPOT_COLORS } from './manage-map.js';
+import { SPOT_COLORS } from '../core/palette.js';
 import { fmtValue } from '../ui/hud.js';
 import { t } from '../i18n/i18n.js';
 

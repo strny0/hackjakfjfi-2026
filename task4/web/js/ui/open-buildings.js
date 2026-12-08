@@ -1,8 +1,5 @@
-// 3D buildings without any key: OpenStreetMap buildings, extruded in Cesium. Used by cesium-scene.js in open-data
-// mode (no Google key, no Cesium ion token). Source: the OpenFreeMap vector tiles (OpenMapTiles schema, building
-// layer with render_height, z14), else the Overpass API. Loaded per z14 tile (~1.6 x 2.4 km at Prague) around
-// where the camera looks, one at a time, at most MAX_CELLS per page, and kept in the Cache API for CACHE_DAYS
-// (OSM usage policies: low volume, cached). Data © OpenStreetMap contributors, ODbL 1.0; tiles by OpenFreeMap.
+// Keyless 3D buildings for cesium-scene.js open-data mode: OSM buildings from OpenFreeMap tiles (else Overpass), one
+// z14 tile at a time and cached for CACHE_DAYS (OSM usage policy). Data © OpenStreetMap contributors, ODbL 1.0.
 
 export const OFM_TILEJSON = 'https://tiles.openfreemap.org/planet';
 export const OVERPASS_URLS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];

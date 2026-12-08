@@ -1,7 +1,5 @@
-// Dig session in the field views (simulator, camera AR, WebXR): follow the manager's live plan edits and, for a
-// manager (?session=ID&edit=KEY), a glass toolbar "Mark spot here" / "Log measurement here" / "Editor" that
-// PATCHes the session at the current pose (site frame -> survey-data frame, so the desk map and every site
-// agree). Operators get the live plan only.
+// Dig session in the field views: follow the manager's live plan edits and, for a manager, a toolbar (mark spot,
+// log measurement, editor) that PATCHes the session at the current pose in the survey-data frame.
 import { el, haptic } from '../ui/glass.js';
 import { siteToData, watchSession, KIND_TEXT } from './session.js';
 import { SPOT_KINDS, makeSpot, makeMeasurement, patchSession } from './session-edit.js';

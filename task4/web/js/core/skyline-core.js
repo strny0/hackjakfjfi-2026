@@ -1,5 +1,5 @@
-// Skyline heading calibration, pure part (no DOM, no WebGL; node tests in test/skyline-core.test.mjs).
-//
+// Skyline heading calibration, pure part (no DOM, no WebGL).
+
 // Profile: Float32Array(NBINS), elevation angle (deg) of the skyline per azimuth bin of BIN_DEG, NaN = no data.
 // Bin i covers [i * BIN_DEG, (i + 1) * BIN_DEG). Model profiles are indexed by ENU azimuth (deg clockwise from
 // north), observed ones by the frame yaw (XR yaw, or the believed camera heading in basic AR); a model point at

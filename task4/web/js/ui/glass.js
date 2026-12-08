@@ -1,6 +1,5 @@
-// Shared chrome for the AR UI (calib-ui.js, xr-hud.js, minimap.js): inline SF-Symbols-like icons,
-// tap / long-press with a progress ring, a draggable bottom sheet, a popover, idle dimming and haptics.
-// Plain DOM, no dependencies.
+// Shared chrome for the field views: icons, tap / long-press with a progress ring, a draggable bottom sheet, a
+// popover, idle dimming and haptics. Plain DOM.
 
 export const HOLD_MS = 450;
 const MOVE_TOL_PX = 10;

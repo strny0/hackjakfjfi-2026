@@ -1,13 +1,5 @@
-/**
- * Device tier for the AR view: 'low' trims the per-frame GPU/CPU work (XR framebuffer at 0.7 scale, no MSAA, no
- * contour pills), 'normal' leaves everything on.
- *
- *   deviceTier({ override, stored, cores, memGB, renderer }) -> { tier, source, reasons }   (before the session)
- *   frameReasons(perfSummary) -> reasons[]   (perf.js summary of a window after the warm-up; non-empty = slow)
- *   nextStored(raw, verdict) -> the stored value after a judged session (two slow sessions in a row -> 'low')
- *
- * Pure apart from probeRenderer(), which needs a DOM.
- */
+// Device tier for the AR view: 'low' trims per-frame GPU/CPU work (XR framebuffer at 0.7 scale, no MSAA, no contour
+// pills); two slow sessions in a row store 'low'. Pure apart from probeRenderer().
 
 /** GPUs that struggle with the camera feed + overlay: older Mali (T, 4xx, G51/52, G71/72/76), Adreno 1xx-5xx and
  *  the low-end 6xx (600-619), PowerVR. */

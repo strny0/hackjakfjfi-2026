@@ -1,14 +1,5 @@
-// 3D site viewer for the tabletop demo (Level 4): our own Gaussian-splat capture of the site with the survey
-// results on it. The dose (or a nuclide map) is painted onto the splat itself, so it follows the real ground,
-// kerbs and walls and is occluded correctly; isolines, hotspot markers and the survey outline float on top.
-// The survey data can be moved / rotated on the scene (drag, slider, presets from manifest.sites) for
-// experiments; the placement is kept per scene in localStorage and shown as a config.yaml snippet.
-//
-// Frames: scene ENU (x = east, y = north, z = up, metres about scene.json origin) inside `world`
-// (three.js is y-up: world.rotation.x = -90°). Survey data are built in grid ENU (metres about the grid
-// centre, manifest.grid.center_wgs84) inside `dataG`, whose transform is the placement:
-//   scene = R(-rot) * grid + off      (rot = clockwise degrees, as manifest.sites[].rotation_deg)
-// Modes: orbit (default), walk (WASD + drag), AR table (WebXR immersive-ar + hit-test, scaled miniature).
+// splat.html: one Gaussian-splat scan (three.js + Spark) with the survey painted on it: move / rotate the data,
+// walk, AR table (WebXR). Frames: scene ENU = R(-rot) * grid ENU + offset (scan-core.js sceneToGrid), three.js is y-up.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
@@ -19,6 +10,8 @@ import { loadResults, resultsUrlFromLocation } from '../core/data.js';
 import { sceneBase } from '../ui/splat-source.js';
 import { pickSiteId, savedFor } from '../core/site3d-core.js';
 import { llToEnu, enuToLl } from '../core/geo.js';
+import { el } from '../ui/glass.js';
+import { gridToScene, sceneToGrid } from './scan-core.js';
 import { DOSE_ALPHA_MAX, decodeDoseGrid, doseAlpha, doseT, makeDoseSampler, rampColor, rampCss, fmtDose } from '../core/overlay-math.js';
 
 const D2R = Math.PI / 180;
@@ -44,8 +37,8 @@ const cornersG = m.grid.corners_wgs84.map(([lo, la]) => toGrid(la, lo));      //
 for (const s of [...new Set([sceneId, ...DEFAULT_SCENES])]) $('sceneSel').append(new Option(s, s, false, s === sceneId));
 $('sceneSel').onchange = (e) => { params.set('scene', e.target.value); location.search = params.toString(); };
 const gr = sc.georef || {};
-$('sceneInfo').innerHTML = `${sc.name}<br>${(sc.splat_count || 0).toLocaleString()} splats · ${sc.source?.tool || ''}<br>` +
-  `georef: ${gr.quality ?? '?'} (±${gr.rms_m ?? '?'} m RMS, ${gr.track_extent_m ?? '?'} m track). Use the placement tools to line data up`;
+$('sceneInfo').replaceChildren(sc.name ?? '', el('br'), `${(sc.splat_count || 0).toLocaleString()} splats · ${sc.source?.tool || ''}`, el('br'),
+  `georef: ${gr.quality ?? '?'} (±${gr.rms_m ?? '?'} m RMS, ${gr.track_extent_m ?? '?'} m track). Use the placement tools to line data up`);
 
 // samplers for the paint layers
 const doseL = m.layers.find((l) => l.id === 'dose' && l.kind === 'raster');
@@ -107,10 +100,8 @@ scene.add(table); table.add(pivot); pivot.add(world);
 const route = sc.route || [[0, 0]];
 const cE = route.reduce((a, p) => a + p[0], 0) / route.length, cN = route.reduce((a, p) => a + p[1], 0) / route.length;
 pivot.position.set(-cE, -ground, cN);     // three coords of ENU (cE, cN, ground) are (cE, ground, -cN)
-// AR table: an opaque base plate under the round diorama, so the scan reads against the camera image.
-// AR table: the diorama follows the capture (a corridor of half-width w around the walked route), where the
-// splat is actually good, instead of a circle full of empty plate and streaks. A grid mask (0.25 m cells)
-// does the per-splat test; the same mask is the base plate's alpha.
+// AR table: the diorama is a corridor of half-width w around the walked route (where the splat is good) on an opaque
+// base plate; a 0.25 m grid mask does the per-splat test and is the plate's alpha.
 const CELL = 0.25;
 const corr = { w: 0, mask: null, x0: 0, y0: 0, nx: 0, ny: 0, size: 1 };
 const discMat = new THREE.MeshBasicMaterial({ color: 0x2b3138, alphaTest: 0.5, side: THREE.DoubleSide });
@@ -303,8 +294,8 @@ $('siteSel').value = sites[initSite] ? initSite : '__custom';
 
 function offset() { return llToEnu(placement.lat, placement.lon, sc.origin); }
 function gridOf(E, N) {          // scene ENU -> grid ENU
-  const o = offset(), th = placement.rot * D2R, c = Math.cos(th), s = Math.sin(th), de = E - o.e, dn = N - o.n;
-  return [c * de - s * dn, s * de + c * dn];
+  const o = offset();
+  return sceneToGrid(E - o.e, N - o.n, placement.rot);
 }
 function applyPlacement({ save = true, retint = true } = {}) {
   const o = offset();
@@ -344,15 +335,16 @@ for (const l of [{ id: 'none', title: 'Off (plain scene)' }, ...rasterLayers]) {
   $('layers').append(lab);
 }
 function legend(layer) {
-  const el = $('legend');
-  if (!layer) { el.innerHTML = ''; return; }
-  if (layer.id === 'dose') {
+  const box = $('legend');
+  const bar = (background, ticks) => [el('div', { className: 'legend-bar', style: `background:${background}` }),
+    el('div', { className: 'legend-ticks' }, ticks.map((x) => el('span', {}, x)))];
+  const st = layer?.legend?.stops || [];
+  if (layer?.id === 'dose') {
     const lg = layer.legend || {};
-    el.innerHTML = `<div class="legend-bar" style="background:${rampCss()}"></div><div class="legend-ticks"><span>${fmtDose(lg.min)}</span><span>${fmtDose(Math.sqrt(lg.min * lg.max))}</span><span>${fmtDose(lg.max)}</span></div>`;
-  } else {
-    const st = layer.legend?.stops || [];
-    el.innerHTML = st.length ? `<div class="legend-bar" style="background:linear-gradient(to right, ${st.map((s) => s[1]).join(',')})"></div><div class="legend-ticks"><span>${st[0][0]}</span><span>${Math.round(st[st.length - 1][0])} ${layer.unit ?? ''}</span></div>` : '';
-  }
+    box.replaceChildren(...bar(rampCss(), [fmtDose(lg.min), fmtDose(Math.sqrt(lg.min * lg.max)), fmtDose(lg.max)]));
+  } else if (st.length) {
+    box.replaceChildren(...bar(`linear-gradient(to right, ${st.map((s) => s[1]).join(',')})`, [String(st[0][0]), `${Math.round(st[st.length - 1][0])} ${layer.unit ?? ''}`]));
+  } else box.replaceChildren();
 }
 legend(doseL);
 $('tintK').oninput = (e) => { tint.k = Number(e.target.value); scheduleTint(); };
@@ -448,19 +440,19 @@ function flyTo(E, N, dist = 18) {
 }
 function enuToThree(E, N, Z) { return new THREE.Vector3(E, Z, -N).add(pivot.position).multiply(table.scale).add(table.position); }
 function hotspotScene(hs) {
-  const o = offset(), th = placement.rot * D2R, c = Math.cos(th), s = Math.sin(th);
-  return [c * hs.ge + s * hs.gn + o.e, -s * hs.ge + c * hs.gn + o.n];
+  const o = offset(), [de, dn] = gridToScene(hs.ge, hs.gn, placement.rot);
+  return [de + o.e, dn + o.n];
 }
 function listHotspots() {
-  const el = $('hsList'); el.innerHTML = '';
-  if (!hotspots.length) { el.textContent = 'none in results'; return; }
+  const list = $('hsList'); list.replaceChildren();
+  if (!hotspots.length) { list.textContent = 'none in results'; return; }
   for (const hs of [...hotspots].sort((a, b) => b.peak_uSv_h - a.peak_uSv_h)) {
     const row = Object.assign(document.createElement('div'), { className: 'hs' });
     const dot = Object.assign(document.createElement('span'), { className: 'dot' });
     dot.style.background = `#${hs.col.getHexString()}`;
     const b = Object.assign(document.createElement('button'), { textContent: `#${hs.id} ${hs.nuclide ?? '?'} · ${fmtDose(hs.peak_uSv_h)}` });
     b.onclick = () => { setMode('orbit'); const [E, N] = hotspotScene(hs); flyTo(E, N); };
-    row.append(dot, b); el.append(row);
+    row.append(dot, b); list.append(row);
   }
 }
 listHotspots();
@@ -543,17 +535,18 @@ const pick = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.5, 32), new THREE.Mes
 pick.renderOrder = 30; pick.visible = false; world.add(pick);
 function readout(ev) {
   const p = groundHit(ev);
-  const el = $('readout');
-  if (!p) { el.style.display = 'none'; pick.visible = false; return; }
+  const box = $('readout');
+  if (!p) { box.style.display = 'none'; pick.visible = false; return; }
   pick.position.set(p.x, p.y, ground + 0.1); pick.visible = true;
   const [ge, gn] = gridOf(p.x, p.y);
   const v = doseAt(ge, gn);
   const near = hotspots.map((h) => { const [E, N] = hotspotScene(h); return { h, d: Math.hypot(E - p.x, N - p.y) }; }).sort((a, b) => a.d - b.d)[0];
   const ll = enuToLl(p.x, p.y, sc.origin);
-  el.style.display = 'block';
-  el.innerHTML = `<b>${v == null ? 'outside the survey' : fmtDose(v)}</b> H*(10)<br>` +
-    (near ? `<span class="mut">${near.d.toFixed(1)} m to #${near.h.id} ${near.h.nuclide ?? ''}</span><br>` : '') +
-    `<span class="mut">${ll.lat.toFixed(6)}, ${ll.lon.toFixed(6)}</span>`;
+  box.style.display = 'block';
+  const mut = (text) => el('span', { className: 'mut' }, text);
+  box.replaceChildren(el('b', {}, v == null ? 'outside the survey' : fmtDose(v)), ' H*(10)', el('br'),
+    ...(near ? [mut(`${near.d.toFixed(1)} m to #${near.h.id} ${near.h.nuclide ?? ''}`), el('br')] : []),
+    mut(`${ll.lat.toFixed(6)}, ${ll.lon.toFixed(6)}`));
 }
 
 // AR table (WebXR immersive-ar)

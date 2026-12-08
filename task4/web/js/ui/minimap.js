@@ -1,11 +1,5 @@
-// Small 3D minimap (second Cesium viewer): oblique, heading-up, 120 m above the user; tap to enlarge,
-// in pick mode hold to drop the point.
-//
-// Render budget: the viewer is created when the minimap is first on screen and the minimap drives its own render
-// loop (requestRenderMode; <= 10 ticks/s as a thumbnail, every animation frame when expanded). It does not tick
-// while the page is hidden or the thumbnail is off screen, transparent or under an open sheet. A lost WebGL
-// context (several contexts + GPU pressure on phones) stops Cesium's loop for good and leaves a grey
-// "Rendering has stopped" square, so the viewer is rebuilt in place (at most 3 times in 5 min).
+// Small 3D minimap (second Cesium viewer), heading-up, tap to enlarge. It runs its own render loop (<= 10 Hz as a
+// thumbnail, paused when not visible) and rebuilds itself after a lost WebGL context, which stops Cesium for good.
 import { createViewer, addDataLayers, groundHeight } from './cesium-scene.js';
 import { HOLD_MS, haptic } from './glass.js';
 import { bufferSegments, segmentPolylines } from '../core/alara.js';

@@ -1,6 +1,4 @@
-// Pure helpers of the admin console (console.html, js/manage/console.js): the key from the URL fragment, header
-// counts, run filtering / searching / sorting and formatting, and the walked trail for the run map (GeoJSON, bounds).
-// No DOM.
+// Console helpers, DOM-free: the key from the URL fragment, run counts / filters / formatting, the walked trail.
 
 export const KEY_STORE = 'hotspots.consoleKey';
 
@@ -39,11 +37,10 @@ const SORT_KEYS = {
   duration: (r) => r.duration_s || 0, distance: (r) => r.distance_m || 0,
   events: (r) => (r.n_errors || 0) * 1e6 + (r.reached?.length || 0) * 1e3 + (r.n_points || 0) + (r.n_flags || 0),
 };
-export const SORTS = Object.keys(SORT_KEYS);
 
 /**
  * Rows to show: filter 'all' | 'live' | 'uploaded' | 'errors' | 'reached', a case-insensitive search over device,
- * label, site, mode and name (every word must match), sorted by key (SORTS), descending unless asc.
+ * label, site, mode and name (every word must match), sorted by a SORT_KEYS key, descending unless asc.
  */
 export function selectRuns(runs, { filter = 'all', query = '', sort = 'when', asc = false } = {}) {
   const words = String(query).toLowerCase().split(/\s+/).filter(Boolean);
@@ -100,15 +97,4 @@ export function trailGeoJSON(points) {
   if (pts.length) features.push(at(pts[0], 'start'));
   if (pts.length > 1) features.push(at(pts[pts.length - 1], 'end'));
   return { type: 'FeatureCollection', features };
-}
-
-/** {west, south, east, north} around [{lat, lon}] (non-finite ones skipped), or null when there is none. */
-export function boundsOf(points) {
-  let b = null;
-  for (const p of points || []) {
-    if (!Number.isFinite(p?.lat) || !Number.isFinite(p?.lon)) continue;
-    b = b ? { west: Math.min(b.west, p.lon), south: Math.min(b.south, p.lat), east: Math.max(b.east, p.lon), north: Math.max(b.north, p.lat) }
-      : { west: p.lon, south: p.lat, east: p.lon, north: p.lat };
-  }
-  return b;
 }

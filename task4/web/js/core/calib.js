@@ -1,5 +1,5 @@
-// XR -> site calibration. Pure (no DOM, no three.js): runs in the browser and in node for tests/replay.
-//
+// XR -> site calibration. Pure: runs in the browser and in node (tests, replay).
+
 // Frames
 //   XR (local-floor): x right, y up, z back; arbitrary yaw and origin, fixed for the session.
 //   uv:  2D ground plane of XR, uv = (x, -z). If XR happened to face north, u = east and v = north.

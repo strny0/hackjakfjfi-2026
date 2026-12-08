@@ -1,10 +1,5 @@
-// Model skyline from the 3D tiles: a hidden, square Cesium viewer (cesium-scene.js createViewer, minimal mode) at
-// the estimated eye position renders 8 headings x 45° with a key-colour background; per column the topmost
-// geometry pixel gives (azimuth, elevation) -> skyline-core profile. The viewer is never rendered per frame; it is
-// kept for 3 minutes after a run (a recompute after walking reuses its loaded tiles), then destroyed. After 4 of 8
-// headings the partial profile is published (onPartial). Full profiles are cached in localStorage (3 m, 24 h),
-// except when they come from Google's Map Tiles (a Google key is set): their terms do not allow storing derived data.
-// Recomputed after moving > 3 m. A renderer can be injected (tests, ?skylinefake=1).
+// Model skyline from 3D tiles: a hidden Cesium viewer at the eye renders 8 headings; the topmost geometry pixel per column
+// gives the profile. Cached 24 h in localStorage, except Google tiles (their terms forbid storing derived data).
 import { createViewer } from '../ui/cesium-scene.js';
 import { ProfileAcc, coverageDeg, emptyProfile, headingPitchQuat, modelColumns, perspective } from '../core/skyline-core.js';
 
@@ -67,7 +62,7 @@ const tilesLoaded = (scene) => {
 
 // One hidden viewer, kept between runs for KEEP_MS (its tiles and the Google tiles session are reused).
 let kept = null; // {viewer, box, key, timer}
-export function dropSkylineViewer() {
+function dropSkylineViewer() {
   if (!kept) return;
   clearTimeout(kept.timer);
   try { kept.viewer.destroy(); } catch { /* already gone */ }
@@ -145,7 +140,7 @@ export function cachePut(pos, eye, profile, now = Date.now()) {
  * Renders the model profile at {lat, lon} with Cesium. onProgress(0..1, text). Throws when there is no 3D model.
  * @returns {Promise<Float32Array>} profile (ENU azimuth bins, elevation deg from the eye)
  */
-export async function cesiumSkyline({ lat, lon }, { googleKey = null, ionToken = null, eyeHeightM = 1.6, onProgress = () => {}, onPartial = null, isCancelled = () => false } = {}) {
+async function cesiumSkyline({ lat, lon }, { googleKey = null, ionToken = null, eyeHeightM = 1.6, onProgress = () => {}, onPartial = null, isCancelled = () => false } = {}) {
   const Cs = globalThis.Cesium;
   if (!Cs) throw new Error('Cesium not loaded');
   if (!googleKey && !ionToken) throw new Error('no 3D tiles (no Google key)');

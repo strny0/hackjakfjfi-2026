@@ -1,7 +1,5 @@
-/**
- * Session measurements in AR (thousands of imported readings): a cheap change key for live plan updates and the
- * nearest readings to label. Pure; used by overlay.js setSessionMarks.
- */
+// Session measurements in AR (thousands of readings): a cheap change key for live plan updates and the nearest
+// readings to label. Pure.
 
 const mix = (h, x) => Math.imul(h ^ x, 16777619); // FNV-1a step on 32-bit words
 
