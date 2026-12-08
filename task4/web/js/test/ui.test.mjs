@@ -32,7 +32,7 @@ class Text { constructor(t) { this.textContent = t; } }
 globalThis.document = { createElement: (t) => new El(t) };
 globalThis.window ??= { addEventListener() {}, removeEventListener() {} };
 
-const { createHud, hotspotLabel } = await import('../ui.js');
+const { createHud, hotspotLabel } = await import('../ui/hud.js');
 
 const find = (el, cls) => {
   if (el.className?.split?.(' ').includes(cls)) return el;

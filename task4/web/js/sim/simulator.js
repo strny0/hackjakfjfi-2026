@@ -1,16 +1,16 @@
 // Simulator mode: first-person WASD walker over Cesium (Google 3D tiles or open data), data on the ground,
 // hotspot guidance, 3D minimap, tabletop orbit view (T).
 import { siteMapper, enuToLl, llToEnu } from '../core/geo.js';
-import { guidance, nearestFirst, bufferRadiusM, offLimitsProximity, featuresToSite, hotspotsFromGeojson } from '../ar/guidance.js';
-import { createViewer, addSessionMarks, groundHeight } from './cesium-scene.js';
+import { guidance, nearestFirst, bufferRadiusM, offLimitsProximity, featuresToSite, hotspotsFromGeojson } from '../core/guidance.js';
+import { createViewer, addSessionMarks, groundHeight } from '../ui/cesium-scene.js';
 import { addSimLayers, labelsLayer, simLegendResults } from './sim-layers.js';
 import { sessionHotspots } from '../share/session.js';
-import { followSession } from '../manage/manager-bar.js';
-import { createMinimap } from './minimap.js';
-import { createHud } from '../ui.js';
-import { DRAG_DEG_PER_PX, GPS_SIGMA_M, WALK_KEYS, makeGpsSimulator, stepWalk } from '../ar/walker.js';
-import { atParam, parseAt, scanForSite, simBackHref, site3dHref, wheelPx, zoomPast } from './site3d-core.js';
-import { listScenes } from './splat-source.js';
+import { followSession } from '../share/manager-bar.js';
+import { createMinimap } from '../ui/minimap.js';
+import { createHud } from '../ui/hud.js';
+import { DRAG_DEG_PER_PX, GPS_SIGMA_M, WALK_KEYS, makeGpsSimulator, stepWalk } from '../core/walker.js';
+import { atParam, parseAt, scanForSite, simBackHref, site3dHref, wheelPx, zoomPast } from '../core/site3d-core.js';
+import { listScenes } from '../ui/splat-source.js';
 import { initSimSplat } from './sim-splat.js';
 import { t } from '../i18n/i18n.js';
 

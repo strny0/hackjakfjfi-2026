@@ -4,7 +4,7 @@
 // where the site is placed (manifest sites[id]: centre + rotation), while sessions keep their spots and readings in
 // the survey-data frame (session.js, geo.js siteMapper), so map input goes back through toData.
 import { llToEnu, enuToLl, distanceM } from '../core/geo.js';
-import { site3dHref, atParam, scanNearSite } from '../sim/site3d-core.js';
+import { site3dHref, atParam, scanNearSite } from '../core/site3d-core.js';
 import { chooserUrl } from '../share/open-core.js';
 import { t } from '../i18n/i18n.js';
 

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {
   getUid, apiHeaders, mySessions, rememberSession, forgetSession, editKeyFor, roleFromSearch, UID_RE,
 } from '../share/identity.js';
-import { analyticsEvent, track, EVENT_TYPES } from '../manage/analytics.js';
+import { analyticsEvent, track, EVENT_TYPES } from '../share/analytics.js';
 import {
   newItemId, makeSpot, makeMeasurement, applyLocal, operatorLink, managerLink, fieldLink, summarize, duplicateBody,
   createSession, patchSession, deleteSession,

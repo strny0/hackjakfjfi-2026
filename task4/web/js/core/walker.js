@@ -1,7 +1,7 @@
 // First-person walker of the Cesium simulator (Node-importable): WASD/arrow stepping and simulated GPS noise
 // through the AR fusion path.
-import { enuToLl, llToEnu } from '../core/geo.js';
-import { GpsCompassFusion } from '../core/fusion.js';
+import { enuToLl, llToEnu } from './geo.js';
+import { GpsCompassFusion } from './fusion.js';
 
 export const WALK_MPS = 1.4;
 export const RUN_FACTOR = 3;

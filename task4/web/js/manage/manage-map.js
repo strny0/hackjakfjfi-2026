@@ -5,7 +5,7 @@
 // hotspots, site landmarks). Wheel / drag / right-drag (rotate + tilt) / double-click / keyboard come from
 // MapLibre. Coordinates are the session's survey-data lat/lon.
 import { doseColorExpr, DEFAULT_DOMAIN } from './manage-core.js';
-import { fmtValue } from '../ui.js';
+import { fmtValue } from '../ui/hud.js';
 import { t } from '../i18n/i18n.js';
 
 const ML_URL = 'https://cdn.jsdelivr.net/npm/maplibre-gl@6.21.0/dist/maplibre-gl.mjs';

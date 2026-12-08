@@ -1,6 +1,6 @@
 // Pure helpers for the simulator's ground layers (sim-layers.js): ground heightfield clean-up and lookup, the dose
 // texture (AR colours and alpha) and the grid lattice. No DOM / Cesium, so node tests can import it.
-import { doseAlpha, doseT, rampColor } from '../ar/overlay-math.js';
+import { doseAlpha, doseT, rampColor } from '../core/overlay-math.js';
 
 /** Point (u, v) in [0, 1]^2 of the survey grid in site ENU. cornersEnu: [{e, n}] x4, order SW SE NE NW. */
 export function gridPoint(cornersEnu, u, v) {

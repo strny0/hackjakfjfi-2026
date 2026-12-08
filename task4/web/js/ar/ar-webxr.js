@@ -9,28 +9,28 @@
 // reset?: true when the XR reference space was reset}.
 import * as THREE from 'three';
 import * as ov from './overlay.js';
-import { pitRadius } from './overlay-math.js';
+import { pitRadius } from '../core/overlay-math.js';
 import { fmtRoute, routeTracker } from '../core/alara.js';
 import { siteMapper, llToEnu, enuToLl } from '../core/geo.js';
-import { basicSigmaAt, bufferRadiusM, digSigmaEff, digSpotControlled, guidance, nearestFirst, offLimitsProximity, featuresToSite, hotspotsFromGeojson } from './guidance.js';
+import { basicSigmaAt, bufferRadiusM, digSigmaEff, digSpotControlled, guidance, nearestFirst, offLimitsProximity, featuresToSite, hotspotsFromGeojson } from '../core/guidance.js';
 import { createXrHud } from './xr-hud.js';
 import { t as tr } from '../i18n/i18n.js';
-import { haptic, icon, idleDimmer, section } from '../glass.js';
-import { createMinimap } from '../sim/minimap.js';
+import { haptic, icon, idleDimmer, section } from '../ui/glass.js';
+import { createMinimap } from '../ui/minimap.js';
 import { quatHeadingDeg } from '../core/fusion.js';
 import { startSensors } from './sensors.js';
 import { Calibrator, R2D, applyT, enuToXrMatrix, estimateSigmaAt, invApplyT, residuals, wrap180, wrap360, xrToUv } from '../core/calib.js';
 import { FRAME_RULE, STORE_KEY, deviceTier, frameReasons, nextStored, probeRenderer, readStored } from '../core/device-tier.js';
-import { Recorder } from './recorder.js';
+import { Recorder } from '../share/recorder.js';
 import { createLiveLinkUi } from './live-link-ui.js';
-import { DRAG_DEG_PER_PX, WALK_KEYS, stepWalk } from './walker.js';
+import { DRAG_DEG_PER_PX, WALK_KEYS, stepWalk } from '../core/walker.js';
 import { createTouchControls, wantTouchControls } from './touchpad.js';
 import {
   GroundEstimator, HitSmoother, cameraHeadingFromOrientation, floorHit, gauss, isFloorHit, makeAr1, simXrPose, userPoseFromT,
-} from './xr-math.js';
+} from '../core/xr-math.js';
 import { buildPins, createCalibUi, loadSaved, logLabel, nextRunName, persistSaved } from './calib-ui.js';
 import { sessionHotspots } from '../share/session.js';
-import { followSession } from '../manage/manager-bar.js';
+import { followSession } from '../share/manager-bar.js';
 import { attachSession } from '../share/session-ui.js';
 import { createSkyline } from './skyline.js';
 import { createFramePerf } from '../core/perf.js';
@@ -38,7 +38,7 @@ import { createSandbox } from './sandbox.js';
 import { clampZoom, faceFromQuat, gridFrame, roomSteps, tableLayout, tableZoom, zoomStep } from './room.js';
 import { addTableBuildings, addTableMap } from './table-map.js';
 import { loadOsmBuildings } from './osm-buildings.js';
-import { isAppleMobile } from './ios-xr.js';
+import { isAppleMobile } from '../core/ios-xr.js';
 
 // Frame-time profile of the AR loop (sections: xr, pose, overlay, hud, slow, skyline, render, skylineXr); a summary
 // goes to the recorder every 15 s as a 'perf' event.

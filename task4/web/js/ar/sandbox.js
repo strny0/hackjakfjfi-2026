@@ -4,8 +4,8 @@
 // the overlay group like real session measurements: with good tracking and calibration they stay where they
 // were dropped, and any tracking or calibration drift moves them visibly. Used by ar-webxr.js and ar-basic.js.
 // THREE comes from the caller (no bare 'three' import here: the helpers are node-tested).
-import { el, haptic } from '../glass.js';
-import { doseT, rampColor } from './overlay-math.js';
+import { el, haptic } from '../ui/glass.js';
+import { doseT, rampColor } from '../core/overlay-math.js';
 import { t } from '../i18n/i18n.js';
 
 const DOSE_MIN = 0.1, DOSE_MAX = 5; // µSv/h, the random test reading (log-uniform)

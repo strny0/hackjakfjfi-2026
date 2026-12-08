@@ -2,10 +2,10 @@
 // cesium-scene.js createViewer, so Google Photorealistic 3D Tiles when /api/config has a key, else Cesium ion /
 // open data. Readings are one PointPrimitiveCollection coloured like the flat map; spots are diamonds with
 // labels. The camera starts where the flat map looks and hands its view back on the way out.
-import { createViewer, groundHeight } from '../sim/cesium-scene.js';
+import { createViewer, groundHeight } from '../ui/cesium-scene.js';
 import { doseColor, rangeForZoom, zoomForRange, toCesiumPitch, fromCesiumPitch } from './manage-core.js';
 import { SPOT_COLORS } from './manage-map.js';
-import { fmtValue } from '../ui.js';
+import { fmtValue } from '../ui/hud.js';
 import { t } from '../i18n/i18n.js';
 
 const CESIUM_BASE = 'https://cdn.jsdelivr.net/npm/cesium@1.148.1/Build/Cesium/';

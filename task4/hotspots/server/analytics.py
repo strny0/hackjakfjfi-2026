@@ -1,7 +1,7 @@
 """Anonymous usage events and the admin overview.
 
 POST /api/analytics appends one JSON line per event to analytics_dir/events.jsonl (gitignored) with the
-server time. The uid is the random per-browser id (js/identity.js); nothing else identifies a person.
+server time. The uid is the random per-browser id (js/share/identity.js); nothing else identifies a person.
 Bodies are size-capped and rate-limited per uid and per client address. GET /api/admin/stats (log token)
 summarises users, sessions, spots, measurements and recent events; it never returns edit keys or hashes.
 """

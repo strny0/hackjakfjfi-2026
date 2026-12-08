@@ -2,9 +2,9 @@
 // manager (?session=ID&edit=KEY), a glass toolbar "Mark spot here" / "Log measurement here" / "Editor" that
 // PATCHes the session at the current pose (site frame -> survey-data frame, so the desk map and every site
 // agree). Operators get the live plan only.
-import { el, haptic } from '../glass.js';
-import { siteToData, watchSession, KIND_TEXT } from '../share/session.js';
-import { SPOT_KINDS, makeSpot, makeMeasurement, patchSession } from '../share/session-edit.js';
+import { el, haptic } from '../ui/glass.js';
+import { siteToData, watchSession, KIND_TEXT } from './session.js';
+import { SPOT_KINDS, makeSpot, makeMeasurement, patchSession } from './session-edit.js';
 import { track } from './analytics.js';
 import { t } from '../i18n/i18n.js';
 

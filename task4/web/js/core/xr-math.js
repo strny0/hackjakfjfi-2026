@@ -1,20 +1,10 @@
-// Pure helpers for WebXR AR (Node-importable, no DOM / three.js): AR mode choice, session init, ground
+// Pure helpers for WebXR AR (Node-importable, no DOM / three.js): AR mode choice, ground
 // height from hit tests, the simulated XR tracking used by ?xrsim=1, and the user's site pose from T.
 // Frames as in calib.js: XR local-floor (y up), uv = (x, -z), ENU about the site origin.
-import { R2D, applyT, enuHeadingDeg, invApplyT, xrToUv } from '../core/calib.js';
-import { enuToLl } from '../core/geo.js';
-import { orientationQuaternion, poseQuaternion, quatHeadingDeg, quatPitchDeg } from '../core/fusion.js';
+import { R2D, applyT, enuHeadingDeg, invApplyT, xrToUv } from './calib.js';
+import { enuToLl } from './geo.js';
+import { orientationQuaternion, poseQuaternion, quatHeadingDeg, quatPitchDeg } from './fusion.js';
 import { t } from '../i18n/i18n.js';
-
-export const XR_REQUIRED = ['local-floor'];
-export const XR_OPTIONAL = ['hit-test', 'dom-overlay', 'camera-access']; // camera-access: skyline auto align (skyline.js)
-
-/** Must be called synchronously inside a user gesture (click): immersive sessions need transient activation. */
-export function requestArSession(overlayRoot) {
-  return navigator.xr.requestSession('immersive-ar', {
-    requiredFeatures: XR_REQUIRED, optionalFeatures: XR_OPTIONAL, domOverlay: { root: overlayRoot },
-  });
-}
 
 /**
  * Which AR implementation to use, and why (shown on the start screen).

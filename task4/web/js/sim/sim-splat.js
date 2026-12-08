@@ -11,10 +11,10 @@
 // sim = globalThis.hotspotsSim = { Cs, viewer, tiles, siteId, manifest, resultsBase, layersEl, requestRender,
 //   results? }; ?splat=1 turns the layer on at start.
 
-import { groundHeight } from './cesium-scene.js';
+import { groundHeight } from '../ui/cesium-scene.js';
 import { llToEnu, siteMapper } from '../core/geo.js';
-import { listScenes } from './splat-source.js';
-import { cesiumAtLeast, placementFor, scanNearSite } from './site3d-core.js';
+import { listScenes } from '../ui/splat-source.js';
+import { cesiumAtLeast, placementFor, scanNearSite } from '../core/site3d-core.js';
 import { clipMap, doseShader, doseTexture, loadScan, mapTilesets } from './splat-tiles.js';
 import { t } from '../i18n/i18n.js';
 

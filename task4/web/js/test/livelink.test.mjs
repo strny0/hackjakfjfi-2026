@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { gunzipSync } from 'node:zlib';
-import { startLiveLink } from '../ar/recorder.js';
+import { startLiveLink } from '../share/recorder.js';
 
 /** A request body as JSON: gunzipped when sent with Content-Encoding: gzip (recorder.js encodeBody). */
 const bodyJson = (init) => JSON.parse(init.headers?.['Content-Encoding'] === 'gzip' ? gunzipSync(Buffer.from(init.body)).toString() : init.body);

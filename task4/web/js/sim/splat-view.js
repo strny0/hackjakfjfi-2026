@@ -15,11 +15,11 @@ import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { SparkRenderer, SplatMesh, SplatFileType } from '@sparkjsdev/spark';
-import { loadResults, resultsUrlFromLocation } from '../data.js';
-import { sceneBase } from './splat-source.js';
-import { pickSiteId, savedFor } from './site3d-core.js';
+import { loadResults, resultsUrlFromLocation } from '../core/data.js';
+import { sceneBase } from '../ui/splat-source.js';
+import { pickSiteId, savedFor } from '../core/site3d-core.js';
 import { llToEnu, enuToLl } from '../core/geo.js';
-import { DOSE_ALPHA_MAX, decodeDoseGrid, doseAlpha, doseT, makeDoseSampler, rampColor, rampCss, fmtDose } from '../ar/overlay-math.js';
+import { DOSE_ALPHA_MAX, decodeDoseGrid, doseAlpha, doseT, makeDoseSampler, rampColor, rampCss, fmtDose } from '../core/overlay-math.js';
 
 const D2R = Math.PI / 180;
 const params = new URLSearchParams(location.search);

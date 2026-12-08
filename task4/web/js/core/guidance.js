@@ -1,5 +1,5 @@
 // Pure guidance maths (Node-importable): distance/bearing to a target, hotspot ordering, off-limits test.
-import { bearingDeg, distanceM, llToEnu } from '../core/geo.js';
+import { bearingDeg, distanceM, llToEnu } from './geo.js';
 import { fmtDose, fmtLen } from './overlay-math.js';
 import { t } from '../i18n/i18n.js';
 

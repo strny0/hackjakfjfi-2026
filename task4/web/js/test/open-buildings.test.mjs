@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildingHeight, cellOf, cellsAround, overpassQuery, parseMvtBuildings, parseOverpass } from '../sim/open-buildings.js';
+import { buildingHeight, cellOf, cellsAround, overpassQuery, parseMvtBuildings, parseOverpass } from '../ui/open-buildings.js';
 
 test('cellOf: z14 tile of NTK, bounds contain the point', () => {
   const c = cellOf(50.104, 14.389);

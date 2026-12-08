@@ -1,4 +1,4 @@
-// js/core is the pure, node-testable layer: no imports from outside core/, no browser globals, no three.js.
+// js/core is the pure, node-testable layer: imports only core/, i18n and the lazily loaded JSZip; no browser globals, no three.js.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,12 +14,14 @@ test('js/core has modules to check', () => {
   assert.ok(files.length >= 8, `only ${files.length} core modules`);
 });
 
-test('core modules import only from core/', () => {
+const ALLOWED = new Set(['../i18n/i18n.js', 'jszip']);
+
+test('core modules import only from core/, i18n and JSZip', () => {
   const bad = [];
   for (const f of files) {
     const src = code(f);
     const specs = [...src.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)(['"])([^'"]+)\1/g)].map((m) => m[2]);
-    for (const s of specs) if (!/^\.\/[\w.-]+\.js$/.test(s)) bad.push(`${f}: ${s}`);
+    for (const s of specs) if (!/^\.\/[\w.-]+\.js$/.test(s) && !ALLOWED.has(s)) bad.push(`${f}: ${s}`);
   }
   assert.deepEqual(bad, []);
 });

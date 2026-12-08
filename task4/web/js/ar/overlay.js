@@ -24,7 +24,7 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { siteMapper } from '../core/geo.js';
 import { t } from '../i18n/i18n.js';
 import { alaraRoute, bufferSegments } from '../core/alara.js';
-import { DOSE_RAMP, SIGMA_RING_MAX_M, decodeDoseGrid, doseT, makeDoseSampler, fmtLen, labelHeight, pitSpec, quantRingM, rampColor, rampCss, rampLut, stakeoutPegs } from './overlay-math.js';
+import { DOSE_RAMP, SIGMA_RING_MAX_M, decodeDoseGrid, doseT, makeDoseSampler, fmtLen, labelHeight, pitSpec, quantRingM, rampColor, rampCss, rampLut, stakeoutPegs } from '../core/overlay-math.js';
 import { measKeys, nearestWithin } from '../core/meas-select.js';
 
 export { DOSE_RAMP, rampCss };

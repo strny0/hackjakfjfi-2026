@@ -6,7 +6,7 @@
 // colours with the AR fade, so low doses are see-through), lines are plain polylines, hotspots are a ring and a
 // light beam in their dose colour, and their labels are HTML (crisp at any devicePixelRatio) in #sim-labels.
 import { enuToLl, llToEnu } from '../core/geo.js';
-import { DOSE_RAMP, decodeDoseGrid, doseT, fmtDose, hotspotName, pitRadius, rampColor } from '../ar/overlay-math.js';
+import { DOSE_RAMP, decodeDoseGrid, doseT, fmtDose, hotspotName, pitRadius, rampColor } from '../core/overlay-math.js';
 import { cleanHeights, doseRgba, gridPoint, gridUv, heightAt, rampStops } from './sim-core.js';
 import { t } from '../i18n/i18n.js';
 

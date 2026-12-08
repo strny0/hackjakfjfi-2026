@@ -1,6 +1,6 @@
 // EN | CS switch (start page, manage.html, open.html): fills every .lang-tog. A click stores the choice the way
 // ?lang= does (js/i18n/i18n.js LANG_KEY) and reloads the page with its other URL parameters, without ?lang=.
-import { LANG_KEY, LANGS, lang, langSwitchUrl, t } from './i18n/i18n.js';
+import { LANG_KEY, LANGS, lang, langSwitchUrl, t } from '../i18n/i18n.js';
 
 const NAMES = { en: 'English', cs: 'Čeština' };
 

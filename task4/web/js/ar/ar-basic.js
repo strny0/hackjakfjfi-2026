@@ -5,23 +5,23 @@
 import * as THREE from 'three';
 import { buildOverlay, setLayer, setLayerVisible, setLineResolution, setRoute, setSigmaRing } from './overlay.js';
 import { fmtRoute, routeTracker } from '../core/alara.js';
-import { pitRadius } from './overlay-math.js';
+import { pitRadius } from '../core/overlay-math.js';
 import { siteMapper, llToEnu, enuToLl } from '../core/geo.js';
-import { basicSigmaAt, digSigmaEff, digSpotControlled, guidance, nearestFirst, bufferRadiusM, offLimitsProximity, featuresToSite, hotspotsFromGeojson } from './guidance.js';
-import { createHud, fmtDist } from '../ui.js';
+import { basicSigmaAt, digSigmaEff, digSpotControlled, guidance, nearestFirst, bufferRadiusM, offLimitsProximity, featuresToSite, hotspotsFromGeojson } from '../core/guidance.js';
+import { createHud, fmtDist } from '../ui/hud.js';
 import { sessionHotspots } from '../share/session.js';
 import { setSessionMarks } from './overlay.js';
-import { followSession } from '../manage/manager-bar.js';
+import { followSession } from '../share/manager-bar.js';
 import { attachSession } from '../share/session-ui.js';
 import { createSkyline } from './skyline.js';
 import { coverFovDeg } from '../core/skyline-core.js';
-import { createMinimap } from '../sim/minimap.js';
+import { createMinimap } from '../ui/minimap.js';
 import { createSandbox } from './sandbox.js';
 import {
   GpsCompassFusion, aimAtOffset, orientationQuaternion, poseQuaternion, quatMul, yawQuaternion, quatHeadingDeg, wrap360,
 } from '../core/fusion.js';
 import { startSensors } from './sensors.js';
-import { Recorder } from './recorder.js';
+import { Recorder } from '../share/recorder.js';
 import { createLiveLinkUi } from './live-link-ui.js';
 import { logLabel, nextRunName } from './calib-ui.js';
 import { createFramePerf } from '../core/perf.js';

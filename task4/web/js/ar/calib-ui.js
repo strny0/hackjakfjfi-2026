@@ -4,8 +4,8 @@
 // guided flow of the indoor test (opts.steps: mark spot 1, then spot 2, no map) and a bottom sheet with the
 // landmarks and their residuals. Plain DOM; the helpers at the top are DOM-free (tests).
 import { residuals } from '../core/calib.js';
-import { snapToPin } from './xr-math.js';
-import { createSheet, el, firstRunHint, haptic, icon, pressable, section } from '../glass.js';
+import { snapToPin } from '../core/xr-math.js';
+import { createSheet, el, firstRunHint, haptic, icon, pressable, section } from '../ui/glass.js';
 import { t, tn } from '../i18n/i18n.js';
 
 const COMPASS_SPREAD_DEG = 25;     // circular spread of theta samples that triggers the compass check

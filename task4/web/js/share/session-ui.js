@@ -1,9 +1,9 @@
 // Dig session on the phone (?session=ID): a glass chip (title, progress; tap = sheet, hold = current hotspot
 // done) and a sheet section (current hotspot with its note, Done / Skip / Digging, "Log reading", the ordered
 // list, sync state). Heartbeat every 5 s and right after each action; offline it queues (session.js).
-import { el, haptic, pressable, section } from '../glass.js';
-import { fmtDist, fmtValue } from '../ui.js';
-import { hotspotName } from '../ar/overlay-math.js';
+import { el, haptic, pressable, section } from '../ui/glass.js';
+import { fmtDist, fmtValue } from '../ui/hud.js';
+import { hotspotName } from '../core/overlay-math.js';
 import { t } from '../i18n/i18n.js';
 import {
   initState, reduce, progress, orderHotspots, buildStatus, HeartbeatQueue, deviceLabel, loadState, saveState, statusSender, siteToData,

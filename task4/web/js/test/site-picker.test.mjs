@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { arModeText, isDesktop, noDataResults, presetSite, presetTitle, searchWithoutSession, sessionSite, siteMeta, siteName, siteTitle, uploadedResultsUrl, uploadedSiteId } from '../site-picker.js';
+import { arModeText, isDesktop, noDataResults, presetSite, presetTitle, searchWithoutSession, sessionSite, siteMeta, siteName, siteTitle, uploadedResultsUrl, uploadedSiteId } from '../core/site-picker.js';
 
 /** fetch stand-in: /api/sites answers {sites}; manifests listed in `have` exist. */
 const fakeFetch = (sites, have = []) => async (url) => {

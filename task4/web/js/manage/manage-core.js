@@ -1,7 +1,7 @@
 // Pure helpers for the dig session manager (manage.html): dose colour scale, imported-reading ids, request
 // chunking, session-list merging / filtering, client-side export files and the flat-map <-> 3D camera maths.
 // DOM-free (node tests).
-import { DOSE_RAMP, rampColor, doseT } from '../ar/overlay-math.js';
+import { DOSE_RAMP, rampColor, doseT } from '../core/overlay-math.js';
 import { t } from '../i18n/i18n.js';
 
 export const DEFAULT_DOMAIN = [0.1, 100];

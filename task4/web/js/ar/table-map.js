@@ -3,7 +3,7 @@
 // tile ČÚZK does not serve; a tile neither serves stays blank. Also the 3D buildings mesh (osm-buildings.js).
 import * as THREE from 'three';
 import { enuToLl, llToEnu } from '../core/geo.js';
-import { CUZK_URL, OSM_URL } from '../sim/cesium-scene.js';
+import { CUZK_URL, OSM_URL } from '../ui/cesium-scene.js';
 
 const MAX_TILES = 64;
 const tileUrl = (tpl, z, x, y) => tpl.replace('{z}', z).replace('{x}', x).replace('{y}', y);

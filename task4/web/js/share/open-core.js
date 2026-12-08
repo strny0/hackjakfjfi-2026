@@ -8,9 +8,9 @@
 //                    the site's editors (POST /api/sites/<id>/join, joinOutcome); no key or a rejected one: view only
 //   Cancel           the start page with nothing picked
 import { t } from '../i18n/i18n.js';
-import { appClipHref } from '../ar/ios-xr.js';
+import { appClipHref } from '../core/ios-xr.js';
 import { sessionIdFromSearch } from './session.js';
-import { presetSite, siteName, uploadedSiteId } from '../site-picker.js';
+import { presetSite, siteName, uploadedSiteId } from '../core/site-picker.js';
 
 /** The chooser's URL for a start page link (same query): /web/?q or /web/index.html?q -> /web/open.html?q. */
 export function chooserUrl(startHref, base = globalThis.location?.href) {

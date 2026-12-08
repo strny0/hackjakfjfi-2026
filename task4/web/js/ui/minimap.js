@@ -7,7 +7,7 @@
 // context (several contexts + GPU pressure on phones) stops Cesium's loop for good and leaves a grey
 // "Rendering has stopped" square, so the viewer is rebuilt in place (at most 3 times in 5 min).
 import { createViewer, addDataLayers, groundHeight } from './cesium-scene.js';
-import { HOLD_MS, haptic } from '../glass.js';
+import { HOLD_MS, haptic } from './glass.js';
 import { bufferSegments, segmentPolylines } from '../core/alara.js';
 
 // The minimap draws at the device pixel ratio (<= 2x) and Cesium scales labels by it: a 14 px glyph drawn 2x is

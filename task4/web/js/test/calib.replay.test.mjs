@@ -4,7 +4,7 @@ import { Calibrator, DEFAULTS } from '../core/calib.js';
 import { synthWalk } from '../sim/synth-walk.js';
 import { replayLog } from '../ar/replay.js';
 import { gunzipSync } from 'node:zlib';
-import { Recorder, encodeBody, initLogToken, listPendingLogs, uploadPendingLogs } from '../ar/recorder.js';
+import { Recorder, encodeBody, initLogToken, listPendingLogs, uploadPendingLogs } from '../share/recorder.js';
 
 const truthT = { theta: 0.9, te: 12, tn: -7 };
 const L_PATH = [[10, 5], [40, 5], [40, 35]]; // 60 m L

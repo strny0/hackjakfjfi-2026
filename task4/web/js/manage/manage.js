@@ -6,17 +6,17 @@
 // is applied at once and PATCHed in order (session-edit.js). Readings import from CSV / GeoJSON files (POST
 // /api/readings/parse) and export as CSV / GeoJSON; whole sessions export and import as JSON files.
 // Server: hotspots/sessions.py, hotspots/readings.py.
-import { loadResults, resultsUrlFromLocation } from '../data.js';
-import { el } from '../glass.js';
-import { fmtValue } from '../ui.js';
-import { hotspotName, rampCss } from '../ar/overlay-math.js';
+import { loadResults, resultsUrlFromLocation } from '../core/data.js';
+import { el } from '../ui/glass.js';
+import { fmtValue } from '../ui/hud.js';
+import { hotspotName, rampCss } from '../core/overlay-math.js';
 import { fetchSession, watchSession, KIND_TEXT } from '../share/session.js';
 import { mySessions, rememberSession, forgetSession, editKeyFor, roleFromSearch, apiHeaders } from '../share/identity.js';
 import {
   SPOT_KINDS, makeSpot, makeMeasurement, applyLocal, operatorLink, managerLink, fieldLink, duplicateBody,
   createSession, patchSession, deleteSession, fetchMine, fetchOperatorKey,
 } from '../share/session-edit.js';
-import { track } from './analytics.js';
+import { track } from '../share/analytics.js';
 import {
   BUILTIN_ID, FORMATS, ADMIN_TOKEN_KEY, shapeSites, siteViewLinks, siteViewReason, siteOfSession, sessionsOfSite, siteStateText, siteOpenLink, makeFrame, framedMap,
   siteShareUrl, siteFootprint, siteAt, sitesBounds, siteScan, ZOOM_3D_OFFER, deliverablesZipUrl, deliverablesView, filterSites, evictedNotice,
@@ -25,7 +25,7 @@ import {
 import { copyLink, downloadFile, emailLink, makeQrFile, shareQr, shareSupport } from '../share/share-qr.js';
 import { chooserUrl } from '../share/open-core.js';
 import { t, tn } from '../i18n/i18n.js';
-import { listScenes } from '../sim/splat-source.js';
+import { listScenes } from '../ui/splat-source.js';
 import { openSiteWizard } from './manage-wizard.js';
 import { createTutorial, shouldOfferTutorial, markTutorialSeen } from './manage-tutorial.js';
 import { createFlatMap, SPOT_COLORS, BASEMAPS } from './manage-map.js';

@@ -1,11 +1,11 @@
 // Admin overview (admin.html): unique users, sessions, spots and measurements, recent usage events and a map of
 // every session's spots. GET /api/admin/stats with the log token (HOTSPOTS_LOG_TOKEN, same key as ops.html).
 // All user text goes in through textContent (el()).
-import { el } from '../glass.js';
-import { loadResults, resultsUrlFromLocation } from '../data.js';
+import { el } from '../ui/glass.js';
+import { loadResults, resultsUrlFromLocation } from '../core/data.js';
 import { createDeskMap } from './desk-map.js';
 import { operatorLink } from '../share/session-edit.js';
-import { track } from './analytics.js';
+import { track } from '../share/analytics.js';
 
 const LS_TOKEN = 'hotspots.logToken';
 const main = document.getElementById('main');

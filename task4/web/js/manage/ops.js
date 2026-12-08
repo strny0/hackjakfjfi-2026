@@ -3,11 +3,11 @@
 // over Server-Sent Events (/api/sessions/{id}/events), with polling as the fallback. The phones' positions come
 // only to the session's managers: this browser's edit key (?key= on the stream), the creator's uid cookie or the
 // server token (a header, so a token-only view polls).
-import { loadResults, resultsUrlFromLocation } from '../data.js';
-import { initLogToken } from '../ar/recorder.js';
-import { el } from '../glass.js';
-import { fmtValue } from '../ui.js';
-import { hotspotName } from '../ar/overlay-math.js';
+import { loadResults, resultsUrlFromLocation } from '../core/data.js';
+import { initLogToken } from '../share/recorder.js';
+import { el } from '../ui/glass.js';
+import { fmtValue } from '../ui/hud.js';
+import { hotspotName } from '../core/overlay-math.js';
 import { createDeskMap, aggregateStates, STATE_COLORS } from './desk-map.js';
 import { editKeyFor } from '../share/identity.js';
 

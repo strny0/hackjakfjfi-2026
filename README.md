@@ -354,8 +354,6 @@ Pipeline outputs always remain in their original coordinate systems (GeoJSON in 
 - `i18n/i18n.js`, `i18n/i18n-cs.js`: English and Czech localization.
 - `../sw.js`: service worker offline cache.
 
-Legacy flat script paths (`js/geo.js`, etc.) are kept as single-line re-exports for clients with an older cached app shell.
-
 Further implementation details are in [docs/task4-solution.md](docs/task4-solution.md).
 
 ### Licenses and credits

@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {
   BASIC_HEADING_SIGMA_DEG, DOSE_BUDGET_MSV, STOP_RULE_FACTOR, basicSigmaAt, digCue, digSigmaEff, digSpotControlled, fmtStay,
   offLimitsNote, safetyLines, stayTimeH,
-} from '../ar/guidance.js';
+} from '../core/guidance.js';
 import { Calibrator, estimateSigmaAt, invApplyT, positionSigmaAt } from '../core/calib.js';
-import { SIGMA_RING_MAX_M, fmtLen, quantRingM } from '../ar/overlay-math.js';
+import { SIGMA_RING_MAX_M, fmtLen, quantRingM } from '../core/overlay-math.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg ?? ''} ${a} !~ ${b}`);
 

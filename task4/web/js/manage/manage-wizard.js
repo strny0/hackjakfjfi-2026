@@ -3,7 +3,7 @@
 // 2 s) and, when done, "Open in AR" / "Share" / "Plan a session". Next to the files: where the site goes (placement
 // presets, manage-sites.js PLACEMENT_PRESETS) and the area video for a splat (not available yet). Server: POST /api/sites (multipart files[] + fields, header
 // X-Hotspots-Admin), hotspots/sites.py. Checks: manage-sites.js.
-import { el } from '../glass.js';
+import { el } from '../ui/glass.js';
 import {
   WIZARD_STEPS, FORMATS, validateWizard, checkDatasetFiles, wizardFields, jobView, siteOpenLink, planReport,
   PLACEMENT_PRESETS, presetPlacement,

@@ -13,14 +13,14 @@
 // (?splats=, a local ../splats/<id>/, else Hugging Face). With no scan the page is the map plus the survey
 // layers, and "Walk on site" walks the map.
 
-import { createViewer, addDataLayers, groundHeight } from './cesium-scene.js';
-import { loadResults, resultsUrlFromLocation } from '../data.js';
-import { listScenes } from './splat-source.js';
+import { createViewer, addDataLayers, groundHeight } from '../ui/cesium-scene.js';
+import { loadResults, resultsUrlFromLocation } from '../core/data.js';
+import { listScenes } from '../ui/splat-source.js';
 import { llToEnu, siteMapper } from '../core/geo.js';
-import { hotspotsFromGeojson } from '../ar/guidance.js';
-import { fmtDose } from '../ar/overlay-math.js';
+import { hotspotsFromGeojson } from '../core/guidance.js';
+import { fmtDose } from '../core/overlay-math.js';
 import { clipMap, doseShader, doseTexture, loadScan, mapTilesets, orthoPlate } from './splat-tiles.js';
-import { backHref, parseAt, parsePlace, pickScenes, pickSiteId, placementFor, simBackHref } from './site3d-core.js';
+import { backHref, parseAt, parsePlace, pickScenes, pickSiteId, placementFor, simBackHref } from '../core/site3d-core.js';
 import { t, tn } from '../i18n/i18n.js';
 
 const Cs = globalThis.Cesium;

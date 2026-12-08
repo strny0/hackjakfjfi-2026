@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   GroundEstimator, HitSmoother, cameraHeadingFromOrientation, chooseArMode, floorHit, isFloorHit, makeAr1, median, quatUp,
   simXrPose, snapToPin, userPoseFromT,
-} from '../ar/xr-math.js';
+} from '../core/xr-math.js';
 import { Calibrator, applyT, xrToUv } from '../core/calib.js';
 import { poseQuaternion, quatHeadingDeg, quatPitchDeg } from '../core/fusion.js';
 import { llToEnu } from '../core/geo.js';

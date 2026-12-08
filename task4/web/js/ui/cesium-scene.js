@@ -2,7 +2,7 @@
 // Cesium 1.123 is a classic script (global `Cesium`). No ion assets unless an ion token is given.
 
 import { rasterPlacement } from '../core/geo.js';
-import { doseT, hotspotName, rampColor } from '../ar/overlay-math.js';
+import { doseT, hotspotName, rampColor } from '../core/overlay-math.js';
 import { t } from '../i18n/i18n.js';
 import { watchOpenBuildings } from './open-buildings.js';
 

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { enuToLl } from '../core/geo.js';
-import { guidance, nearestFirst, insideOffLimits, offLimitsAlarm, bufferRadiusM, offLimitsEdgeM, offLimitsProximity } from '../ar/guidance.js';
+import { guidance, nearestFirst, insideOffLimits, offLimitsAlarm, bufferRadiusM, offLimitsEdgeM, offLimitsProximity } from '../core/guidance.js';
 
 const O = { lat: 50.09659, lon: 14.41527 };
 const at = (e, n) => enuToLl(e, n, O);
@@ -50,7 +50,7 @@ test('insideOffLimits: square polygon at level 10', () => {
 });
 
 test('hotspotsFromGeojson / featuresToSite relocate with the site mapper', async () => {
-  const { hotspotsFromGeojson, featuresToSite } = await import('../ar/guidance.js');
+  const { hotspotsFromGeojson, featuresToSite } = await import('../core/guidance.js');
   const mapper = { toSite: (lat, lon) => ({ lat: lat + 1, lon: lon + 2 }) };
   const gj = { type: 'FeatureCollection', features: [
     { type: 'Feature', properties: { id: 2, peak_uSv_h: 4, nuclide: 'unknown' }, geometry: { type: 'Point', coordinates: [14, 50] } },

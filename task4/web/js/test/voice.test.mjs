@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createVoiceGate, guidancePhrase, speechMs, spokenDirection, spokenMetres } from '../ar/voice.js';
+import { createVoiceGate, guidancePhrase, speechMs, spokenDirection, spokenMetres } from '../ui/voice.js';
 
 test('spokenDirection: ahead / slightly / turn / behind, positive = right', () => {
   assert.equal(spokenDirection(5), 'ahead');

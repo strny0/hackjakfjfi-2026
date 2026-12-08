@@ -2,8 +2,8 @@
 // custom shader: shared by site3d.html and the simulator's "3D photo scan" layer (sim-splat.js).
 // Needs CesiumJS >= 1.135 for splat tilesets and >= 1.148 for custom shaders on them.
 
-import { DOSE_ALPHA_MAX, decodeDoseGrid, doseAlpha, doseT, makeDoseSampler, rampColor } from '../ar/overlay-math.js';
-import { sceneBase } from './splat-source.js';
+import { DOSE_ALPHA_MAX, decodeDoseGrid, doseAlpha, doseT, makeDoseSampler, rampColor } from '../core/overlay-math.js';
+import { sceneBase } from '../ui/splat-source.js';
 
 const D2R = Math.PI / 180;
 

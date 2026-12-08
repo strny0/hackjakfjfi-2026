@@ -3,7 +3,7 @@
 // zakázaná zóna (off-limits), lokalita (site), zóna (zone), relace výkopu / relace (dig session). Units, nuclide
 // names and product names (Hotspots AR, App Clip, Needle, Cesium) stay as they are. No em dashes.
 export const CS = {
-  // Start page (index.html, js/start.js, js/site-picker.js, js/ar/xr-math.js)
+  // Start page (index.html, js/start.js, js/core/site-picker.js, js/core/xr-math.js)
   'Replay the guided tour': 'Znovu spustit průvodce',
   'Tour': 'Průvodce',
   'Walk the site and see the survey results on the ground: hotspots, isolines and radionuclides.': 'Projděte lokalitu a uvidíte výsledky průzkumu přímo na zemi: hotspoty, izolinie a radionuklidy.',
@@ -178,7 +178,7 @@ export const CS = {
   'Try again': 'Zkusit znovu',
   'Start AR anyway': 'Přesto spustit AR',
 
-  // AR HUD (js/ui.js, js/ar/guidance.js, js/ar/overlay-math.js, js/ar/sonify.js labels)
+  // AR HUD (js/ui/hud.js, js/core/guidance.js, js/core/overlay-math.js, js/ui/sonify.js labels)
   'Inside off-limits zone (≥ {v} µSv/h, site plan). Step back': 'Jste v zakázané zóně (≥ {v} µSv/h, plán lokality). Ustupte',
   'Within GPS ±{d} of the off-limits zone. Step back': 'Do {d} (přesnost GPS) od zakázané zóny. Ustupte',
   'Near the off-limits zone. Step back.': 'Blízko zakázané zóny. Ustupte.',
@@ -221,7 +221,7 @@ export const CS = {
   'unknown nuclide': 'neznámý radionuklid',
   '(not confirmed by spectrum)': '(spektrum nepotvrzuje)',
 
-  // Voice guidance (js/ar/voice.js), spoken
+  // Voice guidance (js/ui/voice.js), spoken
   'ahead': 'rovně',
   'slightly right': 'mírně vpravo',
   'slightly left': 'mírně vlevo',
@@ -947,7 +947,7 @@ export const CS = {
   '“+ New site” uploads survey data (Dataset.zip, or the GeoTIFF in Sv/h and / or the spectra CSV: the server runs the hotspot pipeline) or finished results (GeoJSON, KML / KMZ, GeoTIFF: shown as they are), and places the site on the map. When it is done, open it in AR or plan a session on it.': '„+ Nová lokalita“ nahraje data průzkumu (Dataset.zip, nebo GeoTIFF v Sv/h a / nebo CSV se spektry: server spustí zpracování hotspotů) nebo hotové výsledky (GeoJSON, KML / KMZ, GeoTIFF: zobrazí se tak, jak jsou) a umístí lokalitu na mapu. Až bude hotová, otevřete ji v AR nebo na ní naplánujte relaci.',
   'Replay the guided tour of the whole app': 'Znovu spustit prohlídku celé aplikace',
 
-  // Manager toolbar in the field views (js/manage/manager-bar.js)
+  // Manager toolbar in the field views (js/share/manager-bar.js)
   'Spot kind': 'Druh místa',
   'Spot label': 'Popisek místa',
   'Dose rate, µSv/h (optional)': 'Příkon, µSv/h (nepovinné)',
@@ -965,7 +965,7 @@ export const CS = {
   'Manager tools': 'Nástroje vedoucího',
   'Manager': 'Vedoucí',
 
-  // 3D site page (site3d.html, js/sim/site3d.js; placement sources from js/sim/site3d-core.js)
+  // 3D site page (site3d.html, js/sim/site3d.js; placement sources from js/core/site3d-core.js)
   'Hotspots · 3D site (map → splat)': 'Hotspots · 3D lokalita (mapa → splat)',
   'collapse': 'sbalit',
   'loading…': 'načítání…',

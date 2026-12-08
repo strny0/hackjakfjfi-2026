@@ -3,16 +3,16 @@
 // between two marked table corners in AR, else the simulator's tabletop view), or Cancel. A link with
 // the site's share key (?key=) adds this device to the site's editors and offers a fourth choice: site management.
 import { t, tn } from '../i18n/i18n.js';
-import { loadResults } from '../data.js';
+import { loadResults } from '../core/data.js';
 import { siteMapper } from '../core/geo.js';
 import { apiHeaders } from './identity.js';
-import { isAppleMobile } from '../ar/ios-xr.js';
+import { isAppleMobile } from '../core/ios-xr.js';
 import { arHref, cancelHref, joinOutcome, manageHref, parseShare, previewOf, shownSite, tabletopPlan } from './open-core.js';
 import { fetchSession } from './session.js';
-import { scanNearSite } from '../sim/site3d-core.js';
-import { arModeText, uploadedResultsUrl, uploadedSiteId } from '../site-picker.js';
-import { listScenes } from '../sim/splat-source.js';
-import { chooseArMode } from '../ar/xr-math.js';
+import { scanNearSite } from '../core/site3d-core.js';
+import { arModeText, uploadedResultsUrl, uploadedSiteId } from '../core/site-picker.js';
+import { listScenes } from '../ui/splat-source.js';
+import { chooseArMode } from '../core/xr-math.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);

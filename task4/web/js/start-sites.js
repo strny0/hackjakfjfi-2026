@@ -2,10 +2,10 @@
 // the built-in one, each with Use in AR (the start page with the site picked), Manage and Share (manage.html). Hidden
 // when the device has no site of its own or the server has no /api/sites (static hosting).
 import { apiHeaders } from './share/identity.js';
-import { resultsUrlFromLocation } from './data.js';
+import { resultsUrlFromLocation } from './core/data.js';
 import { shapeSites, siteStateText, startSiteRows } from './manage/manage-sites.js';
-import { uploadedSiteId } from './site-picker.js';
-import { el } from './glass.js';
+import { uploadedSiteId } from './core/site-picker.js';
+import { el } from './ui/glass.js';
 import { t } from './i18n/i18n.js';
 
 const box = document.getElementById('my-sites');

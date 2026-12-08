@@ -6,7 +6,7 @@
 // the server accepts, the page says "Not available" and shows nothing.
 // Data: GET /api/admin/runs (list, live now) every POLL_MS, GET /api/admin/runs/<source>/<name> (track, timeline).
 // All server text goes in through textContent (el()).
-import { el } from '../glass.js';
+import { el } from '../ui/glass.js';
 import { t, lang } from '../i18n/i18n.js';
 import { createRunMap } from './console-map.js';
 import { KEY_STORE, keyFromHash, counts, selectRuns, fmtDuration, fmtDistance, age, trackPoints } from './console-core.js';

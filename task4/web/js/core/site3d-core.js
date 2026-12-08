@@ -1,7 +1,7 @@
 // site3d.html without Cesium or the DOM (node tests): which site, where its data sit, which 3D scans are near it,
 // and the links between the simulator and the 3D site page.
-import { llToEnu, siteMapper } from '../core/geo.js';
-import { presetSite } from '../site-picker.js';
+import { llToEnu, siteMapper } from './geo.js';
+import { presetSite } from './site-picker.js';
 
 export const NEAR_SCENE_M = 1000;   // a scan counts for a site when its capture lies within this of the site centre
 export const MAX_SCENES = 4;        // splat tilesets loaded at once

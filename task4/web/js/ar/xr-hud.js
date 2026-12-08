@@ -3,12 +3,12 @@
 // direction arrow, one prioritised dig cue inside the pit radius: controlled area > position too uncertain >
 // "Dig here"), off-limits warning, the hotspot list and the "Before digging" safety detail in the sheet.
 // Same contract as ui.js createHud where ar-webxr.js uses it (setStatus, setHotspots, setGuidance, setOffLimits).
-import { el, haptic, icon, pressable, createPopover, section, switchRow } from '../glass.js';
-import { fmtDist, fmtValue } from '../ui.js';
-import { SIGMA_RING_MAX_M, fmtLen, hotspotName, rampCss } from './overlay-math.js';
-import { SOUND_HINT, SOUND_LABEL, createMapClicks, loadSoundPref, saveSoundPref } from './sonify.js';
-import { digCue, digSigmaEff, offLimitsAlarm, offLimitsNote, safetyLines } from './guidance.js';
-import { VOICE_HINT, VOICE_LABEL, createVoice, loadVoicePref, saveVoicePref } from './voice.js';
+import { el, haptic, icon, pressable, createPopover, section, switchRow } from '../ui/glass.js';
+import { fmtDist, fmtValue } from '../ui/hud.js';
+import { SIGMA_RING_MAX_M, fmtLen, hotspotName, rampCss } from '../core/overlay-math.js';
+import { SOUND_HINT, SOUND_LABEL, createMapClicks, loadSoundPref, saveSoundPref } from '../ui/sonify.js';
+import { digCue, digSigmaEff, offLimitsAlarm, offLimitsNote, safetyLines } from '../core/guidance.js';
+import { VOICE_HINT, VOICE_LABEL, createVoice, loadVoicePref, saveVoicePref } from '../ui/voice.js';
 import { t } from '../i18n/i18n.js';
 
 const LAYER_KEY = 'hotspots.layers.v1';

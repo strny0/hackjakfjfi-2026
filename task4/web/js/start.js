@@ -1,20 +1,20 @@
-import { loadResults, loadResultsZip, resultsUrlFromLocation } from './data.js';
-import { chooseArMode, requestArSession } from './ar/xr-math.js';
-import { initLogToken, uploadPendingLogs } from './ar/recorder.js';
+import { loadResults, loadResultsZip, resultsUrlFromLocation } from './core/data.js';
+import { chooseArMode } from './core/xr-math.js';
+import { initLogToken, uploadPendingLogs } from './share/recorder.js';
 import { hereSite, hereYaml, bestFix } from './ar/here.js';
 import { roomSite } from './ar/room.js';
 import { storageKey } from './ar/calib-ui.js';
 import { fetchSession, sessionIdFromSearch } from './share/session.js';
 import { fmtBuild, loadedBuild, watchBuild } from './app-version.js';
-import { el, haptic, icon } from './glass.js';
-import { allSettled, permissionStates, showPermissionGuide } from './ar/permissions.js';
+import { el, haptic, icon } from './ui/glass.js';
+import { allSettled, permissionStates, requestArSession, showPermissionGuide } from './ar/permissions.js';
 import { roleFromSearch } from './share/identity.js';
-import { arModeText, isDesktop, noDataResults, presetSite, presetTitle, searchWithoutSession, sessionSite, siteMeta, siteName, siteTitle, uploadedResultsUrl, uploadedSiteId } from './site-picker.js';
+import { arModeText, isDesktop, noDataResults, presetSite, presetTitle, searchWithoutSession, sessionSite, siteMeta, siteName, siteTitle, uploadedResultsUrl, uploadedSiteId } from './core/site-picker.js';
 import { chooserUrl } from './share/open-core.js';
-import { track } from './manage/analytics.js';
-import { scanForSite, site3dHref } from './sim/site3d-core.js';
-import { listScenes } from './sim/splat-source.js';
-import { appClipHref, clipPageUrl, isAppleMobile } from './ar/ios-xr.js';
+import { track } from './share/analytics.js';
+import { scanForSite, site3dHref } from './core/site3d-core.js';
+import { listScenes } from './ui/splat-source.js';
+import { appClipHref, clipPageUrl, isAppleMobile } from './core/ios-xr.js';
 import { t, tn } from './i18n/i18n.js';
 
 /** Ask for location now (from a tap), so the permission prompt cannot appear inside the AR session. */
@@ -34,7 +34,7 @@ const params = new URLSearchParams(location.search);
 // replaces the three choices with the session's card and Start.
 const sessionId = sessionIdFromSearch(location.search);
 let digSession = null;
-// What Start loads (js/site-picker.js): the site a link names (kind 'preset': ?site=<id> from Site management's Open
+// What Start loads (js/core/site-picker.js): the site a link names (kind 'preset': ?site=<id> from Site management's Open
 // in AR or a share link, an uploaded site's ?results=), the sandbox (AR at the GPS fix without data, test markers:
 // js/ar/sandbox.js) or the indoor room test; a ?session= link loads its session. Nothing picked (kind ''): Start waits.
 let pick = sessionId ? { kind: 'session', id: sessionId } : { kind: '' };
@@ -290,7 +290,7 @@ $('gkey').onchange = () => store('googleKey', $('gkey').value.trim() || null);
 let arChoice = { mode: 'basic', reason: 'camera AR (still checking WebXR support)' };
 let forceBasic = false; // set after a WebXR start failed
 const isIosUa = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-// iOS Safari (no WebXR): a button to Needle's App Clip, which has it (js/ar/ios-xr.js). ?fakeios=1 shows it on a desktop (dev).
+// iOS Safari (no WebXR): a button to Needle's App Clip, which has it (js/core/ios-xr.js). ?fakeios=1 shows it on a desktop (dev).
 function syncClip() {
   const btn = $('clip');
   if (!btn) return;

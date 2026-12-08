@@ -2,8 +2,18 @@
 // their own tap, before AR starts: a browser prompt raised during the Start tap ends up under the WebXR
 // session (Brave Android asks for motion sensors there and the prompt cannot be answered). Denied steps
 // show how to undo the denial on this platform; returning from the settings re-checks.
-import { el, haptic, icon } from '../glass.js';
+import { el, haptic, icon } from '../ui/glass.js';
 import { t } from '../i18n/i18n.js';
+
+export const XR_REQUIRED = ['local-floor'];
+export const XR_OPTIONAL = ['hit-test', 'dom-overlay', 'camera-access']; // camera-access: skyline auto align (skyline.js)
+
+/** Must be called synchronously inside a user gesture (click): immersive sessions need transient activation. */
+export function requestArSession(overlayRoot) {
+  return navigator.xr.requestSession('immersive-ar', {
+    requiredFeatures: XR_REQUIRED, optionalFeatures: XR_OPTIONAL, domOverlay: { root: overlayRoot },
+  });
+}
 
 const MOTION_OK_KEY = 'hotspots.motionOk'; // Safari cannot query the motion permission: remember a grant
 

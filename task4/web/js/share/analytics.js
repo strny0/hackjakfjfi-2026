@@ -1,6 +1,6 @@
 // Fire-and-forget usage events (POST /api/analytics, server: hotspots/analytics.py). Anonymous: the random uid
 // from identity.js, the page, an event type and a few small props. Never throws, never blocks the UI.
-import { getUid } from '../share/identity.js';
+import { getUid } from './identity.js';
 
 export const EVENT_TYPES = new Set(['page_view', 'mode_start', 'session_create', 'session_edit', 'spot_add',
   'measurement_add', 'share_open', 'calib_done']);

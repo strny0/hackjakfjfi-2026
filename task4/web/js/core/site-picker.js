@@ -2,7 +2,7 @@
 // share link: all its hotspots and layers), the sandbox (AR at the GPS fix without data, js/ar/sandbox.js test markers), the indoor room test,
 // or the dig session of a ?session= link. DOM-free (node tests).
 
-import { t } from './i18n/i18n.js';
+import { t } from '../i18n/i18n.js';
 
 export const PRESET_SITE = 'ntk';
 /** Display names (English keys, t() them) and start-card descriptions of the built-in results' known sites. */

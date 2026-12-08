@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resultsUrlFromLocation, loadResults, makeResults } from '../data.js';
+import { resultsUrlFromLocation, loadResults, makeResults } from '../core/data.js';
 
 test('resultsUrlFromLocation', () => {
   assert.equal(resultsUrlFromLocation({ search: '?results=https://x/r/' }), 'https://x/r/');
@@ -28,7 +28,7 @@ test('loadResults accepts folder URL and manifest URL; json() resolves relative'
 });
 
 test('loadResultsZip with injected JSZip, results/ prefix optional', async () => {
-  const { loadResultsZip } = await import('../data.js');
+  const { loadResultsZip } = await import('../core/data.js');
   const files = { 'results/manifest.json': '{"version":1}', 'results/app/dose.png': 'PNG', 'results/h.geojson': '{"a":1}' };
   const fakeZip = { files: {} };
   for (const [k, v] of Object.entries(files)) fakeZip.files[k] = { dir: false, async: async (t) => (t === 'string' ? v : new Blob([v])) };

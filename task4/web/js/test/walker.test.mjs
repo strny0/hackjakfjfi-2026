@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { stepWalk, makeGpsSimulator, WALK_MPS } from '../ar/walker.js';
+import { stepWalk, makeGpsSimulator, WALK_MPS } from '../core/walker.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg ?? ''} ${a} vs ${b} (tol ${tol})`);
 

@@ -5,7 +5,7 @@
 // headings the partial profile is published (onPartial). Full profiles are cached in localStorage (3 m, 24 h),
 // except when they come from Google's Map Tiles (a Google key is set): their terms do not allow storing derived data.
 // Recomputed after moving > 3 m. A renderer can be injected (tests, ?skylinefake=1).
-import { createViewer } from '../sim/cesium-scene.js';
+import { createViewer } from '../ui/cesium-scene.js';
 import { ProfileAcc, coverageDeg, emptyProfile, headingPitchQuat, modelColumns, perspective } from '../core/skyline-core.js';
 
 const SIZE_PX = 240;        // square drawing buffer: 0.25° per pixel at 60° FOV
