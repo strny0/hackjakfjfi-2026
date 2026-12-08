@@ -14,6 +14,7 @@ import { atParam, parseAt, scanForSite, simBackHref, site3dHref, wheelPx, zoomPa
 import { listScenes } from '../ui/splat-source.js';
 import { initSimSplat } from './sim-splat.js';
 import { t } from '../i18n/i18n.js';
+import { quickTier } from '../ui/quick-tier.js';
 
 const ORBIT_DPS = 6;     // tabletop auto-orbit
 const MIN_RANGE = 15, MAX_RANGE = 2000;   // tabletop orbit range (m)
@@ -67,8 +68,10 @@ export async function startSimulator(root, results, siteId, opts = {}) {
     const m = results.manifest;
     const mapper = siteMapper(m, siteId);
 
+    // Low device tier (core/device-tier.js; ?tier=low forces it): no MSAA and a coarser globe (fewer tiles to draw).
+    const low = quickTier() === 'low';
     // The viewer (map tiles, terrain) and the site's data are requested at once.
-    const viewerP = createViewer(viewEl, { googleKey: opts.googleKey, ionToken: opts.ionToken, msaa: 2 });
+    const viewerP = createViewer(viewEl, { googleKey: opts.googleKey, ionToken: opts.ionToken, msaa: low ? 1 : 2 });
     viewerP.catch(() => {});
     let offFeatures = [];
     const isoLayer = m.layers.find((l) => l.id === 'isolines') || m.layers.find((l) => l.kind === 'lines' && l.property === 'level_uSv_h');
@@ -85,6 +88,7 @@ export async function startSimulator(root, results, siteId, opts = {}) {
     // Draw only when something changed (camera moves, tiles arrive, layers toggled): standing still costs nothing.
     scene.requestRenderMode = true;
     scene.maximumRenderTimeChange = Infinity;
+    if (low) scene.globe.maximumScreenSpaceError = 4;
     // Put the camera above the site at once so tiles start streaming while we set up.
     viewer.camera.setView({ destination: Cs.Cartesian3.fromDegrees(mapper.origin.lon, mapper.origin.lat, 600) });
 

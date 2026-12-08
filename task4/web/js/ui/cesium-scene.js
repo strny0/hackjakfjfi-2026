@@ -13,6 +13,19 @@ const C = () => {
   return c;
 };
 
+/** Flat (ellipsoid) terrain that stops refining at level 20. Past it the globe would split down to level 25 within
+ *  ~40 m of a street-level camera, but the geometry is flat and the imagery ends at level 20 (ČÚZK) / 19 (OSM):
+ *  ~30 more draw commands a frame for the same pixels (sim at 6x CPU: 86 -> 58 tiles, screenshot mean diff 0.09/255).
+ *  The error is scaled down, not 0: ImageryLayer picks the imagery level from it (0 -> imagery level 0; tiny ->
+ *  the provider's maximum level, what level 20 picks anyway). Every imagery provider here needs a maximumLevel:
+ *  without one the tiny error asks for z ~40 tiles. */
+function flatTerrain(Cs, cap = 20) {
+  const tp = new Cs.EllipsoidTerrainProvider();
+  const base = tp.getLevelMaximumGeometricError.bind(tp);
+  tp.getLevelMaximumGeometricError = (level) => (level >= cap ? base(level) * 1e-6 : base(level));
+  return tp;
+}
+
 export const CUZK_URL = 'https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO_WM/MapServer/tile/{z}/{y}/{x}';
 const CUZK_PROBE = 'https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO_WM/MapServer/tile/18/88675/141262';
 export const OSM_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
@@ -68,7 +81,7 @@ async function useOpenData(viewer, info) {
     }
   }
   await imagery;
-  viewer.terrainProvider = new Cs.EllipsoidTerrainProvider();
+  viewer.terrainProvider = flatTerrain(Cs);
   info.mode = 'open';
   // No key at all: OpenStreetMap buildings (Overpass footprints, extruded) around where the camera looks.
   const idx = info.notes.push(t('Terrain: flat (ellipsoid); 3D buildings: OpenStreetMap (loading)')) - 1;
@@ -89,7 +102,7 @@ export async function createViewer(container, { googleKey = null, minimal = fals
     baseLayer: false, baseLayerPicker: false, geocoder: false, homeButton: false, sceneModePicker: false,
     navigationHelpButton: false, animation: false, timeline: false, fullscreenButton: false, infoBox: false,
     selectionIndicator: false, vrButton: false, scene3DOnly: true,
-    terrainProvider: new Cs.EllipsoidTerrainProvider(),
+    terrainProvider: flatTerrain(Cs),
     msaaSamples: msaa ?? (minimal ? 1 : 4),
     // Minimap: render at the device's pixel ratio (capped at 2x), not CSS pixels, so the small map stays sharp.
     useBrowserRecommendedResolution: !minimal,

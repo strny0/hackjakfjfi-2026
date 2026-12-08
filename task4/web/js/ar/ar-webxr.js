@@ -39,6 +39,7 @@ const ESTIMATE_MS = 500;          // calibrator.estimate() at 2 Hz
 const POSE_MS = 50;               // addPose at ~20 Hz
 const HEADING_MS = 200;           // compass samples at 5 Hz
 const HIT_LOG_MS = 500;
+const REC_POSE_MS = 400;          // skip the recorder below its 2 Hz pose throttle (it keeps the final say)
 const TRACKING_RESET_MS = 8000;   // tracking lost this long -> the XR frame is not trusted any more
 const DEFAULT_DECLINATION_DEG = 5.0; // Czech Republic, magnetic east of true north
 
@@ -99,12 +100,12 @@ export async function startXrAr(app, results, siteId, opts) {
   // View layers (xr-hud.js popover) -> overlay.js setLayer (works with and without the HD dose grid; it only
   // returns false for an unknown name). The minimap follows the matching manifest layers.
   const LAYER_IDS = { dose: ['dose'], contours: ['isolines'], pits: ['hotspots'], labels: [], pegs: [], route: [], buffer: ['offlimits-buffer'] };
-  let routeOn = false;
+  let routeOn = false, routeSeq = 0;
   const routeTrk = routeTracker();
   const applyLayer = (name, on) => {
     if (!overlay) return;
     ov.setLayer(overlay, name, on);
-    if (name === 'route') { routeOn = on; routeTrk.reset(); if (!on) { ov.setRoute(overlay, null); hud?.setRoute(null); } }
+    if (name === 'route') { routeOn = on; routeTrk.reset(); routeSeq++; if (!on) { ov.setRoute(overlay, null); hud?.setRoute(null); } }
     for (const id of LAYER_IDS[name] ?? []) mini?.setVisible(id, on);
   };
   const applyOpacity = (v) => { if (overlay) ov.setOpacity(overlay, v); };
@@ -224,7 +225,7 @@ export async function startXrAr(app, results, siteId, opts) {
   let ground = new GroundEstimator();
   let lastPose = null, lastFix = null, lastHeading = null, floor = null;
   const aimSmoother = new HitSmoother({ jumpM: room ? 0.3 : 0.75 });
-  let lastPoseAdd = -Infinity, lastHeadingAdd = -Infinity, lastHitLog = -Infinity, lastEstT = -Infinity, lastFrameT = null;
+  let lastPoseAdd = -Infinity, lastRecPose = -Infinity, lastHeadingAdd = -Infinity, lastHitLog = -Infinity, lastEstT = -Infinity, lastFrameT = null;
   let snapNext = true, trackingState = 'init', everOk = false, lostSince = null, lostReset = false, ended = false;
   let runName = nextRunName(globalThis.localStorage);
   const label = () => logLabel({ mode: provider.kind, siteId, runName, ua: navigator.userAgent });
@@ -471,7 +472,7 @@ export async function startXrAr(app, results, siteId, opts) {
   // Minimap (failure must not stop AR)
   let lastMiniDiag = 0;
   const minimap = createXrMinimap({
-    miniEl, results, mapper, hotspots, rec, note, clear, googleKey: opts.googleKey, ionToken: opts.ionToken,
+    miniEl, results, mapper, hotspots, rec, note, clear, googleKey: opts.googleKey, ionToken: opts.ionToken, tier: tier.tier,
     kind: table ? 'table' : room ? 'room' : 'site',
     onReady(mm) {
       mini = mm;
@@ -506,7 +507,7 @@ export async function startXrAr(app, results, siteId, opts) {
       const yaw = quatHeadingDeg(xp.q);
       lastPose = { p: xp.p, q: xp.q, yaw, t };
       if (t - lastPoseAdd >= POSE_MS) { lastPoseAdd = t; cal.addPose(t, xp.p); }
-      rec.push({ k: 'pose', p: xp.p, q: xp.q, yaw });
+      if (t - lastRecPose >= REC_POSE_MS && rec.push({ k: 'pose', p: xp.p, q: xp.q, yaw })) lastRecPose = t;
       if (isFloorHit(hit, xp.p[1])) {
         floor = aimSmoother.add(t, hit); // reticle and Mark: steadied; the ground estimate keeps the raw hits
         ground.add(t, hit.p[1]);
@@ -561,14 +562,15 @@ export async function startXrAr(app, results, siteId, opts) {
         // Room test: no GPS in the pose and the data is shrunk to metres, so a GPS-sized buffer is meaningless.
         const r = room ? 0 : bufferRadiusM(Number.isFinite(forceAccM) ? forceAccM : pose.accuracyM);
         if (r !== bufR) { bufR = r; ov.setZoneBuffer(overlay, r); hud.setZoneBuffer(r); routeTrk.reset(); }
-        mini?.setZoneBuffer(bufR, overlay.userData.hd?.offRings); // no-op unless changed; picks up a late minimap
+        // The overlay's segments for bufR once its worker answered (within a 2 s tick); no-op unless changed, picks up a late minimap.
+        mini?.setZoneBuffer(bufR, overlay.userData.hd?.bufferSegs?.get(bufR));
       }
       if (routeOn && overlay && routeTrk.due(pose, target, t)) { // low-dose route: new target or moved > 3 m, max 1 Hz
-        try {
-          const r = overlay.userData.route?.(pose, target, pitRadius(target, mapper), bufR) ?? null;
-          ov.setRoute(overlay, r?.points);
-          hud.setRoute(r && fmtRoute(r));
-        } catch (e) { console.error(e); routeOn = false; ov.setRoute(overlay, null); hud.setRoute(null); } // fail off, keep AR running
+        // Off the frame (overlay.js alaraClient); only the newest request is drawn, and not after the layer is off.
+        const id = ++routeSeq;
+        (overlay.userData.route?.(pose, target, pitRadius(target, mapper), bufR) ?? Promise.resolve(null))
+          .then((r) => { if (id === routeSeq && routeOn && !ended) { ov.setRoute(overlay, r?.points); hud.setRoute(r && fmtRoute(r)); } })
+          .catch((e) => { if (id !== routeSeq || ended) return; console.error(e); routeOn = false; ov.setRoute(overlay, null); hud.setRoute(null); }); // fail off, keep AR running
       }
       if (mini && t - lastMini > 100) { lastMini = t; try { mini.update(pose); } catch (e) { console.error(e); } }
       if (mini && t - lastMiniDiag > 15000) { lastMiniDiag = t; minimap.logDiag(); }
@@ -628,6 +630,7 @@ export async function startXrAr(app, results, siteId, opts) {
         skyline?.dispose();
         sandbox?.dispose();
         minimap.dispose();
+        overlay?.userData.alara?.dispose();
         tbl?.dispose();
         rec.push({ k: 'event', name: 'final', T: cal.shown });
         liveUi.stop();
@@ -704,7 +707,7 @@ export async function startXrAr(app, results, siteId, opts) {
     session: () => sess,
     getPose: () => pose,
     setTarget: selectTarget,
-    stop() { framePerf.onSummary = null; provider.stop(); stopSensors?.(); stopAutosave(); dimmer.dispose(); skyline?.dispose(); sandbox?.dispose(); minimap.dispose(); tbl?.dispose(); hud?.destroy(); sess?.follow?.stop(); sess?.destroy(); removeEventListener('resize', resize); screen.orientation?.removeEventListener?.('change', resize); },
+    stop() { framePerf.onSummary = null; provider.stop(); stopSensors?.(); stopAutosave(); dimmer.dispose(); skyline?.dispose(); sandbox?.dispose(); minimap.dispose(); overlay?.userData.alara?.dispose(); tbl?.dispose(); hud?.destroy(); sess?.follow?.stop(); sess?.destroy(); removeEventListener('resize', resize); screen.orientation?.removeEventListener?.('change', resize); },
   };
   globalThis.hsAr = api; // automation / debugging
   return api;

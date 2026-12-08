@@ -23,7 +23,8 @@ GPS and compass fusion), anchored by marking known points. The fit is `../core/c
   `xr-minimap.js`, `xr-fit.js` (pure fit checks), `xr-hud.js`, `xr-readback.js` (async camera readback).
 - `ar-basic.js` is camera AR; `sensors.js` (GPS, compass), `touchpad.js` (touch walker).
 - `overlay.js` draws the ground overlay (dose quad, contours, pits, pegs, route, zone buffer); `overlay-shaders.js`,
-  `overlay-labels.js`, `overlay-geom.js` (pure); `marks.js` (sigma ring, session spots).
+  `overlay-labels.js`, `overlay-geom.js` (pure), `alara-worker.js` (ALARA route and zone buffer off the main
+  thread); `marks.js` (sigma ring, session spots).
 - `calib-ui.js` (Mark point flow), `skyline*.js` (heading from the skyline), `room.js`, `table-map.js`,
   `osm-buildings.js` (indoor and tabletop sites), `here.js` (GPS site), `sandbox.js` (freeroam markers),
   `live-link-ui.js` (log streaming), `permissions.js` (permission walkthrough).

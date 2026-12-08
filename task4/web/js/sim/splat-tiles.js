@@ -7,7 +7,7 @@ import { sceneBase } from '../ui/splat-source.js';
 const D2R = Math.PI / 180;
 
 /** Dose of the survey as an RGBA texture over the grid's ENU bounding box (about the grid centre).
- *  cornersG: grid corners in grid ENU [{e, n}]. Returns {doseAt(e, n), tex, TW, TH, ext}. */
+ *  cornersG: grid corners in grid ENU [{e, n}]. Returns {doseAt(e, n), tex or url, TW, TH, ext}. */
 export async function doseTexture(results, cornersG, TW = 512) {
   const m = results.manifest;
   const doseL = m.layers.find((l) => l.id === 'dose' && l.kind === 'raster');
@@ -18,6 +18,19 @@ export async function doseTexture(results, cornersG, TW = 512) {
     n0: Math.min(...cornersG.map((p) => p.n)), n1: Math.max(...cornersG.map((p) => p.n)),
   };
   const TH = Math.max(16, Math.round(TW * (ext.n1 - ext.n0) / (ext.e1 - ext.e0)));
+  // The pipeline's copy of the texture below (export_app.dose_textures, north-up PNG, the same bytes): ~15 ms to load
+  // instead of ~0.8 s of JS at a 6x CPU throttle. Cesium fetches the URL again (cached).
+  const png = doseL?.textures?.[`splat_${TW}`];
+  if (png && results.url) {
+    try {
+      const img = new Image();
+      img.crossOrigin = 'anonymous'; // as Cesium fetches it: no cached no-CORS copy for another-origin results
+      img.src = results.url(png);
+      await img.decode();
+      if (img.width === TW && img.height === TH) return { doseAt, url: img.src, TW, TH, ext };
+      console.warn(`${png} is ${img.width}x${img.height}, expected ${TW}x${TH}: computing the dose texture`);
+    } catch (e) { console.warn(`${png}: ${e.message || e}: computing the dose texture`); }
+  } else if (doseL?.data?.file) console.warn(`no splat_${TW} dose texture in the results: computing it`);
   const tex = new Uint8Array(TW * TH * 4);
   for (let j = 0; j < TH; j++) {
     for (let i = 0; i < TW; i++) {
@@ -35,10 +48,10 @@ export async function doseTexture(results, cornersG, TW = 512) {
  *  (rotate by the placement's clockwise rotation, divide by the site scale) -> texture. Set the placement
  *  (and its ground height) with setPlacement, the paint with setPaint(strength, heightM), the fade with setFade. */
 export function doseShader(Cs, dose, { strength = 0.85, height = 2.0 } = {}) {
-  const { tex, TW, TH, ext } = dose;
+  const { tex, url, TW, TH, ext } = dose;
   const shader = new Cs.CustomShader({
     uniforms: {
-      u_dose: { type: Cs.UniformType.SAMPLER_2D, value: new Cs.TextureUniform({ typedArray: tex, width: TW, height: TH, minificationFilter: Cs.TextureMinificationFilter.LINEAR, magnificationFilter: Cs.TextureMagnificationFilter.LINEAR }) },
+      u_dose: { type: Cs.UniformType.SAMPLER_2D, value: new Cs.TextureUniform({ ...(url ? { url } : { typedArray: tex, width: TW, height: TH }), minificationFilter: Cs.TextureMinificationFilter.LINEAR, magnificationFilter: Cs.TextureMagnificationFilter.LINEAR }) },
       u_wcToPlace: { type: Cs.UniformType.MAT4, value: Cs.Matrix4.IDENTITY.clone() },
       u_ext: { type: Cs.UniformType.VEC4, value: new Cs.Cartesian4(ext.e0, ext.n0, ext.e1 - ext.e0, ext.n1 - ext.n0) },
       u_rot: { type: Cs.UniformType.VEC2, value: new Cs.Cartesian2(1, 0) },

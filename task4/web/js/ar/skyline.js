@@ -219,7 +219,7 @@ export function createSkyline(o) {
   // Background auto (xr / xrsim only: in 'basic' a lock rotates the frame the samples were taken in).
   let autoOn = globalThis.localStorage?.getItem(AUTO_KEY) !== '0';
   let bg = null, bgApplied = null, bgSaid = false, still = null;
-  const gl = { fbSrc: null, fbDst: null, rb: null, w: 0, h: 0, g: null };
+  const gl = { fbSrc: null, fbDst: null, rb: null, w: 0, h: 0, g: null, buf: null };
   // Camera readback: 'async' (PBO + fence, collected a frame or two later) | 'sync' (readPixels; no WebGL2 sync
   // objects, or the async path failed once). Decided at the first grab.
   const readback = createReadback();
@@ -588,7 +588,8 @@ export function createSkyline(o) {
           if (readback.start(g, w2, h2, meta)) { out = QUEUED; return out; }
         } catch (e) { readbackFailed(e); }
       }
-      const buf = new Uint8Array(w2 * h2 * 4);
+      if (gl.buf?.length !== w2 * h2 * 4) gl.buf = new Uint8Array(w2 * h2 * 4); // reused: downsample2x copies out of it
+      const buf = gl.buf;
       g.readPixels(0, 0, w2, h2, g.RGBA, g.UNSIGNED_BYTE, buf);
       out = { ...downsample2x(buf, w2, h2), P, q };
     } catch (e) {

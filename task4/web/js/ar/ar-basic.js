@@ -144,12 +144,12 @@ async function startBasicAr(root, results, siteId, opts = {}) {
   const cornersEnu = m.grid.corners_wgs84.map(([lon, lat]) => mapper.toEnu(lat, lon));
   const display = { e: 0, n: Math.min(...cornersEnu.map((c) => c.n)) - 6, init: false };
 
-  let routeOn = false;
+  let routeOn = false, routeSeq = 0;
   const routeTrk = routeTracker();
   const hud = createHud(app, results, {
     onLayerToggle: (id, on) => {
       if (id === 'route') {
-        routeOn = on; routeTrk.reset();
+        routeOn = on; routeTrk.reset(); routeSeq++;
         if (overlay) { setLayer(overlay, 'route', on); if (!on) setRoute(overlay, null); }
         if (!on) hud.setRoute(null);
         return;
@@ -471,11 +471,11 @@ async function startBasicAr(root, results, siteId, opts = {}) {
     const pitR = target ? pitRadius(target, mapper) : 0;
     hud.setGuidance(g ? { ...g, target, pitRadiusM: pitR, sigmaM, controlled: target.controlled } : null);
     if (routeOn && overlay && routeTrk.due(pose, target, now)) { // low-dose route: new target or moved > 3 m, max 1 Hz
-      try {
-        const r = overlay.userData.route?.(pose, target, pitRadius(target, mapper)) ?? null;
-        setRoute(overlay, r?.points);
-        hud.setRoute(r && fmtRoute(r));
-      } catch (e) { console.error(e); routeOn = false; setRoute(overlay, null); hud.setRoute(null); } // fail off, keep AR running
+      // Off the frame (overlay.js alaraClient); only the newest request is drawn, and not after the layer is off.
+      const id = ++routeSeq;
+      (overlay.userData.route?.(pose, target, pitRadius(target, mapper)) ?? Promise.resolve(null))
+        .then((r) => { if (id === routeSeq && routeOn && !ended) { setRoute(overlay, r?.points); hud.setRoute(r && fmtRoute(r)); } })
+        .catch((e) => { if (id !== routeSeq || ended) return; console.error(e); routeOn = false; setRoute(overlay, null); hud.setRoute(null); }); // fail off, keep AR running
     }
 
     if (mini && now - lastMini > 100) { lastMini = now; try { mini.update(pose); } catch (e) { console.error(e); } }
@@ -566,7 +566,7 @@ async function startBasicAr(root, results, siteId, opts = {}) {
           .then((r) => { if (r.via !== 'server') rec.autosave(); })
           .catch(() => rec.autosave());
       }
-      sandbox?.dispose(); skyline?.dispose(); sess?.follow?.stop(); sess?.destroy(); hud.destroy(); renderer.setAnimationLoop(null); sensors?.(); video.srcObject?.getTracks?.().forEach((t) => t.stop()); },
+      sandbox?.dispose(); skyline?.dispose(); overlay?.userData.alara?.dispose(); sess?.follow?.stop(); sess?.destroy(); hud.destroy(); renderer.setAnimationLoop(null); sensors?.(); video.srcObject?.getTracks?.().forEach((t) => t.stop()); },
   };
   globalThis.hsAr = api; // automation / debugging
   return api;

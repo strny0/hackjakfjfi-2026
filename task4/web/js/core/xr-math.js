@@ -36,24 +36,29 @@ export function median(xs) {
 
 /** Ground height (XR y) = median of the recent floor hits. */
 export class GroundEstimator {
-  constructor({ maxN = 60, maxAgeMs = 10000 } = {}) { this.maxN = maxN; this.maxAgeMs = maxAgeMs; this.hits = []; }
+  constructor({ maxN = 60, maxAgeMs = 10000 } = {}) {
+    this.maxN = maxN; this.maxAgeMs = maxAgeMs; this.hits = [];
+    this.cache = null; // {v, from, until}: value() is asked every frame, the hit set changes far less often
+  }
   add(t, y) {
     if (!Number.isFinite(y)) return;
     this.hits.push({ t, y });
     if (this.hits.length > this.maxN) this.hits.shift();
+    this.cache = null;
   }
   /** Median of hits younger than maxAgeMs; falls back to all kept hits (the ground does not move), else null. */
   value(t) {
+    const c = this.cache;
+    if (c && t >= c.from && t <= c.until) return c.v;
     const recent = this.hits.filter((h) => t - h.t <= this.maxAgeMs);
-    return median((recent.length ? recent : this.hits).map((h) => h.y));
+    const v = median((recent.length ? recent : this.hits).map((h) => h.y));
+    // The same until the first recent hit ages out (or, with none recent, until the next add).
+    const until = recent.length ? Math.min(...recent.map((h) => h.t)) + this.maxAgeMs : Infinity;
+    this.cache = { v, from: t, until };
+    return v;
   }
 }
 
-/**
- * Steadier aim point for the reticle and Mark: the per-axis median of the floor hits of the last windowMs that lie
- * within radius m of the newest one. Moving the aim further than radius drops the older hits at once, so the
- * point follows a deliberate move without lag but no longer jitters while held still. Keeps the newest hit's q.
- */
 /**
  * Steadies the aim point (reticle and Mark): a One Euro filter on the hit position. Slow aim, strong smoothing
  * (cutoff minCutoff Hz); fast aim, cutoff rises by beta per m/s so the ring follows without lag. A jump farther

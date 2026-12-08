@@ -12,9 +12,11 @@ const box = document.getElementById('my-sites');
 const KIND = { mine: ['st-mine', 'My upload'], shared: ['st-shared', 'Shared with you'] };
 
 async function draw() {
-  const api = await fetch('/api/sites', { cache: 'no-store', headers: apiHeaders() }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   // The built-in results' manifest: its default placement is the built-in site's ?site= (shapeSites startSite).
-  const builtin = await fetch(new URL('../results/manifest.json', location.href)).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const [api, builtin] = await Promise.all([
+    fetch('/api/sites', { cache: 'no-store', headers: apiHeaders() }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    fetch(new URL('../results/manifest.json', location.href)).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+  ]);
   const picked = uploadedSiteId(new URL(resultsUrlFromLocation(location), location.href).href)
     || new URLSearchParams(location.search).get('site');
   const rows = startSiteRows(shapeSites(api, builtin).filter((x) => !x.placement), picked);

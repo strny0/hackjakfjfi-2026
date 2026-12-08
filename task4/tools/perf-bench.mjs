@@ -65,6 +65,7 @@ async function walk(cdp, seconds) {
 }
 
 const SCENARIOS = [
+  { name: 'landing', path: 'index.html' }, // nothing picked yet
   { name: 'start', path: 'index.html?site=ntk' },
   { name: 'sim', path: 'sim.html?site=ntk&google=0', steady: 15, walk: true, profile: true },
   { name: 'ar', path: 'ar.html?xrsim=1', steady: 15, walk: true, profile: true },

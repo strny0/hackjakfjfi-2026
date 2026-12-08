@@ -2,6 +2,7 @@
 // the indoor test's guided steps, compass check and the landmark sheet. Plain DOM; the helpers at the top are DOM-free.
 import { residuals } from '../core/calib.js';
 import { snapToPin } from '../core/xr-math.js';
+import { storageKey } from '../core/calib-key.js';
 import { createSheet, el, firstRunHint, haptic, icon, pressable, section } from '../ui/glass.js';
 import { t, tn } from '../i18n/i18n.js';
 
@@ -16,7 +17,7 @@ const RUN_KEY = 'hotspots.runN';
 
 // DOM-free helpers
 
-export const storageKey = (siteId) => `hotspots.calib.${siteId}`;
+export { storageKey };
 
 /** Saved landmarks of a site: [{id, q: [e, n], label, sigma}] (calibrator.toJSON() format). */
 export function loadSaved(storage, siteId) {

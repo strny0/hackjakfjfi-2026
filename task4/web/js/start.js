@@ -3,7 +3,7 @@ import { loadResults, loadResultsZip, resultsUrlFromLocation } from './core/data
 import { initLogToken, uploadPendingLogs } from './share/recorder.js';
 import { hereSite, hereYaml, bestFix } from './ar/here.js';
 import { roomSite } from './ar/room.js';
-import { storageKey } from './ar/calib-ui.js';
+import { storageKey } from './core/calib-key.js';
 import { fetchSession, sessionIdFromSearch } from './share/session.js';
 import { fmtBuild, loadedBuild, watchBuild } from './app-version.js';
 import { el, haptic } from './ui/glass.js';
@@ -18,6 +18,7 @@ import { scanForSite, site3dHref } from './core/site3d-core.js';
 import { listScenes } from './ui/splat-source.js';
 import { appClipHref, clipPageUrl } from './core/ios-xr.js';
 import { t, tn } from './i18n/i18n.js';
+import { loadCesium } from './cesium-loader.js';
 
 function startToast(text, ms = 4000) {
   const t = Object.assign(document.createElement('div'), { className: 'start-toast', textContent: text });
@@ -46,6 +47,11 @@ track('page_view', { session: sessionId, props: { role: role.role || 'none' } })
 if (sessionId && role.role === 'operator') track('share_open', { session: sessionId });
 const say = (el, text, err) => { el.textContent = text; el.classList.toggle('err', !!err); };
 let results = null;
+// Cesium (cesium-loader.js) loads once a pick is made: Start waits for it, the modes read globalThis.Cesium when their
+// modules load, and the WebXR request must stay in the click, so there is no await between the click and bootAr.
+let cesiumReady = !!globalThis.Cesium;
+let cesiumLoad = null;
+const ensureCesium = () => (cesiumLoad ||= loadCesium().then(() => { if (!cesiumReady) { cesiumReady = true; syncSummary(); } }));
 let clipEligible = false; // iOS Safari: show the App Clip entry (syncClip below)
 
 function store(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} }
@@ -112,12 +118,13 @@ function syncSummary() {
   }
   const title = pick.kind === 'session' ? digSession?.title || t('Session')
     : pick.kind === 'preset' ? pickedName() : pick.kind ? t(TITLES[pick.kind]) : t('Pick a site or an AR mode above');
-  $('start-sub').textContent = pcOnly ? t('Open this page on a mobile phone') : [title, where].filter(Boolean).join(' · ');
+  $('start-sub').textContent = pcOnly ? t('Open this page on a mobile phone') : pick.kind && !cesiumReady ? t('Loading…') : [title, where].filter(Boolean).join(' · ');
   $('ar-mode').hidden = m !== 'ar' || pcOnly;
   syncClip();
+  if (pick.kind) ensureCesium();
   gpsRetry.hidden = !(siteId === HERE && !gpsFix && !gpsFixing); // ?site=my-location: Start waits for a fix
   if (siteId === HERE && gpsFix) { $('here-line').textContent = hereYaml(hereSite(gpsFix.lat, gpsFix.lon)); $('here-copy').hidden = false; }
-  $('start-btn').disabled = pcOnly || !results || !pick.kind || (pick.kind === 'session' && !digSession)
+  $('start-btn').disabled = pcOnly || !results || !pick.kind || !cesiumReady || (pick.kind === 'session' && !digSession)
     || ((pick.kind === 'none' || siteId === HERE) && !!gpsFixing) || (siteId === HERE && !gpsFix);
   // 3D site (map that turns into the photo scan, dose painted on): the loaded results and the picked site.
   const link3d = $('site3d-link');
@@ -260,9 +267,10 @@ const loadFailed = (e) => {
   say($('results-msg'), String(e.message || e), true);
   say($('start-msg'), t('Site data not loaded: {err}', { err: e.message || e }), true);
 };
-async function fromUrl() {
+async function fromUrl(early = null) { // early: {url, p} a request for url already running
   say($('results-msg'), t('Loading…'));
-  try { populate(await loadResults($('results-url').value.trim())); } catch (e) { loadFailed(e); }
+  const url = $('results-url').value.trim();
+  try { populate(await (early?.url === url ? early.p : loadResults(url))); } catch (e) { loadFailed(e); }
 }
 
 $('results-url').value = resultsUrlFromLocation(location);
@@ -405,13 +413,13 @@ async function loadUploadedSite(id) {
 }
 
 /** Fetch the ?session= link's dig session and show its card on the start screen (role as its link gives it). */
-async function loadSession(id) {
+async function loadSession(id, early = null) { // early: fetchSession(id) already running
   const card = sessCard;
   card.className = 'sess-card glass';
   document.querySelector('#start .hero')?.after(card);
   card.textContent = t('Loading session…');
   try {
-    digSession = await fetchSession(id);
+    digSession = await (early ?? fetchSession(id));
     if (!params.get('results')) await loadUploadedSite(digSession.site);
     const n = digSession.hotspots?.length;
     const pits = (digSession.spots || []).filter((p) => p.kind === 'pit' || p.kind === 'source').length;
@@ -456,17 +464,24 @@ async function init() {
   }
   // /api/config is absent on static hosting. The server's Google key stays in memory (older versions stored it:
   // dropped) and wins over a stored one except under ?dev=1, where a typed key is stored.
-  const c = await fetch('/api/config').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  // The config, the results and the session are fetched together (the results only again if the config names another url).
+  const config = fetch('/api/config').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const url0 = $('results-url').value.trim();
+  const early = { url: url0, p: loadResults(url0) };
+  early.p.catch(() => {}); // fromUrl reports it
+  const sessEarly = sessionId ? fetchSession(sessionId) : null;
+  sessEarly?.catch(() => {}); // loadSession reports it
+  const c = await config;
   if (c?.googleMapsApiKey && fetchStored('googleKey') === c.googleMapsApiKey) store('googleKey', null);
   if (c?.googleMapsApiKey && !(devOn && fetchStored('googleKey'))) $('gkey').value = c.googleMapsApiKey;
   // The server's ion token replaces a stored one (an old token kept from an earlier visit fails silently).
   if (c?.cesiumIonToken) store('ionToken', c.cesiumIonToken);
   if (c?.resultsUrl && !params.get('results')) $('results-url').value = c.resultsUrl;
-  await fromUrl();
+  await fromUrl(early);
   if (!params.get('results') && !sessionId) await loadUploadedSite(params.get('site'));
   const siteOk = !results || applySiteParam(params.get('site'));
   const fixing = results && (pick.kind === 'none' || launchPlan().siteId === HERE) ? fixGps() : null;
-  if (sessionId) await loadSession(sessionId);
+  if (sessionId) await loadSession(sessionId, sessEarly);
   await detected;
   // Automation: ?mode=sim&site=<id>&view=tabletop auto-starts; ?xrsim=1 / ?mode=basic imply AR mode.
   let mode = params.get('mode');
@@ -479,7 +494,7 @@ async function init() {
     // A WebXR session needs a tap: no auto-start.
     if (mode === 'ar' && arChoice.mode === 'webxr') { say($('start-msg'), t('Press Start to enter WebXR AR.')); return; }
     if (params.has('back')) return; // came back via the home button: stay on the start page
-    await fixing; // my-location / sandbox: the fix first (or its failure, then the sandbox opens at the default site)
+    await Promise.all([fixing, ensureCesium()]); // my-location / sandbox: the fix first (or its failure, then the sandbox opens at the default site)
     startApp();
   }
 }

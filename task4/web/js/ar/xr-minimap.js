@@ -3,8 +3,9 @@
 import { t as tr } from '../i18n/i18n.js';
 import { createMinimap } from '../ui/minimap.js';
 
-/** kind: 'site' | 'room' | 'table'. onReady(mm) gets the site minimap once built. Returns {logDiag(why), dispose()}. */
-export function createXrMinimap({ miniEl, results, mapper, hotspots, rec, note, clear, googleKey, ionToken, kind, onReady }) {
+/** kind: 'site' | 'room' | 'table'; tier: the resolved device tier for minimap.js. onReady(mm) gets the site minimap once
+ *  built. Returns {logDiag(why), dispose()}. */
+export function createXrMinimap({ miniEl, results, mapper, hotspots, rec, note, clear, googleKey, ionToken, tier, kind, onReady }) {
   let mini = null;
   // Tile counters, mode, ground height, every 15 s (caller) and on context loss / Google fallback (grey-map reports).
   const logDiag = (why = 'tick') => { try { rec.push({ k: 'event', name: 'minimap', why, ...mini.diag() }); } catch { /* diagnostics only */ } };
@@ -27,7 +28,7 @@ export function createXrMinimap({ miniEl, results, mapper, hotspots, rec, note, 
       if (rm) { try { rm.update(lastLl); } catch (e) { console.error(e); } return; }
       if (building) return;
       building = true;
-      createMinimap(miniEl, results, mapper, { googleKey, ionToken, plain: true, signal: abort?.signal })
+      createMinimap(miniEl, results, mapper, { googleKey, ionToken, plain: true, tier, signal: abort?.signal })
         .then((mm) => { rm = mm; rm.update(lastLl, true); })
         .catch((e) => { if (e?.name === 'AbortError') return; miniEl.hidden = true; say('failed', { error: String(e?.message || e) }); });
     };
@@ -39,7 +40,7 @@ export function createXrMinimap({ miniEl, results, mapper, hotspots, rec, note, 
   if (kind === 'table') miniEl.hidden = true; // the map is on the table
   else if (kind === 'room') roomMinimap();
   else if (globalThis.Cesium) {
-    createMinimap(miniEl, results, mapper, { googleKey, ionToken, hotspots, signal: abort?.signal })
+    createMinimap(miniEl, results, mapper, { googleKey, ionToken, hotspots, tier, signal: abort?.signal })
       .then((mm) => {
         mini = mm;
         // minimap.js rebuilds itself after a lost context: clear the note when it is back, or say it gave up.

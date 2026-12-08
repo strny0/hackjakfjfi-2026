@@ -52,6 +52,8 @@ test('median and GroundEstimator (recent hits, fallback to all)', () => {
   near(g.value(500), -1.525, 1e-9, 'median of 4 finite hits');
   g.add(3000, -1.4);
   near(g.value(3100), -1.4, 1e-9, 'only the recent hit');
+  near(g.value(4000), -1.4, 1e-9, 'cached until the recent hit ages out');
+  near(g.value(4001), -1.5, 1e-9, 'aged out -> all kept');
   near(g.value(10000), -1.5, 1e-9, 'no recent hits -> all kept');
   for (let i = 0; i < 10; i++) g.add(4000 + i, 0);
   assert.equal(g.hits.length, 5);

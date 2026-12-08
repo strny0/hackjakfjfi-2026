@@ -26,6 +26,58 @@ const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255
 const toV3 = (enu, y) => new THREE.Vector3(enu.e, y, -enu.n);
 function LAYER_Y(i) { return i * LAYER_DY; }
 
+// ALARA route and zone buffer in a module worker (alara-worker.js): alaraRoute takes 16-20 ms warm and 70-89 ms cold at
+// 6x CPU, too long for a frame. Without workers (node), or when the worker fails to load or does not answer within
+// ALARA_TIMEOUT_MS, the same call runs inline on a later task. call() returns a Promise; dispose() ends the worker.
+const ALARA_TIMEOUT_MS = 10000;
+function alaraClient(grid, corners, rings) {
+  const run = (m) => (m.op === 'route' ? alaraRoute(grid, corners, m.start, m.goal, m.opts) : bufferSegments(rings, m.rM));
+  const inline = (m) => new Promise((res, rej) => setTimeout(() => { try { res(run(m)); } catch (e) { rej(e); } }, 0));
+  const jobs = new Map();
+  let w = null, off = typeof Worker === 'undefined', seq = 0;
+  const drop = (why) => {
+    if (!off) console.warn('ALARA worker off, inline from now:', why);
+    off = true;
+    try { w?.terminate(); } catch { /* gone */ }
+    w = null;
+    const pending = [...jobs.values()];
+    jobs.clear();
+    for (const j of pending) j.fallback();
+  };
+  return {
+    call(m) {
+      if (!off && !w) {
+        try {
+          w = new Worker(new URL('./alara-worker.js', import.meta.url), { type: 'module' });
+          w.onmessage = (e) => {
+            const j = jobs.get(e.data?.id);
+            if (!j) return;
+            jobs.delete(e.data.id); clearTimeout(j.timer);
+            if (e.data.error) j.reject(new Error(e.data.error)); else j.resolve(e.data.r);
+          };
+          w.onerror = (e) => { e.preventDefault?.(); drop(e.message || 'worker error'); };
+          w.postMessage({ op: 'init', grid: { nx: grid.nx, ny: grid.ny, value: grid.value, mask: grid.mask }, corners, rings });
+        } catch (e) { drop(String(e?.message || e)); }
+      }
+      if (!w) return inline(m);
+      return new Promise((resolve, reject) => {
+        const id = ++seq;
+        const j = { resolve, reject, fallback: () => { clearTimeout(j.timer); inline(m).then(resolve, reject); } };
+        j.timer = setTimeout(() => { if (jobs.has(id)) drop('timeout'); }, ALARA_TIMEOUT_MS);
+        jobs.set(id, j);
+        try { w.postMessage({ id, ...m }); } catch (e) { jobs.delete(id); drop(String(e?.message || e)); j.fallback(); }
+      });
+    },
+    dispose() {
+      off = true;
+      try { w?.terminate(); } catch { /* gone */ }
+      w = null;
+      for (const j of jobs.values()) clearTimeout(j.timer);
+      jobs.clear();
+    },
+  };
+}
+
 function quadGeometry(results, mapper, y) {
   const c = results.manifest.grid.corners_wgs84.map(([lon, lat]) => toV3(mapper.toEnu(lat, lon), y));
   const geo = new THREE.BufferGeometry();
@@ -335,6 +387,7 @@ export async function buildOverlay(results, siteId, { visible, hd: useHd = true,
   hd.bufferG = new THREE.Group();
   hd.bufferG.name = 'offlimits-buffer';
   hd.bufferR = 0;
+  hd.bufferSegs = new Map(); // rM -> bufferSegments (setZoneBuffer)
   const offLevel = Number(m.off_limits_uSv_h); // off-limits rings in site ENU [[e, n], ...] for setZoneBuffer
   hd.offRings = enuParts(isoGj, mapper, (p) => Number(p.level_uSv_h ?? p.level) === offLevel).map((ring) => ring.map((p) => [p.e, p.n]));
   root.userData.hd = hd;
@@ -364,13 +417,16 @@ export async function buildOverlay(results, siteId, { visible, hd: useHd = true,
     // Map dose at a site ENU point (Geiger clicks, sonify.js); the same grid the colour field is drawn from.
     const corners = results.manifest.grid.corners_wgs84.map(([lon, lat]) => { const p = mapper.toEnu(lat, lon); return [p.e, p.n]; });
     root.userData.doseAt = makeDoseSampler(grid, corners);
-    // ALARA walking route start -> goal rim ({e, n} site ENU); see alara.js. null when already there (< 2 m). On a
-    // shrunk site (scale k) ENU metres are k x real: walk at k m/s and report real metres. bufferM: position
-    // uncertainty (ENU = ground metres), the zone grows by it.
+    // ALARA walking route start -> goal rim ({e, n} site ENU); see alara.js. A Promise (computed in alara-worker.js,
+    // alaraClient) of the route, or null when already there (< 2 m). On a shrunk site (scale k) ENU metres are k x
+    // real: walk at k m/s and report real metres. bufferM: position uncertainty (ENU = ground metres), the zone grows
+    // by it.
+    const alara = root.userData.alara = alaraClient(grid, corners, hd.offRings);
     root.userData.route = (start, goal, goalRadiusM, bufferM = 0) => {
       const k = mapper.scale || 1;
-      const r = alaraRoute(grid, corners, start, goal, { goalRadiusM, offLimitsUSvH: Number(m.off_limits_uSv_h) || Infinity, speedMps: k, bufferM });
-      return r && r.lengthM >= 2 * k ? { ...r, lengthM: r.lengthM / k, zoneM: r.zoneM / k } : null;
+      const opts = { goalRadiusM, offLimitsUSvH: Number(m.off_limits_uSv_h) || Infinity, speedMps: k, bufferM };
+      return alara.call({ op: 'route', start: { e: start.e, n: start.n }, goal: { e: goal.e, n: goal.n }, opts })
+        .then((r) => (r && r.lengthM >= 2 * k ? { ...r, lengthM: r.lengthM / k, zoneM: r.zoneM / k } : null));
     };
     // In HD the dose wrap carries both the colour field and the contours; drive them by uniforms.
     if (doseL) { root.getObjectByName('dose').visible = true; setLayer(root, 'dose', vis.has('dose')); }
@@ -431,7 +487,21 @@ export function setZoneBuffer(root, rM) {
   if (!hd || rM === hd.bufferR) return;
   hd.bufferR = rM;
   for (const o of hd.bufferG.children.splice(0)) { o.geometry.dispose(); o.material.dispose(); }
-  const segs = rM > 0 ? bufferSegments(hd.offRings, rM) : [];
+  if (!(rM > 0)) return;
+  // Segments per radius (bufferRadiusM steps of 0.5 m): from the cache, else from the worker (drawn on arrival if rM is
+  // still current), else inline (PNG fallback: no grid, no worker).
+  const segs = hd.bufferSegs.get(rM), alara = root.userData.alara;
+  if (segs) drawZoneBuffer(root, hd, segs);
+  else if (!alara) { const s = bufferSegments(hd.offRings, rM); hd.bufferSegs.set(rM, s); drawZoneBuffer(root, hd, s); }
+  else {
+    alara.call({ op: 'buffer', rM }).then((s) => {
+      hd.bufferSegs.set(rM, s);
+      if (hd.bufferR === rM && !hd.bufferG.children.length) drawZoneBuffer(root, hd, s);
+    }).catch((e) => console.error('zone buffer', e));
+  }
+}
+
+function drawZoneBuffer(root, hd, segs) {
   if (!segs.length) return;
   const pos = [];
   for (let k = 0; k < segs.length; k += 4) pos.push(segs[k], BUFFER_Y, -segs[k + 1], segs[k + 2], BUFFER_Y, -segs[k + 3]);

@@ -1,8 +1,9 @@
-// Small 3D minimap (second Cesium viewer), heading-up, tap to enlarge. It runs its own render loop (<= 10 Hz as a
+// Small 3D minimap (second Cesium viewer), heading-up, tap to enlarge. It runs its own render loop (<= 5 Hz as a
 // thumbnail, paused when not visible) and rebuilds itself after a lost WebGL context, which stops Cesium for good.
 import { createViewer, addDataLayers, groundHeight } from './cesium-scene.js';
 import { HOLD_MS, haptic } from './glass.js';
-import { bufferSegments, segmentPolylines } from '../core/alara.js';
+import { segmentPolylines } from '../core/alara.js';
+import { quickTier } from './quick-tier.js';
 
 // The minimap draws at the device pixel ratio (<= 2x) and Cesium scales labels by it: a 14 px glyph drawn 2x is
 // smeared. Rasterise the glyphs and outline at the device size and scale them back, so the text stays sharp.
@@ -16,7 +17,13 @@ import { t } from '../i18n/i18n.js';
 const ALT_M = 120;          // camera height above the user
 const PITCH_DEG = -65;      // oblique top-down
 const ALT_EXPANDED_M = 220;
-const THUMB_TICK_MS = 100;  // thumbnail: <= 10 renders/s
+// Loop rates in ms. A render on a pose change waits at least thumbMs (expandedMs when enlarged) after the previous
+// one; between them the loop ticks every idleMs (loadMs while tiles stream) so requested renders and tile loads are
+// processed. The low device tier (core/device-tier.js) halves every rate.
+const RATES = {
+  normal: { thumbMs: 200, expandedMs: 66, idleMs: 250, loadMs: 100 },
+  low: { thumbMs: 400, expandedMs: 125, idleMs: 500, loadMs: 200 },
+};
 const PAUSE_CHECK_MS = 250; // how often hidden / covered is re-checked
 const REBUILD_DELAY_MS = 2000, REBUILD_WINDOW_MS = 5 * 60e3, REBUILD_MAX = 3;
 const REBUILD_FAILS_MAX = 6; // failed rebuilds per minimap (WebGL unavailable): then give up
@@ -61,10 +68,10 @@ function whenOnScreen(el, signal) {
   });
 }
 
-/** createMinimap(container, results, mapper, {googleKey, ionToken, hotspots, signal, plain}) ->
+/** createMinimap(container, results, mapper, {googleKey, ionToken, hotspots, signal, plain, tier}) ->
  *  Promise<{update(pose), setTarget(hotspot|null), expand(bool), setVisible(id, on), viewer, diag(), dispose(),
  *           onRebuilt, pickMode(cb|null, {altM}), zoomPick(factor), setPins([{lat, lon, label, kind}]),
- *           setZoneBuffer(rM, ringsEnu)}>
+ *           setZoneBuffer(rM, segs)}>
  *  Resolves once the minimap has been on screen and its viewer exists (aborting `signal` first disposes it and
  *  rejects with an AbortError). `viewer` is a getter: it changes when the viewer is rebuilt after a lost WebGL
  *  context (hsInfo.onChange / onContextLost hooks are carried over) and is null while a rebuild runs.
@@ -72,9 +79,12 @@ function whenOnScreen(el, signal) {
  *  after a successful rebuild (ok: true) and once when rebuilding is given up (ok: false, gaveUp: true).
  *  dispose(): stops the loop, observers and listeners and frees the viewer and its WebGL context; idempotent.
  *  pickMode: expanded top-down view frozen around the user; a long press calls cb({lat, lon}) instead of toggling.
- *  plain: no data layers (the indoor test's map at the real GPS spot: only the user arrow). */
+ *  plain: no data layers (the indoor test's map at the real GPS spot: only the user arrow).
+ *  tier: 'low' | 'normal' (core/device-tier.js); default detected here without the GPU probe. 'low' renders less often. */
 export async function createMinimap(container, results, mapper, opts = {}) {
   const Cs = globalThis.Cesium;
+  const tier = opts.tier === 'low' || opts.tier === 'normal' ? opts.tier : quickTier();
+  const cap = RATES[tier];
   // Debug: ?minimap=ion skips Google 3D tiles (the Cesium ion / open-data fallback the phone gets when Google fails).
   const dbg = new URLSearchParams(globalThis.location?.search || '').get('minimap');
   const life = new AbortController(); // aborted by dispose(): DOM listeners, pending whenOnScreen waits
@@ -86,7 +96,7 @@ export async function createMinimap(container, results, mapper, opts = {}) {
   let expanded = false;
   let last = null, shown = null, shownAt = 0;
   let pick = null; // {cb, alt, framed}
-  let zoneBuf = { r: 0, rings: null }, bufDs = null; // GPS-uncertainty line (setZoneBuffer) and its data source
+  let zoneBuf = { r: 0, segs: null }, bufDs = null; // GPS-uncertainty line (setZoneBuffer) and its data source
 
   // Ellipsoid height of the ground under the user, from the 3D tiles or the ion terrain (groundHeight). Callers
   // pass groundM = 0, but Prague's ground is ~250 m above the ellipsoid: a camera at 120 m would sit under the
@@ -195,7 +205,9 @@ export async function createMinimap(container, results, mapper, opts = {}) {
   function cancelTick() {
     if (pending) { pending = false; cancelAnimationFrame(raf); clearTimeout(timer); }
   }
-  function schedule() {
+  // Tiles still streaming (public tilesLoaded flags): tick faster so they are requested and shown as before.
+  const streaming = () => (viewer.scene.globe.show && !viewer.scene.globe.tilesLoaded) || (viewer.hsInfo?.tileset && !viewer.hsInfo.tileset.tilesLoaded);
+  function schedule(delay) {
     if (pending || !viewer || rebuilding || disposed) return;
     pending = true;
     const run = () => {
@@ -205,7 +217,13 @@ export async function createMinimap(container, results, mapper, opts = {}) {
     };
     // Expanded: smooth (animation frames). The timer also covers a throttled window rAF during an XR session.
     if (expanded && !paused) raf = requestAnimationFrame(run);
-    timer = setTimeout(run, paused ? PAUSE_CHECK_MS : THUMB_TICK_MS);
+    timer = setTimeout(run, delay ?? (paused ? PAUSE_CHECK_MS : streaming() ? cap.loadMs : cap.idleMs));
+  }
+  /** A pose change was applied: draw it on the next task instead of at the next idle tick. */
+  function renderSoon() {
+    if (expanded || !pending) return;
+    cancelTick();
+    schedule(0);
   }
   function kick() {
     if (disposed) return;
@@ -259,6 +277,11 @@ export async function createMinimap(container, results, mapper, opts = {}) {
       v.scene.screenSpaceCameraController.enableInputs = false;
       // Ground atmosphere only tints a near-vertical small view; some mobile GPUs draw the globe black with it.
       v.scene.globe.showGroundAtmosphere = false;
+      // The camera looks >= 35 deg below the horizon: sky box, sun and moon are never in view. No FXAA pass either.
+      for (const o of [v.scene.skyBox, v.scene.sun, v.scene.moon]) if (o) o.show = false;
+      v.scene.postProcessStages.fxaa.enabled = false;
+      // Low tier: coarser globe tiles (fewer draw commands per frame); the thumbnail is small.
+      if (tier === 'low') v.scene.globe.maximumScreenSpaceError = 8;
       const info = v.hsInfo;
       if (carry) {
         info.onChange = carry.onChange; // callers may have wrapped ours
@@ -306,15 +329,15 @@ export async function createMinimap(container, results, mapper, opts = {}) {
     applyZoneBuffer();
   }
 
-  // Dashed orange line rM outside the off-limits contours (same geometry and colour as the AR overlay's, overlay.js
-  // setZoneBuffer); rings in site ENU metres (mapper.toEnu), drawn on the ground.
+  // Dashed orange line rM outside the off-limits contours (the AR overlay's segments, overlay.js setZoneBuffer, in
+  // site ENU metres), drawn on the ground.
   function applyZoneBuffer() {
     bufDs.entities.removeAll();
     bufDs.show = vis.get(BUFFER_ID) !== false;
-    const { r, rings } = zoneBuf;
-    if (!(r > 0) || !rings?.length) { viewer.scene.requestRender(); return; }
+    const { r, segs } = zoneBuf;
+    if (!(r > 0) || !segs?.length) { viewer.scene.requestRender(); return; }
     const material = new Cs.PolylineDashMaterialProperty({ color: Cs.Color.fromCssColorString('#ff9f0a'), dashLength: 16 });
-    for (const line of segmentPolylines(bufferSegments(rings, r))) {
+    for (const line of segmentPolylines(segs)) {
       const deg = [];
       for (let k = 0; k < line.length; k += 2) { const p = enuToLl(line[k], line[k + 1], mapper.origin); deg.push(p.lon, p.lat); }
       bufDs.entities.add({ polyline: { positions: Cs.Cartesian3.fromDegreesArray(deg), width: 3, material,
@@ -414,7 +437,7 @@ export async function createMinimap(container, results, mapper, opts = {}) {
       const now = performance.now(), dt = Math.max(1e-3, (now - rate.t) / 1000);
       const renderFps = Math.round((renders - rate.renders) / dt * 10) / 10, tickHz = Math.round((ticks - rate.ticks) / dt * 10) / 10;
       rate = { t: now, ticks, renders };
-      const r = { renderFps, tickHz, renders, paused, rebuilds, rebuilding, rebuildWhy, rebuildFails, gaveUp, disposed, renderErr, renderErrMsg,
+      const r = { renderFps, tickHz, renders, tier, paused, rebuilds, rebuilding, rebuildWhy, rebuildFails, gaveUp, disposed, renderErr, renderErrMsg,
         groundH: Math.round(groundH * 10) / 10, groundSampled: !!groundAt, expanded };
       if (!viewer) return r;
       const i = viewer.hsInfo || {};
@@ -435,12 +458,12 @@ export async function createMinimap(container, results, mapper, opts = {}) {
       // Applied on resume / after a rebuild (checkPause, build -> shown = null).
       if (!viewer || paused) return;
       // requestRenderMode: render only on a visible change (the thumbnail is ~1 m/px: 0.25 m / 1 deg is sub-pixel at
-      // the centre), at most ~15 Hz expanded and ~8 Hz as a thumbnail.
+      // the centre), at most ~15 Hz expanded and ~5 Hz as a thumbnail (half that on the low tier, see RATES).
       const now = performance.now();
       const dh = Math.abs((((pose.headingDeg || 0) - (shown?.headingDeg || 0)) % 360 + 540) % 360 - 180);
       const moved = !shown || Math.abs(pose.lat - shown.lat) * 111e3 > 0.25 || Math.abs(pose.lon - shown.lon) * 71e3 > 0.25
         || dh > 1 || pose.groundM !== shown.groundM;
-      if (!force && (!moved || now - shownAt < (expanded ? 66 : 125))) return;
+      if (!force && (!moved || now - shownAt < (expanded ? cap.expandedMs : cap.thumbMs))) return;
       shown = pose; shownAt = now;
       sampleGround(pose.lat, pose.lon);
       const ground = (Number.isFinite(pose.groundM) ? pose.groundM : 0) + groundH;
@@ -454,6 +477,7 @@ export async function createMinimap(container, results, mapper, opts = {}) {
           pick.framed = true;
         }
         viewer.scene.requestRender();
+        renderSoon();
         return;
       }
       const alt = expanded ? ALT_EXPANDED_M : ALT_M;
@@ -464,6 +488,7 @@ export async function createMinimap(container, results, mapper, opts = {}) {
         target.position = Cs.Cartesian3.fromDegrees(Cs.Math.toDegrees(c.longitude), Cs.Math.toDegrees(c.latitude), ground + 1);
       }
       viewer.scene.requestRender();
+      renderSoon();
     },
     setTarget(hs) {
       targetHs = hs || null;
@@ -486,11 +511,12 @@ export async function createMinimap(container, results, mapper, opts = {}) {
       pick.framed = false;
       if (last) api.update(last, true);
     },
-    /** GPS-uncertainty buffer: dashed line rM metres outside the off-limits rings ([[e, n], ...] in site ENU, e.g.
-     *  the overlay's userData.hd.offRings); 0 removes it. Redrawn only when rM or the rings change. */
-    setZoneBuffer(rM, rings) {
-      if (rM === zoneBuf.r && rings === zoneBuf.rings) return;
-      zoneBuf = { r: rM, rings };
+    /** GPS-uncertainty buffer: dashed line rM metres outside the off-limits rings, as alara.js bufferSegments
+     *  [ax, ay, bx, by, ...] in site ENU (the overlay's userData.hd.bufferSegs, computed off the main thread);
+     *  0 removes it. Redrawn only when rM or segs change. */
+    setZoneBuffer(rM, segs) {
+      if (rM === zoneBuf.r && segs === zoneBuf.segs) return;
+      zoneBuf = { r: rM, segs };
       if (viewer) applyZoneBuffer();
     },
     setPins(list) {

@@ -123,6 +123,16 @@ function doseCanvas(grid, legend) {
   return cv;
 }
 
+/** The dose canvas as the pipeline drew it (export_app.dose_textures dose_sim.png, the same pixels; ~13 ms to load
+ *  instead of ~100 ms at a 6x CPU throttle), else drawn here. */
+async function doseImage(results, l) {
+  if (l.textures?.sim) {
+    try { return await loadImage(results.url(l.textures.sim)); }
+    catch (e) { console.warn(`${l.textures.sim}: ${e.message || e}: drawing the dose canvas`); }
+  } else console.warn('no precomputed sim dose image in the results: drawing the dose canvas');
+  return doseCanvas(await results.json(l.data.file), l.legend);
+}
+
 const css = (rgb, a = 1) => `rgba(${rgb.map((x) => Math.round(x * 255)).join(',')},${a})`;
 
 /** Built at once on flat ground at baseHeight, rebuilt on the sampled ground when it arrives and on rebuild() (Google ->
@@ -142,7 +152,7 @@ export async function addSimLayers(viewer, results, mapper, { hotspots = [], lin
   await Promise.all(m.layers.map(async (l) => {
     try {
       if (l.kind === 'raster') {
-        if (l.data?.file && l.data.encoding === 'log10-json') images.set(l.id, { image: doseCanvas(await results.json(l.data.file), l.legend), alpha: 1 });
+        if (l.data?.file && l.data.encoding === 'log10-json') images.set(l.id, { image: await doseImage(results, l), alpha: 1 });
         else images.set(l.id, { image: await loadImage(results.url(l.file)), alpha: 0.75 });
       } else if (l.kind === 'lines') {
         lines.set(l.id, { layer: l, gj: await results.json(l.file) });
